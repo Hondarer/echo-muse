@@ -35,6 +35,33 @@ class WhiteKeyTest {
         assertEquals(0xFF000000.toInt(), pixels[140 * size + 60])
     }
 
+    @Test fun paleOutlineBecomesASmoothEdgeWithoutHolesOrWhiteFringe() {
+        // The fur of the official avatar: a slightly darker rim of varying strength around almost white fur.
+        val fur = 0xFFF6F7F0.toInt()
+        val pixels = picture { x, y ->
+            when {
+                box(x, y, 60, 228) -> fur
+                box(x, y, 59, 229) -> if ((x + y) % 2 == 0) 0xFFEAE6E0.toInt() else 0xFFFDF8F5.toInt()
+                else -> white
+            }
+        }
+        WhiteKey.apply(pixels, size, size)
+        for (y in 80 until 208) {
+            val row = List(8) { pixels[y * size + 56 + it] ushr 24 }
+            assertEquals("Opacity only rises toward the inside", row.sorted(), row)
+            assertEquals(0, row[0])
+            assertEquals(255, row[7])
+            assertEquals(fur, pixels[y * size + 63])
+        }
+    }
+
+    @Test fun narrowGapsOpenToTheEdgeAreRemoved() {
+        val pixels = picture { x, y -> if (box(x, y, 60, 228) && !(x in 140 until 148 && y < 160)) cream else white }
+        WhiteKey.apply(pixels, size, size)
+        assertEquals(0, pixels[150 * size + 144])
+        assertEquals(cream, pixels[150 * size + 130])
+    }
+
     @Test fun backgroundNoiseIsRemovedAndColoredScenesAreUntouched() {
         val noisy = picture { x, y -> if ((x + y) % 3 == 0) 0xFFF9FAFB.toInt() else white }
         WhiteKey.apply(noisy, size, size)

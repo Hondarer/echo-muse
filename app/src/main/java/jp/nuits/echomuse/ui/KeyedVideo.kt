@@ -233,28 +233,53 @@ internal class KeyedVideo(
             }
         """
 
+        private fun level(value: Int) = "($value.0 / 255.0)"
+
         /** The same calculation as WhiteKey.apply, with premultiplied output for TextureView. */
         val KEY_SHADER = COMMON.trim() + """
             uniform sampler2D mask;
+            float ramp(float value, float from, float to) {
+                return clamp((value - from) / (to - from), 0.0, 1.0);
+            }
             void main() {
                 vec3 c = color(at);
-                float own = 1.0 - min(c.r, min(c.g, c.b));
-                float far = own;
-                float near = own;
-                for (int y = -1; y <= 1; y++) {
-                    for (int x = -1; x <= 1; x++) {
-                        float d = away(at + vec2(float(x), float(y)) * 2.0 * pixel);
-                        far = max(far, d);
+                float area = texture2D(mask, at).r;
+                if (area == 0.0) {
+                    gl_FragColor = vec4(c, 1.0);
+                    return;
+                }
+                float near = 1.0;
+                float far = 0.0;
+                float solid = 0.0;
+                float sum = 0.0;
+                vec3 inside = vec3(0.0);
+                float total = 0.0;
+                for (int y = -2; y <= 2; y++) {
+                    for (int x = -2; x <= 2; x++) {
+                        vec2 offset = vec2(float(x), float(y));
+                        vec3 other = color(at + offset * pixel);
+                        float d = 1.0 - min(other.r, min(other.g, other.b));
+                        float weight = exp(-dot(offset, offset) * 0.5);
                         near = min(near, d);
+                        far = max(far, d);
+                        sum += weight;
+                        solid += weight * ramp(d, ${level(WhiteKey.NOISE)}, ${level(WhiteKey.CELL_LIMIT + WhiteKey.NOISE)});
+                        float body = ramp(d, ${level(WhiteKey.CELL_LIMIT)}, ${level(WhiteKey.PALE)});
+                        weight *= body * body + 0.0001;
+                        inside += weight * other;
+                        total += weight;
                     }
                 }
-                float noise = ${WhiteKey.NOISE}.0 / 255.0;
-                float alpha = 1.0;
-                if (near <= ${WhiteKey.CELL_LIMIT}.0 / 255.0) {
-                    alpha = clamp((own - noise) / (max(far, ${WhiteKey.MIN_RANGE}.0 / 255.0) - noise), 0.0, 1.0);
+                vec4 result = vec4(c, 1.0);
+                if (near <= ${level(WhiteKey.CELL_LIMIT)}) {
+                    float own = 1.0 - min(c.r, min(c.g, c.b));
+                    float cut = smoothstep(${WhiteKey.CUT_FROM}, ${WhiteKey.CUT_TO}, solid / sum);
+                    float blended = ramp(own, ${level(WhiteKey.NOISE)}, max(far, ${level(WhiteKey.PALE)}));
+                    vec4 pale = cut < 1.0 ? vec4(inside / total * cut, cut) : vec4(c, 1.0);
+                    vec4 deep = vec4(max(c - (1.0 - blended), 0.0), blended);
+                    result = mix(pale, deep, smoothstep(${level(WhiteKey.DARK_FROM)}, ${level(WhiteKey.DARK_TO)}, far));
                 }
-                alpha = mix(1.0, alpha, texture2D(mask, at).r);
-                gl_FragColor = vec4(max(c - (1.0 - alpha), 0.0), alpha);
+                gl_FragColor = mix(vec4(c, 1.0), result, area);
             }
         """
     }
