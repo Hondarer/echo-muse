@@ -989,7 +989,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         currentCall = call
                     }
                     val reason = try {
-                        call.run(pcmSource, createdTrack)
+                        call.run(pcmSource, if (useVideoCall) createdTrack else events.watch(createdTrack))
                     } finally {
                         admissionSent = call.admissionSent
                     }
@@ -1767,6 +1767,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 class EchoMuseService : Service() {
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
+        CallTimeline.snapshot().forEach { writer.println(it) }
     }
 
     companion object {

@@ -66,6 +66,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.CallPhase
+import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.CommandPermissions
 import jp.nuits.echomuse.service.EchoMuseRuntime
 import jp.nuits.echomuse.service.EchoMuseService
@@ -293,10 +294,10 @@ class MainActivity : Activity() {
     private var loadedStillKey: String? = null
     private var loadedStillBitmap: Bitmap? = null
     private lateinit var callAvatarVideo: TextureView
-    private var clipPlayer: MediaPlayer? = null
-    private var clipTarget: TextureView? = null
-    private var playingClip: File? = null
-    private var playingAssets: AvatarAssets? = null
+    /** Lies on callAvatarVideo, so two clips can be seen during a fade. */
+    private lateinit var callAvatarVideoTop: TextureView
+    private var clip: Clip? = null
+    private var fadingClip: Clip? = null
     private var resumed = false
     private var callLiveSurface: Surface? = null
     private var lastLiveVideoW: Int = 0
@@ -334,6 +335,9 @@ class MainActivity : Activity() {
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private const val REQ_PERMISSIONS = 2001
+        private const val FADE_MS = 300L
+        /** Android does not draw a fully transparent view, so it would never get its first frame. */
+        private const val HIDDEN = 0.01f
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -783,6 +787,8 @@ class MainActivity : Activity() {
         callBodyFrame.place(callAvatarImage, 19, 38, 382, 382)
         callAvatarVideo = avatarVideo()
         callBodyFrame.place(callAvatarVideo, 19, 38, 382, 382)
+        callAvatarVideoTop = avatarVideo()
+        callBodyFrame.place(callAvatarVideoTop, 19, 38, 382, 382)
         stageVisualizer = StageVisualizerView(context).apply { background = orb }
         callBodyFrame.addView(stageVisualizer, MATCH_PARENT, MATCH_PARENT)
         callHeaderText = label("", 23, true).apply {
@@ -1437,16 +1443,17 @@ class MainActivity : Activity() {
             applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
         }
         val assets = st.avatarAssets
-        val clip = if (st.videoCallEnabled) null else when (st.callPhase) {
+        val file = if (st.videoCallEnabled) null else when (st.callPhase) {
             CallPhase.CONNECTING, CallPhase.WAKING_VM -> assets.wakingClip
             CallPhase.THINKING -> assets.workingClip
             else -> assets.idleClip
         }
-        showClip(callAvatarVideo, clip, assets)
+        val fadeable = listOf(assets.idleClip, assets.workingClip)
+        showClip(callAvatarVideo, file, assets, callAvatarVideoTop, fade = file in fadeable && clip?.file in fadeable)
         val still = !live && loadedStillBitmap != null
         if (still) callAvatarImage.setImageBitmap(loadedStillBitmap)
         callAvatarImage.visibility = if (still) View.VISIBLE else View.GONE
-        val visualize = !live && !still && clip == null
+        val visualize = !live && !still && file == null
         stageVisualizer.visibility = if (visualize) View.VISIBLE else View.GONE
         if (visualize) stageVisualizer.updateState(st.callPhase, st.micRms)
         val transcript = st.transcriptText.ifBlank {
@@ -1599,32 +1606,73 @@ class MainActivity : Activity() {
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                if (view === clipTarget) clipPlayer?.let { applyAspectFitMatrix(view, it.videoWidth, it.videoHeight) }
+                clipIn(view)?.player?.let { applyAspectFitMatrix(view, it.videoWidth, it.videoHeight) }
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                if (view === clipTarget) releaseClip()
+                if (clipIn(view) != null) releaseClip()
                 return true
             }
 
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                val clip = clipIn(view) ?: return
+                // Making the view visible also updates it once, with an old frame.
+                if (!clip.drawn && ++clip.updates == 2) view.post { onClipDrawn(clip) }
+            }
         }
     }
 
-    private fun showClip(view: TextureView, file: File?, assets: AvatarAssets) {
-        view.visibility = if (file == null) View.GONE else View.VISIBLE
-        if (view === clipTarget && playingClip == file && playingAssets == assets) return
-        releaseClip()
-        if (!resumed || file == null) return
-        val texture = view.surfaceTexture ?: return
+    private class Clip(val view: TextureView, val file: File, val assets: AvatarAssets) {
         val player = MediaPlayer()
-        clipPlayer = player
-        clipTarget = view
-        playingClip = file
-        playingAssets = assets
+        var updates = 0
+        val drawn get() = updates >= 2
+        fun shows(file: File?, assets: AvatarAssets) = this.file == file && this.assets == assets
+    }
+
+    private fun clipIn(view: TextureView) = clip?.takeIf { it.view === view } ?: fadingClip?.takeIf { it.view === view }
+
+    /** With [fade], the new clip starts in the other of [view] and [top], and appears once it has been drawn. */
+    private fun showClip(
+        view: TextureView, file: File?, assets: AvatarAssets, top: TextureView? = null, fade: Boolean = false,
+    ) {
+        val current = clip?.takeIf { it.view === view || it.view === top }
+        if (current != null && current.shows(file, assets)) return
+        if (fade && top != null && file != null && resumed && current != null) {
+            val leaving = fadingClip
+            if (leaving != null && leaving.shows(file, assets)) {
+                clip = leaving
+                fadingClip = current
+                if (current.drawn) crossfade() else endFade()
+                return
+            }
+            if (current.drawn) {
+                endFade()
+                val next = if (current.view === view) top else view
+                next.alpha = HIDDEN
+                next.visibility = View.VISIBLE
+                // The first time, onSurfaceTextureAvailable renders again.
+                if (next.surfaceTexture == null) return
+                fadingClip = current
+                startClip(next, file, assets)
+                return
+            }
+        }
+        // Without a fade, the last frame stays until the new clip is drawn.
+        val target = current?.view ?: view
+        releaseClip()
+        view.visibility = if (file != null && target === view) View.VISIBLE else View.GONE
+        top?.visibility = if (file != null && target === top) View.VISIBLE else View.GONE
+        if (!resumed || file == null || target.surfaceTexture == null) return
+        startClip(target, file, assets)
+    }
+
+    private fun startClip(view: TextureView, file: File, assets: AvatarAssets) {
+        val started = Clip(view, file, assets)
+        clip = started
+        val player = started.player
         try {
             player.setDataSource(file.absolutePath)
-            val surface = Surface(texture)
+            val surface = Surface(view.surfaceTexture)
             try {
                 player.setSurface(surface)
             } finally {
@@ -1633,11 +1681,11 @@ class MainActivity : Activity() {
             player.setVolume(0f, 0f)
             player.isLooping = true
             player.setOnVideoSizeChangedListener { mp, w, h ->
-                if (mp === clipPlayer) applyAspectFitMatrix(view, w, h)
+                if (mp === clip?.player) applyAspectFitMatrix(view, w, h)
             }
-            player.setOnPreparedListener { if (it === clipPlayer) it.start() }
+            player.setOnPreparedListener { if (it === clip?.player || it === fadingClip?.player) it.start() }
             player.setOnErrorListener { mp, _, _ ->
-                if (mp === clipPlayer) releaseClip()
+                if (mp === clip?.player || mp === fadingClip?.player) releaseClip()
                 true
             }
             player.prepareAsync()
@@ -1646,13 +1694,37 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun onClipDrawn(drawn: Clip) {
+        if (drawn !== clip) return
+        if (drawn.file == drawn.assets.workingClip) CallTimeline.record("working clip drawn")
+        if (fadingClip != null) crossfade()
+    }
+
+    private fun crossfade() {
+        val appearing = clip ?: return
+        val leaving = fadingClip ?: return
+        // Only the upper clip changes, so the still picture behind the clips never shows through.
+        val upper = if (appearing.view === callAvatarVideoTop) appearing else leaving
+        val lower = if (upper === appearing) leaving else appearing
+        lower.view.alpha = 1f
+        upper.view.animate().alpha(if (upper === appearing) 1f else HIDDEN).setDuration(FADE_MS).withEndAction(::endFade)
+    }
+
+    private fun endFade() {
+        listOfNotNull(clip, fadingClip).forEach {
+            it.view.animate().cancel()
+            it.view.alpha = 1f
+        }
+        val leaving = fadingClip ?: return
+        fadingClip = null
+        leaving.view.visibility = View.GONE
+        leaving.player.release()
+    }
+
     private fun releaseClip() {
-        val player = clipPlayer
-        clipPlayer = null
-        clipTarget = null
-        playingClip = null
-        playingAssets = null
-        player?.release()
+        endFade()
+        clip?.player?.release()
+        clip = null
     }
 
     private fun applyAspectFitMatrix(view: TextureView, videoW: Int, videoH: Int) {
