@@ -31,6 +31,17 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 - `dumpsys activity service` lists the results as `chat.picture`, and the field names and value types of cards as `chat.shape`. It never contains message text, file names or addresses.
 - While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies.
 
+## Showing what the user said during a voice call
+
+The SDK does not pass the transcript of the user's speech to the app. During a voice call, Echo Muse reads it from the call's chat instead, through the subscription that also delivers the pictures. The implementation is in [ChatUserLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatUserLines.kt).
+
+- It shows the text of `message.user` events in light blue among the captions. The placeholder `[Voice note]` and attachment lines (`[file:...]`) are left out. If the text of a message changes, the caption changes, too.
+- If the text arrives after Muse has started its reply, it is put before that reply. A message that arrives before the first turn waits for that turn, and is dropped if the turn starts more than 5 seconds later.
+- Messages typed into the same chat from another device during the call look the same and are shown, too.
+- Pictures stay on the screen when the user speaks. The caption is visible again when the picture is removed.
+- Video calls do not show what the user said.
+- `dumpsys activity service` lists the arrival as `chat.user`, never the text. `received` means a new text, `updated` a changed one, and `no_text` a message without text. `shown`, `shown_late` (put before a reply already on the screen) and `held` tell what happened to it. `call turn_started` and `call reply_started` give the times to compare with.
+
 ## Media playback
 
 When Echo Muse is allowed under "Notification access" in LineageOS, it can control the active MediaSession that Android gives the highest priority. Notification content is not used.

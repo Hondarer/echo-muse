@@ -410,6 +410,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 },
                 pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
                 transcriptText = if (sameOwner) prev.transcriptText else "",
+                transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                 linkStatusText = if (pairing == null) {
                     s(R.string.status_unpaired, "Unpaired")
                 } else if (effectiveConnected) {
@@ -679,10 +680,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 }
             }
             "speaking" -> _state.update {
+                val question = s(R.string.preview_user_line, "What's on for today?")
                 it.copy(
                     callPicture = null,
                     callPhase = CallPhase.SPEAKING,
-                    transcriptText = s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
+                    transcriptText = question + "\n\n" + s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
+                    transcriptUserParts = listOf(question.indices),
                 )
             }
             "picture" -> _state.update {
@@ -693,6 +696,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     callPicture = null,
                     callPhase = CallPhase.LISTENING,
                     transcriptText = "",
+                    transcriptUserParts = emptyList(),
                     micRms = 1100,
                 )
             }
@@ -703,6 +707,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
                         transcriptText = "",
+                        transcriptUserParts = emptyList(),
                         callPicture = null,
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
@@ -780,6 +785,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     transcriptText = "",
+                    transcriptUserParts = emptyList(),
                     callPicture = null,
                     liveVideoActive = false,
                     videoTransport = "",
@@ -1005,7 +1011,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
-                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events).run() }
+                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, userLines = !useVideoCall).run() }
                     val reason = try {
                         call.run(pcmSource, createdTrack)
                     } finally {
@@ -1397,6 +1403,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     },
                     pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
                     transcriptText = if (sameOwner) prev.transcriptText else "",
+                    transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                     errorSeverity = ErrorSeverity.NONE,
                     errorMessage = "",
                 )
@@ -1616,6 +1623,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 museName = "Muse",
                 pinnedNotice = "",
                 transcriptText = "",
+                transcriptUserParts = emptyList(),
                 setupOverrideStep = if (s.hasSdkToken) 2 else 1,
                 errorSeverity = ErrorSeverity.AUTH_REQUIRED,
                 pairingStatusText = message,
@@ -1725,6 +1733,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         threadId: String?,
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
+        userLines: Boolean,
     ) = ChatWorkMonitor(
         threadId = threadId,
         session = { controlSession(ownerKey, vmId) },
@@ -1741,6 +1750,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
             show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
         ),
+        onUserLine = { if (userLines) events.onUserLine(it) },
     )
 
     /** Keeps the sound out of the microphone input of the call. */

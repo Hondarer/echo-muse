@@ -51,4 +51,20 @@ class CallCoordinatorTest {
         assertFalse(target.usableBy("b", "one", 10L))
         assertFalse(target.usableBy("a", "one", 10L + 25 * 60_000L))
     }
+
+    @Test fun whatTheUserSaidKeepsThePhaseAndThePicture() {
+        events.onVoice(VoiceCallEvent.Ready)
+        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+        events.onVoice(VoiceCallEvent.TranscriptDelta("r", "answer"))
+        val picture = android.graphics.drawable.ColorDrawable()
+        state.value = state.value.copy(callPicture = picture)
+        events.onUserLine(UserLine("u", "question"))
+        assertEquals("question\n\nanswer", state.value.transcriptText)
+        assertEquals(listOf(0..7), state.value.transcriptUserParts)
+        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        assertSame(picture, state.value.callPicture)
+        active = false
+        events.onUserLine(UserLine("v", "late"))
+        assertEquals("question\n\nanswer", state.value.transcriptText)
+    }
 }
