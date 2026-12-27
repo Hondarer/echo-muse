@@ -6,7 +6,7 @@ import java.time.Instant
 internal object CallDiagnostics {
     private val recent = ArrayDeque<String>()
     private val operations = setOf(
-        "control", "call", "device.guide", "audio.set_volume",
+        "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND,
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown",
     )
     private val events = setOf(
@@ -15,6 +15,7 @@ internal object CallDiagnostics {
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
+        "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image",
     )
 
     internal fun message(operation: String, event: String): String? {
