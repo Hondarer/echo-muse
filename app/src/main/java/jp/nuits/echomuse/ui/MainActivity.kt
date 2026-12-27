@@ -288,7 +288,7 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionTextView: TextView
-    private lateinit var callPictureView: ImageView
+    private lateinit var callPictureView: CallPictureView
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
     private lateinit var callName: TextView
@@ -813,12 +813,12 @@ class MainActivity : Activity() {
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         place(captionScrollView, 484, 146, 436, 220)
-        callPictureView = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+        callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
         }
-        place(callPictureView, 484, 146, MusePictures.WIDTH, MusePictures.HEIGHT)
+        val room = CallPictureView.ROOM
+        place(callPictureView, 484 - room, 146 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
