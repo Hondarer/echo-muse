@@ -689,8 +689,8 @@ class MainActivity : Activity() {
             clipToOutline = true
         }
         callRing = MuseRingView(context, MuseRingView.CALL_RIM)
-        val ringMargin = MuseRingView.OUTER_WIDTH + MuseRingView.CALL_RIM
-        place(callRing, 30 - ringMargin, 30 - ringMargin, 420 + 2 * ringMargin, 420 + 2 * ringMargin)
+        val ringSize = 420 + 2 * MuseRingView.MARGIN
+        place(callRing, 30 - MuseRingView.MARGIN, 30 - MuseRingView.MARGIN, ringSize, ringSize)
         place(callBodyFrame, 30, 30, 420, 420)
         callLiveVideoView = TextureView(context).apply {
             visibility = View.GONE
