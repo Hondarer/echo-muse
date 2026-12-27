@@ -1053,7 +1053,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         currentCall = call
                     }
                     val reason = try {
-                        call.run(pcmSource, createdTrack)
+                        call.run(pcmSource, if (useVideoCall) CushionedSink(createdTrack) else createdTrack)
                     } finally {
                         admissionSent = call.admissionSent
                     }
