@@ -25,11 +25,9 @@ internal class CallCoordinator(
     /** The user stopped the reply, so listen until Muse starts something new. */
     @Volatile private var stopped = false
     @Volatile private var wasAudible = false
-    @Volatile private var quietSince = 0L
     @Volatile private var responseOpen = false
-    /** Whether the open response has made a sound. */
-    @Volatile private var replying = false
-    @Volatile private var responseDoneAt = Long.MIN_VALUE / 2
+    /** When the sound, the work or a response last changed. */
+    @Volatile private var changedAt = 0L
     @Volatile private var shownPhase: CallPhase? = null
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
@@ -60,18 +58,18 @@ internal class CallCoordinator(
         val audible = speech.sounding || wasAudible && queued
         if (audible != wasAudible) {
             wasAudible = audible
-            if (!audible) quietSince = clock()
+            if (!audible) changedAt = clock()
             CallTimeline.record(if (audible) "sound start" else "sound end")
         }
-        // Muse pauses between sentences while a response is open, and finishes the response before it goes off to work.
-        // A turn settles just after its last response, so wait a moment before showing that work goes on.
-        val pausing = replying && clock() - quietSince < MAX_PAUSE_MS || clock() - responseDoneAt < SETTLE_MS
+        // Muse is about to speak while a response is open, and finishes the response before it goes off to work.
+        // Work that would show only for a moment is left out, and work on the screen stays until the reply is heard.
+        val wait = if (responseOpen) REPLY_WAIT_MS else WORK_WAIT_MS
+        val lasting = !queued && clock() - changedAt >= wait
         updateCall { state ->
             val phase = when {
                 state.callPhase == CallPhase.CONNECTING || state.callPhase == CallPhase.WAKING_VM -> state.callPhase
                 audible -> CallPhase.SPEAKING
-                working && pausing && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
-                working && !stopped -> CallPhase.THINKING
+                working && !stopped -> if (lasting) CallPhase.THINKING else state.callPhase
                 speaking && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
                 else -> CallPhase.LISTENING
             }
@@ -105,6 +103,7 @@ internal class CallCoordinator(
                 CallTimeline.record(if (ev.working) "working on" else "working off")
                 working = ev.working
                 pictureTurns.working(ev.working)
+                changedAt = clock()
                 stopped = false
             }
             is VoiceCallEvent.TranscriptDelta -> {
@@ -126,28 +125,22 @@ internal class CallCoordinator(
                 speaking = ev.speaking
                 rms = ev.micRms
             }
-            is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) {
-                stopped = false
-                replying = responseOpen
-            }
+            is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) stopped = false
             is VoiceCallEvent.PlaybackFlushed -> {
                 CallTimeline.record("reply stopped")
                 stopped = true
                 speaking = false
-                replying = false
-                responseDoneAt = Long.MIN_VALUE / 2
             }
             is VoiceCallEvent.ResponseStarted -> {
                 CallTimeline.record("response start")
                 stopped = false
                 responseOpen = true
-                replying = false
+                changedAt = clock()
             }
             is VoiceCallEvent.ResponseDone -> {
                 CallTimeline.record("response done")
                 responseOpen = false
-                replying = false
-                responseDoneAt = clock()
+                changedAt = clock()
             }
             VoiceCallEvent.InputSuppressed -> Unit
         }
@@ -177,9 +170,9 @@ internal class CallCoordinator(
 
     private companion object {
         const val VIDEO_PAUSE_MS = 1_000L
-        /** Pauses inside a response took up to 0.45 s. A longer one may be work that keeps the response open. */
-        const val MAX_PAUSE_MS = 1_000L
-        const val SETTLE_MS = 100L
+        /** The first sound came up to 1.35 s after a response started, and pauses inside one took up to 0.45 s. */
+        const val REPLY_WAIT_MS = 2_000L
+        const val WORK_WAIT_MS = 500L
     }
 }
 
