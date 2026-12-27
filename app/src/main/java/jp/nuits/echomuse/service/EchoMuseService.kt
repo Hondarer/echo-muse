@@ -1119,6 +1119,10 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         scope.launch {
             try {
                 call.bargeIn()
+                // The user stopped the reply, so do not wait for the pause allowed in video calls.
+                if (call is RealtimeVideoCall) _state.update {
+                    if (currentCall === call && it.callPhase == CallPhase.SPEAKING) it.copy(callPhase = CallPhase.LISTENING) else it
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
