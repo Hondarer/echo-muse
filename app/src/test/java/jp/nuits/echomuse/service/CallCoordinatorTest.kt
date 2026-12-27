@@ -42,6 +42,48 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.LISTENING, state.value.callPhase)
     }
 
+    private fun level(speaking: Boolean, afterMs: Long = 0) {
+        now += afterMs
+        events.onVoice(VoiceCallEvent.AudioLevel(0, speaking))
+    }
+
+    @Test fun workThatOutlastsAReplyShowsAgainAfterHalfASecond() {
+        events.onVoice(VoiceCallEvent.Ready)
+        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+        level(speaking = true)
+        level(speaking = false, afterMs = 499)
+        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+        level(speaking = true)
+        level(speaking = false, afterMs = 499)
+        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+        level(speaking = false, afterMs = 1)
+        assertEquals(CallPhase.THINKING, state.value.callPhase)
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+    }
+
+    @Test fun workSettledSoonAfterAReplyNeverShows() {
+        events.onVoice(VoiceCallEvent.Ready)
+        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+        level(speaking = true)
+        level(speaking = false, afterMs = 400)
+        events.onVoice(VoiceCallEvent.WorkingChanged(false))
+        level(speaking = false, afterMs = 1_000)
+        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+    }
+
+    @Test fun aReplyStoppedByTheUserKeepsListening() {
+        events.onVoice(VoiceCallEvent.Ready)
+        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+        level(speaking = true)
+        events.onVoice(VoiceCallEvent.PlaybackFlushed(listOf("r")))
+        level(speaking = false, afterMs = 1_000)
+        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+        level(speaking = true)
+        level(speaking = false, afterMs = 500)
+        assertEquals(CallPhase.THINKING, state.value.callPhase)
+    }
+
     @Test fun closedAndReplacedCallsCannotUpdateTheScreenOrPlayReady() {
         events.onVideo(VideoCallEvent.Connected("udp"))
         assertEquals("udp", state.value.videoTransport)
