@@ -57,9 +57,32 @@ object EarconPlayer {
         )
     }
 
+    /** Shorter and softer than the call chimes, because Muse may be speaking at the same time. */
+    internal val pictureShownPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 190,
+            tones = listOf(
+                ToneSpec(freqHz = 659.25, durationMs = 80, startOffsetMs = 0, amplitude = 0.32, decayRate = 10.0),
+                ToneSpec(freqHz = 1046.50, durationMs = 130, startOffsetMs = 60, amplitude = 0.36, decayRate = 11.0),
+            ),
+        )
+    }
+
+    internal val pictureHiddenPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 190,
+            tones = listOf(
+                ToneSpec(freqHz = 1046.50, durationMs = 80, startOffsetMs = 0, amplitude = 0.28, decayRate = 11.0),
+                ToneSpec(freqHz = 659.25, durationMs = 130, startOffsetMs = 60, amplitude = 0.34, decayRate = 10.0),
+            ),
+        )
+    }
+
     fun playWakeChime() = playPcmAsync(wakeChimePcm)
     fun playReadyChime() = playPcmAsync(readyChimePcm)
     fun playEndChime() = playPcmAsync(endChimePcm)
+    fun playPictureShown() = playPcmAsync(pictureShownPcm)
+    fun playPictureHidden() = playPcmAsync(pictureHiddenPcm)
 
     private fun synthesize(totalDurationMs: Int, tones: List<ToneSpec>): ByteArray {
         val totalSamples = (SAMPLE_RATE * totalDurationMs) / 1000

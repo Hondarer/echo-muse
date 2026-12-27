@@ -203,6 +203,7 @@ object EchoMuseRuntime {
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     private const val READY_CHIME_MUTE_MS = 190L
+    private const val PICTURE_CHIME_MUTE_MS = 250L
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
     private const val CALL_AVATAR_SYNC_INTERVAL_MS = 2_000L
 
@@ -1013,7 +1014,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         Log.i(TAG, "Silence countdown: $seconds")
                     }
                 }
-                val events = CallCoordinator(_state, { isCallGenActive(callGen) }, silenceTimer) {
+                val events = CallCoordinator(
+                    _state,
+                    { isCallGenActive(callGen) },
+                    silenceTimer,
+                    pictureRemoved = { playPictureChime(EarconPlayer::playPictureHidden) },
+                ) {
                     preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + READY_CHIME_MUTE_MS)
                     EarconPlayer.playReadyChime()
                 }
@@ -1805,6 +1811,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         ),
     )
 
+    /** Keeps the sound out of the microphone input of the call. */
+    private fun playPictureChime(play: () -> Unit) {
+        preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + PICTURE_CHIME_MUTE_MS)
+        play()
+    }
+
     /** Ties a picture to the call it was requested in. */
     private fun beginPicture(ownerKey: String, fromChat: Boolean = false): (Drawable) -> Boolean {
         val callGen = activeCallGen
@@ -1817,6 +1829,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     !(fromChat && it.callPicture != null && !it.callPictureFromChat)
                 if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
             }
+            if (shown) playPictureChime(EarconPlayer::playPictureShown)
             shown
         }
     }

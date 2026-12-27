@@ -11,6 +11,7 @@ internal class CallCoordinator(
     private val active: () -> Boolean,
     private val silenceTimer: CallSilenceTimer,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val pictureRemoved: () -> Unit = {},
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
@@ -48,7 +49,14 @@ internal class CallCoordinator(
         updateCall { if (it.callPhase == CallPhase.LISTENING) it.copy(callPhase = CallPhase.THINKING) else it }
     }
 
-    private fun removePicture() = updateCall { it.copy(callPicture = null) }
+    private fun removePicture() {
+        var removed = false
+        updateCall {
+            removed = it.callPicture != null
+            it.copy(callPicture = null)
+        }
+        if (removed) pictureRemoved()
+    }
 
     fun onVoice(ev: VoiceCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return

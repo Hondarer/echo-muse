@@ -24,8 +24,9 @@ class MusePicturesTest {
 
     private val picture = Picture()
     private var now = 10_000L
+    private var removals = 0
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.LISTENING))
-    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }) {}
+    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }, { removals++ }) {}
 
     private fun show(next: Drawable = picture) {
         state.value = state.value.copy(callPicture = next)
@@ -65,8 +66,11 @@ class MusePicturesTest {
         events.onVoice(VoiceCallEvent.AudioLevel(4000, false))
         working(true)
         assertSame(picture, state.value.callPicture)
+        assertEquals(0, removals)
         reply("next")
         assertNull(state.value.callPicture)
+        reply("next")
+        assertEquals("the sound is played once", 1, removals)
     }
 
     @Test fun nextTurnRemovesAPictureThatWasNotExplained() {
