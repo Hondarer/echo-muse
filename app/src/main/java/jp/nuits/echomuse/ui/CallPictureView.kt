@@ -7,12 +7,12 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.widget.ImageView
 
-/** A picture with a soft shadow around the part it covers. The padding is the room for the shadow. */
+/** A picture with a soft shadow that falls to the lower right. The padding is the room for the shadow. */
 internal class CallPictureView(context: Context) : ImageView(context) {
     private val covered = RectF()
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF000000.toInt()
-        setShadowLayer(RADIUS, 0f, OFFSET, 0xB0000000.toInt())
+        setShadowLayer(RADIUS, OFFSET, OFFSET, 0xB0000000.toInt())
     }
 
     init {
@@ -35,8 +35,8 @@ internal class CallPictureView(context: Context) : ImageView(context) {
     }
 
     companion object {
-        const val ROOM = 24
+        const val ROOM = 36
         private const val RADIUS = 14f
-        private const val OFFSET = 5f
+        private const val OFFSET = 8f
     }
 }
