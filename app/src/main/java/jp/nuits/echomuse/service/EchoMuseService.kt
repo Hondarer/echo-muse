@@ -202,7 +202,6 @@ object EchoMuseRuntime {
     )
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
-    private const val READY_CHIME_MUTE_MS = 190L
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
     private const val CALL_AVATAR_SYNC_INTERVAL_MS = 2_000L
 
@@ -1025,7 +1024,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     silenceTimer,
                     pictureRemoved = EarconPlayer::playPictureHidden,
                 ) {
-                    preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + READY_CHIME_MUTE_MS)
+                    // Keep the microphone open: people start talking on this chime, and muted frames are lost.
                     EarconPlayer.playReadyChime()
                 }
                 fun cleanupFailure(session: LinkSession): (String, ByteArray) -> Unit = { id, body ->
