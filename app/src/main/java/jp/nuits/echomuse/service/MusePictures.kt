@@ -57,8 +57,9 @@ internal object MusePictures {
     fun command(session: LinkSession, beginShow: () -> (Drawable) -> Boolean) = Command(
         name = COMMAND,
         description = "Show an image file from this VM on the screen during a voice or video call, in place of the captions. " +
-            "Use it when the user says \"show me\" or \"見せて\" in a call, even without naming a device, and whenever you offer a picture: " +
-            "a picture posted only in the chat may not appear on this device. For a picture from the web, use `$URL_COMMAND`. " +
+            "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
+            "even without naming a device, and whenever you offer such a picture. " +
+            "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
             "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is shown.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
@@ -71,9 +72,10 @@ internal object MusePictures {
     fun urlCommand(web: WebPictures, beginShow: () -> (Drawable) -> Boolean) = Command(
         name = URL_COMMAND,
         description = "Show a picture from the web on the screen during a voice or video call, in place of the captions. " +
+            "This is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically, " +
+            "so do not send the same picture again. " +
             "The device reads the address itself: https only, public servers only, JPEG, PNG, WebP or GIF up to 4 MiB. " +
-            "Prefer the address of the image itself. For a web page, its preview image is shown. " +
-            "If this fails, download the image to a file on this VM and use `$COMMAND`.",
+            "Prefer the address of the image itself. For a web page, its preview image is shown.",
         required = mapOf("url" to Parameter(JsonType.STRING, "https:// address of the image, or of a web page with a preview image.")),
         timeoutMs = 35_000,
     ) { args -> run(beginShow) { web.load(args.getString("url")) } }
