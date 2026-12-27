@@ -23,58 +23,95 @@ class MusePicturesTest {
     }
 
     private val picture = Picture()
-    private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.LISTENING, callPicture = picture))
-    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}) {}
+    private var now = 10_000L
+    private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.LISTENING))
+    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }) {}
 
-    private fun voice(rms: Int, speaking: Boolean, times: Int = 1) =
-        repeat(times) { events.onVoice(VoiceCallEvent.AudioLevel(rms, speaking)) }
-
-    private fun video(rms: Int, speaking: Boolean, times: Int = 1) =
-        repeat(times) { events.onVideo(VideoCallEvent.AudioLevel(rms, speaking)) }
-
-    @Test fun pictureStaysWhileMuseTalksAboutIt() {
-        voice(0, speaking = true)
-        voice(40, speaking = false, times = 20)
-        events.onVoice(VoiceCallEvent.TranscriptDelta("next", "And"))
-        assertSame(picture, state.value.callPicture)
+    private fun show(next: Drawable = picture) {
+        state.value = state.value.copy(callPicture = next)
+        events.onVoice(VoiceCallEvent.AudioLevel(20, false))
+    }
+    private fun working(on: Boolean) = events.onVoice(VoiceCallEvent.WorkingChanged(on))
+    private fun reply(id: String) = events.onVoice(VoiceCallEvent.TranscriptDelta(id, "words"))
+    private fun videoReply(afterMs: Long) {
+        now += afterMs
+        repeat(3) {
+            now += 40
+            events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        }
+        events.onVideo(VideoCallEvent.AudioLevel(0, false))
     }
 
-    @Test fun pictureStaysUntilTheReplyToTheNextRequestStarts() {
-        voice(400, speaking = false, times = 10)
-        voice(20, speaking = false, times = 10)
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+    @Test fun explanationKeepsThePictureAndTheNextTurnRemovesIt() {
+        working(true)
+        reply("before")
+        show()
+        reply("before")
+        reply("explanation")
+        reply("more")
+        working(false)
+        events.onVoice(VoiceCallEvent.AudioLevel(4000, false))
+        working(true)
         assertSame(picture, state.value.callPicture)
-        events.onVoice(VoiceCallEvent.TranscriptDelta("reply", "Sure"))
+        reply("next")
         assertNull(state.value.callPicture)
     }
 
-    @Test fun soundWhileMuseIsWorkingAndShortNoiseAreNotRequests() {
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
-        voice(400, speaking = false, times = 10)
-        events.onVoice(VoiceCallEvent.WorkingChanged(false))
-        voice(400, speaking = false, times = 2)
-        voice(20, speaking = false)
-        voice(0, speaking = true)
-        assertSame(picture, state.value.callPicture)
+    @Test fun nextTurnRemovesAPictureThatWasNotExplained() {
+        working(true)
+        show()
+        working(false)
+        working(true)
+        reply("next")
+        assertNull(state.value.callPicture)
     }
 
-    @Test fun newPictureForTheRequestSurvivesTheReply() {
-        voice(400, speaking = false, times = 10)
-        voice(20, speaking = false)
+    @Test fun resultOfBackgroundWorkKeepsItsPicture() {
+        working(true)
+        working(false)
+        show()
+        working(true)
+        reply("result")
+        assertSame(picture, state.value.callPicture)
+        working(false)
+        working(true)
+        reply("next")
+        assertNull(state.value.callPicture)
+    }
+
+    @Test fun newPictureSurvivesItsOwnTurn() {
+        working(true)
+        show()
+        working(false)
+        working(true)
         val next = Picture()
-        state.value = state.value.copy(callPicture = next)
-        voice(0, speaking = true)
+        show(next)
+        reply("next")
         assertSame(next, state.value.callPicture)
     }
 
-    @Test fun videoCallsFollowTheSameRule() {
-        video(0, speaking = true)
-        video(0, speaking = false)
-        video(0, speaking = true)
+    @Test fun videoCallsSeparateRepliesByALongSilence() {
+        videoReply(0)
+        state.value = state.value.copy(callPicture = picture)
+        videoReply(8_000)
+        videoReply(1_500)
         assertSame(picture, state.value.callPicture)
-        video(400, speaking = false, times = 10)
-        video(0, speaking = true)
+        videoReply(3_000)
         assertNull(state.value.callPicture)
+    }
+
+    @Test fun videoSpeechInProgressCountsAsTheExplanation() {
+        videoReply(0)
+        state.value = state.value.copy(callPicture = picture)
+        videoReply(0)
+        assertSame(picture, state.value.callPicture)
+        videoReply(5_000)
+        assertNull(state.value.callPicture)
+    }
+
+    @Test fun diagnosticsShowWhetherMuseUsedTheCommand() {
+        assertEquals("display.draw_file received", CallDiagnostics.message("display.draw_file", "received"))
+        assertEquals("display.draw_file no_call", CallDiagnostics.message("display.draw_file", "no_call"))
     }
 
     @Test fun pathsStayInsideTheFileApi() {

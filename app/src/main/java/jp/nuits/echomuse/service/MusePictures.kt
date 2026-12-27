@@ -126,3 +126,57 @@ internal object MusePictures {
         throw CommandFailure("not_image", "Provide a JPEG, PNG, WebP or GIF image")
     }
 }
+
+/**
+ * Decides which reply removes the picture. Muse usually explains a picture right after showing it,
+ * so that explanation keeps it and the reply of the next turn removes it.
+ */
+internal class PictureTurns {
+    private var picture: Drawable? = null
+    private var explained = false
+    private var working = false
+    private var arrivedWorking = false
+    private var newTurn = false
+    private var videoSpokeMs: Long? = null
+
+    /** Call before handling each event, so that a picture is tied to the turn it arrived in. */
+    @Synchronized
+    fun notice(current: Drawable?) {
+        if (current === picture) return
+        picture = current
+        explained = false
+        newTurn = false
+        arrivedWorking = working
+    }
+
+    /** Voice calls report when Muse starts and finishes working on a turn. */
+    @Synchronized
+    fun working(now: Boolean) {
+        if (now && !working) newTurn = true
+        working = now
+    }
+
+    /** Returns true if this reply removes the picture. */
+    @Synchronized
+    fun voiceReply(): Boolean {
+        // A picture that arrives between turns comes from background work, whose result opens the next turn.
+        val remove = picture != null && newTurn && (explained || arrivedWorking)
+        newTurn = false
+        explained = true
+        return remove
+    }
+
+    /** Video calls only report sound, so a long silence separates replies. */
+    @Synchronized
+    fun videoReply(nowMs: Long): Boolean {
+        val newReply = videoSpokeMs?.let { nowMs - it >= VIDEO_REPLY_GAP_MS } ?: true
+        videoSpokeMs = nowMs
+        val remove = picture != null && explained && newReply
+        explained = true
+        return remove
+    }
+
+    private companion object {
+        const val VIDEO_REPLY_GAP_MS = 3_000L
+    }
+}

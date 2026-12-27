@@ -21,7 +21,7 @@ The `sound.play` command is exposed through `AndroidSoundPlayer` and `LinkSessio
 The command name and its `path` argument follow the ESP32 version of Meta's `muse-gadget-sdk`. The implementation is in [MusePictures.kt](../app/src/main/java/jp/nuits/echomuse/service/MusePictures.kt).
 
 - It fetches an image file from the Muse VM via `/fs/raw/` (up to 4 MiB and 50 megapixels) and shows it in place of the captions during a voice or video call. Outside a call it returns `no_call`.
-- The picture stays while Muse goes on talking about it. It is removed when Muse starts replying after the microphone has picked up the user's voice, when another picture arrives, or when the call ends.
+- The picture stays while Muse goes on talking about it. It is removed when Muse starts its reply in the next turn, when another picture arrives, or when the call ends. In voice calls the turns come from the working notices. Video calls have no such notice, so the first speech after the picture keeps it, and speech after at least 3 seconds of silence removes it.
 - Images that Muse only attaches to the chat are not shown.
 
 ## Media playback
