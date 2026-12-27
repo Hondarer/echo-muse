@@ -22,7 +22,8 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 
 - It fetches an image file from the Muse VM via `/fs/raw/` (up to 4 MiB and 50 megapixels) and shows it in place of the captions during a voice or video call. Outside a call it returns `no_call`.
 - The picture stays while Muse goes on talking about it. It is removed when Muse starts its reply in the next turn, when another picture arrives, or when the call ends. In voice calls the turns come from the working notices. Video calls have no such notice, so the first speech after the picture keeps it, and speech after at least 3 seconds of silence removes it.
-- Images that Muse only attaches to the chat are not shown.
+- Images that Muse only posts in the chat are not shown. `device.guide` and the command description ask Muse to use this command as well.
+- While the call's chat reports that Muse is working (`agent.status`, `task.status`), silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies.
 
 ## Media playback
 
