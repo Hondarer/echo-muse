@@ -276,8 +276,6 @@ class MainActivity : Activity() {
     private lateinit var dateTextView: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
-    private lateinit var standbyPortrait: FrameLayout
-    private lateinit var standbyRim: View
     private lateinit var standbyPrimaryCard: FrameLayout
     private lateinit var standbyAvatarImage: ImageView
     private lateinit var standbyAvatarVideo: TextureView
@@ -690,13 +688,12 @@ class MainActivity : Activity() {
         clock.pivotY = 105f
         clock.pivotX = 172f
         val portrait = FrameLayout(context).apply {
-            background = roundedBg(0x17FFFFFF, 224f)
+            // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
+            background = roundedBg(Color.TRANSPARENT, 224f, 0x17FFFFFF, 15)
         }
         panel.place(portrait, 496, 16, 448, 448)
-        standbyPortrait = portrait
-        val rim = View(context).apply { background = roundedBg(0x75FFFFFF, 214f) }
+        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 214f, 0x75FFFFFF, 5) }
         portrait.place(rim, 10, 10, 428, 428)
-        standbyRim = rim
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -1405,8 +1402,6 @@ class MainActivity : Activity() {
         // Messages use dark text, so they keep the white circle.
         val opacity = if (hasAvatar) 1f - avatarTransparency(st) / 100f else 1f
         standbyPrimaryCard.background.alpha = (255 * opacity).roundToInt()
-        standbyPortrait.background.alpha = (255 * opacity).roundToInt()
-        standbyRim.alpha = opacity
         if (hasAvatar) {
             if (loadedStillBitmap != null && !covered(standbyAvatarVideo, st.avatarAssets.idleClip)) {
                 standbyAvatarImage.setImageBitmap(loadedStillBitmap)
