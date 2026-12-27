@@ -62,8 +62,8 @@ object EarconPlayer {
         synthesize(
             totalDurationMs = 190,
             tones = listOf(
-                ToneSpec(freqHz = 659.25, durationMs = 80, startOffsetMs = 0, amplitude = 0.32, decayRate = 10.0),
-                ToneSpec(freqHz = 1046.50, durationMs = 130, startOffsetMs = 60, amplitude = 0.36, decayRate = 11.0),
+                ToneSpec(freqHz = 659.25, durationMs = 80, startOffsetMs = 0, amplitude = 0.16, decayRate = 10.0),
+                ToneSpec(freqHz = 1046.50, durationMs = 130, startOffsetMs = 60, amplitude = 0.18, decayRate = 11.0),
             ),
         )
     }
@@ -72,8 +72,8 @@ object EarconPlayer {
         synthesize(
             totalDurationMs = 190,
             tones = listOf(
-                ToneSpec(freqHz = 1046.50, durationMs = 80, startOffsetMs = 0, amplitude = 0.28, decayRate = 11.0),
-                ToneSpec(freqHz = 659.25, durationMs = 130, startOffsetMs = 60, amplitude = 0.34, decayRate = 10.0),
+                ToneSpec(freqHz = 1046.50, durationMs = 80, startOffsetMs = 0, amplitude = 0.14, decayRate = 11.0),
+                ToneSpec(freqHz = 659.25, durationMs = 130, startOffsetMs = 60, amplitude = 0.17, decayRate = 10.0),
             ),
         )
     }
