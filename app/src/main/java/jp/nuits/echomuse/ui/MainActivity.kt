@@ -1096,6 +1096,8 @@ class MainActivity : Activity() {
                 layoutParams = android.widget.AbsListView.LayoutParams(MATCH_PARENT, 150)
                 outlineProvider = roundedOutline(18f)
                 clipToOutline = true
+                // The rounded corners let a little of this color through around the picture, so keep it dark.
+                setBackgroundColor(0xFF253555.toInt())
                 addView(picture, LayoutParams(MATCH_PARENT, 112))
                 addView(name, LayoutParams(MATCH_PARENT, 38, Gravity.BOTTOM))
             }
@@ -1105,7 +1107,7 @@ class MainActivity : Activity() {
                 name.text = cell.name
                 name.setTextColor(if (cell.selected) ink else Color.WHITE)
                 isSelected = cell.selected
-                setBackgroundColor(if (cell.selected) mint else 0xFF253555.toInt())
+                name.setBackgroundColor(if (cell.selected) mint else Color.TRANSPARENT)
                 val file = cell.thumbnail
                 if (file == null) {
                     picture.setImageResource(R.drawable.lake)
