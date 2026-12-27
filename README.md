@@ -114,6 +114,8 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 This fork listens for "もしもし、もふこ" instead of "Hey Muse". The model is `app/src/main/assets/wakeword.onnx`, trained with [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) (standard type). The app requires this file: calls take their microphone audio from the same loop, so they do not work without it either.
 
+The training settings are in `training/wakeword.yaml`. The current model was trained with livekit-wakeword 2.2.0 on Colab. To retrain it, copy that file to your working folder as `もしもし_もふこ.yaml`, then run `livekit-wakeword setup` and `livekit-wakeword train` there with `--wakeword "もしもし、もふこ"`. Replace the model with the resulting `.onnx` file. Training is not deterministic, so check detection on the device again.
+
 ## Calling in a specific side chat
 
 Conversations initially take place in the main chat. When you want to keep a topic separate, say something like "Create a side chat called Living Room, and let's talk there from next time" during a call. You do not need to find or enter an ID.
