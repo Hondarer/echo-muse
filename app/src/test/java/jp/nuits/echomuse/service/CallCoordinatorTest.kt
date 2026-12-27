@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.VoiceCallEvent
+import jp.nuits.muse.protocol.VoicePcmSink
 import jp.nuits.muse.rtc.VideoCallEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -14,17 +15,27 @@ class CallCoordinatorTest {
     private var now = 0L
     private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }) { chimes++ }
 
+    private val speaker = object : VoicePcmSink {
+        override val queueCapacityBytes = 1920 * 8
+        override val queuedBytes = 0
+        override fun writePcm(pcm: ByteArray) = pcm.size
+        override fun flushPcm() = 0
+    }
+    private val sink = events.watch(speaker)
+    private val sound = ByteArray(1920) { if (it % 2 == 1) 16 else 0 } // 40 ms
+    private val phase get() = state.value.callPhase
+
+    private fun send(vararg voice: VoiceCallEvent) = voice.forEach { events.onVoice(it) }
+    private fun level(speaking: Boolean) = send(VoiceCallEvent.AudioLevel(0, speaking))
+
     @Test fun levelsDoNotSignalReadinessOrEndThinking() {
         events.onVideo(VideoCallEvent.AudioLevel(10, false))
-        assertEquals(CallPhase.CONNECTING, state.value.callPhase)
-        events.onVoice(VoiceCallEvent.Ready)
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
-        events.onVoice(VoiceCallEvent.AudioLevel(5, false))
-        assertEquals(CallPhase.THINKING, state.value.callPhase)
-        events.onVoice(VoiceCallEvent.AudioLevel(0, true))
-        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
-        events.onVoice(VoiceCallEvent.AudioLevel(10, false))
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+        assertEquals(CallPhase.CONNECTING, phase)
+        level(speaking = false)
+        assertEquals(CallPhase.CONNECTING, phase)
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioLevel(5, false))
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals(5, state.value.micRms)
     }
 
     @Test fun videoCallsKeepSpeakingThroughShortPauses() {
@@ -42,46 +53,50 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.LISTENING, state.value.callPhase)
     }
 
-    private fun level(speaking: Boolean, afterMs: Long = 0) {
-        now += afterMs
-        events.onVoice(VoiceCallEvent.AudioLevel(0, speaking))
+    @Test fun workShowsAsSoonAsTheSoundEndsEvenInAnOpenResponse() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.ResponseStarted("r"))
+        level(speaking = true)
+        send(VoiceCallEvent.WorkingChanged(true))
+        assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.TranscriptDelta("r", "a"))
+        assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
+        assertEquals(CallPhase.SPEAKING, phase)
+        sink.writePcm(sound)
+        now += 40
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase) // The second piece is still waiting.
+        sink.writePcm(sound)
+        now += 39
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        now += 1
+        level(speaking = true)
+        assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.WorkingChanged(false))
+        level(speaking = true)
+        assertEquals(CallPhase.LISTENING, phase)
     }
 
-    @Test fun workThatOutlastsAReplyShowsAgainAfterHalfASecond() {
-        events.onVoice(VoiceCallEvent.Ready)
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+    @Test fun workSettledBeforeTheSoundEndsNeverShows() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioChunk("r", 0, sound))
+        sink.writePcm(sound)
+        send(VoiceCallEvent.WorkingChanged(false))
+        now += 40
         level(speaking = true)
-        level(speaking = false, afterMs = 499)
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
-        level(speaking = true)
-        level(speaking = false, afterMs = 499)
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
-        level(speaking = false, afterMs = 1)
-        assertEquals(CallPhase.THINKING, state.value.callPhase)
-        level(speaking = true)
-        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        assertEquals(CallPhase.SPEAKING, phase)
+        level(speaking = false)
+        assertEquals(CallPhase.LISTENING, phase)
     }
 
-    @Test fun workSettledSoonAfterAReplyNeverShows() {
-        events.onVoice(VoiceCallEvent.Ready)
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+    @Test fun aReplyStoppedByTheUserKeepsListeningUntilTheNextResponse() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioChunk("r", 0, sound))
+        sink.flushPcm()
+        send(VoiceCallEvent.PlaybackFlushed(listOf("r")))
         level(speaking = true)
-        level(speaking = false, afterMs = 400)
-        events.onVoice(VoiceCallEvent.WorkingChanged(false))
-        level(speaking = false, afterMs = 1_000)
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
-    }
-
-    @Test fun aReplyStoppedByTheUserKeepsListening() {
-        events.onVoice(VoiceCallEvent.Ready)
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
-        level(speaking = true)
-        events.onVoice(VoiceCallEvent.PlaybackFlushed(listOf("r")))
-        level(speaking = false, afterMs = 1_000)
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
-        level(speaking = true)
-        level(speaking = false, afterMs = 500)
-        assertEquals(CallPhase.THINKING, state.value.callPhase)
+        assertEquals(CallPhase.LISTENING, phase)
+        send(VoiceCallEvent.ResponseStarted("r2"))
+        assertEquals(CallPhase.THINKING, phase)
     }
 
     @Test fun closedAndReplacedCallsCannotUpdateTheScreenOrPlayReady() {
@@ -113,6 +128,7 @@ class CallCoordinatorTest {
     @Test fun whatTheUserSaidKeepsThePhaseAndThePicture() {
         events.onVoice(VoiceCallEvent.Ready)
         events.onVoice(VoiceCallEvent.WorkingChanged(true))
+        events.onVoice(VoiceCallEvent.AudioChunk("r", 0, sound))
         events.onVoice(VoiceCallEvent.TranscriptDelta("r", "answer"))
         val picture = android.graphics.drawable.ColorDrawable()
         state.value = state.value.copy(callPicture = picture)

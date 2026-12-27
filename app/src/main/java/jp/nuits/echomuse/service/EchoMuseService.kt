@@ -1077,7 +1077,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     }
                     val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, userLines = !useVideoCall).run() }
                     val reason = try {
-                        call.run(pcmSource, CushionedSink(createdTrack))
+                        val speaker = CushionedSink(createdTrack)
+                        call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()
                         admissionSent = call.admissionSent
@@ -1928,6 +1929,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 class EchoMuseService : Service() {
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
+        CallTimeline.snapshot().forEach { writer.println(it) }
     }
 
     companion object {
