@@ -110,6 +110,43 @@ To update an SDK you have already installed, check the [SDK releases](https://gi
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
+## Adding your own wake word
+
+"Hey Muse" is the default. You can add other wake words when you build the app, then choose one in **Settings → Wake word**. Each wake word keeps its own sensitivity. No model other than "Hey Muse" is included, so train one first.
+
+### 1. Train a model
+
+Use [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) 2.x and its [Colab notebook](https://colab.research.google.com/github/livekit/livekit-wakeword/blob/main/notebooks/train_wake_word.ipynb). You need a GPU runtime and a LiveKit Cloud project, which generates the training speech. You do not need to record your voice.
+
+- Set the phrase and its language, such as `ja`. For languages other than English, also list similar phrases that must not trigger it.
+- Train the **standard** model and download the `.onnx` file. Micro models and other ONNX models do not work.
+
+### 2. Add it to the app
+
+Create one folder for each wake word. No code changes are needed.
+
+```text
+app/src/main/assets/wakewords/
+`-- hello-robot/
+    |-- wakeword.json
+    `-- model.onnx
+```
+
+```json
+{
+  "name": "Hello Robot",
+  "model": "model.onnx",
+  "threshold": 0.5
+}
+```
+
+- The folder name identifies the saved choice and sensitivity, so do not rename it later. Use lowercase letters, digits, and hyphens. `hey-muse` is reserved.
+- `name` is shown on the screen, `model` is the ONNX file in the same folder, and `threshold` (0.10 to 0.90, 0.5 if omitted) is the initial threshold.
+
+### 3. Build and choose
+
+Run `:app:testDebugUnitTest` with your build. It loads every added model and fails if a config or model cannot be used. After installing, the app uses the first added wake word in folder-name order until you choose one in Settings. Check detection on the device, because accuracy depends on the voice and room.
+
 ## Calling in a specific side chat
 
 Conversations initially take place in the main chat. When you want to keep a topic separate, say something like "Create a side chat called Living Room, and let's talk there from next time" during a call. You do not need to find or enter an ID.
@@ -124,7 +161,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 "Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting.
 
-In **Settings → Hey Muse**, open the sensitivity screen and start a three-second test. Say “Hey Muse” once. The device keeps the audio local and pauses wake calls while this screen is open. The score is the highest eligible five-inference average. It must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
+In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 
 You can view the 48 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC.
 
