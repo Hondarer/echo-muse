@@ -52,7 +52,8 @@ internal class MuseRingView(context: Context, private val rim: Int) : View(conte
         if (countdownEnd != 0L) {
             val fraction = ((countdownEnd - now) / COUNTDOWN_MS).coerceIn(0f, 1f)
             drawRings(canvas, COUNTDOWN, 0.25f)
-            drawRings(canvas, COUNTDOWN, 1f, -90f, 360f * fraction)
+            // The gap opens at the top and grows clockwise.
+            drawRings(canvas, COUNTDOWN, 1f, 270f - 360f * fraction, 360f * fraction)
             if (fraction > 0f) postInvalidateDelayed(FRAME_MS)
             return
         }
