@@ -112,7 +112,7 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Standby background
 
-Put pictures in the device's **Pictures** folder and choose one in **Settings → Display → Standby background**. The built-in scenery stays available as **Default**.
+Put pictures in the device's **Pictures** folder and choose one in **Settings → Display → Standby background**. The built-in scenery stays available as **Default**. Calls show the same background, and it does not change during a call.
 
 - Choose a picture to keep it on screen.
 - Open a folder and choose **Rotate all** to show its pictures in name order, changing every 5 minutes. Pictures you add or remove are picked up at the next change. Subfolders are not included.

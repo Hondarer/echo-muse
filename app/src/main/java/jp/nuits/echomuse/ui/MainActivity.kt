@@ -280,6 +280,7 @@ class MainActivity : Activity() {
     private lateinit var standbyScenery: ImageView
     private lateinit var standbyPictureShade: View
     private lateinit var suspendedScenery: ImageView
+    private lateinit var callScenery: ImageView
     private var backgroundChoice = ""
     private var backgroundPicture: File? = null
     private var backgroundDue = Long.MAX_VALUE
@@ -749,7 +750,19 @@ class MainActivity : Activity() {
 
     private fun buildCallLayout() = FrameLayout(this).apply {
         visibility = View.GONE
-        setBackgroundColor(0xFF11172E.toInt())
+        callScenery = ImageView(context).apply {
+            setImageResource(R.drawable.lake)
+            scaleType = ImageView.ScaleType.FIT_XY
+        }
+        place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
+        // Captions are read for longer than the clock, so this is darker than the standby shade.
+        val captionShade = View(context).apply {
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
+            }
+        }
+        place(captionShade, 240, 0, 720, 480)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -1248,6 +1261,7 @@ class MainActivity : Activity() {
         val shown = standbyScenery.drawable.let { if (it is TransitionDrawable) it.getDrawable(1) else it }
         standbyScenery.setImageDrawable(TransitionDrawable(arrayOf(shown, image())).apply { startTransition(800) })
         suspendedScenery.setImageDrawable(image())
+        callScenery.setImageDrawable(image())
         standbyPictureShade.visibility = if (file == null) View.GONE else View.VISIBLE
     }
 
@@ -1683,6 +1697,8 @@ class MainActivity : Activity() {
     }
 
     private fun renderCall(st: EchoMuseUiState) {
+        // The scenery stays where the standby screen left it.
+        callScenery.translationX = standbyScenery.translationX
         callName.text = st.museName
         callMode.text = when {
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
