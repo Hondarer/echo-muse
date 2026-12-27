@@ -22,7 +22,7 @@ internal object MusePictures {
     const val COMMAND = "display.draw_file"
     const val URL_COMMAND = "display.draw_url"
     /** Picture area of the call screen in pixels. */
-    const val WIDTH = 752
+    const val WIDTH = 740
     const val HEIGHT = 349
     const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_PIXELS = 50_000_000L

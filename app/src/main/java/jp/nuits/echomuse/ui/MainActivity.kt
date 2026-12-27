@@ -778,13 +778,13 @@ class MainActivity : Activity() {
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        place(captionScrollView, 484, 146, 456, 220)
+        place(captionScrollView, 484, 146, 456, 232)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
         }
         val room = CallPictureView.ROOM
-        place(callPictureView, 194 - room, 17 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(callPictureView, 206 - room, 17 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -801,7 +801,7 @@ class MainActivity : Activity() {
                 captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        place(jumpLatestBtn, 739, 308, 176, 54)
+        place(jumpLatestBtn, 739, 320, 176, 54)
         bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
             setTextColor(ink)
             background = roundedBg(mint, 32f)
@@ -809,7 +809,7 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
             }
         }
-        place(bargeInBtn, 484, 382, 190, 64)
+        place(bargeInBtn, 484, 394, 190, 64)
         val hangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
@@ -817,7 +817,7 @@ class MainActivity : Activity() {
             setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
-        place(hangup, 766, 382, 154, 64)
+        place(hangup, 766, 394, 154, 64)
         arrangeCall(picture = false)
     }
 
@@ -836,7 +836,7 @@ class MainActivity : Activity() {
             callHeaderText.at(484, 88, 436, 58)
         }
         val size = if (picture) 150 else CALL_AVATAR
-        val centerX = if (picture) 98 else 240
+        val centerX = if (picture) 107 else 240
         val centerY = if (picture) 277 else 240
         // Scaling keeps the parts of the avatar, including live video, in step. The ring is resized to keep its width.
         callBodyFrame.scaleX = size / CALL_AVATAR.toFloat()
