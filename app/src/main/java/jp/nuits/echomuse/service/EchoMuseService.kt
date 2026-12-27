@@ -285,9 +285,15 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 val words = WakeWords.load(ctx.assets)
                 val savedWord = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getString("word", null)
                 val word = WakeWords.choose(words, savedWord)
-                val transparency = ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
-                    .getInt("avatar_transparency", _state.value.avatarTransparency)
-                _state.update { it.copy(wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word), avatarTransparency = transparency) }
+                val display = ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
+                val transparency = display.getInt("avatar_transparency", _state.value.avatarTransparency)
+                val background = display.getString("standby_background", null).orEmpty()
+                _state.update {
+                    it.copy(
+                        wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word),
+                        avatarTransparency = transparency, standbyBackground = background,
+                    )
+                }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -527,6 +533,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putInt("avatar_transparency", value)?.apply()
         _state.update { it.copy(avatarTransparency = value) }
+    }
+
+    fun setStandbyBackground(path: String) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putString("standby_background", path)?.apply()
+        _state.update { it.copy(standbyBackground = path) }
     }
 
     fun toggleNightDim() {
