@@ -10,9 +10,11 @@ internal class CallCoordinator(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val active: () -> Boolean,
     private val silenceTimer: CallSilenceTimer,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
+    @Volatile private var videoSpokeMs = 0L
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
@@ -75,8 +77,19 @@ internal class CallCoordinator(
                 if (it.liveVideoWidth == ev.width && it.liveVideoHeight == ev.height) it
                 else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
             }
-            is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
+            is VideoCallEvent.AudioLevel -> {
+                // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
+                // Microphone levels keep arriving during the pause and end the hold.
+                val now = clock()
+                if (ev.speaking) videoSpokeMs = now
+                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
+                audioLevel(ev.micRms, ev.speaking)
+            }
         }
+    }
+
+    private companion object {
+        const val VIDEO_PAUSE_MS = 1_000L
     }
 }
 
