@@ -56,7 +56,8 @@ internal class CallCoordinator(
 
     /** Muse can stay silent while a response is open, so what can be heard decides, not the library's speaking. */
     private fun showVoicePhase(rms: Int? = null) {
-        val audible = speech.audible
+        val queued = speech.audible
+        val audible = speech.sounding || wasAudible && queued
         if (audible != wasAudible) {
             wasAudible = audible
             if (!audible) quietSince = clock()
@@ -75,8 +76,8 @@ internal class CallCoordinator(
                 else -> CallPhase.LISTENING
             }
             val level = rms ?: state.micRms
-            if (state.micRms == level && state.callPhase == phase) state
-            else state.copy(micRms = level, callPhase = phase)
+            if (state.micRms == level && state.callPhase == phase && state.replyQueued == queued) state
+            else state.copy(micRms = level, callPhase = phase, replyQueued = queued)
         }
         val phase = _state.value.callPhase
         if (phase != shownPhase) {
