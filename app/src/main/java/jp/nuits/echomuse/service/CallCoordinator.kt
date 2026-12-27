@@ -15,6 +15,7 @@ internal class CallCoordinator(
 ) {
     private val transcript = CallTranscript()
     private val pictureTurns = PictureTurns()
+    val turn get() = pictureTurns.turn
     @Volatile private var videoSpokeMs = 0L
     @Volatile private var working = false
     /** When a voice reply was last heard, or null once the user has stopped it. */
@@ -51,7 +52,7 @@ internal class CallCoordinator(
 
     fun onVoice(ev: VoiceCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
-        pictureTurns.notice(_state.value.callPicture)
+        _state.value.let { pictureTurns.notice(it.callPicture, it.callPictureFromChat) }
         when (ev) {
             is VoiceCallEvent.Ready -> ready()
             is VoiceCallEvent.WorkingChanged -> {
@@ -99,7 +100,7 @@ internal class CallCoordinator(
 
     fun onVideo(ev: VideoCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
-        pictureTurns.notice(_state.value.callPicture)
+        _state.value.let { pictureTurns.notice(it.callPicture, it.callPictureFromChat) }
         when (ev) {
             is VideoCallEvent.Connected -> ready(ev.transport)
             is VideoCallEvent.VideoFrame -> updateCall {

@@ -275,7 +275,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
-- During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here with `display.draw_file`, even if the user names no device or screen. Do the same whenever you offer a picture yourself (a drawing, photo, chart or search result). A picture or web card posted only in the chat does not appear on this device. To show a picture from the web, download the image itself (not the page) to a file on this VM, convert it to JPEG or PNG if it is in another format, then pass that file to `display.draw_file`.
+- During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here with `display.draw_file`, even if the user names no device or screen. Do the same whenever you offer a picture yourself (a drawing, photo, chart or search result). A picture posted only in the chat may not appear on this device. For a picture from the web, call `display.draw_url` with the https address of the image. If that fails, download the image to a file on this VM, convert it to JPEG or PNG if it is in another format, and use `display.draw_file`.
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
@@ -1061,7 +1061,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
-                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer).run() }
+                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events).run() }
                     val reason = try {
                         call.run(pcmSource, CushionedSink(createdTrack))
                     } finally {
@@ -1765,25 +1765,55 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
     }
 
-    private fun chatWorkMonitor(ownerKey: String, vmId: String, threadId: String?, silenceTimer: CallSilenceTimer) = ChatWorkMonitor(
+    private val webPictures = WebPictures()
+    /** Pictures already noticed, so that events repeated on the next call do not show them again. */
+    private val seenPictures = LinkedHashSet<String>()
+
+    private fun isNewPicture(key: String): Boolean = synchronized(seenPictures) {
+        if (!seenPictures.add(key)) return false
+        if (seenPictures.size > 200) seenPictures.remove(seenPictures.first())
+        true
+    }
+
+    private fun controlSession(ownerKey: String, vmId: String): LinkSession? = activeControlLink.get()
+        ?.takeIf { it.ownerKey == ownerKey && it.session.vmId == vmId && it.session.isReadyAndOpen }?.session
+
+    /** Uses the control connection, so that downloads do not delay the audio of the call. */
+    private fun chatWorkMonitor(
+        ownerKey: String,
+        vmId: String,
+        threadId: String?,
+        silenceTimer: CallSilenceTimer,
+        events: CallCoordinator,
+    ) = ChatWorkMonitor(
         threadId = threadId,
-        session = {
-            activeControlLink.get()?.takeIf { it.ownerKey == ownerKey && it.session.vmId == vmId && it.session.isReadyAndOpen }?.session
-        },
+        session = { controlSession(ownerKey, vmId) },
         silenceTimer = silenceTimer,
         quiet = { _state.value.callPhase == CallPhase.LISTENING },
+        pictures = ChatPictures(
+            threadId = threadId,
+            load = { picture ->
+                val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
+                MusePictures.load(link, webPictures, picture)
+            },
+            isNew = ::isNewPicture,
+            turn = { events.turn },
+            commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
+            show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
+        ),
     )
 
     /** Ties a picture to the call it was requested in. */
-    private fun beginPicture(ownerKey: String): (Drawable) -> Boolean {
+    private fun beginPicture(ownerKey: String, fromChat: Boolean = false): (Drawable) -> Boolean {
         val callGen = activeCallGen
         if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
         return { picture ->
             var shown = false
             _state.update {
-                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
-                if (shown) it.copy(callPicture = picture) else it
+                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE &&
+                    !(fromChat && it.callPicture != null && !it.callPictureFromChat)
+                if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
             }
             shown
         }
@@ -1806,6 +1836,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         return listOf(
             session.soundPlayCommand(player),
             MusePictures.command(session) { beginPicture(ownerKey) },
+            MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
             Command(
                 name = "echomuse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",

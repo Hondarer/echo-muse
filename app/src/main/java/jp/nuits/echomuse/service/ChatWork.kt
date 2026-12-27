@@ -13,23 +13,33 @@ import org.json.JSONObject
 /**
  * Keeps a quiet call open while its chat reports that Muse is still working, for example on a picture.
  * The call itself does not report work that goes on after a turn has settled.
+ * The same subscription also delivers the pictures of the chat.
  */
 internal class ChatWorkMonitor(
     private val threadId: String?,
     private val session: () -> LinkSession?,
     private val silenceTimer: CallSilenceTimer,
     private val quiet: () -> Boolean,
+    private val pictures: ChatPictures,
 ) {
     private val work = ChatWork()
 
     /** Runs until cancelled. Never fails, so a chat problem cannot end the call. */
     suspend fun run() = coroutineScope {
         launch { holdCall() }
+        launch { pictures.run() }
         while (true) {
             val link = session()
             if (link != null) try {
+                pictures.opened()
                 link.subscribeChat(threadId, onOpen = { CallDiagnostics.record("chat.events", "started") }) { event ->
-                    if (ofThisChat(event)) work.feed(event)
+                    if (!ofThisChat(event)) return@subscribeChat
+                    work.feed(event)
+                    try {
+                        pictures.feed(event)
+                    } catch (_: Exception) {
+                        CallDiagnostics.record(ChatPictures.OPERATION, "failed")
+                    }
                 }
             } catch (_: TimeoutCancellationException) {
                 CallDiagnostics.record("chat.events", "timeout")
@@ -49,7 +59,7 @@ internal class ChatWorkMonitor(
         while (true) {
             delay(ChatWork.TICK_MS)
             // A quiet call is the only one that can end by silence.
-            if (!quiet() || !work.hold()) continue
+            if (!quiet() || !work.hold(pictures.loading)) continue
             silenceTimer.speech()
             if (!held) CallDiagnostics.record("chat.work", "started")
             held = true
@@ -100,8 +110,8 @@ internal class ChatWork {
 
     /** Call once per [TICK_MS] of silence. */
     @Synchronized
-    fun hold(): Boolean {
-        if (leftMs <= 0 || !(active || tasks.isNotEmpty())) return false
+    fun hold(loading: Boolean): Boolean {
+        if (leftMs <= 0 || !(loading || active || tasks.isNotEmpty())) return false
         leftMs -= TICK_MS
         return true
     }
