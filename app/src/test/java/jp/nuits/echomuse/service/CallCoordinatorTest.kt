@@ -28,12 +28,20 @@ class CallCoordinatorTest {
     private fun send(vararg voice: VoiceCallEvent) = voice.forEach { events.onVoice(it) }
     private fun level(speaking: Boolean) = send(VoiceCallEvent.AudioLevel(0, speaking))
 
+    /** [ms] pass without a sound. */
+    private fun quiet(ms: Long) {
+        now += ms
+        level(speaking = false)
+    }
+
     @Test fun levelsDoNotSignalReadinessOrEndThinking() {
         events.onVideo(VideoCallEvent.AudioLevel(10, false))
         assertEquals(CallPhase.CONNECTING, phase)
         level(speaking = false)
         assertEquals(CallPhase.CONNECTING, phase)
         send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioLevel(5, false))
+        quiet(500)
+        send(VoiceCallEvent.AudioLevel(5, false))
         assertEquals(CallPhase.THINKING, phase)
         assertEquals(5, state.value.micRms)
     }
@@ -50,35 +58,57 @@ class CallCoordinatorTest {
         level(speaking = true)
     }
 
-    @Test fun workShowsAsSoonAsAFinishedResponseFallsSilent() {
-        send(VoiceCallEvent.Ready, VoiceCallEvent.ResponseStarted("r"))
-        level(speaking = true)
-        send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDelta("r", "a"))
+    @Test fun aQuickReplyNeverShowsWork() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        quiet(1_350)
+        assertEquals(CallPhase.LISTENING, phase)
+        say("r", ms = 0)
+    }
+
+    @Test fun aSlowReplyShowsWork() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        quiet(1_999)
+        assertEquals(CallPhase.LISTENING, phase)
+        quiet(1)
         assertEquals(CallPhase.THINKING, phase)
+    }
+
+    @Test fun workShowsAfterAFinishedResponseAndStaysUntilTheNextSound() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
         send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
         sink.writePcm(sound)
         level(speaking = true)
         now += 40
         send(VoiceCallEvent.ResponseDone("r", "completed"))
-        now += 60
+        now += 600
         level(speaking = true)
         assertEquals(CallPhase.SPEAKING, phase) // The second piece is still waiting.
         sink.writePcm(sound)
-        now += 39
-        level(speaking = true)
+        quiet(40)
+        quiet(499)
         assertEquals(CallPhase.SPEAKING, phase)
-        now += 1
-        level(speaking = true)
+        quiet(1)
         assertEquals(CallPhase.THINKING, phase)
         send(VoiceCallEvent.ResponseStarted("r2"))
+        quiet(600)
+        assertEquals(CallPhase.THINKING, phase)
+        say("r2", ms = 0)
+        send(VoiceCallEvent.WorkingChanged(false))
+        level(speaking = false)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun workThatEndsWithoutAReplyReturnsToListening() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true))
+        quiet(500)
         assertEquals(CallPhase.THINKING, phase)
         send(VoiceCallEvent.WorkingChanged(false))
-        level(speaking = true)
         assertEquals(CallPhase.LISTENING, phase)
     }
 
     @Test fun speakingShowsWhenTheReplyReachesTheSpeaker() {
         send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        quiet(2_000)
         assertFalse(state.value.replyQueued)
         send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
         assertEquals(CallPhase.THINKING, phase)
@@ -99,7 +129,7 @@ class CallCoordinatorTest {
         send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
         say("r", ms = 450)
         assertEquals(CallPhase.SPEAKING, phase)
-        say("r", ms = 999)
+        say("r", ms = 1_999)
         assertEquals(CallPhase.SPEAKING, phase)
         now += 1
         level(speaking = true)
@@ -112,8 +142,7 @@ class CallCoordinatorTest {
         send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
         say("r", ms = 3)
         send(VoiceCallEvent.ResponseDone("r", "completed"))
-        now += 99
-        level(speaking = false)
+        quiet(499)
         assertEquals(CallPhase.SPEAKING, phase)
         send(VoiceCallEvent.WorkingChanged(false))
         assertEquals(CallPhase.LISTENING, phase)
@@ -134,9 +163,10 @@ class CallCoordinatorTest {
         send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioChunk("r", 0, sound))
         sink.flushPcm()
         send(VoiceCallEvent.PlaybackFlushed(listOf("r")))
-        level(speaking = true)
+        quiet(2_000)
         assertEquals(CallPhase.LISTENING, phase)
         send(VoiceCallEvent.ResponseStarted("r2"))
+        quiet(2_000)
         assertEquals(CallPhase.THINKING, phase)
     }
 
