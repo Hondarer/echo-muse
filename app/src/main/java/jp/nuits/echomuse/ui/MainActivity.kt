@@ -617,7 +617,7 @@ class MainActivity : Activity() {
         panel.place(portrait, 496, 16, 448, 448)
         val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 214f, 0x75FFFFFF, 5) }
         portrait.place(rim, 10, 10, 428, 428)
-        standbyRing = MuseRingView(context)
+        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM)
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -677,9 +677,9 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
-        callRing = MuseRingView(context)
-        val ringSize = 420 + 2 * MuseRingView.MARGIN
-        place(callRing, 30 - MuseRingView.MARGIN, 30 - MuseRingView.MARGIN, ringSize, ringSize)
+        callRing = MuseRingView(context, MuseRingView.CALL_RIM)
+        val ringMargin = MuseRingView.OUTER_WIDTH + MuseRingView.CALL_RIM
+        place(callRing, 30 - ringMargin, 30 - ringMargin, 420 + 2 * ringMargin, 420 + 2 * ringMargin)
         place(callBodyFrame, 30, 30, 420, 420)
         callLiveVideoView = TextureView(context).apply {
             visibility = View.GONE

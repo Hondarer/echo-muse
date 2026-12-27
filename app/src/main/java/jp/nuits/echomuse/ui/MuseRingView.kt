@@ -12,7 +12,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** Colors the double ring around Muse with the call phase, or with a connection problem on the standby screen. */
-internal class MuseRingView(context: Context) : View(context) {
+internal class MuseRingView(context: Context, private val rim: Int) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val bounds = RectF()
     private var problem = ErrorSeverity.NONE
@@ -76,8 +76,9 @@ internal class MuseRingView(context: Context) : View(context) {
         (low + (1 - low) * (0.5 + 0.5 * sin(t * 2 * PI / period))).toFloat()
 
     private fun drawRings(canvas: Canvas, color: Int, alpha: Float, start: Float = 0f, sweep: Float = 360f) {
-        drawRing(canvas, color, alpha * OUTER_ALPHA, 0f, OUTER_WIDTH, start, sweep)
-        drawRing(canvas, color, alpha, OUTER_WIDTH, RIM_WIDTH, start, sweep)
+        drawRing(canvas, color, alpha * OUTER_ALPHA, 0f, OUTER_WIDTH.toFloat(), start, sweep)
+        // The rim reaches 1 px under the circle so that no gap shows between them.
+        drawRing(canvas, color, alpha, OUTER_WIDTH.toFloat(), rim + 1f, start, sweep)
     }
 
     private fun drawRing(
@@ -91,12 +92,12 @@ internal class MuseRingView(context: Context) : View(context) {
     }
 
     companion object {
-        /** How far the rings extend beyond Muse's circle, as on the standby screen. */
-        const val MARGIN = 14
+        const val OUTER_WIDTH = 10
+        const val STANDBY_RIM = 4
 
-        // The rim reaches 1 px under the circle so that no gap shows between them.
-        private const val OUTER_WIDTH = 10f
-        private const val RIM_WIDTH = 5f
+        /** Thicker than on the standby screen so that the call phase is easy to see from a distance. */
+        const val CALL_RIM = 10
+
         private const val OUTER_ALPHA = 0.4f
 
         private const val FRAME_MS = 33L
