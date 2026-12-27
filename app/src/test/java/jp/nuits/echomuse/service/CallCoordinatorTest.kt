@@ -38,17 +38,27 @@ class CallCoordinatorTest {
         assertEquals(5, state.value.micRms)
     }
 
-    @Test fun workShowsAsSoonAsTheSoundEndsEvenInAnOpenResponse() {
-        send(VoiceCallEvent.Ready, VoiceCallEvent.ResponseStarted("r"))
-        level(speaking = true)
-        send(VoiceCallEvent.WorkingChanged(true))
-        assertEquals(CallPhase.THINKING, phase)
-        send(VoiceCallEvent.TranscriptDelta("r", "a"))
-        assertEquals(CallPhase.THINKING, phase)
-        send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
+    /** Muse says something in the open response, and [ms] pass after the sound. */
+    private fun say(id: String, ms: Long) {
+        send(VoiceCallEvent.AudioChunk(id, 0, sound))
         assertEquals(CallPhase.SPEAKING, phase)
         sink.writePcm(sound)
         now += 40
+        level(speaking = true)
+        now += ms
+        level(speaking = true)
+    }
+
+    @Test fun workShowsAsSoonAsAFinishedResponseFallsSilent() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.ResponseStarted("r"))
+        level(speaking = true)
+        send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDelta("r", "a"))
+        assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
+        sink.writePcm(sound)
+        now += 40
+        send(VoiceCallEvent.ResponseDone("r", "completed"))
+        now += 60
         level(speaking = true)
         assertEquals(CallPhase.SPEAKING, phase) // The second piece is still waiting.
         sink.writePcm(sound)
@@ -58,8 +68,34 @@ class CallCoordinatorTest {
         now += 1
         level(speaking = true)
         assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.ResponseStarted("r2"))
+        assertEquals(CallPhase.THINKING, phase)
         send(VoiceCallEvent.WorkingChanged(false))
         level(speaking = true)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun pausesInsideAResponseKeepSpeaking() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        say("r", ms = 450)
+        assertEquals(CallPhase.SPEAKING, phase)
+        say("r", ms = 999)
+        assertEquals(CallPhase.SPEAKING, phase)
+        now += 1
+        level(speaking = true)
+        assertEquals(CallPhase.THINKING, phase)
+        say("r", ms = 0)
+        assertEquals(CallPhase.SPEAKING, phase)
+    }
+
+    @Test fun aTurnThatSettlesJustAfterItsLastSoundNeverShowsWork() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        say("r", ms = 3)
+        send(VoiceCallEvent.ResponseDone("r", "completed"))
+        now += 99
+        level(speaking = false)
+        assertEquals(CallPhase.SPEAKING, phase)
+        send(VoiceCallEvent.WorkingChanged(false))
         assertEquals(CallPhase.LISTENING, phase)
     }
 

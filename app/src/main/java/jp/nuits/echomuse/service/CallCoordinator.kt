@@ -21,6 +21,11 @@ internal class CallCoordinator(
     /** The user stopped the reply, so listen until Muse starts something new. */
     @Volatile private var stopped = false
     @Volatile private var wasAudible = false
+    @Volatile private var quietSince = 0L
+    @Volatile private var responseOpen = false
+    /** Whether the open response has made a sound. */
+    @Volatile private var replying = false
+    @Volatile private var responseDoneAt = Long.MIN_VALUE / 2
     @Volatile private var shownPhase: CallPhase? = null
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
@@ -50,12 +55,17 @@ internal class CallCoordinator(
         val audible = speech.audible
         if (audible != wasAudible) {
             wasAudible = audible
+            if (!audible) quietSince = clock()
             CallTimeline.record(if (audible) "sound start" else "sound end")
         }
+        // Muse pauses between sentences while a response is open, and finishes the response before it goes off to work.
+        // A turn settles just after its last response, so wait a moment before showing that work goes on.
+        val pausing = replying && clock() - quietSince < MAX_PAUSE_MS || clock() - responseDoneAt < SETTLE_MS
         updateCall { state ->
             val phase = when {
                 state.callPhase == CallPhase.CONNECTING || state.callPhase == CallPhase.WAKING_VM -> state.callPhase
                 audible -> CallPhase.SPEAKING
+                working && pausing && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
                 working && !stopped -> CallPhase.THINKING
                 speaking && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
                 else -> CallPhase.LISTENING
@@ -99,17 +109,29 @@ internal class CallCoordinator(
                 speaking = ev.speaking
                 rms = ev.micRms
             }
-            is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) stopped = false
+            is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) {
+                stopped = false
+                replying = responseOpen
+            }
             is VoiceCallEvent.PlaybackFlushed -> {
                 CallTimeline.record("reply stopped")
                 stopped = true
                 speaking = false
+                replying = false
+                responseDoneAt = Long.MIN_VALUE / 2
             }
             is VoiceCallEvent.ResponseStarted -> {
                 CallTimeline.record("response start")
                 stopped = false
+                responseOpen = true
+                replying = false
             }
-            is VoiceCallEvent.ResponseDone -> CallTimeline.record("response done")
+            is VoiceCallEvent.ResponseDone -> {
+                CallTimeline.record("response done")
+                responseOpen = false
+                replying = false
+                responseDoneAt = clock()
+            }
             VoiceCallEvent.InputSuppressed -> Unit
         }
         showVoicePhase(rms)
@@ -125,6 +147,12 @@ internal class CallCoordinator(
             }
             is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
         }
+    }
+
+    private companion object {
+        /** Pauses inside a response took up to 0.45 s. A longer one may be work that keeps the response open. */
+        const val MAX_PAUSE_MS = 1_000L
+        const val SETTLE_MS = 100L
     }
 }
 
