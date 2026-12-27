@@ -4,8 +4,8 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.VoicePcmSink
 
 /**
- * Video calls receive speech in real time, so a late packet is heard as a gap when little audio is queued.
- * When the queue is nearly empty, silence delays the next speech, and later packets keep that distance.
+ * Calls play speech as soon as it arrives, so late audio is heard as a gap when little is queued.
+ * When the queue is nearly empty, silence delays the next speech, and later audio keeps that distance.
  */
 internal class CushionedSink(private val output: VoicePcmSink) : VoicePcmSink by output {
     override fun writePcm(pcm: ByteArray): Int {
