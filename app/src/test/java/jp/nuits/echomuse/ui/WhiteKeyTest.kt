@@ -59,11 +59,4 @@ class WhiteKeyTest {
         assertEquals(0, pixels[0])
         assertEquals(cream, pixels[32 * 64 + 32])
     }
-
-    @Test fun whiteLayerMixesWithTheBackgroundLikeATranslucentView() {
-        val navy = 0xFF11172E.toInt()
-        assertEquals(white, WhiteKey.whiteOver(navy, 0))
-        assertEquals(0xFF888B96.toInt(), WhiteKey.whiteOver(navy, 50))
-        assertEquals(navy, WhiteKey.whiteOver(navy, 100))
-    }
 }

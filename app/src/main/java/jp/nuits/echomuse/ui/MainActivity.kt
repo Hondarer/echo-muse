@@ -191,7 +191,6 @@ class MainActivity : Activity() {
     private lateinit var callRing: MuseRingView
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callVideoBackdrop: View
-    private lateinit var callLiveVideoCover: View
     private lateinit var callAvatarImage: ImageView
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
@@ -491,7 +490,6 @@ class MainActivity : Activity() {
 
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
-    private val callBackground = 0xFF11172E.toInt()
 
     private fun label(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
@@ -719,11 +717,9 @@ class MainActivity : Activity() {
             }
         }
         callLiveVideoView.isOpaque = false
-        callVideoBackdrop = View(context)
+        callVideoBackdrop = View(context).apply { setBackgroundColor(Color.WHITE) }
         callBodyFrame.addView(callVideoBackdrop, MATCH_PARENT, MATCH_PARENT)
         callBodyFrame.place(callLiveVideoView, 35, 35, 350, 350)
-        callLiveVideoCover = View(context)
-        callBodyFrame.addView(callLiveVideoCover, MATCH_PARENT, MATCH_PARENT)
         callAvatarImage = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
@@ -1654,19 +1650,16 @@ class MainActivity : Activity() {
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
         }
-        // TextureView only creates its surface while VISIBLE, so a cover hides it until live video starts.
         val live = st.videoCallEnabled && st.liveVideoActive
-        // The cover must hide the previous video frame, so blend the two colors instead of using a translucent cover.
         val transparency = avatarTransparency(st)
-        val backdrop = WhiteKey.whiteOver(callBackground, transparency)
-        callVideoBackdrop.setBackgroundColor(backdrop)
-        callLiveVideoCover.setBackgroundColor(backdrop)
+        callVideoBackdrop.alpha = 1f - transparency / 100f
         val liveTexture = callLiveVideoView.surfaceTexture
         if (st.videoCallEnabled && liveTexture != null && liveKeyed != transparency > 0) {
             bindLiveVideo(liveTexture, callLiveVideoView.width, callLiveVideoView.height, transparency > 0)
         }
         callLiveVideoView.visibility = if (st.videoCallEnabled) View.VISIBLE else View.GONE
-        callLiveVideoCover.visibility = if (live) View.GONE else View.VISIBLE
+        // TextureView only creates its surface while VISIBLE, so alpha hides it, with any previous frame, until live video starts.
+        callLiveVideoView.alpha = if (live) 1f else 0f
         if (live && st.liveVideoWidth > 0 && st.liveVideoHeight > 0 &&
             (st.liveVideoWidth != lastLiveVideoW || st.liveVideoHeight != lastLiveVideoH)) {
             lastLiveVideoW = st.liveVideoWidth
