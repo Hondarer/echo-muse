@@ -17,11 +17,13 @@ internal class WakeScoreChart(context: Context) : View(context) {
     private lateinit var fill: LinearGradient
     private var scores = emptyList<Float>()
     private var threshold = 0f
+    private var max = 1f
 
-    fun show(means: List<Float>, cutoff: Int) {
-        if (means == scores && threshold == cutoff / 100f) return
+    fun show(means: List<Float>, cutoff: Int, full: Float) {
+        if (means == scores && threshold == cutoff / 100f && max == full) return
         scores = means
         threshold = cutoff / 100f
+        max = full
         invalidate()
     }
 
@@ -34,7 +36,7 @@ internal class WakeScoreChart(context: Context) : View(context) {
         val bottom = height - 5f
         val right = width - 5f
         val peak = scores.maxOrNull() ?: 0f
-        val scale = (bottom - top) / 1f
+        val scale = (bottom - top) / maxOf(max, peak)
         fun y(value: Float) = bottom - scale * value
         fun x(index: Int) = 5f + index * (right - 5f) / (scores.size - 1).coerceAtLeast(1)
 

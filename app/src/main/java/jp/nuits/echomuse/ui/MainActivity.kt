@@ -73,7 +73,8 @@ import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.ScreenStage
-import jp.nuits.echomuse.service.WakeTest
+import jp.nuits.echomuse.service.WakeLevels
+import jp.nuits.echomuse.service.WakeWord
 import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.GadgetStateStore
 import java.time.LocalDateTime
@@ -314,6 +315,7 @@ class MainActivity : Activity() {
     private lateinit var tokenStatus: TextView
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
+    private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
     private var chatDialog: AlertDialog? = null
@@ -321,10 +323,10 @@ class MainActivity : Activity() {
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
     private lateinit var tuning: WakeTuning
-    private val presets = mapOf(
-        WakeTest.LOW to R.string.settings_sensitivity_low,
-        WakeTest.DEFAULT to R.string.settings_sensitivity_default,
-        WakeTest.HIGH to R.string.settings_sensitivity_high,
+    private fun presets(levels: WakeLevels) = mapOf(
+        levels.low to R.string.settings_sensitivity_low,
+        levels.default to R.string.settings_sensitivity_default,
+        levels.high to R.string.settings_sensitivity_high,
     )
 
     private var userScrolledUp = false
@@ -936,7 +938,13 @@ class MainActivity : Activity() {
             switchMinWidth = 70
             setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
         }
-        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 56)
+        val wakeRow = wake.row(R.string.settings_row_wake, 0)
+        wakeWordButton = wakeRow.option("") { showWakeWordPicker() }.apply {
+            maxWidth = 380
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        wakeRow.addView(wakeSwitch, 80, 56)
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
@@ -981,10 +989,16 @@ class MainActivity : Activity() {
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
         private val secondary = 0xFFDFE9FF.toInt()
         private val amber = 0xFFFFCF87.toInt()
-        private var draft = WakeTest.DEFAULT
+        private var levels = WakeWord.HEY_MUSE.levels
+        private var draft = levels.default
         private val status = label("", 25, true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        private val title = label("", 30, true).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         private val hint = caption()
         private val score = label("", 26, true)
@@ -996,11 +1010,12 @@ class MainActivity : Activity() {
         private val note = caption()
         private val save = button(getString(R.string.tune_save)) { EchoMuseRuntime.endWakeTuning(draft) }
         private val test = button("") { EchoMuseRuntime.startWakeTest(draft) }
-        private val choices = presets.mapValues { (cutoff, title) ->
-            button(getString(title)) { changeTo(cutoff) }
-        }
-        private val decrease = button("−", 30) { changeTo((draft - WakeTest.STEP).coerceAtLeast(WakeTest.MIN_THRESHOLD)) }
-        private val increase = button("+", 30) { changeTo((draft + WakeTest.STEP).coerceAtMost(WakeTest.MAX_THRESHOLD)) }
+        private val low = button(getString(R.string.settings_sensitivity_low)) { changeTo(levels.low) }
+        private val default = button(getString(R.string.settings_sensitivity_default)) { changeTo(levels.default) }
+        private val high = button(getString(R.string.settings_sensitivity_high)) { changeTo(levels.high) }
+        private val meaning = caption()
+        private val decrease = button("−", 30) { changeTo((draft - levels.step).coerceAtLeast(levels.min)) }
+        private val increase = button("+", 30) { changeTo((draft + levels.step).coerceAtMost(levels.max)) }
 
         private fun caption(align: Int = Gravity.START) = label("", 17).apply {
             gravity = align or Gravity.CENTER_VERTICAL
@@ -1020,9 +1035,7 @@ class MainActivity : Activity() {
             place(roundButton(R.drawable.ic_back, getString(R.string.tune_back)) {
                 EchoMuseRuntime.endWakeTuning()
             }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
-            place(label(getString(R.string.tune_title), 30, true).apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            }, 112, 8, 650, 60)
+            place(title, 112, 8, 650, 60)
             save.selectOption(true)
             place(save, 808, 12, 112, 52)
 
@@ -1048,7 +1061,7 @@ class MainActivity : Activity() {
             results.place(thresholdTitle, 222, 10, 210, 40)
             results.place(threshold, 434, 10, 82, 40)
             results.place(chart, 20, 55, 492, 129)
-            results.place(caption().apply { text = getString(R.string.tune_mean) }, 20, 189, 280, 36)
+            results.place(meaning, 20, 189, 280, 36)
             results.place(raw, 300, 189, 212, 36)
 
             val adjustment = settingsPanel()
@@ -1057,7 +1070,7 @@ class MainActivity : Activity() {
                 setTextColor(mint)
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }, 20, 18, 116, 56)
-            choices.values.forEachIndexed { i, choice -> adjustment.place(choice, 144 + 108 * i, 20, 96, 52) }
+            listOf(low, default, high).forEachIndexed { i, choice -> adjustment.place(choice, 144 + 108 * i, 20, 96, 52) }
             adjustment.place(label(getString(R.string.tune_threshold), 22, true).apply {
                 setTextColor(mint)
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -1082,9 +1095,13 @@ class MainActivity : Activity() {
 
         fun render(st: EchoMuseUiState) {
             if (visibility != View.VISIBLE) {
+                levels = st.wakeWord.levels
                 draft = st.wakeThreshold
+                meaning.setText(if (st.wakeWord.model == null) R.string.tune_mean else R.string.tune_step)
                 visibility = View.VISIBLE
             }
+            val word = st.wakeWord.name
+            title.text = getString(R.string.tune_title, word)
             val trial = st.wakeTest
             val running = trial?.running == true
             val failed = trial?.failed == true
@@ -1092,13 +1109,13 @@ class MainActivity : Activity() {
             val changed = result != null && result.threshold != draft
             val color = if (failed || result?.detected == false) amber else mint
             status.setTextColor(color)
-            status.setText(when {
-                running -> R.string.tune_speak
-                failed -> R.string.tune_failed
-                result == null -> R.string.tune_ready
-                result.detected -> R.string.tune_hit
-                else -> R.string.tune_miss
-            })
+            status.text = when {
+                running -> getString(R.string.tune_speak, word)
+                failed -> getString(R.string.tune_failed)
+                result == null -> getString(R.string.tune_ready)
+                result.detected -> getString(R.string.tune_hit)
+                else -> getString(R.string.tune_miss)
+            }
             status.icon(when {
                 failed || result?.detected == false -> R.drawable.ic_missed
                 result?.detected == true -> R.drawable.ic_detected
@@ -1119,17 +1136,17 @@ class MainActivity : Activity() {
             raw.text = getString(R.string.tune_raw, result?.let { String.format(Locale.ROOT, "%.3f", it.peakScore) } ?: "—")
             thresholdTitle.setText(if (changed) R.string.tune_previous else R.string.tune_threshold)
             threshold.text = formatThreshold(testedThreshold)
-            chart.show(result?.means.orEmpty(), testedThreshold)
+            chart.show(result?.means.orEmpty(), testedThreshold, levels.chartMax)
             current.text = formatThreshold(draft)
-            choices.forEach { (level, choice) ->
+            for ((choice, level) in listOf(low to levels.low, default to levels.default, high to levels.high)) {
                 choice.selectOption(level == draft)
                 choice.enable(!running)
             }
             test.enable(!running)
             save.enable(!running)
-            decrease.enable(!running && draft > WakeTest.MIN_THRESHOLD)
-            increase.enable(!running && draft < WakeTest.MAX_THRESHOLD)
-            val sensitive = draft < WakeTest.HIGH
+            decrease.enable(!running && draft > levels.min)
+            increase.enable(!running && draft < levels.max)
+            val sensitive = draft < levels.high
             note.setTextColor(if (sensitive) amber else secondary)
             note.icon(R.drawable.ic_info, 22, if (sensitive) amber else secondary)
             note.setText(if (sensitive) R.string.tune_warning else R.string.tune_note)
@@ -1160,6 +1177,19 @@ class MainActivity : Activity() {
                 applyChat(state.pairedOwnerKey, keys[index])
             }
             .setNeutralButton(getString(R.string.dialog_chat_new_button)) { _, _ -> showNewChat(state.pairedOwnerKey) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun showWakeWordPicker() {
+        val state = EchoMuseRuntime.state.value
+        val words = state.wakeWords
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.settings_group_wake))
+            .setSingleChoiceItems(words.map { it.name }.toTypedArray(), words.indexOf(state.wakeWord)) { dialog, index ->
+                dialog.dismiss()
+                EchoMuseRuntime.selectWakeWord(words[index].id)
+            }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
@@ -1529,7 +1559,7 @@ class MainActivity : Activity() {
                 setupSecondaryBtn.visibility = View.GONE
 
                 setupHelpTitle.text = getString(R.string.setup_step3_help_title)
-                setupHelp.text = getString(R.string.setup_step3_help_body)
+                setupHelp.text = getString(R.string.setup_step3_help_body, st.wakeWord.name)
             }
         }
     }
@@ -1559,9 +1589,10 @@ class MainActivity : Activity() {
         }
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
+        wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
-        sensitivityValue.text = presets[st.wakeThreshold]?.let { getString(it) }
+        sensitivityValue.text = presets(st.wakeWord.levels)[st.wakeThreshold]?.let { getString(it) }
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
         tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)

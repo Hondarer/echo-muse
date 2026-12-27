@@ -52,5 +52,7 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Runs the bundled wake-word models on the PC during unit tests.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.json:json:20240303")
 }

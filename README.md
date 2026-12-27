@@ -110,11 +110,33 @@ To update an SDK you have already installed, check the [SDK releases](https://gi
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
-## Custom wake word
+## Choosing and adding wake words
 
-This fork listens for "もしもし、もふこ" instead of "Hey Muse". The model is `app/src/main/assets/wakeword.onnx`, trained with [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) (standard type). The app requires this file: calls take their microphone audio from the same loop, so they do not work without it either.
+Choose the wake word in **Settings → Wake word**. "Hey Muse" is always in the list. This fork also includes "もしもし、もふこ" and uses it until you choose another one. Each wake word keeps its own sensitivity.
 
-The training settings are in `training/wakeword.yaml`. The current model was trained with livekit-wakeword 2.2.0 on Colab. To retrain it, copy that file to your working folder as `もしもし_もふこ.yaml`, then run `livekit-wakeword setup` and `livekit-wakeword train` there with `--wakeword "もしもし、もふこ"`. Replace the model with the resulting `.onnx` file. Training is not deterministic, so check detection on the device again.
+To add one, create a folder and rebuild the app. No code changes are needed.
+
+```text
+app/src/main/assets/wakewords/
+`-- moshimoshi-mofuko/
+    |-- wakeword.json
+    `-- model.onnx
+```
+
+```json
+{
+  "name": "もしもし、もふこ",
+  "model": "model.onnx",
+  "threshold": 0.5
+}
+```
+
+- The folder name identifies the saved choice and sensitivity, so do not rename it later. Use lowercase letters, digits, and hyphens. `hey-muse` is reserved.
+- `name` is shown on the screen, `model` is the ONNX file in the same folder, and `threshold` (0.10 to 0.90, 0.5 if omitted) is the initial threshold.
+- The model must be a **standard** model from [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) 2.x. Other ONNX models do not work.
+- `:app:testDebugUnitTest` loads every added model and fails if a config or model cannot be used.
+
+Settings used for training are in `training/`. "もしもし、もふこ" was trained with livekit-wakeword 2.2.0 on Colab. To retrain it, copy `training/moshimoshi-mofuko.yaml` to your working folder as `もしもし_もふこ.yaml`, then run `livekit-wakeword setup` and `livekit-wakeword train` there with `--wakeword "もしもし、もふこ"`. Training is not deterministic, so check detection on the device again.
 
 ## Calling in a specific side chat
 
@@ -130,7 +152,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 "Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting.
 
-In **Settings → もしもし、もふこ**, open the sensitivity screen and start a three-second test. Say “もしもし、もふこ” once. The device keeps the audio local and pauses wake calls while this screen is open. The score is the highest 80 ms model score. It must reach the threshold to trigger a call. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
+In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 
 You can view the 48 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC.
 

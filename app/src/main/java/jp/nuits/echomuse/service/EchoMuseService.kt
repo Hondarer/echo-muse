@@ -228,15 +228,18 @@ object EchoMuseRuntime {
     private val preRollBuffer = PreRollFrameBuffer()
     private val wakeCalls = WakeCallGuard()
 
-    // The "threshold" value saved for the Hey Muse model uses a different score scale.
-    private const val WAKE_THRESHOLD_KEY = "custom_threshold"
+    // Hey Muse keeps the key it has always used. Scores of different models cannot share a threshold.
+    private fun wakeThresholdKey(word: WakeWord) = if (word.model == null) "threshold" else "threshold:${word.id}"
+
+    private fun wakeThreshold(ctx: Context?, word: WakeWord): Int =
+        ctx?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.getInt(wakeThresholdKey(word), word.threshold)
+            ?: word.threshold
 
     private val capture = AudioCaptureLoop(
         scope, _state, preRollBuffer, wakeCalls,
-        {
-            CustomWakeWordDetector(
-                checkNotNull(appContext).assets.open(CustomWakeWordDetector.MODEL_ASSET).use { it.readBytes() }
-            )
+        { word ->
+            if (word.model == null) HeyMuseEngine()
+            else CustomWakeWordDetector(checkNotNull(appContext).assets.open(word.model).use { it.readBytes() })
         },
         { isCallActive },
         { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
@@ -259,14 +262,14 @@ object EchoMuseRuntime {
 
     private fun deviceGuide(firstMsg: String): String = """# Amazon Echo Show 5 (2nd Gen)
 
-A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("もしもし、もふこ") detection.
+A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
 - Supports hands-free realtime voice conversations and live captions on screen.
 - Echo Muse can start realtime voice and video calls in side chats. The first text message creates the chat. Echo Muse then targets it by thread ID when starting a call. Users do not need to supply IDs. Never speak IDs.
 - When asked to use a side chat for calls, check `chat.list` for local names. For an existing name use `chat.switch`. To return to main, switch to Main. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Example request "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, follow the creation steps above. Report success only from the result. Never retry a failed creation automatically.
-- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "もしもし、もふこ" or tap to start the next one. The selection persists. History is not copied.
+- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
@@ -279,9 +282,10 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         synchronized(this) {
             if (appContext == null) {
                 appContext = ctx
-                val threshold = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE)
-                    .getInt(WAKE_THRESHOLD_KEY, WakeTest.DEFAULT)
-                _state.update { it.copy(wakeThreshold = threshold) }
+                val words = WakeWords.load(ctx.assets)
+                val savedWord = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getString("word", null)
+                val word = WakeWords.choose(words, savedWord)
+                _state.update { it.copy(wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word)) }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -466,6 +470,18 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (stop != null) hangupCall(expectedCall = stop)
     }
 
+    fun selectWakeWord(id: String) {
+        synchronized(callLock) {
+            val word = _state.value.wakeWords.find { it.id == id } ?: return
+            if (word == _state.value.wakeWord) return
+            appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.edit()?.putString("word", id)?.apply()
+            _state.update {
+                it.copy(wakeWord = word, wakeThreshold = wakeThreshold(appContext, word), wakeTuning = false, wakeTest = null)
+            }
+            wakeCalls.reset()
+        }
+    }
+
     fun beginWakeTuning(): Boolean = synchronized(callLock) {
         val state = _state.value
         if (isCallActive || !state.wakeWordEnabled || state.effectiveStage != ScreenStage.STANDBY) {
@@ -494,7 +510,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             if (!_state.value.wakeTuning) return
             if (threshold != null) {
                 appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)
-                    ?.edit()?.putInt(WAKE_THRESHOLD_KEY, threshold)?.apply()
+                    ?.edit()?.putInt(wakeThresholdKey(_state.value.wakeWord), threshold)?.apply()
             }
             _state.update {
                 it.copy(wakeTuning = false, wakeTest = null, wakeThreshold = threshold ?: it.wakeThreshold)

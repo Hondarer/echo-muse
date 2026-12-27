@@ -5,7 +5,6 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
-import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -20,7 +19,7 @@ import kotlin.math.sqrt
  * Each 80 ms step takes 16 kHz audio plus the state tensors returned by the previous step.
  * Used from the audio thread only.
  */
-internal class CustomWakeWordDetector(model: ByteArray) : Closeable {
+internal class CustomWakeWordDetector(model: ByteArray) : WakeEngine {
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val stateNames: List<String>
@@ -33,12 +32,11 @@ internal class CustomWakeWordDetector(model: ByteArray) : Closeable {
     private val resampler = Resampler24kTo16k()
     private val chunk: FloatBuffer =
         ByteBuffer.allocateDirect(STEP_SAMPLES * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private var threshold = WakeTest.DEFAULT / 100f
+    private var threshold = WakeWord.CUSTOM_LEVELS.default / 100f
     private var peak = 0f
 
     /** Score of the latest completed step. Capture frames are shorter than a step. */
-    var score = 0f
-        private set
+    private var score = 0f
 
     init {
         session = OrtSession.SessionOptions().use { options ->
@@ -67,8 +65,7 @@ internal class CustomWakeWordDetector(model: ByteArray) : Closeable {
         }
     }
 
-    /** Returns true if a step completed by these samples reached the threshold. */
-    fun feed24k(pcm: ShortArray, frames: Int): Boolean {
+    override fun feed24k(pcm: ShortArray, frames: Int): Boolean {
         var hit = false
         resampler.feed(pcm, frames) { sample ->
             chunk.put(sample)
@@ -81,15 +78,17 @@ internal class CustomWakeWordDetector(model: ByteArray) : Closeable {
         return hit
     }
 
-    fun takePeakScore(): Float = peak.also { peak = 0f }
+    override fun takeScore(): Float = score
 
-    fun resetWithThreshold(value: Float) {
+    override fun takePeakScore(): Float = peak.also { peak = 0f }
+
+    override fun resetWithThreshold(value: Float) {
         require(value > 0f && value < 1f)
         threshold = value
         reset()
     }
 
-    fun reset() {
+    override fun reset() {
         if (state !== warm) state?.close()
         state = warm
         chunk.clear()
@@ -135,10 +134,9 @@ internal class CustomWakeWordDetector(model: ByteArray) : Closeable {
         session.close()
     }
 
-    companion object {
-        const val MODEL_ASSET = "wakeword.onnx"
-        private const val STEP_SAMPLES = 1280
-        private const val WARMUP_STEPS = 25
+    private companion object {
+        const val STEP_SAMPLES = 1280
+        const val WARMUP_STEPS = 25
     }
 }
 
