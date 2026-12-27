@@ -275,7 +275,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
-- During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here with `display.draw_file`, even if the user names no device or screen. Do the same whenever you offer a picture yourself (a drawing, photo, chart or search result). A picture posted only in the chat may not appear on this device. For a picture from the web, call `display.draw_url` with the https address of the image. If that fails, download the image to a file on this VM, convert it to JPEG or PNG if it is in another format, and use `display.draw_file`.
+- During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
+- During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
+- For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
