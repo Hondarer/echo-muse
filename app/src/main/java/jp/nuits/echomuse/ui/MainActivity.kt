@@ -1,7 +1,6 @@
 package jp.nuits.echomuse.ui
 
 import android.Manifest
-import android.animation.ArgbEvaluator
 import jp.nuits.echomuse.R
 import android.app.Activity
 import android.app.AlertDialog
@@ -1643,7 +1642,7 @@ class MainActivity : Activity() {
         val live = st.videoCallEnabled && st.liveVideoActive
         // The cover must hide the previous video frame, so blend the two colors instead of using a translucent cover.
         val transparency = avatarTransparency(st)
-        val backdrop = ArgbEvaluator().evaluate(transparency / 100f, Color.WHITE, callBackground) as Int
+        val backdrop = WhiteKey.whiteOver(callBackground, transparency)
         callVideoBackdrop.setBackgroundColor(backdrop)
         callLiveVideoCover.setBackgroundColor(backdrop)
         val liveTexture = callLiveVideoView.surfaceTexture
