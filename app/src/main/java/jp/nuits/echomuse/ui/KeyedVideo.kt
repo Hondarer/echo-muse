@@ -24,6 +24,7 @@ internal class KeyedVideo(
     private val output: SurfaceTexture,
     private val width: Int,
     private val height: Int,
+    private val range: WhiteKey.Range,
     private val onReady: (Surface) -> Unit,
     private val onFailed: () -> Unit,
 ) {
@@ -45,6 +46,8 @@ internal class KeyedVideo(
     private val matrix = FloatArray(16)
     private val readback = ByteBuffer.allocateDirect(WhiteKey.GRID * WhiteKey.GRID * 4)
     private val cells = IntArray(WhiteKey.GRID * WhiteKey.GRID)
+    private val search = WhiteKey.Search()
+    private val mask = ByteBuffer.wrap(search.mask)
     private val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
         put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
         position(0)
@@ -96,7 +99,7 @@ internal class KeyedVideo(
         EGL14.eglSwapInterval(display, 0)
 
         gridProgram = program(GRID_SHADER)
-        keyProgram = program(KEY_SHADER)
+        keyProgram = program(keyShader(range))
         videoTexture = texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
         maskTexture = texture(GLES20.GL_TEXTURE_2D)
         val gridTexture = texture(GLES20.GL_TEXTURE_2D)
@@ -127,10 +130,11 @@ internal class KeyedVideo(
         readback.clear()
         GLES20.glReadPixels(0, 0, WhiteKey.GRID, WhiteKey.GRID, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readback)
         for (i in cells.indices) cells[i] = readback.get(i * 4).toInt() and 255
+        search.run(cells, range.limit)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTexture)
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, WhiteKey.GRID, WhiteKey.GRID, 0,
-            GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(WhiteKey.background(cells)))
+            GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, mask)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         render(keyProgram, width, height)
@@ -236,7 +240,7 @@ internal class KeyedVideo(
         private fun level(value: Int) = "($value.0 / 255.0)"
 
         /** The same calculation as WhiteKey.apply, with premultiplied output for TextureView. */
-        val KEY_SHADER = COMMON.trim() + """
+        fun keyShader(range: WhiteKey.Range) = COMMON.trim() + """
             uniform sampler2D mask;
             float ramp(float value, float from, float to) {
                 return clamp((value - from) / (to - from), 0.0, 1.0);
@@ -269,18 +273,18 @@ internal class KeyedVideo(
                         near = min(near, d);
                         far = max(far, d);
                         sum += weight;
-                        solid += weight * ramp(d, ${level(WhiteKey.NOISE)}, ${level(WhiteKey.CELL_LIMIT + WhiteKey.NOISE)});
-                        float body = ramp(d, ${level(WhiteKey.CELL_LIMIT)}, ${level(WhiteKey.PALE)});
+                        solid += weight * ramp(d, ${level(range.noise)}, ${level(range.solid)});
+                        float body = ramp(d, ${level(range.limit)}, ${level(WhiteKey.PALE)});
                         weight *= body * body + 0.0001;
                         inside += weight * other;
                         total += weight;
                     }
                 }
                 vec4 result = vec4(c, 1.0);
-                if (near <= ${level(WhiteKey.CELL_LIMIT)}) {
+                if (near <= ${level(range.limit)}) {
                     float own = 1.0 - min(c.r, min(c.g, c.b));
                     float cut = smoothstep(${WhiteKey.CUT_FROM}, ${WhiteKey.CUT_TO}, solid / sum);
-                    float blended = ramp(own, ${level(WhiteKey.NOISE)}, max(far, ${level(WhiteKey.PALE)}));
+                    float blended = ramp(own, ${level(range.noise)}, max(far, ${level(WhiteKey.PALE)}));
                     vec4 pale = cut < 1.0 ? vec4(inside / total * cut, cut) : vec4(c, 1.0);
                     vec4 deep = vec4(max(c - (1.0 - blended), 0.0), blended);
                     result = mix(pale, deep, smoothstep(${level(WhiteKey.DARK_FROM)}, ${level(WhiteKey.DARK_TO)}, far));

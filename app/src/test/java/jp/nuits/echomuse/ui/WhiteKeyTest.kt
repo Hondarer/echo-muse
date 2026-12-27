@@ -55,6 +55,23 @@ class WhiteKeyTest {
         }
     }
 
+    @Test fun offWhiteBackgroundOfLiveVideoIsRemovedUpToThePaleFur() {
+        // Measured on a call: the background is 3 to 5 away from white, up to 7 near the character; fur starts at 12.
+        val fur = 0xFFF8F7F3.toInt()
+        val pixels = picture { x, y ->
+            when {
+                box(x, y, 60, 228) -> fur
+                box(x, y, 54, 234) -> if ((x + y) % 2 == 0) 0xFFFDFDF8.toInt() else 0xFFFDFDFB.toInt()
+                else -> if (x % 3 == 0) 0xFFFDFDFA.toInt() else 0xFFFEFEFC.toInt()
+            }
+        }
+        WhiteKey.apply(pixels, size, size, WhiteKey.LIVE)
+        for (y in 80 until 208) {
+            for (x in 0 until 57) assertEquals(0, pixels[y * size + x])
+            for (x in 63 until 225) assertEquals(fur, pixels[y * size + x])
+        }
+    }
+
     @Test fun narrowGapsOpenToTheEdgeAreRemoved() {
         val pixels = picture { x, y -> if (box(x, y, 60, 228) && !(x in 140 until 148 && y < 160)) cream else white }
         WhiteKey.apply(pixels, size, size)
