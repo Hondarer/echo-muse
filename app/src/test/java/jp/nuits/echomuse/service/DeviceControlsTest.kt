@@ -52,6 +52,8 @@ class DeviceControlsTest {
         assertTrue(guide.contains("echomuse.health"))
         assertTrue(guide.contains("sdk_version"))
         assertTrue(guide.contains("sound.play"))
+        assertTrue(guide.contains("display.draw_file"))
+        assertTrue(guide.contains("display.draw_url"))
 
         val names = dummyCommands().map { it.name }.toSet()
         assertEquals(
@@ -60,6 +62,8 @@ class DeviceControlsTest {
                 "sound.play",
                 "echomuse.health",
                 "display.card",
+                "display.draw_file",
+                "display.draw_url",
                 "audio.set_volume",
                 "display.set_brightness",
                 "media.play",

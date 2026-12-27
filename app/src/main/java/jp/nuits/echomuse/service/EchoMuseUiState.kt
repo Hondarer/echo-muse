@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
 
 enum class ScreenStage {
@@ -56,6 +57,10 @@ data class EchoMuseUiState(
     val lastWakeScore: Float = 0f,
     val callPhase: CallPhase = CallPhase.IDLE,
     val transcriptText: String = "",
+    /** Shown in place of the transcript until Muse answers the next request. */
+    val callPicture: Drawable? = null,
+    /** The picture comes from the chat, not from a command. */
+    val callPictureFromChat: Boolean = false,
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
     val nightDimEnabled: Boolean = false,
