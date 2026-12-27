@@ -248,6 +248,12 @@ internal class KeyedVideo(
                     gl_FragColor = vec4(c, 1.0);
                     return;
                 }
+                // Only the outline needs the samples below. Skipping the open background keeps the video smooth.
+                if (area > 0.95) {
+                    gl_FragColor = vec4(0.0);
+                    return;
+                }
+                area = min(area * 255.0 / ${WhiteKey.EDGE}.0, 1.0);
                 float near = 1.0;
                 float far = 0.0;
                 float solid = 0.0;

@@ -12,6 +12,10 @@ internal object WhiteKey {
     /** Cells around the background that are keyed too. Two cells are about 5 pixels of the official video. */
     private const val REACH = 2
 
+    /** Mask values: cells to key pixel by pixel, and cells so far inside the background that they are just removed. */
+    const val EDGE: Byte = 127
+    const val CLEAR: Byte = -1
+
     // Distance from white: 0 is white, 255 has at least one color channel at zero.
     // Compression moves the white background by up to about 3. The palest fur of the official avatar starts at 14.
     const val NOISE = 3
@@ -46,7 +50,7 @@ internal object WhiteKey {
         return (255 shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
 
-    /** [cells] holds the largest distance in each cell. Returns 255 for background and its neighbors, otherwise 0. */
+    /** [cells] holds the largest distance in each cell. Returns [CLEAR], [EDGE] or 0 for each cell. */
     fun background(cells: IntArray): ByteArray {
         require(cells.size == GRID * GRID)
         val found = BooleanArray(cells.size)
@@ -81,8 +85,16 @@ internal object WhiteKey {
             val x = queue[n] % GRID
             val y = queue[n] / GRID
             for (ny in maxOf(0, y - REACH)..minOf(GRID - 1, y + REACH)) {
-                for (nx in maxOf(0, x - REACH)..minOf(GRID - 1, x + REACH)) mask[ny * GRID + nx] = -1
+                for (nx in maxOf(0, x - REACH)..minOf(GRID - 1, x + REACH)) mask[ny * GRID + nx] = EDGE
             }
+        }
+        for (n in 0 until tail) {
+            val x = queue[n] % GRID
+            val y = queue[n] / GRID
+            val inside = (maxOf(0, y - 1)..minOf(GRID - 1, y + 1)).all { ny ->
+                (maxOf(0, x - 1)..minOf(GRID - 1, x + 1)).all { nx -> found[ny * GRID + nx] }
+            }
+            if (inside) mask[queue[n]] = CLEAR
         }
         return mask
     }
@@ -111,7 +123,12 @@ internal object WhiteKey {
         }
         val mask = background(cells)
         for (y in 0 until height) for (x in 0 until width) {
-            if (mask[y * GRID / height * GRID + x * GRID / width].toInt() == 0) continue
+            val area = mask[y * GRID / height * GRID + x * GRID / width]
+            if (area.toInt() == 0) continue
+            if (area == CLEAR && width >= 2 * GRID && height >= 2 * GRID) {
+                pixels[y * width + x] = 0
+                continue
+            }
             var near = 255
             var far = 0
             var solid = 0f
