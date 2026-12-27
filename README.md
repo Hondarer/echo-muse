@@ -150,6 +150,14 @@ adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.
 - Once the start request has been sent, the call is not retried even if there is no ready response. If the end of the call cannot be confirmed, wake-word listening is paused and only the end notification is resent, using the same pairing and VM. If the end still cannot be confirmed and listening does not resume, make sure the call has ended and then re-enable the wake word.
 - To test this, ask a question in the target chat, start the call, and ask a follow-up question in the same chat afterward. Also check that nothing has leaked into the main chat or other chats. A successful call command only means that the start request was accepted. Confirm the connection and chat destination on the device.
 
+## Automatic night mode
+
+Turn on **Settings → Display → Night mode when the room is dark** to dim the screen from the ambient light sensor. It is off by default and unavailable on devices without a light sensor.
+
+- Night mode starts after about 10 seconds at 5 lux or less and ends after about 3 seconds at 15 lux or more. Levels in between keep the current mode.
+- The moon button on the standby screen still works. Your choice stays until the room next changes between dark and light.
+- The screen returns to normal brightness during calls, as it does with manual night mode.
+
 ## Controlling volume, brightness, and music apps
 
 Make these requests while Echo Muse is displayed on the screen. If Android settings open the first time you use a feature, review the required permission, allow it for Echo Muse, and use Back to return to the app **within 2 minutes**. The pending action runs once and its result appears on the screen. If you return without granting permission, the action is canceled.

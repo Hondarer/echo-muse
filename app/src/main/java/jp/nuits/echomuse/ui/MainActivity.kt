@@ -73,6 +73,7 @@ import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.ScreenStage
+import jp.nuits.echomuse.service.lightSensor
 import jp.nuits.echomuse.service.WakeTest
 import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.GadgetStateStore
@@ -314,6 +315,7 @@ class MainActivity : Activity() {
     private lateinit var tokenStatus: TextView
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
+    private lateinit var autoNightSwitch: android.widget.Switch
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
     private var chatDialog: AlertDialog? = null
@@ -887,21 +889,21 @@ class MainActivity : Activity() {
         place(roundButton(R.drawable.ic_close, getString(R.string.cd_close)) {
             settingsOverlay.visibility = View.GONE
         }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 866, 11, 54, 54)
-        fun group(title: Int, image: Int, y: Int): FrameLayout {
+        fun group(title: Int, image: Int, y: Int, rows: Int = 2): FrameLayout {
             val panel = settingsPanel()
             panel.place(label(getString(title), 24, true).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(mint)
                 icon(image, 32, mint)
                 compoundDrawablePadding = 12
-            }, 20, 0, 208, 120)
-            place(panel, 20, y, 920, 120)
+            }, 20, 0, 208, 8 + rows * 48)
+            place(panel, 20, y, 920, 8 + rows * 48)
             return panel
         }
         fun FrameLayout.row(title: Int, index: Int): LinearLayout {
             val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 56, 1f))
-            place(line, 240, 4 + index * 56, 660, 56)
+            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 48, 1f))
+            place(line, 240, 4 + index * 48, 660, 48)
             return line
         }
         fun LinearLayout.option(name: String, action: () -> Unit): TextView {
@@ -910,10 +912,10 @@ class MainActivity : Activity() {
                 background = settingsButtonBackground()
                 setOnClickListener { action() }
             }
-            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 48).apply { marginStart = 14 })
+            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, 76)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, 72)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -926,17 +928,18 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
-        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 208)
-        wakeSwitch = android.widget.Switch(context).apply {
-            contentDescription = getString(R.string.cd_wake_listening)
+        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 186)
+        fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
+            contentDescription = getString(description)
             thumbTintList = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(mint, Color.LTGRAY))
             trackTintList = android.content.res.ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFF338881.toInt(), 0xFF65718B.toInt()))
             switchMinWidth = 70
-            setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
+            setOnClickListener { action(isChecked) }
         }
-        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 56)
+        wakeSwitch = settingSwitch(R.string.cd_wake_listening, EchoMuseRuntime::setWakeWordEnabled)
+        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 48)
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
@@ -949,13 +952,13 @@ class MainActivity : Activity() {
             compoundDrawablePadding = 12
             setCompoundDrawables(null, null, chevron, null)
         }
-        sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 48)
+        sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 44)
         sensitivityRow.setOnClickListener {
             if (!EchoMuseRuntime.beginWakeTuning()) {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
         }
-        val connection = group(R.string.settings_group_link, R.drawable.ic_link, 340)
+        val connection = group(R.string.settings_group_link, R.drawable.ic_link, 300)
         val pairing = connection.row(R.string.settings_row_pairing, 0)
         pairStatus = label("", 18).apply {
             setTextColor(0xFFDFE9FF.toInt())
@@ -976,6 +979,14 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, 414, rows = 1)
+        val autoNight = display.row(R.string.settings_row_auto_night, 0)
+        autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
+        autoNight.addView(autoNightSwitch, 80, 48)
+        if (lightSensor() == null) {
+            autoNightSwitch.isEnabled = false
+            autoNight.alpha = 0.45f
+        }
     }
 
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
@@ -1559,6 +1570,7 @@ class MainActivity : Activity() {
         }
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
+        autoNightSwitch.isChecked = st.autoNightDim
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
         sensitivityValue.text = presets[st.wakeThreshold]?.let { getString(it) }

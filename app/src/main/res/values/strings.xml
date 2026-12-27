@@ -112,6 +112,8 @@
     <string name="settings_group_chat">Conversation</string>
     <string name="settings_group_wake">Hey Muse</string>
     <string name="settings_group_link">Connection</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_row_auto_night">Night mode when the room is dark</string>
     <string name="settings_sensitivity_custom">Custom %1$s</string>
     <string name="tune_title">Hey Muse sensitivity</string>
     <string name="tune_back">Return to settings without saving</string>

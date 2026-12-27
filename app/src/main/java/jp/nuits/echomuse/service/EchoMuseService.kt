@@ -92,6 +92,7 @@ object EchoMuseRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + runtimeExceptionHandler)
     private val _state = MutableStateFlow(EchoMuseUiState())
     val state: StateFlow<EchoMuseUiState> = _state.asStateFlow()
+    private var autoNightDimJob: Job? = null
     internal val commandPermissions = CommandPermissions()
 
     private var appContext: Context? = null
@@ -273,6 +274,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 val threshold = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE)
                     .getInt("threshold", WakeTest.DEFAULT)
                 _state.update { it.copy(wakeThreshold = threshold) }
+                setAutoNightDim(ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
+                    .getBoolean("auto_night_dim", false))
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -496,6 +499,21 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
+    }
+
+    fun setAutoNightDim(enabled: Boolean) {
+        val ctx = appContext ?: return
+        synchronized(this) {
+            ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
+                .edit().putBoolean("auto_night_dim", enabled).apply()
+            autoNightDimJob?.cancel()
+            autoNightDimJob = if (!enabled) null else scope.launch {
+                ctx.ambientLux().nightDimChanges().collect { dark ->
+                    _state.update { if (it.autoNightDim) it.copy(nightDimEnabled = dark) else it }
+                }
+            }
+            _state.update { it.copy(autoNightDim = enabled) }
+        }
     }
 
     fun startBlePairing(timeoutSec: Int = 600, force: Boolean = false) {
