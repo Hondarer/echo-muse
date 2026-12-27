@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -15,6 +15,14 @@ The `sound.play` command is exposed through `AndroidSoundPlayer` and `LinkSessio
 
 - It fetches an MP3 file from the Muse VM via `/fs/raw/` and plays it (up to 512 KiB and 30 seconds).
 - Only one sound can play at a time; overlapping requests during playback return `busy`. When a voice call starts, the control connection ends, the device is unpaired, or the service stops, `AndroidSoundPlayer.close()` stops playback and releases resources.
+
+## Showing pictures during a call (`display.draw_file`)
+
+The command name and its `path` argument follow the ESP32 version of Meta's `muse-gadget-sdk`. The implementation is in [MusePictures.kt](../app/src/main/java/jp/nuits/echomuse/service/MusePictures.kt).
+
+- It fetches an image file from the Muse VM via `/fs/raw/` (up to 4 MiB and 50 megapixels) and shows it in place of the captions during a voice or video call. Outside a call it returns `no_call`.
+- The picture stays while Muse goes on talking about it. It is removed when Muse starts replying after the microphone has picked up the user's voice, when another picture arrives, or when the call ends.
+- Images that Muse only attaches to the chat are not shown.
 
 ## Media playback
 

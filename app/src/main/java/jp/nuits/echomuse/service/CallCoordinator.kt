@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.Drawable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import jp.nuits.muse.protocol.CallSilenceTimer
@@ -13,6 +14,9 @@ internal class CallCoordinator(
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
+    private var loudFrames = 0
+    /** The picture that was on the screen when the user last spoke. */
+    @Volatile private var heardOverPicture: Drawable? = null
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
@@ -34,6 +38,22 @@ internal class CallCoordinator(
         else state.copy(micRms = rms, callPhase = phase)
     }
 
+    /**
+     * Muse usually goes on talking about a picture after showing it, so only a reply that follows
+     * the user's voice removes the picture. Sound while Muse is still working is not a new request.
+     */
+    private fun listenOverPicture(rms: Int) {
+        val state = _state.value
+        loudFrames = if (rms >= SPEECH_RMS && state.callPhase != CallPhase.THINKING) loudFrames + 1 else 0
+        if (loudFrames >= SPEECH_FRAMES) heardOverPicture = state.callPicture
+    }
+
+    private fun replyStarted() {
+        val old = heardOverPicture ?: return
+        heardOverPicture = null
+        updateCall { if (it.callPicture === old) it.copy(callPicture = null) else it }
+    }
+
     fun onVoice(ev: VoiceCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
         when (ev) {
@@ -48,6 +68,7 @@ internal class CallCoordinator(
             is VoiceCallEvent.TranscriptDelta -> {
                 val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false)
                 silenceTimer.reply(text.takeLast(32))
+                replyStarted()
                 updateCall { it.copy(callPhase = CallPhase.SPEAKING, transcriptText = text) }
             }
             is VoiceCallEvent.TranscriptDone -> {
@@ -58,7 +79,10 @@ internal class CallCoordinator(
                     updateCall { it.copy(transcriptText = text) }
                 }
             }
-            is VoiceCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
+            is VoiceCallEvent.AudioLevel -> {
+                if (ev.speaking) replyStarted() else listenOverPicture(ev.micRms)
+                audioLevel(ev.micRms, ev.speaking)
+            }
             is VoiceCallEvent.PlaybackFlushed -> updateCall { it.copy(callPhase = CallPhase.LISTENING) }
             is VoiceCallEvent.ResponseStarted,
             is VoiceCallEvent.ResponseDone,
@@ -75,8 +99,17 @@ internal class CallCoordinator(
                 if (it.liveVideoWidth == ev.width && it.liveVideoHeight == ev.height) it
                 else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
             }
-            is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
+            is VideoCallEvent.AudioLevel -> {
+                if (ev.speaking) replyStarted() else listenOverPicture(ev.micRms)
+                audioLevel(ev.micRms, ev.speaking)
+            }
         }
+    }
+
+    private companion object {
+        /** The SDK also counts this level as speech on the Echo Show 5. */
+        const val SPEECH_RMS = 120
+        const val SPEECH_FRAMES = 5
     }
 }
 

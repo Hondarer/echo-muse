@@ -71,6 +71,7 @@
     <string name="cd_talk_with_muse">Muse と話す</string>
     <string name="cd_back_to_standby">待機へ戻る</string>
     <string name="cd_close">閉じる</string>
+    <string name="cd_call_picture">Muse が見せている画像</string>
     <string name="cd_wake_listening">Hey Muse の音声待受</string>
     <string name="cd_mic_off">マイクOFF</string>
     <string name="cd_mic_on">マイクON</string>

@@ -1,0 +1,128 @@
+package jp.nuits.echomuse.service
+
+import android.graphics.ImageDecoder
+import android.graphics.drawable.Drawable
+import jp.nuits.muse.protocol.Command
+import jp.nuits.muse.protocol.CommandFailure
+import jp.nuits.muse.protocol.JsonType
+import jp.nuits.muse.protocol.LinkSession
+import jp.nuits.muse.protocol.NoiseHeader
+import jp.nuits.muse.protocol.Parameter
+import jp.nuits.muse.protocol.ResponseSizeException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+
+/** Pictures Muse shows during a call, in the place of the captions. */
+internal object MusePictures {
+    const val COMMAND = "display.draw_file"
+    /** Caption area of the call screen in pixels. */
+    const val WIDTH = 436
+    const val HEIGHT = 220
+    private const val MAX_BYTES = 4 * 1024 * 1024
+    private const val MAX_PIXELS = 50_000_000L
+    private const val PART_BYTES = 256 * 1024
+    private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
+
+    /** Path of a VM file for the daemon's file API, or null if it is not acceptable. */
+    fun rawPath(path: String): String? {
+        val file = path.trimStart('/')
+        if (file.isEmpty() || path.toByteArray().size > 1024 || ".." in file.split('/')) return null
+        if (path.any { it.code < 32 || it.code == 127 || it == '\\' }) return null
+        return buildString {
+            append("/fs/raw/")
+            for (byte in file.toByteArray()) {
+                val c = byte.toInt().toChar()
+                if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "-._~/") append(c)
+                else append("%%%02X".format(byte.toInt() and 255))
+            }
+        }
+    }
+
+    /** Largest size within the caption area that keeps the shape. Small pictures are not enlarged here. */
+    fun fit(width: Int, height: Int): Pair<Int, Int> {
+        val scale = minOf(1.0, WIDTH.toDouble() / width, HEIGHT.toDouble() / height)
+        return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
+    }
+
+    /**
+     * [beginShow] refuses when no picture can be shown now. The function it returns shows the picture,
+     * or returns false if the call it was meant for has ended.
+     */
+    fun command(session: LinkSession, beginShow: () -> (Drawable) -> Boolean) = Command(
+        name = COMMAND,
+        description = "Show an image file from this VM on the screen during a voice or video call, in place of the captions. " +
+            "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
+            "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is shown.",
+        required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
+        timeoutMs = 55_000,
+    ) { args ->
+        val path = rawPath(args.getString("path")) ?: throw CommandFailure("bad_params", "Invalid image path")
+        val show = beginShow()
+        val bytes = download(session, path)
+        val picture = withContext(Dispatchers.IO) { decode(bytes) }
+        if (!show(picture)) throw callEnded()
+        JSONObject().put("shown", true).put("bytes", bytes.size)
+    }
+
+    fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")
+    private fun callEnded() = CommandFailure("call_ended", "The call ended before the image could be shown")
+    private fun changed() = CommandFailure("download_failed", "Incomplete or changed image")
+    private fun tooLarge() = CommandFailure("too_large", "The image exceeds 4 MiB or 50 megapixels")
+
+    /** Total size from the Content-Range of a part starting at [offset], or null if it does not match. */
+    fun totalBytes(contentRange: String?, offset: Int): Long? {
+        val (first, last, total) = CONTENT_RANGE.matchEntire(contentRange.orEmpty())?.destructured ?: return null
+        val size = total.toLongOrNull() ?: return null
+        return size.takeIf { first.toLongOrNull() == offset.toLong() && last.toLongOrNull() == minOf(size, offset + PART_BYTES.toLong()) - 1 }
+    }
+
+    /** Reads the file in parts, as the official SDK does. */
+    private suspend fun download(session: LinkSession, path: String): ByteArray = try {
+        val data = ByteArrayOutputStream()
+        var etag: String? = null
+        do {
+            val offset = data.size()
+            val headers = listOf(
+                NoiseHeader("Accept", "image/*"),
+                NoiseHeader("Range", "bytes=$offset-${offset + PART_BYTES - 1}"),
+            )
+            val total = session.streamHttp("GET", path, headers = headers, maxBufferBytes = MAX_BYTES) { status, stream ->
+                fun header(name: String) = stream.responseHeaders.firstOrNull { it.key.equals(name, true) }?.value?.trim()
+                if (status == 404) throw CommandFailure("not_found", "Check the image path on this VM")
+                if (status != 206 && !(status == 200 && offset == 0)) {
+                    throw CommandFailure("download_failed", "VM returned HTTP $status")
+                }
+                val size = if (status == 200) null else totalBytes(header("Content-Range"), offset) ?: throw changed()
+                if (size != null && size > MAX_BYTES) throw tooLarge()
+                if (offset == 0) etag = header("ETag") else if (etag != header("ETag")) throw changed()
+                while (true) {
+                    val chunk = stream.readChunk() ?: break
+                    if (chunk.size > MAX_BYTES - data.size()) throw tooLarge()
+                    data.write(chunk)
+                }
+                if (size != null && data.size().toLong() != minOf(size, offset + PART_BYTES.toLong())) throw changed()
+                size ?: data.size().toLong()
+            }
+        } while (data.size() < total)
+        data.toByteArray()
+    } catch (_: ResponseSizeException) {
+        throw tooLarge()
+    } catch (_: IOException) {
+        throw CommandFailure("download_failed", "Could not download the image")
+    }
+
+    private fun decode(bytes: ByteArray): Drawable = try {
+        ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            val size = info.size
+            if (size.width.toLong() * size.height > MAX_PIXELS) throw tooLarge()
+            val (width, height) = fit(size.width, size.height)
+            decoder.setTargetSize(width, height)
+        }
+    } catch (_: IOException) {
+        throw CommandFailure("not_image", "Provide a JPEG, PNG, WebP or GIF image")
+    }
+}

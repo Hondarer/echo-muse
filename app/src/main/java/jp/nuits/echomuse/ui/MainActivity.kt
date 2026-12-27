@@ -21,6 +21,8 @@ import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.net.Uri
@@ -72,6 +74,7 @@ import jp.nuits.echomuse.service.EchoMuseService
 import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
+import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.WakeTest
 import jp.nuits.muse.protocol.AvatarAssets
@@ -285,6 +288,7 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionTextView: TextView
+    private lateinit var callPictureView: ImageView
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
     private lateinit var callName: TextView
@@ -809,6 +813,12 @@ class MainActivity : Activity() {
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         place(captionScrollView, 484, 146, 436, 220)
+        callPictureView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(R.string.cd_call_picture)
+            visibility = View.GONE
+        }
+        place(callPictureView, 484, 146, MusePictures.WIDTH, MusePictures.HEIGHT)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -1457,7 +1467,19 @@ class MainActivity : Activity() {
             captionTextView.text = transcript
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
+        showCallPicture(st.callPicture)
         bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
+    }
+
+    private fun showCallPicture(picture: Drawable?) {
+        if (callPictureView.drawable === picture) return
+        callPictureView.setImageDrawable(picture)
+        (picture as? Animatable)?.start()
+        callPictureView.visibility = if (picture != null) View.VISIBLE else View.GONE
+        captionScrollView.visibility = if (picture != null) View.INVISIBLE else View.VISIBLE
+        userScrolledUp = false
+        jumpLatestBtn.visibility = View.GONE
+        if (picture == null) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun renderSetup(st: EchoMuseUiState) {

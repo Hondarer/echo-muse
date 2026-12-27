@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -261,6 +262,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
+- Supports `display.draw_file` to show an image file from this VM on screen during a call. When the user wants to see something, save it as an image on this VM and call this command. An image attached only to the chat is not visible on this device.
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
@@ -675,12 +677,17 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
             "speaking" -> _state.update {
                 it.copy(
+                    callPicture = null,
                     callPhase = CallPhase.SPEAKING,
                     transcriptText = s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
                 )
             }
+            "picture" -> _state.update {
+                it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
+            }
             "listening" -> _state.update {
                 it.copy(
+                    callPicture = null,
                     callPhase = CallPhase.LISTENING,
                     transcriptText = "",
                     micRms = 1100,
@@ -693,6 +700,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
                         transcriptText = "",
+                        callPicture = null,
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                         errorMessage = "",
@@ -769,6 +777,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     transcriptText = "",
+                    callPicture = null,
                     liveVideoActive = false,
                     videoTransport = "",
                     errorSeverity = ErrorSeverity.NONE,
@@ -1162,6 +1171,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             it.copy(
                 callPhase = CallPhase.IDLE,
                 hangupSeconds = 0,
+                callPicture = null,
                 micRms = 0,
                 liveVideoActive = false,
                 videoTransport = "",
@@ -1685,6 +1695,21 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
     }
 
+    /** Ties a picture to the call it was requested in. */
+    private fun beginPicture(ownerKey: String): (Drawable) -> Boolean {
+        val callGen = activeCallGen
+        if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
+        return { picture ->
+            var shown = false
+            _state.update {
+                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
+                if (shown) it.copy(callPicture = picture) else it
+            }
+            shown
+        }
+    }
+
     internal fun buildDeviceCommands(
         session: LinkSession,
         ownerKey: String,
@@ -1701,6 +1726,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
         return listOf(
             session.soundPlayCommand(player),
+            MusePictures.command(session) { beginPicture(ownerKey) },
             Command(
                 name = "echomuse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and Hey Muse wake-word status on Echo Show 5.",
