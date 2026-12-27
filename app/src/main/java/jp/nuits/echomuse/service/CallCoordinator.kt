@@ -10,9 +10,13 @@ internal class CallCoordinator(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val active: () -> Boolean,
     private val silenceTimer: CallSilenceTimer,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
+    @Volatile private var working = false
+    /** When a voice reply was last heard, or null once the user has stopped it. */
+    @Volatile private var voiceSpokeMs: Long? = null
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
@@ -34,20 +38,31 @@ internal class CallCoordinator(
         else state.copy(micRms = rms, callPhase = phase)
     }
 
+    /** Muse can go on working after saying something. The delay hides the gap before a finished turn settles. */
+    private fun resumeWorking() {
+        val spoke = voiceSpokeMs ?: return
+        if (!working || clock() - spoke < WORKING_RESUME_MS) return
+        updateCall { if (it.callPhase == CallPhase.LISTENING) it.copy(callPhase = CallPhase.THINKING) else it }
+    }
+
     fun onVoice(ev: VoiceCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
         when (ev) {
             is VoiceCallEvent.Ready -> ready()
-            is VoiceCallEvent.WorkingChanged -> updateCall { state ->
-                when {
-                    ev.working && state.callPhase != CallPhase.SPEAKING -> state.copy(callPhase = CallPhase.THINKING)
-                    !ev.working && state.callPhase == CallPhase.THINKING -> state.copy(callPhase = CallPhase.LISTENING)
-                    else -> state
+            is VoiceCallEvent.WorkingChanged -> {
+                working = ev.working
+                updateCall { state ->
+                    when {
+                        ev.working && state.callPhase != CallPhase.SPEAKING -> state.copy(callPhase = CallPhase.THINKING)
+                        !ev.working && state.callPhase == CallPhase.THINKING -> state.copy(callPhase = CallPhase.LISTENING)
+                        else -> state
+                    }
                 }
             }
             is VoiceCallEvent.TranscriptDelta -> {
                 val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false)
                 silenceTimer.reply(text.takeLast(32))
+                voiceSpokeMs = clock()
                 updateCall { it.copy(callPhase = CallPhase.SPEAKING, transcriptText = text) }
             }
             is VoiceCallEvent.TranscriptDone -> {
@@ -58,8 +73,16 @@ internal class CallCoordinator(
                     updateCall { it.copy(transcriptText = text) }
                 }
             }
-            is VoiceCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
-            is VoiceCallEvent.PlaybackFlushed -> updateCall { it.copy(callPhase = CallPhase.LISTENING) }
+            is VoiceCallEvent.AudioLevel -> {
+                if (ev.speaking) voiceSpokeMs = clock()
+                audioLevel(ev.micRms, ev.speaking)
+                // Microphone levels keep arriving while Muse is quiet.
+                if (!ev.speaking) resumeWorking()
+            }
+            is VoiceCallEvent.PlaybackFlushed -> {
+                voiceSpokeMs = null
+                updateCall { it.copy(callPhase = CallPhase.LISTENING) }
+            }
             is VoiceCallEvent.ResponseStarted,
             is VoiceCallEvent.ResponseDone,
             is VoiceCallEvent.AudioChunk,
@@ -77,6 +100,10 @@ internal class CallCoordinator(
             }
             is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
         }
+    }
+
+    private companion object {
+        const val WORKING_RESUME_MS = 500L
     }
 }
 
