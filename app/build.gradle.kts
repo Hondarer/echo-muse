@@ -14,6 +14,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "MUSE_GADGET_SDK_VERSION", "\"$museGadgetSdkVersion\"")
     }
 
@@ -48,6 +49,10 @@ dependencies {
     implementation("com.github.nuitsjp.muse-gadget-android:media-rtc:$museGadgetSdkVersion")
     implementation("com.github.nuitsjp.muse-gadget-android:wakeword:$museGadgetSdkVersion")
 
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+
     testImplementation("junit:junit:4.13.2")
+    // Runs the bundled wake-word models on the PC during unit tests.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.json:json:20240303")
 }
