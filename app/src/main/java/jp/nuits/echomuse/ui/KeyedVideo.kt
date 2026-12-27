@@ -1,0 +1,261 @@
+package jp.nuits.echomuse.ui
+
+import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.util.Log
+import android.view.Surface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Draws a video to a TextureView without its white background (see [WhiteKey]).
+ * [onReady] receives the Surface for the player or decoder. Both callbacks run on the main thread.
+ */
+internal class KeyedVideo(
+    private val output: SurfaceTexture,
+    private val width: Int,
+    private val height: Int,
+    private val onReady: (Surface) -> Unit,
+    private val onFailed: () -> Unit,
+) {
+    private val main = Handler(Looper.getMainLooper())
+    private val thread = HandlerThread("KeyedVideo").apply { start() }
+    private val handler = Handler(thread.looper)
+    @Volatile private var released = false
+
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var input: SurfaceTexture? = null
+    private var surface: Surface? = null
+    private var videoTexture = 0
+    private var maskTexture = 0
+    private var gridBuffer = 0
+    private var gridProgram = 0
+    private var keyProgram = 0
+    private val matrix = FloatArray(16)
+    private val readback = ByteBuffer.allocateDirect(WhiteKey.GRID * WhiteKey.GRID * 4)
+    private val cells = IntArray(WhiteKey.GRID * WhiteKey.GRID)
+    private val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+        put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+        position(0)
+    }
+
+    init {
+        handler.post { guarded(::start) }
+    }
+
+    /** Stop the player or decoder first. Returns after the output can be connected to another producer. */
+    fun release() {
+        if (released) return
+        released = true
+        handler.post {
+            stop()
+            thread.quit()
+        }
+        thread.join(1_000)
+    }
+
+    private fun guarded(action: () -> Unit) {
+        if (released) return
+        try {
+            action()
+        } catch (e: RuntimeException) {
+            Log.e("KeyedVideo", "Cannot remove the avatar background", e)
+            main.post { if (!released) onFailed() }
+        }
+    }
+
+    private fun start() {
+        display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize" }
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val count = IntArray(1)
+        EGL14.eglChooseConfig(display, intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_NONE,
+        ), 0, configs, 0, 1, count, 0)
+        check(count[0] > 0) { "eglChooseConfig" }
+        context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT,
+            intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
+        window = EGL14.eglCreateWindowSurface(display, configs[0], output, intArrayOf(EGL14.EGL_NONE), 0)
+        check(window != EGL14.EGL_NO_SURFACE) { "eglCreateWindowSurface" }
+        check(EGL14.eglMakeCurrent(display, window, window, context)) { "eglMakeCurrent" }
+        EGL14.eglSwapInterval(display, 0)
+
+        gridProgram = program(GRID_SHADER)
+        keyProgram = program(KEY_SHADER)
+        videoTexture = texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
+        maskTexture = texture(GLES20.GL_TEXTURE_2D)
+        val gridTexture = texture(GLES20.GL_TEXTURE_2D)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, WhiteKey.GRID, WhiteKey.GRID, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        gridBuffer = IntArray(1).also { GLES20.glGenFramebuffers(1, it, 0) }[0]
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, gridBuffer)
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D, gridTexture, 0)
+        check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) { "framebuffer" }
+
+        val source = SurfaceTexture(videoTexture)
+        source.setDefaultBufferSize(width, height)
+        source.setOnFrameAvailableListener({ guarded(::draw) }, handler)
+        input = source
+        val target = Surface(source)
+        surface = target
+        main.post { if (!released) onReady(target) }
+    }
+
+    private fun draw() {
+        val source = input ?: return
+        source.updateTexImage()
+        source.getTransformMatrix(matrix)
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, gridBuffer)
+        render(gridProgram, WhiteKey.GRID, WhiteKey.GRID)
+        readback.clear()
+        GLES20.glReadPixels(0, 0, WhiteKey.GRID, WhiteKey.GRID, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readback)
+        for (i in cells.indices) cells[i] = readback.get(i * 4).toInt() and 255
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTexture)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, WhiteKey.GRID, WhiteKey.GRID, 0,
+            GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.wrap(WhiteKey.background(cells)))
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        render(keyProgram, width, height)
+        val error = GLES20.glGetError()
+        check(error == GLES20.GL_NO_ERROR) { "OpenGL error $error" }
+        check(EGL14.eglSwapBuffers(display, window)) { "eglSwapBuffers" }
+    }
+
+    private fun render(program: Int, w: Int, h: Int) {
+        GLES20.glViewport(0, 0, w, h)
+        GLES20.glUseProgram(program)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexture)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "video"), 0)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "mask"), 1)
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "pixel"), 1f / w, 1f / h)
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "matrix"), 1, false, matrix, 0)
+        val corner = GLES20.glGetAttribLocation(program, "corner")
+        GLES20.glEnableVertexAttribArray(corner)
+        GLES20.glVertexAttribPointer(corner, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    private fun stop() {
+        surface?.release()
+        input?.release()
+        if (display == EGL14.EGL_NO_DISPLAY) return
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+        if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+        EGL14.eglReleaseThread()
+        // The display is shared with the Android UI renderer, so it is not terminated.
+    }
+
+    private fun texture(target: Int): Int {
+        val id = IntArray(1).also { GLES20.glGenTextures(1, it, 0) }[0]
+        GLES20.glBindTexture(target, id)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        return id
+    }
+
+    private fun program(fragment: String): Int {
+        val id = GLES20.glCreateProgram()
+        for ((type, code) in listOf(GLES20.GL_VERTEX_SHADER to VERTEX_SHADER, GLES20.GL_FRAGMENT_SHADER to fragment)) {
+            val shader = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(shader, code)
+            GLES20.glCompileShader(shader)
+            val ok = IntArray(1)
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "Shader: ${GLES20.glGetShaderInfoLog(shader)}" }
+            GLES20.glAttachShader(id, shader)
+            GLES20.glDeleteShader(shader)
+        }
+        GLES20.glLinkProgram(id)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "Program: ${GLES20.glGetProgramInfoLog(id)}" }
+        return id
+    }
+
+    private companion object {
+        const val VERTEX_SHADER = """
+            attribute vec2 corner;
+            varying vec2 at;
+            void main() {
+                at = corner * 0.5 + 0.5;
+                gl_Position = vec4(corner, 0.0, 1.0);
+            }
+        """
+
+        const val COMMON = """
+            #extension GL_OES_EGL_image_external : require
+            precision highp float;
+            uniform samplerExternalOES video;
+            uniform mat4 matrix;
+            uniform vec2 pixel;
+            varying vec2 at;
+            vec3 color(vec2 p) {
+                return texture2D(video, (matrix * vec4(clamp(p, 0.0, 1.0), 0.0, 1.0)).xy).rgb;
+            }
+            float away(vec2 p) {
+                vec3 c = color(p);
+                return 1.0 - min(c.r, min(c.g, c.b));
+            }
+        """
+
+        /** The largest distance from white in each grid cell. */
+        val GRID_SHADER = COMMON.trim() + """
+            void main() {
+                float far = 0.0;
+                for (int y = 0; y < 4; y++) {
+                    for (int x = 0; x < 4; x++) {
+                        far = max(far, away(at + (vec2(float(x), float(y)) - 1.5) * 0.25 * pixel));
+                    }
+                }
+                gl_FragColor = vec4(far);
+            }
+        """
+
+        /** The same calculation as WhiteKey.apply, with premultiplied output for TextureView. */
+        val KEY_SHADER = COMMON.trim() + """
+            uniform sampler2D mask;
+            void main() {
+                vec3 c = color(at);
+                float own = 1.0 - min(c.r, min(c.g, c.b));
+                float far = own;
+                float near = own;
+                for (int y = -1; y <= 1; y++) {
+                    for (int x = -1; x <= 1; x++) {
+                        float d = away(at + vec2(float(x), float(y)) * 2.0 * pixel);
+                        far = max(far, d);
+                        near = min(near, d);
+                    }
+                }
+                float noise = ${WhiteKey.NOISE}.0 / 255.0;
+                float alpha = 1.0;
+                if (near <= ${WhiteKey.CELL_LIMIT}.0 / 255.0) {
+                    alpha = clamp((own - noise) / (max(far, ${WhiteKey.MIN_RANGE}.0 / 255.0) - noise), 0.0, 1.0);
+                }
+                alpha = mix(1.0, alpha, texture2D(mask, at).r);
+                gl_FragColor = vec4(max(c - (1.0 - alpha), 0.0), alpha);
+            }
+        """
+    }
+}

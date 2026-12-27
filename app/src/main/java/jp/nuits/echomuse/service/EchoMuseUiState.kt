@@ -60,6 +60,8 @@ data class EchoMuseUiState(
     val pinnedNotice: String = "",
     val nightDimEnabled: Boolean = false,
     val videoCallEnabled: Boolean = false,
+    /** Transparency of the white avatar background in percent. 0 keeps the original white. */
+    val avatarTransparency: Int = 100,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

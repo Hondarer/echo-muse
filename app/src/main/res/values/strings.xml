@@ -112,6 +112,9 @@
     <string name="settings_group_chat">Conversation</string>
     <string name="settings_group_wake">Wake word</string>
     <string name="settings_group_link">Connection</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_row_transparency">Background transparency</string>
+    <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_sensitivity_custom">Custom %1$s</string>
     <string name="tune_title">%1$s sensitivity</string>
     <string name="tune_back">Return to settings without saving</string>

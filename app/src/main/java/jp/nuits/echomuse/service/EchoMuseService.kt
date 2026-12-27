@@ -285,7 +285,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 val words = WakeWords.load(ctx.assets)
                 val savedWord = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getString("word", null)
                 val word = WakeWords.choose(words, savedWord)
-                _state.update { it.copy(wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word)) }
+                val transparency = ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
+                    .getInt("avatar_transparency", _state.value.avatarTransparency)
+                _state.update { it.copy(wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word), avatarTransparency = transparency) }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -517,6 +519,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
             wakeCalls.reset()
         }
+    }
+
+    fun setAvatarTransparency(percent: Int) {
+        val value = percent.coerceIn(0, 100)
+        if (_state.value.avatarTransparency == value) return
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putInt("avatar_transparency", value)?.apply()
+        _state.update { it.copy(avatarTransparency = value) }
     }
 
     fun toggleNightDim() {
