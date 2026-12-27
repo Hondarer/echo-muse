@@ -40,6 +40,32 @@ class CallTranscriptTest {
         assertEquals(listOf("q1", "Q2!", "q3"), transcript.parts())
     }
 
+    @Test fun aLineThatArrivesJustBeforeItsTurnFollowsTheLastReply() {
+        val transcript = CallTranscript()
+        for (i in 1..3) {
+            assertEquals(if (i == 1) "held" else "shown", transcript.user(UserLine("$i", "q$i"), 0))
+            transcript.turnStarted(0)
+            transcript.update("$i", "a$i", true)
+            // More talk in the same turn.
+            assertEquals("shown", transcript.user(UserLine("$i+", "q$i+"), 0))
+            transcript.update("$i+", "a$i+", true)
+            transcript.turnEnded()
+        }
+        val expected = (1..3).flatMap { listOf("q$it", "a$it", "q$it+", "a$it+") }.joinToString("\n\n")
+        assertEquals(expected, transcript.snapshot().text)
+    }
+
+    @Test fun aLineBetweenTurnsGoesToTheEndEvenIfTheLastTurnHadNone() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        transcript.update("a", "a1", true)
+        transcript.turnEnded()
+        assertEquals("shown", transcript.user(UserLine("2", "q2"), 0))
+        transcript.turnStarted(0)
+        transcript.update("b", "a2", true)
+        assertEquals("a1\n\nq2\n\na2", transcript.snapshot().text)
+    }
+
     @Test fun messagesFromBeforeTheCallAreNotShown() {
         val old = CallTranscript()
         assertEquals("held", old.user(UserLine("0", "old"), 0))

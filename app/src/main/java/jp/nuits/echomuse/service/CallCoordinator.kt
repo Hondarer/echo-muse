@@ -75,6 +75,7 @@ internal class CallCoordinator(
                     if (transcript.turnStarted(clock())) CallDiagnostics.record(ChatUserLines.OPERATION, "shown")
                     showTranscript()
                 }
+                if (!ev.working) transcript.turnEnded()
                 updateCall { state ->
                     when {
                         ev.working && state.callPhase != CallPhase.SPEAKING -> state.copy(callPhase = CallPhase.THINKING)
@@ -135,6 +136,7 @@ internal class CallTranscript {
     /** Where the first reply of the current turn is, or null before it. */
     private var turnReply: Entry? = null
     private var turnHasUser = false
+    private var turnOpen = false
     private var begun = false
     /** What arrived before the first turn, with the time. */
     private var held: Pair<UserLine, Long>? = null
@@ -143,8 +145,16 @@ internal class CallTranscript {
     @Synchronized
     fun turnStarted(nowMs: Long): Boolean {
         turnReply = null
-        turnHasUser = false
+        turnOpen = true
+        // The text of the user usually arrives just before the turn it starts.
+        turnHasUser = entries.lastOrNull()?.user == true
         return begin(nowMs)
+    }
+
+    /** Call when Muse has finished the turn. What the user says from now on belongs to the next one. */
+    @Synchronized
+    fun turnEnded() {
+        turnOpen = false
     }
 
     /** Returns true if a held line is shown now. */
@@ -192,8 +202,8 @@ internal class CallTranscript {
             trim()
             return false
         }
-        // The text of the user can arrive after the reply to it has begun.
-        val late = if (turnHasUser) -1 else entries.indexOf(turnReply)
+        // The text of the user can also arrive after the reply to it has begun.
+        val late = if (!turnOpen || turnHasUser) -1 else entries.indexOf(turnReply)
         val entry = Entry(key, user = true, text = line.text)
         if (late >= 0) entries.add(late, entry) else entries.add(entry)
         turnHasUser = true
