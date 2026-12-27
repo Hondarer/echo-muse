@@ -1650,7 +1650,7 @@ class MainActivity : Activity() {
         releaseLiveVideo()
         liveKeyed = keyed
         if (keyed) {
-            liveKeyer = KeyedVideo(texture, w, h, { EchoMuseRuntime.attachVideoSurface(it) }, ::onKeyingFailed)
+            liveKeyer = KeyedVideo(texture, w, h, WhiteKey.LIVE, { EchoMuseRuntime.attachVideoSurface(it) }, ::onKeyingFailed)
         } else {
             val surface = Surface(texture)
             callLiveSurface = surface
@@ -1709,7 +1709,7 @@ class MainActivity : Activity() {
         playingAssets = assets
         playingKeyed = keyed
         if (keyed) {
-            clipKeyer = KeyedVideo(texture, view.width, view.height,
+            clipKeyer = KeyedVideo(texture, view.width, view.height, WhiteKey.MEDIA,
                 { if (player === clipPlayer) playClip(player, view, file, it) }, ::onKeyingFailed)
         } else {
             val surface = Surface(texture)

@@ -16,10 +16,22 @@ internal object WhiteKey {
     const val EDGE: Byte = 127
     const val CLEAR: Byte = -1
 
-    // Distance from white: 0 is white, 255 has at least one color channel at zero.
-    // Compression moves the white background by up to about 3. The palest fur of the official avatar starts at 14.
-    const val NOISE = 3
-    const val CELL_LIMIT = 6
+    /**
+     * How far the background is from white: 0 is white, 255 has at least one color channel at zero.
+     * Up to [noise] is always background. A picture area is searched as background up to [limit].
+     */
+    class Range(val noise: Int, val limit: Int) {
+        /** From here on a pixel counts fully as character. */
+        val solid = 2 * limit - noise
+    }
+
+    /** The official still picture and clips. Compression moves their white by up to about 3. */
+    val MEDIA = Range(noise = 3, limit = 6)
+
+    /** Live call video. Its background is 3 to 5 away from white, and up to about 7 near the character. */
+    val LIVE = Range(noise = 6, limit = 9)
+
+    /** The palest fur of the official avatar starts at about 12 to 14. */
     const val PALE = 14
     const val DARK_FROM = 40
     const val DARK_TO = 80
@@ -50,53 +62,67 @@ internal object WhiteKey {
         return (255 shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
 
-    /** [cells] holds the largest distance in each cell. Returns [CLEAR], [EDGE] or 0 for each cell. */
-    fun background(cells: IntArray): ByteArray {
-        require(cells.size == GRID * GRID)
-        val found = BooleanArray(cells.size)
-        val queue = IntArray(cells.size)
-        var tail = 0
-        fun visit(x: Int, y: Int) {
-            if (x !in 0 until GRID || y !in 0 until GRID) return
-            val i = y * GRID + x
-            if (found[i] || cells[i] > CELL_LIMIT) return
+    /** Finds the background. Keeps its memory between calls because this runs for every video frame. */
+    class Search {
+        /** [CLEAR], [EDGE] or 0 for each cell. */
+        val mask = ByteArray(GRID * GRID)
+        private val found = BooleanArray(GRID * GRID)
+        private val queue = IntArray(GRID * GRID)
+        private var tail = 0
+
+        private fun visit(cells: IntArray, limit: Int, i: Int) {
+            if (found[i] || cells[i] > limit) return
             found[i] = true
             queue[tail++] = i
         }
-        for (i in 0 until GRID) {
-            visit(i, 0)
-            visit(i, GRID - 1)
-            visit(0, i)
-            visit(GRID - 1, i)
+
+        /** [cells] holds the largest distance in each cell. The result is in [mask]. */
+        fun run(cells: IntArray, limit: Int) {
+            require(cells.size == GRID * GRID)
+            found.fill(false)
+            mask.fill(0)
+            tail = 0
+            for (i in 0 until GRID) {
+                visit(cells, limit, i)
+                visit(cells, limit, (GRID - 1) * GRID + i)
+                visit(cells, limit, i * GRID)
+                visit(cells, limit, i * GRID + GRID - 1)
+            }
+            var head = 0
+            while (head < tail) {
+                val i = queue[head++]
+                val x = i % GRID
+                if (x > 0) visit(cells, limit, i - 1)
+                if (x < GRID - 1) visit(cells, limit, i + 1)
+                if (i >= GRID) visit(cells, limit, i - GRID)
+                if (i < (GRID - 1) * GRID) visit(cells, limit, i + GRID)
+            }
+            for (n in 0 until tail) {
+                val i = queue[n]
+                if (isInside(i)) mask[i] = CLEAR else markEdge(i)
+            }
         }
-        var head = 0
-        while (head < tail) {
-            val i = queue[head++]
+
+        private fun isInside(i: Int): Boolean {
             val x = i % GRID
             val y = i / GRID
-            visit(x - 1, y)
-            visit(x + 1, y)
-            visit(x, y - 1)
-            visit(x, y + 1)
+            for (ny in maxOf(0, y - 1)..minOf(GRID - 1, y + 1)) {
+                for (nx in maxOf(0, x - 1)..minOf(GRID - 1, x + 1)) if (!found[ny * GRID + nx]) return false
+            }
+            return true
         }
-        // Include the cells around it so that blended outline pixels are keyed too.
-        val mask = ByteArray(cells.size)
-        for (n in 0 until tail) {
-            val x = queue[n] % GRID
-            val y = queue[n] / GRID
+
+        /** Include the cells around it so that blended outline pixels are keyed too. */
+        private fun markEdge(i: Int) {
+            val x = i % GRID
+            val y = i / GRID
             for (ny in maxOf(0, y - REACH)..minOf(GRID - 1, y + REACH)) {
-                for (nx in maxOf(0, x - REACH)..minOf(GRID - 1, x + REACH)) mask[ny * GRID + nx] = EDGE
+                for (nx in maxOf(0, x - REACH)..minOf(GRID - 1, x + REACH)) {
+                    val cell = ny * GRID + nx
+                    if (mask[cell] != CLEAR) mask[cell] = EDGE
+                }
             }
         }
-        for (n in 0 until tail) {
-            val x = queue[n] % GRID
-            val y = queue[n] / GRID
-            val inside = (maxOf(0, y - 1)..minOf(GRID - 1, y + 1)).all { ny ->
-                (maxOf(0, x - 1)..minOf(GRID - 1, x + 1)).all { nx -> found[ny * GRID + nx] }
-            }
-            if (inside) mask[queue[n]] = CLEAR
-        }
-        return mask
     }
 
     /**
@@ -105,7 +131,7 @@ internal object WhiteKey {
      * Outlines of dark colors are separated from the white blended into them. Pale outlines differ too little from
      * the noise of compressed video for that, so they are cut along a smoothed line and take their color from inside.
      */
-    fun apply(pixels: IntArray, width: Int, height: Int) {
+    fun apply(pixels: IntArray, width: Int, height: Int, range: Range = MEDIA) {
         val source = pixels.copyOf()
         // Media that already has a transparent background needs no keying.
         if (source.any { it ushr 24 < 128 }) return
@@ -121,7 +147,7 @@ internal object WhiteKey {
                 cells[y * GRID + x] = away[y * height / GRID * width + x * width / GRID]
             }
         }
-        val mask = background(cells)
+        val mask = Search().apply { run(cells, range.limit) }.mask
         for (y in 0 until height) for (x in 0 until width) {
             val area = mask[y * GRID / height * GRID + x * GRID / width]
             if (area.toInt() == 0) continue
@@ -136,20 +162,20 @@ internal object WhiteKey {
                 val d = away[neighbor(x, y, n, width, height)]
                 near = minOf(near, d)
                 far = maxOf(far, d)
-                solid += WEIGHTS[n] * ramp(d, NOISE, CELL_LIMIT + NOISE)
+                solid += WEIGHTS[n] * ramp(d, range.noise, range.solid)
             }
-            if (near > CELL_LIMIT) continue
+            if (near > range.limit) continue
             val at = y * width + x
-            if (far <= NOISE) {
+            if (far <= range.noise) {
                 pixels[at] = 0
                 continue
             }
             val color = source[at]
             val dark = smooth(ramp(far, DARK_FROM, DARK_TO))
             val cut = smooth(((solid - CUT_FROM) / (CUT_TO - CUT_FROM)).coerceIn(0f, 1f))
-            val blended = ramp(away[at], NOISE, maxOf(far, PALE))
+            val blended = ramp(away[at], range.noise, maxOf(far, PALE))
             val alpha = cut + (blended - cut) * dark
-            val inside = if (cut < 1f && dark < 1f) insideColor(source, away, x, y, width, height) else color
+            val inside = if (cut < 1f && dark < 1f) insideColor(source, away, x, y, width, height, range) else color
             fun channel(shift: Int): Int {
                 if (alpha <= 0f) return 0
                 val value = color shr shift and 255
@@ -163,14 +189,16 @@ internal object WhiteKey {
     }
 
     /** The average color around a pixel, weighted toward pixels that clearly belong to the character. */
-    private fun insideColor(source: IntArray, away: IntArray, x: Int, y: Int, width: Int, height: Int): Int {
+    private fun insideColor(
+        source: IntArray, away: IntArray, x: Int, y: Int, width: Int, height: Int, range: Range,
+    ): Int {
         var total = 0f
         var r = 0f
         var g = 0f
         var b = 0f
         for (n in WEIGHTS.indices) {
             val i = neighbor(x, y, n, width, height)
-            val body = ramp(away[i], CELL_LIMIT, PALE)
+            val body = ramp(away[i], range.limit, PALE)
             val weight = WEIGHTS[n] * (body * body + .0001f)
             total += weight
             r += weight * (source[i] shr 16 and 255)
