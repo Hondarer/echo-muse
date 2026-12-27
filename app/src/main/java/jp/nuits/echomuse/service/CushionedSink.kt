@@ -11,12 +11,19 @@ internal class CushionedSink(private val output: VoicePcmSink) : VoicePcmSink by
     override fun writePcm(pcm: ByteArray): Int {
         val queued = output.queuedBytes
         // The mixer cannot play less than one of its own periods (about 23 ms), so a few bytes can remain.
-        if (queued < FRAME) repeat((CUSHION - queued) / FRAME) { output.writePcm(ByteArray(FRAME)) }
+        if (queued < FRAME) {
+            var silence = minOf(CUSHION, output.queueCapacityBytes - pcm.size) - queued
+            while (silence > 0) {
+                val size = minOf(silence, FRAME)
+                output.writePcm(ByteArray(size))
+                silence -= size
+            }
+        }
         return output.writePcm(pcm)
     }
 
     companion object {
         private const val FRAME = RealtimeVoiceCall.FRAME_BYTES // 40 ms
-        const val CUSHION = FRAME * 5
+        const val CUSHION = RealtimeVoiceCall.SAMPLE_RATE * 2 * 300 / 1000 // 300 ms
     }
 }
