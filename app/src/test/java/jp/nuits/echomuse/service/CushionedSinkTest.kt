@@ -33,8 +33,14 @@ class CushionedSinkTest {
         assertSame(speech, output.written.single())
 
         output.queuedBytes = 400
-        assertTrue(sink.writePcm(speech) > CushionedSink.CUSHION - 1920)
+        assertEquals(CushionedSink.CUSHION + 960, sink.writePcm(speech))
         assertSame(speech, output.written.last())
+    }
+
+    @Test fun theLongestFrameStillFitsAfterTheSilence() {
+        val longest = ByteArray(1920) { 1 }
+        assertEquals(output.queueCapacityBytes, sink.writePcm(longest))
+        assertSame(longest, output.written.last())
     }
 
     @Test fun flushedAudioIsCushionedAgain() {
