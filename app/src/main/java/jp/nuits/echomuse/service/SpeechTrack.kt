@@ -10,9 +10,14 @@ import jp.nuits.muse.protocol.VoicePcmSink
 internal class SpeechTrack(private val clock: () -> Long) {
     /** Audible frames accepted for playback but not written to the speaker yet. */
     private var waiting = 0
+    private var audibleFrom = 0L
     private var audibleUntil = 0L
 
+    /** Whether a reply is playing or about to play. */
     val audible: Boolean @Synchronized get() = waiting > 0 || clock() < audibleUntil
+
+    /** Whether a reply has reached the speaker. Audio written earlier, such as a cushion of silence, plays first. */
+    val sounding: Boolean @Synchronized get() = clock() in audibleFrom until audibleUntil
 
     /** Returns whether the reply audio contains any sound. */
     fun accept(pcm: ByteArray): Boolean {
@@ -29,7 +34,9 @@ internal class SpeechTrack(private val clock: () -> Long) {
             val queued = output.writePcm(pcm)
             if (isLoud(pcm)) synchronized(this@SpeechTrack) {
                 waiting = maxOf(0, waiting - 1)
-                audibleUntil = clock() + queued / BYTES_PER_MS + output.outputLatencyMs
+                val end = clock() + queued / BYTES_PER_MS + output.outputLatencyMs
+                if (clock() >= audibleUntil) audibleFrom = end - pcm.size / BYTES_PER_MS
+                audibleUntil = end
             }
             return queued
         }
