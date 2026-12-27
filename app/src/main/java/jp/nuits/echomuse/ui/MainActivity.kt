@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.ui
 
 import android.Manifest
+import android.animation.ArgbEvaluator
 import jp.nuits.echomuse.R
 import android.app.Activity
 import android.app.AlertDialog
@@ -50,6 +51,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import jp.nuits.echomuse.service.ChatAction
@@ -80,6 +82,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class PerimeterFrameView(context: android.content.Context) : View(context) {
@@ -273,6 +276,8 @@ class MainActivity : Activity() {
     private lateinit var dateTextView: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
+    private lateinit var standbyPortrait: FrameLayout
+    private lateinit var standbyRim: View
     private lateinit var standbyPrimaryCard: FrameLayout
     private lateinit var standbyAvatarImage: ImageView
     private lateinit var standbyAvatarVideo: TextureView
@@ -280,6 +285,7 @@ class MainActivity : Activity() {
 
     private lateinit var callHeaderText: TextView
     private lateinit var callLiveVideoView: TextureView
+    private lateinit var callVideoBackdrop: View
     private lateinit var callLiveVideoCover: View
     private lateinit var callAvatarImage: ImageView
     private lateinit var stageVisualizer: StageVisualizerView
@@ -297,6 +303,11 @@ class MainActivity : Activity() {
     private var clipTarget: TextureView? = null
     private var playingClip: File? = null
     private var playingAssets: AvatarAssets? = null
+    private var clipKeyer: KeyedVideo? = null
+    private var playingKeyed = false
+    private var liveKeyer: KeyedVideo? = null
+    private var liveKeyed = false
+    private var keyingFailed = false
     private var resumed = false
     private var callLiveSurface: Surface? = null
     private var lastLiveVideoW: Int = 0
@@ -320,6 +331,8 @@ class MainActivity : Activity() {
     private lateinit var modeButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
+    private lateinit var transparencyBar: SeekBar
+    private lateinit var transparencyValue: TextView
     private lateinit var tuning: WakeTuning
     private val presets = mapOf(
         WakeTest.LOW to R.string.settings_sensitivity_low,
@@ -486,9 +499,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         releaseClip()
-        EchoMuseRuntime.attachVideoSurface(null)
-        callLiveSurface?.release()
-        callLiveSurface = null
+        releaseLiveVideo()
         clockJob?.cancel()
         chatDialog?.dismiss()
         uiScope.cancel()
@@ -564,6 +575,7 @@ class MainActivity : Activity() {
 
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
+    private val callBackground = 0xFF11172E.toInt()
 
     private fun label(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
@@ -681,8 +693,10 @@ class MainActivity : Activity() {
             background = roundedBg(0x17FFFFFF, 224f)
         }
         panel.place(portrait, 496, 16, 448, 448)
+        standbyPortrait = portrait
         val rim = View(context).apply { background = roundedBg(0x75FFFFFF, 214f) }
         portrait.place(rim, 10, 10, 428, 428)
+        standbyRim = rim
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -716,7 +730,7 @@ class MainActivity : Activity() {
 
     private fun buildCallLayout() = FrameLayout(this).apply {
         visibility = View.GONE
-        setBackgroundColor(0xFF11172E.toInt())
+        setBackgroundColor(callBackground)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -746,10 +760,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                    callLiveSurface?.release()
-                    val surf = Surface(st)
-                    callLiveSurface = surf
-                    EchoMuseRuntime.attachVideoSurface(surf)
+                    bindLiveVideo(st, w, h, avatarTransparency(EchoMuseRuntime.state.value) > 0)
                     if (lastLiveVideoW > 0 && lastLiveVideoH > 0) {
                         applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
                     }
@@ -762,23 +773,21 @@ class MainActivity : Activity() {
                 }
 
                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                    EchoMuseRuntime.attachVideoSurface(null)
-                    callLiveSurface?.release()
-                    callLiveSurface = null
+                    releaseLiveVideo()
                     return true
                 }
 
                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
             }
         }
-        val videoBackdrop = View(context).apply { setBackgroundColor(Color.WHITE) }
-        callBodyFrame.addView(videoBackdrop, MATCH_PARENT, MATCH_PARENT)
+        callLiveVideoView.isOpaque = false
+        callVideoBackdrop = View(context)
+        callBodyFrame.addView(callVideoBackdrop, MATCH_PARENT, MATCH_PARENT)
         callBodyFrame.place(callLiveVideoView, 35, 35, 350, 350)
-        callLiveVideoCover = View(context).apply { setBackgroundColor(Color.WHITE) }
+        callLiveVideoCover = View(context)
         callBodyFrame.addView(callLiveVideoCover, MATCH_PARENT, MATCH_PARENT)
         callAvatarImage = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(Color.WHITE)
         }
         callBodyFrame.place(callAvatarImage, 19, 38, 382, 382)
         callAvatarVideo = avatarVideo()
@@ -887,21 +896,21 @@ class MainActivity : Activity() {
         place(roundButton(R.drawable.ic_close, getString(R.string.cd_close)) {
             settingsOverlay.visibility = View.GONE
         }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 866, 11, 54, 54)
-        fun group(title: Int, image: Int, y: Int): FrameLayout {
+        fun group(title: Int, image: Int, y: Int, rows: Int = 2): FrameLayout {
             val panel = settingsPanel()
             panel.place(label(getString(title), 24, true).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(mint)
                 icon(image, 32, mint)
                 compoundDrawablePadding = 12
-            }, 20, 0, 208, 120)
-            place(panel, 20, y, 920, 120)
+            }, 20, 0, 208, 8 + rows * 48)
+            place(panel, 20, y, 920, 8 + rows * 48)
             return panel
         }
         fun FrameLayout.row(title: Int, index: Int): LinearLayout {
             val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 56, 1f))
-            place(line, 240, 4 + index * 56, 660, 56)
+            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, 48, 1f))
+            place(line, 240, 4 + index * 48, 660, 48)
             return line
         }
         fun LinearLayout.option(name: String, action: () -> Unit): TextView {
@@ -910,10 +919,10 @@ class MainActivity : Activity() {
                 background = settingsButtonBackground()
                 setOnClickListener { action() }
             }
-            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 48).apply { marginStart = 14 })
+            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, 76)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, 72)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -926,7 +935,7 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
-        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 208)
+        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, 186)
         wakeSwitch = android.widget.Switch(context).apply {
             contentDescription = getString(R.string.cd_wake_listening)
             thumbTintList = android.content.res.ColorStateList(
@@ -936,7 +945,7 @@ class MainActivity : Activity() {
             switchMinWidth = 70
             setOnClickListener { EchoMuseRuntime.setWakeWordEnabled(isChecked) }
         }
-        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 56)
+        wake.row(R.string.settings_row_wake, 0).addView(wakeSwitch, 80, 48)
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
@@ -949,13 +958,13 @@ class MainActivity : Activity() {
             compoundDrawablePadding = 12
             setCompoundDrawables(null, null, chevron, null)
         }
-        sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 48)
+        sensitivityRow.addView(sensitivityValue, WRAP_CONTENT, 44)
         sensitivityRow.setOnClickListener {
             if (!EchoMuseRuntime.beginWakeTuning()) {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
         }
-        val connection = group(R.string.settings_group_link, R.drawable.ic_link, 340)
+        val connection = group(R.string.settings_group_link, R.drawable.ic_link, 300)
         val pairing = connection.row(R.string.settings_row_pairing, 0)
         pairStatus = label("", 18).apply {
             setTextColor(0xFFDFE9FF.toInt())
@@ -976,6 +985,25 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, 414, rows = 1)
+        val transparency = display.row(R.string.settings_row_transparency, 0)
+        transparencyBar = SeekBar(context).apply {
+            contentDescription = getString(R.string.settings_row_transparency)
+            max = 10
+            progressTintList = android.content.res.ColorStateList.valueOf(mint)
+            thumbTintList = android.content.res.ColorStateList.valueOf(mint)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) EchoMuseRuntime.setAvatarTransparency(progress * 10)
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }
+        transparency.addView(transparencyBar, 300, 48)
+        transparencyValue = label("", 19, true).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        transparency.addView(transparencyValue, 72, 48)
     }
 
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
@@ -1323,7 +1351,7 @@ class MainActivity : Activity() {
         if (stage != ScreenStage.STANDBY || showSuspended) walk.stop()
         // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
-        ensureStillBitmapLoaded(st.avatarAssets)
+        ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
         when (stage) {
             ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st) else releaseClip()
@@ -1374,14 +1402,19 @@ class MainActivity : Activity() {
         pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
+        // Messages use dark text, so they keep the white circle.
+        val opacity = if (hasAvatar) 1f - avatarTransparency(st) / 100f else 1f
+        standbyPrimaryCard.background.alpha = (255 * opacity).roundToInt()
+        standbyPortrait.background.alpha = (255 * opacity).roundToInt()
+        standbyRim.alpha = opacity
         if (hasAvatar) {
-            if (loadedStillBitmap != null) {
+            if (loadedStillBitmap != null && !covered(standbyAvatarVideo, st.avatarAssets.idleClip)) {
                 standbyAvatarImage.setImageBitmap(loadedStillBitmap)
                 standbyAvatarImage.visibility = View.VISIBLE
             } else {
                 standbyAvatarImage.visibility = View.GONE
             }
-            showClip(standbyAvatarVideo, st.avatarAssets.idleClip, st.avatarAssets)
+            showClip(standbyAvatarVideo, st.avatarAssets.idleClip, st)
             standbyPrimaryCard.setOnClickListener {
                 EchoMuseRuntime.startVoiceCall()
             }
@@ -1428,6 +1461,15 @@ class MainActivity : Activity() {
         }
         // TextureView only creates its surface while VISIBLE, so a cover hides it until live video starts.
         val live = st.videoCallEnabled && st.liveVideoActive
+        // The cover must hide the previous video frame, so blend the two colors instead of using a translucent cover.
+        val transparency = avatarTransparency(st)
+        val backdrop = ArgbEvaluator().evaluate(transparency / 100f, Color.WHITE, callBackground) as Int
+        callVideoBackdrop.setBackgroundColor(backdrop)
+        callLiveVideoCover.setBackgroundColor(backdrop)
+        val liveTexture = callLiveVideoView.surfaceTexture
+        if (st.videoCallEnabled && liveTexture != null && liveKeyed != transparency > 0) {
+            bindLiveVideo(liveTexture, callLiveVideoView.width, callLiveVideoView.height, transparency > 0)
+        }
         callLiveVideoView.visibility = if (st.videoCallEnabled) View.VISIBLE else View.GONE
         callLiveVideoCover.visibility = if (live) View.GONE else View.VISIBLE
         if (live && st.liveVideoWidth > 0 && st.liveVideoHeight > 0 &&
@@ -1442,8 +1484,8 @@ class MainActivity : Activity() {
             CallPhase.THINKING -> assets.workingClip
             else -> assets.idleClip
         }
-        showClip(callAvatarVideo, clip, assets)
-        val still = !live && loadedStillBitmap != null
+        showClip(callAvatarVideo, clip, st)
+        val still = !live && loadedStillBitmap != null && !covered(callAvatarVideo, clip)
         if (still) callAvatarImage.setImageBitmap(loadedStillBitmap)
         callAvatarImage.visibility = if (still) View.VISIBLE else View.GONE
         val visualize = !live && !still && clip == null
@@ -1563,6 +1605,8 @@ class MainActivity : Activity() {
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
         sensitivityValue.text = presets[st.wakeThreshold]?.let { getString(it) }
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
+        transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
+        transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
         tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)
         pairStatus.text = st.bleName + " • " + if (st.isPaired) st.linkStatusText else getString(R.string.settings_pair_disconnected)
@@ -1573,20 +1617,59 @@ class MainActivity : Activity() {
         return "${assets.ownerKey}|${file.absolutePath}|${assets.revision}|${assets.stillVersion}|${file.lastModified()}|${file.length()}"
     }
 
-    private fun ensureStillBitmapLoaded(assets: AvatarAssets) {
-        val key = stillCacheKey(assets)
+    private fun avatarTransparency(st: EchoMuseUiState) = if (keyingFailed) 0 else st.avatarTransparency
+
+    private fun onKeyingFailed() {
+        keyingFailed = true
+        renderState(EchoMuseRuntime.state.value)
+    }
+
+    // With a transparent clip, the still picture behind it would show through as a second character.
+    private fun covered(video: TextureView, clip: File?) = clip != null && video.tag == true
+
+    private fun ensureStillBitmapLoaded(assets: AvatarAssets, keyed: Boolean) {
+        val key = stillCacheKey(assets)?.let { "$it|$keyed" }
         if (key == loadedStillKey) return
         loadedStillKey = key
         val path = assets.stillFile?.takeIf { it.isFile }?.absolutePath
         loadedStillBitmap = if (path != null) {
             try {
-                BitmapFactory.decodeFile(path)
+                BitmapFactory.decodeFile(path)?.let { if (keyed) removeWhite(it) else it }
             } catch (_: Exception) {
                 null
             }
         } else {
             null
         }
+    }
+
+    private fun removeWhite(picture: Bitmap): Bitmap {
+        val w = picture.width
+        val h = picture.height
+        val pixels = IntArray(w * h)
+        picture.getPixels(pixels, 0, w, 0, 0, w, h)
+        WhiteKey.apply(pixels, w, h)
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun bindLiveVideo(texture: SurfaceTexture, w: Int, h: Int, keyed: Boolean) {
+        releaseLiveVideo()
+        liveKeyed = keyed
+        if (keyed) {
+            liveKeyer = KeyedVideo(texture, w, h, { EchoMuseRuntime.attachVideoSurface(it) }, ::onKeyingFailed)
+        } else {
+            val surface = Surface(texture)
+            callLiveSurface = surface
+            EchoMuseRuntime.attachVideoSurface(surface)
+        }
+    }
+
+    private fun releaseLiveVideo() {
+        EchoMuseRuntime.attachVideoSurface(null)
+        liveKeyer?.release()
+        liveKeyer = null
+        callLiveSurface?.release()
+        callLiveSurface = null
     }
 
     private fun avatarVideo() = TextureView(this).apply {
@@ -1604,16 +1687,24 @@ class MainActivity : Activity() {
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                 if (view === clipTarget) releaseClip()
+                view.tag = null
                 return true
             }
 
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                if (view.tag == true) return
+                view.tag = true
+                // This runs while the view is being drawn, so change other views afterwards.
+                view.post { if (resumed) renderState(EchoMuseRuntime.state.value) }
+            }
         }
     }
 
-    private fun showClip(view: TextureView, file: File?, assets: AvatarAssets) {
+    private fun showClip(view: TextureView, file: File?, st: EchoMuseUiState) {
+        val assets = st.avatarAssets
+        val keyed = avatarTransparency(st) > 0
         view.visibility = if (file == null) View.GONE else View.VISIBLE
-        if (view === clipTarget && playingClip == file && playingAssets == assets) return
+        if (view === clipTarget && playingClip == file && playingAssets == assets && playingKeyed == keyed) return
         releaseClip()
         if (!resumed || file == null) return
         val texture = view.surfaceTexture ?: return
@@ -1622,14 +1713,21 @@ class MainActivity : Activity() {
         clipTarget = view
         playingClip = file
         playingAssets = assets
+        playingKeyed = keyed
+        if (keyed) {
+            clipKeyer = KeyedVideo(texture, view.width, view.height,
+                { if (player === clipPlayer) playClip(player, view, file, it) }, ::onKeyingFailed)
+        } else {
+            val surface = Surface(texture)
+            playClip(player, view, file, surface)
+            surface.release()
+        }
+    }
+
+    private fun playClip(player: MediaPlayer, view: TextureView, file: File, surface: Surface) {
         try {
             player.setDataSource(file.absolutePath)
-            val surface = Surface(texture)
-            try {
-                player.setSurface(surface)
-            } finally {
-                surface.release()
-            }
+            player.setSurface(surface)
             player.setVolume(0f, 0f)
             player.isLooping = true
             player.setOnVideoSizeChangedListener { mp, w, h ->
@@ -1653,6 +1751,8 @@ class MainActivity : Activity() {
         playingClip = null
         playingAssets = null
         player?.release()
+        clipKeyer?.release()
+        clipKeyer = null
     }
 
     private fun applyAspectFitMatrix(view: TextureView, videoW: Int, videoH: Int) {

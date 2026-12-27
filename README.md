@@ -110,6 +110,12 @@ To update an SDK you have already installed, check the [SDK releases](https://gi
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
+## Transparent avatar background
+
+The official avatar media has a white background. This fork removes it on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original white circle) to 100% (default, no circle). The setting is kept across restarts.
+
+Only white connected to the edge of the picture is removed, so white areas enclosed by the character, including gaps such as the space between an arm and the body, stay white. If the device cannot process the video, the original white circle is shown.
+
 ## Calling in a specific side chat
 
 Conversations initially take place in the main chat. When you want to keep a topic separate, say something like "Create a side chat called Living Room, and let's talk there from next time" during a call. You do not need to find or enter an ID.

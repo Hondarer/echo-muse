@@ -111,6 +111,9 @@
     <string name="settings_group_chat">会話</string>
     <string name="settings_group_wake">Hey Muse</string>
     <string name="settings_group_link">接続</string>
+    <string name="settings_group_display">表示</string>
+    <string name="settings_row_transparency">キャラクター背景の透過度</string>
+    <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_sensitivity_custom">カスタム %1$s</string>
     <string name="tune_title">Hey Muse の感度調整</string>
     <string name="tune_back">保存せず設定に戻る</string>
