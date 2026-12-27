@@ -259,14 +259,14 @@ object EchoMuseRuntime {
 
     private fun deviceGuide(firstMsg: String): String = """# Amazon Echo Show 5 (2nd Gen)
 
-A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("ねえ、もふこ") detection.
+A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("もしもし、もふこ") detection.
 
 - Supports hands-free realtime voice conversations and live captions on screen.
 - Echo Muse can start realtime voice and video calls in side chats. The first text message creates the chat. Echo Muse then targets it by thread ID when starting a call. Users do not need to supply IDs. Never speak IDs.
 - When asked to use a side chat for calls, check `chat.list` for local names. For an existing name use `chat.switch`. To return to main, switch to Main. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Example request "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, follow the creation steps above. Report success only from the result. Never retry a failed creation automatically.
-- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "ねえ、もふこ" or tap to start the next one. The selection persists. History is not copied.
+- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "もしもし、もふこ" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).

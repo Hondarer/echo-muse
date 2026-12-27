@@ -112,7 +112,7 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Custom wake word
 
-This fork listens for "ねえ、もふこ" instead of "Hey Muse". The model is `app/src/main/assets/wakeword.onnx`, trained with [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) (standard type). The app requires this file: calls take their microphone audio from the same loop, so they do not work without it either.
+This fork listens for "もしもし、もふこ" instead of "Hey Muse". The model is `app/src/main/assets/wakeword.onnx`, trained with [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) (standard type). The app requires this file: calls take their microphone audio from the same loop, so they do not work without it either.
 
 ## Calling in a specific side chat
 
@@ -128,7 +128,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 "Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting.
 
-In **Settings → ねえ、もふこ**, open the sensitivity screen and start a three-second test. Say “ねえ、もふこ” once. The device keeps the audio local and pauses wake calls while this screen is open. The score is the highest 80 ms model score. It must reach the threshold to trigger a call. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
+In **Settings → もしもし、もふこ**, open the sensitivity screen and start a three-second test. Say “もしもし、もふこ” once. The device keeps the audio local and pauses wake calls while this screen is open. The score is the highest 80 ms model score. It must reach the threshold to trigger a call. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 
 You can view the 48 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC.
 
