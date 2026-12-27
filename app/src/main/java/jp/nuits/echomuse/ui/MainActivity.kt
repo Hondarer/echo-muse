@@ -736,7 +736,9 @@ class MainActivity : Activity() {
         }
         place(callHeaderText, 484, 88, 436, 58)
         captionScrollView = ScrollView(context).apply {
-            setPadding(0, 6, 0, 6)
+            // Keeps the scrollbar in the right padding, clear of the caption text.
+            setPadding(0, 6, 20, 6)
+            scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
             isVerticalScrollBarEnabled = true
             setOnTouchListener { _, ev ->
                 if (ev.action == MotionEvent.ACTION_MOVE || ev.action == MotionEvent.ACTION_DOWN) {
@@ -753,7 +755,7 @@ class MainActivity : Activity() {
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        place(captionScrollView, 484, 146, 436, 220)
+        place(captionScrollView, 484, 146, 456, 220)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
