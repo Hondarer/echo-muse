@@ -17,9 +17,6 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PathMeasure
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -90,115 +87,8 @@ import jp.nuits.muse.protocol.GadgetStateStore
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-class PerimeterFrameView(context: android.content.Context) : View(context) {
-    enum class SignalMode {
-        OFF,
-        CONNECTING,
-        LISTENING,
-        THINKING,
-        SPEAKING,
-        WARNING,
-        ERROR,
-    }
-
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val rect = RectF()
-    private val strokeWidthPx = dp(9f)
-    private var mode: SignalMode = SignalMode.OFF
-    private var dimFactor: Float = 1f
-    private var countdownEnd = 0L
-    private val border = Path()
-    private val remainingBorder = Path()
-    private val measure = PathMeasure()
-    private var phaseStartMs = System.currentTimeMillis()
-
-    fun setCountdown(seconds: Int) {
-        if (seconds == 0 && countdownEnd == 0L) return
-        if (seconds > 0 && countdownEnd != 0L) return
-        countdownEnd = if (seconds == 0) 0L else android.os.SystemClock.uptimeMillis() + seconds * 1000L
-        invalidate()
-    }
-
-    fun setSignal(newMode: SignalMode, nightDim: Boolean) {
-        val changed = mode != newMode || dimFactor != (if (nightDim) 0.55f else 1f)
-        mode = newMode
-        dimFactor = if (nightDim) 0.55f else 1f
-        if (changed) {
-            phaseStartMs = System.currentTimeMillis()
-            invalidate()
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (mode == SignalMode.OFF) return
-
-        val now = System.currentTimeMillis()
-        val t = (now - phaseStartMs) / 1000.0
-        val half = strokeWidthPx / 2f
-        rect.set(half, half, width - half, height - half)
-
-        val baseColor = when (mode) {
-            SignalMode.OFF -> return
-            SignalMode.CONNECTING -> 0xFF38BDF8.toInt()
-            SignalMode.LISTENING -> 0xFF00D4FF.toInt()
-            SignalMode.THINKING -> 0xFFA78BFA.toInt()
-            SignalMode.SPEAKING -> 0xFF34D399.toInt()
-            SignalMode.WARNING -> 0xFFF59E0B.toInt()
-            SignalMode.ERROR -> 0xFFEF4444.toInt()
-        }
-
-        val pulse = when (mode) {
-            SignalMode.CONNECTING -> (0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * PI / 1.4))).toFloat()
-            SignalMode.SPEAKING -> (0.65 + 0.35 * (0.5 + 0.5 * sin(t * 2 * PI / 0.9))).toFloat()
-            SignalMode.THINKING -> 0.55f
-            else -> 0.95f
-        }
-        val alpha = (255 * pulse * dimFactor).toInt().coerceIn(40, 255)
-        strokePaint.strokeWidth = strokeWidthPx
-        strokePaint.color = (baseColor and 0x00FFFFFF) or (alpha shl 24)
-        if (countdownEnd != 0L && mode == SignalMode.LISTENING) {
-            val fraction = ((countdownEnd - android.os.SystemClock.uptimeMillis()) / 5000f).coerceIn(0f, 1f)
-            border.rewind()
-            border.addRoundRect(rect, dp(10f), dp(10f), Path.Direction.CW)
-            measure.setPath(border, true)
-            remainingBorder.rewind()
-            measure.getSegment(0f, measure.length * fraction, remainingBorder, true)
-            strokePaint.color = 0x40FFD38A
-            canvas.drawPath(border, strokePaint)
-            strokePaint.color = 0xFFFFD38A.toInt()
-            canvas.drawPath(remainingBorder, strokePaint)
-            if (fraction > 0f) postInvalidateDelayed(33L)
-            return
-        }
-        canvas.drawRoundRect(rect, dp(10f), dp(10f), strokePaint)
-
-        if (mode == SignalMode.THINKING) {
-            val cycle = ((t % 1.2) / 1.2).toFloat()
-            val pos = if (cycle < 0.5f) cycle * 2f else (1f - cycle) * 2f
-            val bandW = width * 0.28f
-            val left = pos * (width - bandW)
-            sweepPaint.color = (0xFFC4B5FD.toInt() and 0x00FFFFFF) or ((240 * dimFactor).toInt() shl 24)
-            canvas.drawRoundRect(left, 0f, left + bandW, strokeWidthPx * 1.15f, dp(4f), dp(4f), sweepPaint)
-        }
-
-        if (mode == SignalMode.CONNECTING || mode == SignalMode.THINKING || mode == SignalMode.SPEAKING) {
-            postInvalidateDelayed(33L)
-        }
-    }
-
-    private fun dp(v: Float): Float =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
-}
 
 class StageVisualizerView(context: android.content.Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -268,7 +158,6 @@ class MainActivity : Activity() {
 
     private lateinit var rootFrame: FrameLayout
     private var commandBanner: TextView? = null
-    private lateinit var perimeterView: PerimeterFrameView
     private lateinit var dimScrimView: View
 
     private lateinit var standbyContainer: FrameLayout
@@ -292,12 +181,14 @@ class MainActivity : Activity() {
     private lateinit var dateTextView: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
+    private lateinit var standbyRing: MuseRingView
     private lateinit var standbyPrimaryCard: FrameLayout
     private lateinit var standbyAvatarImage: ImageView
     private lateinit var standbyAvatarVideo: TextureView
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
+    private lateinit var callRing: MuseRingView
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callVideoBackdrop: View
     private lateinit var callLiveVideoCover: View
@@ -581,7 +472,6 @@ class MainActivity : Activity() {
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
-        perimeterView = PerimeterFrameView(this)
         dimScrimView = View(this).apply {
             setBackgroundColor(0x66000000)
             visibility = View.GONE
@@ -593,7 +483,6 @@ class MainActivity : Activity() {
         rootFrame.addView(setupContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        rootFrame.addView(perimeterView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         setContentView(rootFrame)
@@ -729,6 +618,8 @@ class MainActivity : Activity() {
         panel.place(portrait, 496, 16, 448, 448)
         val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 214f, 0x75FFFFFF, 5) }
         portrait.place(rim, 10, 10, 428, 428)
+        standbyRing = MuseRingView(context)
+        portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -787,6 +678,9 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
+        callRing = MuseRingView(context)
+        val ringSize = 420 + 2 * MuseRingView.MARGIN
+        place(callRing, 30 - MuseRingView.MARGIN, 30 - MuseRingView.MARGIN, ringSize, ringSize)
         place(callBodyFrame, 30, 30, 420, 420)
         callLiveVideoView = TextureView(context).apply {
             visibility = View.GONE
@@ -1628,19 +1522,6 @@ class MainActivity : Activity() {
             window.attributes = lp
         }
 
-        val sig = when {
-            st.callPhase == CallPhase.CONNECTING || st.callPhase == CallPhase.WAKING_VM ->
-                PerimeterFrameView.SignalMode.CONNECTING
-            st.callPhase == CallPhase.LISTENING -> PerimeterFrameView.SignalMode.LISTENING
-            st.callPhase == CallPhase.THINKING -> PerimeterFrameView.SignalMode.THINKING
-            st.callPhase == CallPhase.SPEAKING -> PerimeterFrameView.SignalMode.SPEAKING
-            st.errorSeverity == ErrorSeverity.AUTH_REQUIRED -> PerimeterFrameView.SignalMode.ERROR
-            st.errorSeverity == ErrorSeverity.NETWORK_WARNING -> PerimeterFrameView.SignalMode.WARNING
-            else -> PerimeterFrameView.SignalMode.OFF
-        }
-        perimeterView.setSignal(sig, applyLowBrightness)
-        perimeterView.setCountdown(if (sig == PerimeterFrameView.SignalMode.LISTENING) st.hangupSeconds else 0)
-
         val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null
         suspendedPanel.visibility = if (showSuspended) View.VISIBLE else View.GONE
         standbyContainer.visibility = if (stage == ScreenStage.STANDBY && !showSuspended) View.VISIBLE else View.GONE
@@ -1700,6 +1581,7 @@ class MainActivity : Activity() {
         }
         pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
+        standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
         // Messages use dark text, so they keep the white circle.
         val opacity = if (hasAvatar) 1f - avatarTransparency(st) / 100f else 1f
@@ -1746,6 +1628,7 @@ class MainActivity : Activity() {
             st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
+        callRing.showCall(st.callPhase, st.hangupSeconds)
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(if (countdown) 0xFFFFD38A.toInt() else mint)
         callHeaderText.text = when (st.callPhase) {

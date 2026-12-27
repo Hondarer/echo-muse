@@ -1,0 +1,114 @@
+package jp.nuits.echomuse.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.View
+import jp.nuits.echomuse.service.CallPhase
+import jp.nuits.echomuse.service.ErrorSeverity
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** Colors the double ring around Muse with the call phase, or with a connection problem on the standby screen. */
+internal class MuseRingView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val bounds = RectF()
+    private var problem = ErrorSeverity.NONE
+    private var phase = CallPhase.IDLE
+    private var phaseStart = 0L
+    private var countdownEnd = 0L
+
+    fun showProblem(severity: ErrorSeverity) {
+        if (problem == severity) return
+        problem = severity
+        invalidate()
+    }
+
+    fun showCall(newPhase: CallPhase, hangupSeconds: Int) {
+        if (phase != newPhase) {
+            phase = newPhase
+            phaseStart = SystemClock.uptimeMillis()
+            invalidate()
+        }
+        val counting = newPhase == CallPhase.LISTENING && hangupSeconds > 0
+        if (counting != (countdownEnd != 0L)) {
+            countdownEnd = if (counting) SystemClock.uptimeMillis() + hangupSeconds * 1000L else 0L
+            invalidate()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        when (problem) {
+            ErrorSeverity.NONE -> {}
+            ErrorSeverity.NETWORK_WARNING -> return drawRings(canvas, WARNING, 0.95f)
+            ErrorSeverity.AUTH_REQUIRED -> return drawRings(canvas, ERROR, 0.95f)
+        }
+        val now = SystemClock.uptimeMillis()
+        val t = (now - phaseStart) / 1000.0
+        if (countdownEnd != 0L) {
+            val fraction = ((countdownEnd - now) / COUNTDOWN_MS).coerceIn(0f, 1f)
+            drawRings(canvas, COUNTDOWN, 0.25f)
+            drawRings(canvas, COUNTDOWN, 1f, -90f, 360f * fraction)
+            if (fraction > 0f) postInvalidateDelayed(FRAME_MS)
+            return
+        }
+        when (phase) {
+            CallPhase.IDLE -> return
+            CallPhase.CONNECTING, CallPhase.WAKING_VM -> drawRings(canvas, CONNECTING, wave(t, 1.4, 0.45))
+            CallPhase.LISTENING -> {
+                drawRings(canvas, LISTENING, 0.95f)
+                return
+            }
+            CallPhase.THINKING -> {
+                drawRings(canvas, THINKING, 0.55f)
+                drawRings(canvas, THINKING_SWEEP, 0.95f, (t % 1.2 / 1.2 * 360).toFloat() - 90f, 80f)
+            }
+            CallPhase.SPEAKING -> drawRings(canvas, SPEAKING, wave(t, 0.9, 0.65))
+        }
+        postInvalidateDelayed(FRAME_MS)
+    }
+
+    /** Swings between [low] and 1 once per [period] seconds. */
+    private fun wave(t: Double, period: Double, low: Double) =
+        (low + (1 - low) * (0.5 + 0.5 * sin(t * 2 * PI / period))).toFloat()
+
+    private fun drawRings(canvas: Canvas, color: Int, alpha: Float, start: Float = 0f, sweep: Float = 360f) {
+        drawRing(canvas, color, alpha * OUTER_ALPHA, 0f, OUTER_WIDTH, start, sweep)
+        drawRing(canvas, color, alpha, OUTER_WIDTH, RIM_WIDTH, start, sweep)
+    }
+
+    private fun drawRing(
+        canvas: Canvas, color: Int, alpha: Float, inset: Float, thickness: Float, start: Float, sweep: Float,
+    ) {
+        val edge = inset + thickness / 2f
+        bounds.set(edge, edge, width - edge, height - edge)
+        paint.strokeWidth = thickness
+        paint.color = (color and 0x00FFFFFF) or ((255 * alpha).toInt() shl 24)
+        canvas.drawArc(bounds, start, sweep, false, paint)
+    }
+
+    companion object {
+        /** How far the rings extend beyond Muse's circle, as on the standby screen. */
+        const val MARGIN = 14
+
+        // The rim reaches 1 px under the circle so that no gap shows between them.
+        private const val OUTER_WIDTH = 10f
+        private const val RIM_WIDTH = 5f
+        private const val OUTER_ALPHA = 0.4f
+
+        private const val FRAME_MS = 33L
+        private const val COUNTDOWN_MS = 5000f
+
+        private const val CONNECTING = 0x38BDF8
+        private const val LISTENING = 0x00D4FF
+        private const val THINKING = 0xA78BFA
+        private const val THINKING_SWEEP = 0xC4B5FD
+        private const val SPEAKING = 0x34D399
+        private const val COUNTDOWN = 0xFFD38A
+        private const val WARNING = 0xF59E0B
+        private const val ERROR = 0xEF4444
+    }
+}
