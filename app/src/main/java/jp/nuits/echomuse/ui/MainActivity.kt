@@ -999,8 +999,8 @@ class MainActivity : Activity() {
         private val choices = presets.mapValues { (cutoff, title) ->
             button(getString(title)) { changeTo(cutoff) }
         }
-        private val decrease = button("−", 30) { changeTo(draft - 1) }
-        private val increase = button("+", 30) { changeTo(draft + 1) }
+        private val decrease = button("−", 30) { changeTo((draft - WakeTest.STEP).coerceAtLeast(WakeTest.MIN_THRESHOLD)) }
+        private val increase = button("+", 30) { changeTo((draft + WakeTest.STEP).coerceAtMost(WakeTest.MAX_THRESHOLD)) }
 
         private fun caption(align: Int = Gravity.START) = label("", 17).apply {
             gravity = align or Gravity.CENTER_VERTICAL

@@ -13,11 +13,12 @@ data class WakeTest(
     val failed: Boolean = false,
 ) {
     companion object {
-        const val LOW = 26
-        const val DEFAULT = 22
-        const val HIGH = 13
+        const val LOW = 70
+        const val DEFAULT = 50
+        const val HIGH = 30
         const val MIN_THRESHOLD = 10
-        const val MAX_THRESHOLD = LOW
+        const val MAX_THRESHOLD = 90
+        const val STEP = 5
     }
 }
 

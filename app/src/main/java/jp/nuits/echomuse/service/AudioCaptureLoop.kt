@@ -16,7 +16,6 @@ import jp.nuits.muse.audio.AndroidMic24kCapture
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
 import jp.nuits.muse.wakeword.WakeWordBacklogException
-import jp.nuits.muse.wakeword.WakeWordDetector
 import java.util.concurrent.atomic.AtomicLong
 
 /** Each detector reset also invalidates any detection still waiting to start a call. */
@@ -45,6 +44,7 @@ internal class AudioCaptureLoop(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val preRollBuffer: PreRollFrameBuffer,
     private val wakeCalls: WakeCallGuard,
+    private val newDetector: () -> CustomWakeWordDetector,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
     private val onWake: (Long) -> Unit,
@@ -62,9 +62,9 @@ internal class AudioCaptureLoop(
                     continue
                 }
                 var record: AndroidMic24kCapture? = null
-                var detector: WakeWordDetector? = null
+                var detector: CustomWakeWordDetector? = null
                 try {
-                    detector = WakeWordDetector()
+                    detector = newDetector()
                     record = AndroidMic24kCapture()
 
                     val frameShorts = ShortArray(RealtimeVoiceCall.FRAME_SAMPLES)
@@ -120,7 +120,7 @@ internal class AudioCaptureLoop(
                             if (test != null) {
                                 val result = when {
                                     hwMuted || callActive -> test.request.copy(running = false, failed = true)
-                                    test.append(detector.takePeakWindowMean(), hit) -> test.result(detector.takePeakScore())
+                                    test.append(detector.score, hit) -> test.result(detector.takePeakScore())
                                     else -> null
                                 }
                                 if (result != null) {
