@@ -15,14 +15,16 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Pictures Muse shows during a call, in the place of the captions. */
 internal object MusePictures {
     const val COMMAND = "display.draw_file"
+    const val URL_COMMAND = "display.draw_url"
     /** Caption area of the call screen in pixels. */
     const val WIDTH = 436
     const val HEIGHT = 220
-    private const val MAX_BYTES = 4 * 1024 * 1024
+    const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_PIXELS = 50_000_000L
     private const val PART_BYTES = 256 * 1024
     private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
@@ -55,17 +57,50 @@ internal object MusePictures {
     fun command(session: LinkSession, beginShow: () -> (Drawable) -> Boolean) = Command(
         name = COMMAND,
         description = "Show an image file from this VM on the screen during a voice or video call, in place of the captions. " +
+            "Use it when the user says \"show me\" or \"見せて\" in a call, even without naming a device, and whenever you offer a picture: " +
+            "a picture posted only in the chat may not appear on this device. For a picture from the web, use `$URL_COMMAND`. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
             "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is shown.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
         timeoutMs = 55_000,
     ) { args ->
         val path = rawPath(args.getString("path")) ?: throw CommandFailure("bad_params", "Invalid image path")
-        val show = beginShow()
-        val picture = fetch(session, path) { status -> CallDiagnostics.record(COMMAND, "http_$status") }
-        if (!show(picture)) throw callEnded()
-        JSONObject().put("shown", true)
+        run(beginShow) { download(session, path) }
     }
+
+    fun urlCommand(web: WebPictures, beginShow: () -> (Drawable) -> Boolean) = Command(
+        name = URL_COMMAND,
+        description = "Show a picture from the web on the screen during a voice or video call, in place of the captions. " +
+            "The device reads the address itself: https only, public servers only, JPEG, PNG, WebP or GIF up to 4 MiB. " +
+            "Prefer the address of the image itself. For a web page, its preview image is shown. " +
+            "If this fails, download the image to a file on this VM and use `$COMMAND`.",
+        required = mapOf("url" to Parameter(JsonType.STRING, "https:// address of the image, or of a web page with a preview image.")),
+        timeoutMs = 35_000,
+    ) { args -> run(beginShow) { web.load(args.getString("url")) } }
+
+    private val running = AtomicInteger()
+    /** Whether a command is loading a picture now. */
+    val loading get() = running.get() > 0
+
+    private suspend fun run(beginShow: () -> (Drawable) -> Boolean, load: suspend () -> ByteArray): JSONObject {
+        val show = beginShow()
+        running.incrementAndGet()
+        try {
+            val bytes = load()
+            if (!show(picture(bytes))) throw callEnded()
+            return JSONObject().put("shown", true).put("bytes", bytes.size)
+        } finally {
+            running.decrementAndGet()
+        }
+    }
+
+    private suspend fun picture(bytes: ByteArray) = withContext(Dispatchers.IO) { decode(bytes) }
+
+    /** Loads a picture of the chat. */
+    suspend fun load(session: LinkSession, web: WebPictures, picture: ChatPicture): Drawable = picture(
+        if (picture.web) web.load(picture.address)
+        else download(session, rawPath(picture.address) ?: throw CommandFailure("bad_params", "Invalid image path")),
+    )
 
     fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")
     private fun callEnded() = CommandFailure("call_ended", "The call ended before the image could be shown")
@@ -79,14 +114,8 @@ internal object MusePictures {
         return size.takeIf { first.toLongOrNull() == offset.toLong() && last.toLongOrNull() == minOf(size, offset + PART_BYTES.toLong()) - 1 }
     }
 
-    /** [onStatus] receives the HTTP status of the first part, for diagnostics. */
-    suspend fun fetch(session: LinkSession, path: String, onStatus: (Int) -> Unit): Drawable {
-        val bytes = download(session, path, onStatus)
-        return withContext(Dispatchers.IO) { decode(bytes) }
-    }
-
     /** Reads the file in parts, as the official SDK does. */
-    private suspend fun download(session: LinkSession, path: String, onStatus: (Int) -> Unit): ByteArray = try {
+    private suspend fun download(session: LinkSession, path: String): ByteArray = try {
         val data = ByteArrayOutputStream()
         var etag: String? = null
         do {
@@ -97,7 +126,6 @@ internal object MusePictures {
             )
             val total = session.streamHttp("GET", path, headers = headers, maxBufferBytes = MAX_BYTES) { status, stream ->
                 fun header(name: String) = stream.responseHeaders.firstOrNull { it.key.equals(name, true) }?.value?.trim()
-                if (offset == 0) onStatus(status)
                 if (status == 404) throw CommandFailure("not_found", "Check the image path on this VM")
                 if (status != 206 && !(status == 200 && offset == 0)) {
                     throw CommandFailure("download_failed", "VM returned HTTP $status")
@@ -144,21 +172,30 @@ internal class PictureTurns {
     private var arrivedWorking = false
     private var newTurn = false
     private var videoSpokeMs: Long? = null
+    private var replied = false
+    private var number = 0
+    /** Counts the turns of a voice call. */
+    val turn @Synchronized get() = ChatPictures.Turn(number, working)
 
     /** Call before handling each event, so that a picture is tied to the turn it arrived in. */
     @Synchronized
-    fun notice(current: Drawable?) {
+    fun notice(current: Drawable?, fromChat: Boolean) {
         if (current === picture) return
         picture = current
         explained = false
         newTurn = false
-        arrivedWorking = working
+        // A picture of the chat can load until after the reply it belongs to. The next reply removes it.
+        arrivedWorking = working || fromChat && replied
     }
 
     /** Voice calls report when Muse starts and finishes working on a turn. */
     @Synchronized
     fun working(now: Boolean) {
-        if (now && !working) newTurn = true
+        if (now && !working) {
+            newTurn = true
+            replied = false
+            number++
+        }
         working = now
     }
 
@@ -169,6 +206,7 @@ internal class PictureTurns {
         val remove = picture != null && newTurn && (explained || arrivedWorking)
         newTurn = false
         explained = true
+        replied = true
         return remove
     }
 

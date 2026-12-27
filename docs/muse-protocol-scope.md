@@ -16,15 +16,18 @@ The `sound.play` command is exposed through `AndroidSoundPlayer` and `LinkSessio
 - It fetches an MP3 file from the Muse VM via `/fs/raw/` and plays it (up to 512 KiB and 30 seconds).
 - Only one sound can play at a time; overlapping requests during playback return `busy`. When a voice call starts, the control connection ends, the device is unpaired, or the service stops, `AndroidSoundPlayer.close()` stops playback and releases resources.
 
-## Showing pictures during a call (`display.draw_file`)
+## Showing pictures during a call (`display.draw_file`, `display.draw_url`)
 
 The command name and its `path` argument follow the ESP32 version of Meta's `muse-gadget-sdk`. The implementation is in [MusePictures.kt](../app/src/main/java/jp/nuits/echomuse/service/MusePictures.kt).
 
 - It fetches an image file from the Muse VM via `/fs/raw/` (up to 4 MiB and 50 megapixels) and shows it in place of the captions during a voice or video call. Outside a call it returns `no_call`.
 - The picture stays while Muse goes on talking about it. It is removed when Muse starts its reply in the next turn, when another picture arrives, or when the call ends. In voice calls the turns come from the working notices. Video calls have no such notice, so the first speech after the picture keeps it, and speech after at least 3 seconds of silence removes it.
-- During a call, Echo Muse also subscribes to the call's chat and shows the images Muse posts there. It reads the VM path from `delta.presentation` and `message.assistant` events and fetches the file in the same way. The SDK does not document these events; the shape follows [Issue #186](https://github.com/meta/muse-gadget-sdk/issues/186), which also reports that a server refused such files with HTTP 403.
-- While the chat reports that Muse is working (`agent.status`, `task.status`) or an image is being fetched, silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies.
-- `dumpsys activity service` lists the results as `chat.events`, `chat.picture` (including the HTTP status) and `chat.work`. It never contains message text, file names or addresses.
+- `display.draw_url` shows a picture from the web in the same way. The device reads it directly. If the address leads to a web page, the preview image that the page names (`og:image` and similar) is shown. The implementation is in [WebPictures.kt](../app/src/main/java/jp/nuits/echomuse/service/WebPictures.kt).
+- During a call, Echo Muse also subscribes to the call's chat and shows the pictures posted there, without a command from Muse: images and link cards in `delta.presentation`, and in the text of a finished reply Markdown images, addresses of image files, and links that stand alone on a line. The SDK does not document this format. [ChatPictures.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatPictures.kt) follows [Issue #186](https://github.com/meta/muse-gadget-sdk/issues/186) and events recorded by [notch-muse](https://github.com/konaito/notch-muse) and [muse-cli](https://github.com/nikships/muse-cli/blob/main/docs/PROTOCOL.md).
+- A picture shown with a command has priority over pictures from the chat. Of several cards that arrive within 5 seconds, the first one with a picture is shown.
+- Web access is limited to https on port 443, 3 redirects, 4 MiB per image, 1 MiB per page and 25 seconds. No cookies are sent. Addresses on the home network and other non-public addresses are refused, also after a redirect. The web server sees the public IP address of the home.
+- `dumpsys activity service` lists the results as `chat.picture`, and the field names and value types of cards as `chat.shape`. It never contains message text, file names or addresses.
+- While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies.
 
 ## Media playback
 

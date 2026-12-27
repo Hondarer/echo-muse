@@ -5,10 +5,12 @@ import java.time.Instant
 
 internal object CallDiagnostics {
     private val recent = ArrayDeque<String>()
+    private val shapes = ArrayDeque<String>()
+    private const val MAX_SHAPE = 1_500
     private val operations = setOf(
-        "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND,
-        "chat.list", "chat.current", "chat.switch", "chat.create", "unknown",
-        "chat.events", "chat.picture", "chat.work",
+        "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND, MusePictures.URL_COMMAND,
+        "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
+        ChatPictures.OPERATION,
     )
     private val events = setOf(
         "registered", "wake", "manual", "voice_ready", "video_ready", "no_speech", "idle_timeout",
@@ -17,13 +19,12 @@ internal object CallDiagnostics {
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
         "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
+        "blocked_address", "no_image", "skipped",
     )
-    /** HTTP status codes, and the known field names of an unreadable chat picture. */
-    private val details = Regex("http_[1-5][0-9]{2}|unread [a-z_,]{0,200}")
 
     internal fun message(operation: String, event: String): String? {
         if (operation !in operations) return null
-        return "$operation " + if (event in events || details.matches(event)) event else "other"
+        return "$operation " + if (event in events) event else "other"
     }
 
     @Synchronized
@@ -34,6 +35,16 @@ internal object CallDiagnostics {
         Log.i("EchoMuseChat", message)
     }
 
+    /** Records how a chat event names pictures. [shape] must contain field names and value types only. */
     @Synchronized
-    fun snapshot(): List<String> = recent.toList()
+    fun shape(shape: String) {
+        val line = "chat.shape " + shape.filter { it.isLetterOrDigit() || it in " _:,{}[]" }.take(MAX_SHAPE)
+        if (shapes.any { it.endsWith(line) }) return
+        if (shapes.size == 8) shapes.removeFirst()
+        shapes.addLast("${Instant.now()} $line")
+        Log.i("EchoMuseChat", line)
+    }
+
+    @Synchronized
+    fun snapshot(): List<String> = recent + shapes
 }

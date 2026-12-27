@@ -14,7 +14,7 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class MusePicturesTest {
-    private class Picture : Drawable() {
+    internal class Picture : Drawable() {
         override fun draw(canvas: Canvas) = Unit
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(filter: ColorFilter?) = Unit
@@ -31,6 +31,18 @@ class MusePicturesTest {
         state.value = state.value.copy(callPicture = next)
         events.onVoice(VoiceCallEvent.AudioLevel(20, false))
     }
+    @Test fun aPictureOfTheChatThatLoadsAfterItsReplyLeavesWithTheNextOne() {
+        working(true)
+        reply("answer")
+        working(false)
+        state.value = state.value.copy(callPictureFromChat = true)
+        show()
+        working(true)
+        assertSame(picture, state.value.callPicture)
+        reply("next")
+        assertNull(state.value.callPicture)
+    }
+
     private fun working(on: Boolean) = events.onVoice(VoiceCallEvent.WorkingChanged(on))
     private fun reply(id: String) = events.onVoice(VoiceCallEvent.TranscriptDelta(id, "words"))
     private fun videoReply(afterMs: Long) {
