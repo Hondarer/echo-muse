@@ -11,7 +11,8 @@ class CallCoordinatorTest {
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.CONNECTING))
     private var active = true
     private var chimes = 0
-    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}) { chimes++ }
+    private var now = 0L
+    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }) { chimes++ }
 
     @Test fun levelsDoNotSignalReadinessOrEndThinking() {
         events.onVideo(VideoCallEvent.AudioLevel(10, false))
@@ -23,6 +24,21 @@ class CallCoordinatorTest {
         events.onVoice(VoiceCallEvent.AudioLevel(0, true))
         assertEquals(CallPhase.SPEAKING, state.value.callPhase)
         events.onVoice(VoiceCallEvent.AudioLevel(10, false))
+        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+    }
+
+    @Test fun videoCallsKeepSpeakingThroughShortPauses() {
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        now += 999
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
+        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        now += 999
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
+        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        now += 1
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
         assertEquals(CallPhase.LISTENING, state.value.callPhase)
     }
 
