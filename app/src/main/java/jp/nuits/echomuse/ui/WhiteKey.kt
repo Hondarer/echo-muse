@@ -16,6 +16,15 @@ internal object WhiteKey {
 
     fun distance(color: Int) = 255 - minOf(color shr 16 and 255, color shr 8 and 255, color and 255)
 
+    /**
+     * The opaque color of a white layer over [background], the same as Android draws a translucent view.
+     * ArgbEvaluator mixes in linear light instead, which turns the dark blue background gray.
+     */
+    fun whiteOver(background: Int, transparency: Int): Int {
+        fun channel(shift: Int) = 255 - ((255 - (background shr shift and 255)) * transparency + 50) / 100
+        return (255 shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+
     /** [cells] holds the largest distance in each cell. Returns 255 for background and its neighbors, otherwise 0. */
     fun background(cells: IntArray): ByteArray {
         require(cells.size == GRID * GRID)
