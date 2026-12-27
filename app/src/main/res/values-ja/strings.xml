@@ -115,6 +115,7 @@
     <string name="settings_row_transparency">キャラクター背景の透過度</string>
     <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_row_background">待機画面の背景</string>
+    <string name="settings_row_auto_night">部屋が暗いとき夜間モードにする</string>
     <string name="background_title">背景を選ぶ</string>
     <string name="background_back">戻る</string>
     <string name="background_default">標準</string>

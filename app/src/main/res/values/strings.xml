@@ -116,6 +116,7 @@
     <string name="settings_row_transparency">Background transparency</string>
     <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_row_background">Standby background</string>
+    <string name="settings_row_auto_night">Night mode when the room is dark</string>
     <string name="background_title">Choose a background</string>
     <string name="background_back">Back</string>
     <string name="background_default">Default</string>
