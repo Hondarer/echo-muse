@@ -62,10 +62,9 @@ internal object MusePictures {
     ) { args ->
         val path = rawPath(args.getString("path")) ?: throw CommandFailure("bad_params", "Invalid image path")
         val show = beginShow()
-        val bytes = download(session, path)
-        val picture = withContext(Dispatchers.IO) { decode(bytes) }
+        val picture = fetch(session, path) { status -> CallDiagnostics.record(COMMAND, "http_$status") }
         if (!show(picture)) throw callEnded()
-        JSONObject().put("shown", true).put("bytes", bytes.size)
+        JSONObject().put("shown", true)
     }
 
     fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")
@@ -80,8 +79,14 @@ internal object MusePictures {
         return size.takeIf { first.toLongOrNull() == offset.toLong() && last.toLongOrNull() == minOf(size, offset + PART_BYTES.toLong()) - 1 }
     }
 
+    /** [onStatus] receives the HTTP status of the first part, for diagnostics. */
+    suspend fun fetch(session: LinkSession, path: String, onStatus: (Int) -> Unit): Drawable {
+        val bytes = download(session, path, onStatus)
+        return withContext(Dispatchers.IO) { decode(bytes) }
+    }
+
     /** Reads the file in parts, as the official SDK does. */
-    private suspend fun download(session: LinkSession, path: String): ByteArray = try {
+    private suspend fun download(session: LinkSession, path: String, onStatus: (Int) -> Unit): ByteArray = try {
         val data = ByteArrayOutputStream()
         var etag: String? = null
         do {
@@ -92,6 +97,7 @@ internal object MusePictures {
             )
             val total = session.streamHttp("GET", path, headers = headers, maxBufferBytes = MAX_BYTES) { status, stream ->
                 fun header(name: String) = stream.responseHeaders.firstOrNull { it.key.equals(name, true) }?.value?.trim()
+                if (offset == 0) onStatus(status)
                 if (status == 404) throw CommandFailure("not_found", "Check the image path on this VM")
                 if (status != 206 && !(status == 200 && offset == 0)) {
                     throw CommandFailure("download_failed", "VM returned HTTP $status")

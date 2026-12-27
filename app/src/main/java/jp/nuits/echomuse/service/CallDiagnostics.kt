@@ -8,6 +8,7 @@ internal object CallDiagnostics {
     private val operations = setOf(
         "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND,
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown",
+        "chat.events", "chat.picture", "chat.work",
     )
     private val events = setOf(
         "registered", "wake", "manual", "voice_ready", "video_ready", "no_speech", "idle_timeout",
@@ -15,12 +16,14 @@ internal object CallDiagnostics {
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
-        "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image",
+        "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
     )
+    /** HTTP status codes, and the known field names of an unreadable chat picture. */
+    private val details = Regex("http_[1-5][0-9]{2}|unread [a-z_,]{0,200}")
 
     internal fun message(operation: String, event: String): String? {
         if (operation !in operations) return null
-        return "$operation " + if (event in events) event else "other"
+        return "$operation " + if (event in events || details.matches(event)) event else "other"
     }
 
     @Synchronized

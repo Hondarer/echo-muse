@@ -22,7 +22,9 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 
 - It fetches an image file from the Muse VM via `/fs/raw/` (up to 4 MiB and 50 megapixels) and shows it in place of the captions during a voice or video call. Outside a call it returns `no_call`.
 - The picture stays while Muse goes on talking about it. It is removed when Muse starts its reply in the next turn, when another picture arrives, or when the call ends. In voice calls the turns come from the working notices. Video calls have no such notice, so the first speech after the picture keeps it, and speech after at least 3 seconds of silence removes it.
-- Images that Muse only attaches to the chat are not shown.
+- During a call, Echo Muse also subscribes to the call's chat and shows the images Muse posts there. It reads the VM path from `delta.presentation` and `message.assistant` events and fetches the file in the same way. The SDK does not document these events; the shape follows [Issue #186](https://github.com/meta/muse-gadget-sdk/issues/186), which also reports that a server refused such files with HTTP 403.
+- While the chat reports that Muse is working (`agent.status`, `task.status`) or an image is being fetched, silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies.
+- `dumpsys activity service` lists the results as `chat.events`, `chat.picture` (including the HTTP status) and `chat.work`. It never contains message text, file names or addresses.
 
 ## Media playback
 

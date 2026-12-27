@@ -262,7 +262,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
-- Supports `display.draw_file` to show an image file from this VM on screen during a call. When the user wants to see something, save it as an image on this VM and call this command. An image attached only to the chat is not visible on this device.
+- Supports `display.draw_file` to show an image file from this VM on screen during a call. When the user wants to see something, save it as an image on this VM and call this command.
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
@@ -997,9 +997,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
+                    val pictures = launch { chatPictures(ownerKey, session.vmId, destination, silenceTimer).run() }
                     val reason = try {
                         call.run(pcmSource, createdTrack)
                     } finally {
+                        pictures.cancel()
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
@@ -1694,6 +1696,27 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             },
         )
     }
+
+    /** Pictures already noticed, so that events repeated on the next call do not show them again. */
+    private val seenPictures = LinkedHashSet<String>()
+
+    private fun isNewPicture(key: String): Boolean = synchronized(seenPictures) {
+        if (!seenPictures.add(key)) return false
+        if (seenPictures.size > 200) seenPictures.remove(seenPictures.first())
+        true
+    }
+
+    /** Uses the control connection, so that downloads do not delay the audio of the call. */
+    private fun chatPictures(ownerKey: String, vmId: String, threadId: String?, silenceTimer: CallSilenceTimer) = ChatPictures(
+        threadId = threadId,
+        session = {
+            activeControlLink.get()?.takeIf { it.ownerKey == ownerKey && it.session.vmId == vmId && it.session.isReadyAndOpen }?.session
+        },
+        silenceTimer = silenceTimer,
+        quiet = { _state.value.callPhase == CallPhase.LISTENING },
+        isNew = ::isNewPicture,
+        show = { picture -> beginPicture(ownerKey)(picture) },
+    )
 
     /** Ties a picture to the call it was requested in. */
     private fun beginPicture(ownerKey: String): (Drawable) -> Boolean {
