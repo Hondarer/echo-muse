@@ -56,6 +56,8 @@ data class EchoMuseUiState(
     val micRms: Int = 0,
     val lastWakeScore: Float = 0f,
     val callPhase: CallPhase = CallPhase.IDLE,
+    /** A voice reply is playing or about to play. */
+    val replyQueued: Boolean = false,
     val transcriptText: String = "",
     /** Shown in place of the transcript until Muse answers the next request. */
     val callPicture: Drawable? = null,
