@@ -13,7 +13,7 @@ import org.json.JSONObject
 /**
  * Keeps a quiet call open while its chat reports that Muse is still working, for example on a picture.
  * The call itself does not report work that goes on after a turn has settled.
- * The same subscription also delivers the pictures of the chat.
+ * The same subscription also delivers the pictures of the chat and what the user said.
  */
 internal class ChatWorkMonitor(
     private val threadId: String?,
@@ -21,8 +21,10 @@ internal class ChatWorkMonitor(
     private val silenceTimer: CallSilenceTimer,
     private val quiet: () -> Boolean,
     private val pictures: ChatPictures,
+    private val onUserLine: (UserLine) -> Unit = {},
 ) {
     private val work = ChatWork()
+    private val userLines = ChatUserLines()
 
     /** Runs until cancelled. Never fails, so a chat problem cannot end the call. */
     suspend fun run() = coroutineScope {
@@ -35,6 +37,7 @@ internal class ChatWorkMonitor(
                 link.subscribeChat(threadId, onOpen = { CallDiagnostics.record("chat.events", "started") }) { event ->
                     if (!ofThisChat(event)) return@subscribeChat
                     work.feed(event)
+                    userLines.feed(event)?.let(onUserLine)
                     try {
                         pictures.feed(event)
                     } catch (_: Exception) {

@@ -21,6 +21,7 @@ internal class CallCoordinator(
     @Volatile private var working = false
     /** When a voice reply was last heard, or null once the user has stopped it. */
     @Volatile private var voiceSpokeMs: Long? = null
+    private var replyStarted = false
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
@@ -49,6 +50,19 @@ internal class CallCoordinator(
         updateCall { if (it.callPhase == CallPhase.LISTENING) it.copy(callPhase = CallPhase.THINKING) else it }
     }
 
+    /** Reads the captions inside the update, so that the two connections cannot bring back older ones. */
+    private fun showTranscript(change: (EchoMuseUiState) -> EchoMuseUiState = { it }) = updateCall {
+        val shown = transcript.snapshot()
+        change(it).copy(transcriptText = shown.text, transcriptUserParts = shown.userParts)
+    }
+
+    /** What the user said in a voice call. It arrives from the chat, not from the call. */
+    fun onUserLine(line: UserLine) {
+        if (!active() || _state.value.callPhase == CallPhase.IDLE) return
+        CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
+        showTranscript()
+    }
+
     private fun removePicture() {
         var removed = false
         updateCall {
@@ -65,7 +79,14 @@ internal class CallCoordinator(
             is VoiceCallEvent.Ready -> ready()
             is VoiceCallEvent.WorkingChanged -> {
                 working = ev.working
+                val turn = pictureTurns.turn.number
                 pictureTurns.working(ev.working)
+                if (pictureTurns.turn.number != turn) {
+                    replyStarted = false
+                    CallDiagnostics.record("call", "turn_started")
+                    if (transcript.turnStarted(clock())) CallDiagnostics.record(ChatUserLines.OPERATION, "shown")
+                    showTranscript()
+                }
                 updateCall { state ->
                     when {
                         ev.working && state.callPhase != CallPhase.SPEAKING -> state.copy(callPhase = CallPhase.THINKING)
@@ -75,18 +96,20 @@ internal class CallCoordinator(
                 }
             }
             is VoiceCallEvent.TranscriptDelta -> {
-                val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false)
+                val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false, clock())
                 silenceTimer.reply(text.takeLast(32))
                 if (pictureTurns.voiceReply()) removePicture()
                 voiceSpokeMs = clock()
-                updateCall { it.copy(callPhase = CallPhase.SPEAKING, transcriptText = text) }
+                if (!replyStarted) CallDiagnostics.record("call", "reply_started")
+                replyStarted = true
+                showTranscript { it.copy(callPhase = CallPhase.SPEAKING) }
             }
             is VoiceCallEvent.TranscriptDone -> {
                 val cleaned = sanitizeDisplayText(ev.text)
                 if (cleaned.isNotEmpty()) {
                     silenceTimer.reply(cleaned)
-                    val text = transcript.update(ev.responseId, cleaned, final = true)
-                    updateCall { it.copy(transcriptText = text) }
+                    transcript.update(ev.responseId, cleaned, final = true, clock())
+                    showTranscript()
                 }
             }
             is VoiceCallEvent.AudioLevel -> {
@@ -133,17 +156,105 @@ internal class CallCoordinator(
     }
 }
 
+/** The captions of a call, oldest first. Muse's replies and the user's lines arrive on different connections. */
 internal class CallTranscript {
-    private val responses = linkedMapOf<String, String>()
-    private var anonymous = 0L
+    private class Entry(val key: String, val user: Boolean, var text: String)
+    data class Snapshot(val text: String, val userParts: List<IntRange>)
 
-    fun update(id: String?, text: String, final: Boolean): String {
+    private val entries = mutableListOf<Entry>()
+    private var anonymous = 0L
+    /** Where the first reply of the current turn is, or null before it. */
+    private var turnReply: Entry? = null
+    private var turnHasUser = false
+    private var begun = false
+    /** What arrived before the first turn, with the time. */
+    private var held: Pair<UserLine, Long>? = null
+
+    /** Call when Muse starts to work on what the user said. */
+    @Synchronized
+    fun turnStarted(nowMs: Long): Boolean {
+        turnReply = null
+        turnHasUser = false
+        return begin(nowMs)
+    }
+
+    /** Returns true if a held line is shown now. */
+    private fun begin(nowMs: Long): Boolean {
+        if (begun) return false
+        begun = true
+        val (line, atMs) = held ?: return false
+        held = null
+        if (nowMs - atMs > HOLD_MS) return false
+        addUser(line)
+        return true
+    }
+
+    /** Returns the text of this reply so far. */
+    @Synchronized
+    fun update(id: String?, text: String, final: Boolean, nowMs: Long = 0L): String {
+        begin(nowMs)
         val key = id?.let { "id:$it" } ?: "anonymous:$anonymous"
-        responses[key] = (if (final) text else responses[key].orEmpty() + text).takeLast(2400)
+        val entry = entries.find { it.key == key } ?: Entry(key, user = false, text = "").also {
+            entries.add(it)
+            if (turnReply == null) turnReply = it
+        }
+        entry.text = (if (final) text else entry.text + text).takeLast(MAX_CHARS)
         if (id == null && final) anonymous++
-        while (responses.size > 1 && responses.values.drop(1).sumOf { it.length + 2 } >= 2400)
-            responses.remove(responses.keys.first())
-        return responses.values.joinToString("\n\n").takeLast(2400)
+        trim()
+        return entry.text
+    }
+
+    /** Returns the diagnostic event that tells what happened to the line. */
+    @Synchronized
+    fun user(line: UserLine, nowMs: Long): String {
+        if (!begun) {
+            // A new subscription could repeat messages from before the call.
+            held = line to nowMs
+            return "held"
+        }
+        return if (addUser(line)) "shown_late" else "shown"
+    }
+
+    /** Returns true if the line was put before a reply that is already on the screen. */
+    private fun addUser(line: UserLine): Boolean {
+        val key = "user:${line.id}"
+        entries.find { it.key == key }?.let {
+            it.text = line.text
+            trim()
+            return false
+        }
+        // The text of the user can arrive after the reply to it has begun.
+        val late = if (turnHasUser) -1 else entries.indexOf(turnReply)
+        val entry = Entry(key, user = true, text = line.text)
+        if (late >= 0) entries.add(late, entry) else entries.add(entry)
+        turnHasUser = true
+        trim()
+        return late >= 0
+    }
+
+    private fun trim() {
+        while (entries.size > 1 && entries.drop(1).sumOf { it.text.length + SEPARATOR.length } >= MAX_CHARS) entries.removeAt(0)
+    }
+
+    @Synchronized
+    fun snapshot(): Snapshot {
+        val full = entries.joinToString(SEPARATOR) { it.text }
+        val cut = maxOf(0, full.length - MAX_CHARS)
+        var start = -cut
+        val parts = buildList {
+            for (entry in entries) {
+                val end = start + entry.text.length
+                if (entry.user && end > 0) add(maxOf(0, start) until end)
+                start = end + SEPARATOR.length
+            }
+        }
+        return Snapshot(full.substring(cut), parts)
+    }
+
+    private companion object {
+        const val MAX_CHARS = 2400
+        const val SEPARATOR = "\n\n"
+        const val HOLD_MS = 5_000L
     }
 }
 

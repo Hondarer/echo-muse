@@ -32,8 +32,11 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -255,6 +258,7 @@ class MainActivity : Activity() {
     private var userScrolledUp = false
     private var lastAutoScrollResetJob: Job? = null
     private var lastRenderedTranscript = ""
+    private var lastRenderedUserParts = emptyList<IntRange>()
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
@@ -264,6 +268,8 @@ class MainActivity : Activity() {
         private const val SCENERY_HEIGHT = 548
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
+        /** Tells what the user said from the white replies of Muse. */
+        private const val USER_CAPTION = 0xFF8FD3FF.toInt()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1705,9 +1711,15 @@ class MainActivity : Activity() {
         val transcript = st.transcriptText.ifBlank {
             if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
-        if (transcript != lastRenderedTranscript) {
+        if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts) {
             lastRenderedTranscript = transcript
-            captionTextView.text = transcript
+            lastRenderedUserParts = st.transcriptUserParts
+            captionTextView.text = SpannableString(transcript).apply {
+                for (part in st.transcriptUserParts) {
+                    val end = minOf(part.last + 1, length)
+                    if (part.first < end) setSpan(ForegroundColorSpan(USER_CAPTION), part.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture)
