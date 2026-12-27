@@ -53,6 +53,8 @@ data class EchoMuseUiState(
     val micRms: Int = 0,
     val lastWakeScore: Float = 0f,
     val callPhase: CallPhase = CallPhase.IDLE,
+    /** A voice reply is playing or about to play. */
+    val replyQueued: Boolean = false,
     val transcriptText: String = "",
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",

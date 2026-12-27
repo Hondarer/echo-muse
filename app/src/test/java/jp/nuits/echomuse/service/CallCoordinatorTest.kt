@@ -17,8 +17,8 @@ class CallCoordinatorTest {
 
     private val speaker = object : VoicePcmSink {
         override val queueCapacityBytes = 1920 * 8
-        override val queuedBytes = 0
-        override fun writePcm(pcm: ByteArray) = pcm.size
+        override var queuedBytes = 0
+        override fun writePcm(pcm: ByteArray) = queuedBytes + pcm.size
         override fun flushPcm() = 0
     }
     private val sink = events.watch(speaker)
@@ -41,8 +41,9 @@ class CallCoordinatorTest {
     /** Muse says something in the open response, and [ms] pass after the sound. */
     private fun say(id: String, ms: Long) {
         send(VoiceCallEvent.AudioChunk(id, 0, sound))
-        assertEquals(CallPhase.SPEAKING, phase)
         sink.writePcm(sound)
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
         now += 40
         level(speaking = true)
         now += ms
@@ -56,6 +57,7 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.THINKING, phase)
         send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
         sink.writePcm(sound)
+        level(speaking = true)
         now += 40
         send(VoiceCallEvent.ResponseDone("r", "completed"))
         now += 60
@@ -73,6 +75,24 @@ class CallCoordinatorTest {
         send(VoiceCallEvent.WorkingChanged(false))
         level(speaking = true)
         assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun speakingShowsWhenTheReplyReachesTheSpeaker() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        assertFalse(state.value.replyQueued)
+        send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
+        assertEquals(CallPhase.THINKING, phase)
+        assertTrue(state.value.replyQueued)
+        speaker.queuedBytes = 300 * 48 // Silence that plays first
+        sink.writePcm(sound)
+        now += 40
+        sink.writePcm(sound)
+        now += 259
+        level(speaking = true)
+        assertEquals(CallPhase.THINKING, phase)
+        now += 1
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
     }
 
     @Test fun pausesInsideAResponseKeepSpeaking() {

@@ -1445,7 +1445,8 @@ class MainActivity : Activity() {
         val assets = st.avatarAssets
         val file = if (st.videoCallEnabled) null else when (st.callPhase) {
             CallPhase.CONNECTING, CallPhase.WAKING_VM -> assets.wakingClip
-            CallPhase.THINKING -> assets.workingClip
+            // The fade takes time, so it starts before the reply is heard.
+            CallPhase.THINKING -> if (st.replyQueued) assets.idleClip else assets.workingClip
             else -> assets.idleClip
         }
         val fadeable = listOf(assets.idleClip, assets.workingClip)
