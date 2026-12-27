@@ -55,7 +55,8 @@ internal object MusePictures {
     fun command(session: LinkSession, beginShow: () -> (Drawable) -> Boolean) = Command(
         name = COMMAND,
         description = "Show an image file from this VM on the screen during a voice or video call, in place of the captions. " +
-            "Use it whenever you show the user a picture during a call: a picture posted only in the chat does not appear on this device. " +
+            "Use it when the user says \"show me\" or \"見せて\" in a call, even without naming a device, and whenever you offer a picture: " +
+            "a picture posted only in the chat does not appear on this device. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
             "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is shown.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
