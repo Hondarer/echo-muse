@@ -173,6 +173,7 @@ class MainActivity : Activity() {
     private lateinit var standbyScenery: ImageView
     private lateinit var standbyPictureShade: View
     private lateinit var suspendedScenery: ImageView
+    private lateinit var callScenery: ImageView
     private var backgroundChoice = ""
     private var backgroundPicture: File? = null
     private var backgroundDue = Long.MAX_VALUE
@@ -191,7 +192,6 @@ class MainActivity : Activity() {
     private lateinit var callRing: MuseRingView
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callVideoBackdrop: View
-    private lateinit var callLiveVideoCover: View
     private lateinit var callAvatarImage: ImageView
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
@@ -492,7 +492,6 @@ class MainActivity : Activity() {
 
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
-    private val callBackground = 0xFF11172E.toInt()
 
     private fun label(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
@@ -654,7 +653,19 @@ class MainActivity : Activity() {
 
     private fun buildCallLayout() = FrameLayout(this).apply {
         visibility = View.GONE
-        setBackgroundColor(callBackground)
+        callScenery = ImageView(context).apply {
+            setImageResource(R.drawable.lake)
+            scaleType = ImageView.ScaleType.FIT_XY
+        }
+        place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
+        // Captions are read for longer than the clock, so this is darker than the standby shade.
+        val captionShade = View(context).apply {
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
+            }
+        }
+        place(captionShade, 240, 0, 720, 480)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -680,8 +691,8 @@ class MainActivity : Activity() {
             clipToOutline = true
         }
         callRing = MuseRingView(context, MuseRingView.CALL_RIM)
-        val ringMargin = MuseRingView.OUTER_WIDTH + MuseRingView.CALL_RIM
-        place(callRing, 30 - ringMargin, 30 - ringMargin, 420 + 2 * ringMargin, 420 + 2 * ringMargin)
+        val ringSize = 420 + 2 * MuseRingView.MARGIN
+        place(callRing, 30 - MuseRingView.MARGIN, 30 - MuseRingView.MARGIN, ringSize, ringSize)
         place(callBodyFrame, 30, 30, 420, 420)
         callLiveVideoView = TextureView(context).apply {
             visibility = View.GONE
@@ -708,11 +719,9 @@ class MainActivity : Activity() {
             }
         }
         callLiveVideoView.isOpaque = false
-        callVideoBackdrop = View(context)
+        callVideoBackdrop = View(context).apply { setBackgroundColor(Color.WHITE) }
         callBodyFrame.addView(callVideoBackdrop, MATCH_PARENT, MATCH_PARENT)
         callBodyFrame.place(callLiveVideoView, 35, 35, 350, 350)
-        callLiveVideoCover = View(context)
-        callBodyFrame.addView(callLiveVideoCover, MATCH_PARENT, MATCH_PARENT)
         callAvatarImage = ImageView(context).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
@@ -1183,6 +1192,7 @@ class MainActivity : Activity() {
         val shown = standbyScenery.drawable.let { if (it is TransitionDrawable) it.getDrawable(1) else it }
         standbyScenery.setImageDrawable(TransitionDrawable(arrayOf(shown, image())).apply { startTransition(800) })
         suspendedScenery.setImageDrawable(image())
+        callScenery.setImageDrawable(image())
         standbyPictureShade.visibility = if (file == null) View.GONE else View.VISIBLE
     }
 
@@ -1631,6 +1641,8 @@ class MainActivity : Activity() {
     }
 
     private fun renderCall(st: EchoMuseUiState) {
+        // The scenery stays where the standby screen left it.
+        callScenery.translationX = standbyScenery.translationX
         callName.text = st.museName
         callMode.text = when {
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
@@ -1648,19 +1660,16 @@ class MainActivity : Activity() {
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
         }
-        // TextureView only creates its surface while VISIBLE, so a cover hides it until live video starts.
         val live = st.videoCallEnabled && st.liveVideoActive
-        // The cover must hide the previous video frame, so blend the two colors instead of using a translucent cover.
         val transparency = avatarTransparency(st)
-        val backdrop = WhiteKey.whiteOver(callBackground, transparency)
-        callVideoBackdrop.setBackgroundColor(backdrop)
-        callLiveVideoCover.setBackgroundColor(backdrop)
+        callVideoBackdrop.alpha = 1f - transparency / 100f
         val liveTexture = callLiveVideoView.surfaceTexture
         if (st.videoCallEnabled && liveTexture != null && liveKeyed != transparency > 0) {
             bindLiveVideo(liveTexture, callLiveVideoView.width, callLiveVideoView.height, transparency > 0)
         }
         callLiveVideoView.visibility = if (st.videoCallEnabled) View.VISIBLE else View.GONE
-        callLiveVideoCover.visibility = if (live) View.GONE else View.VISIBLE
+        // TextureView only creates its surface while VISIBLE, so alpha hides it, with any previous frame, until live video starts.
+        callLiveVideoView.alpha = if (live) 1f else 0f
         if (live && st.liveVideoWidth > 0 && st.liveVideoHeight > 0 &&
             (st.liveVideoWidth != lastLiveVideoW || st.liveVideoHeight != lastLiveVideoH)) {
             lastLiveVideoW = st.liveVideoWidth
