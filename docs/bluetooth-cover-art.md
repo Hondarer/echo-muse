@@ -6,6 +6,8 @@
 
 対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。
 
+2026-12-28 に、Android 11 のエミュレーターで、APK によって設定値が `true` に変わることと、手順 4 のコマンドで部品が有効になることを確かめました。`system` 領域への書き込みと、スマートフォンから画像が届くことは、まだ実機で確かめていません。
+
 ## 仕組み
 
 スマートフォンは、曲名とは別の通信で画像を送ります。Bluetooth の仕様では AVRCP のカバーアート (Cover Art) と呼びます。Apple は [iPhone が対応する機能](https://support.apple.com/HT204387)に、アルバムのカバーアートを挙げています。
@@ -88,7 +90,7 @@ $adb = 'D:\echo-unlock\platform-tools\adb.exe'
 `new state: enabled` と出れば成功です。Bluetooth が起動し直すまで 10 秒ほど待ち、設定が効いているか確かめます。
 
 ```powershell
-& $adb shell 'dumpsys bluetooth_manager | grep "Cover Artwork"'
+& $adb shell 'dumpsys bluetooth_manager | grep Cover.Artwork'
 ```
 
 `Cover Artwork Enabled: True` と出れば準備は完了です。
