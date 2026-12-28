@@ -28,6 +28,7 @@ internal class ChatWorkMonitor(
     private val onWork: (String?) -> Unit = {},
     /** An emoji that Muse gives to what the user said. */
     private val onReaction: (String) -> Unit = {},
+    private val onEvent: (JSONObject) -> Unit = {},
 ) {
     private val work = ChatWork()
     private val userLines = ChatUserLines()
@@ -46,6 +47,7 @@ internal class ChatWorkMonitor(
                     if (!ofThisChat(event)) return@subscribeChat
                     work.feed(event)
                     onWork(work.text)
+                    onEvent(event)
                     userLines.feed(event)?.let(onUserLine)
                     work.takeEmoji()?.let(onReaction)
                     if (onReplyLine != null) replyLines.feed(event)?.let(onReplyLine)
@@ -156,7 +158,7 @@ internal class ChatWork {
         const val TICK_MS = 1_000L
         /** Total for one call. */
         const val MAX_HOLD_MS = 120_000L
-        private const val NEEDS_APPROVAL = "needs_approval"
+        const val NEEDS_APPROVAL = "needs_approval"
         private val quiet = setOf("", "idle", "online", "listening", "speaking")
         private val finished = setOf("completed", "failed", "errored", "cancelled", "canceled")
         private const val MAX_TEXT = 80
