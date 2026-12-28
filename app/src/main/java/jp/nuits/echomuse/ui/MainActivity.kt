@@ -1043,7 +1043,7 @@ class MainActivity : Activity() {
         val pairing = connection.row(R.string.settings_row_pairing, 0)
         pairStatus = label("", 16).apply {
             setTextColor(0xFFDFE9FF.toInt())
-            maxWidth = 264
+            maxWidth = 240
             maxLines = 2
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             ellipsize = TextUtils.TruncateAt.END
