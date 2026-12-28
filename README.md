@@ -112,9 +112,9 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Transparent avatar background
 
-The official avatar media has a white background. The app removes it on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original white circle) to 100% (default, only the two rings around the circle remain on the standby screen). The setting is kept across restarts.
+The official avatar media has a white or black background. Choose which one to use in **Settings → Display → Avatar background** (white by default); black suits a pale character. If the avatar has no media on that color, the other one is used. The app removes the background on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original circle) to 100% (default, only the two rings around the circle remain on the standby screen). The setting is kept across restarts.
 
-Only white connected to the edge of the picture is removed, so white areas enclosed by the character, including gaps such as the space between an arm and the body, stay white. If the device cannot process the video, the original white circle is shown.
+Only the background color connected to the edge of the picture is removed, so areas of that color enclosed by the character, including gaps such as the space between an arm and the body, stay. If the device cannot process the video, the original circle is shown.
 
 ## Standby background
 
@@ -128,6 +128,16 @@ Pictures fill the screen, so the edges of a picture with a different shape are c
 ```powershell
 C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
 ```
+
+## New standby clips from Muse
+
+Turn on **Settings → Display → Let Muse make new standby clips** to vary how the character moves on the standby screen. This is off by default, because each clip uses some of your Muse allowance.
+
+- Muse makes 2 clips at first, one after the other, and then one a day. It chooses the pose, the props and the framing. Up to 20 clips are kept, and new ones replace the oldest.
+- Every 2 minutes the standby screen changes to another clip at random. The official clip stays in the rotation. Calls use the official clips only.
+- The requests go to a side chat of their own. Clips that do not have a plain background in the chosen color or do not repeat smoothly are not used.
+- Clips are up to 4 MB each. None are requested while less than 200 MB of storage is free.
+- When you change the avatar or its background color, the clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
 
 ## Weather on the standby screen
 
@@ -196,6 +206,7 @@ To watch entries as you use the device, run `adb logcat -T 1 -s EchoMuseChat:I` 
 
 - `call wake` means a call started by the wake word, and `call manual` means one started by a tap or an admin command. `call idle_timeout` indicates the silence timer, and `call remote_stop` indicates a stop instruction from Muse.
 - `control registered` means that control connection registration is complete. For chat destination and volume operations, `received` means the request was received, `started` means execution began after argument validation, and `ok` means processing succeeded on the device. If `invalid_params` appears before `started`, the SDK rejected the arguments. `chat.create confirmation_required` means creation was not attempted because approval to send the first message was not specified.
+- Lines with `audio gap` appear when Muse's voice ran out during a call. In a video call, long `noAudio` and `noVideo` values together point to the network, and a long `decode` or `timer` value points to a busy device. `audio end` closes each call. These lines use local time.
 - These diagnostics do not record conversation content, local names, IDs, credentials, or operation arguments. Chat destination changes made from the Settings screen are not included in the voice operation entries.
 
 ### Specifying a chat for a single call (admin use)

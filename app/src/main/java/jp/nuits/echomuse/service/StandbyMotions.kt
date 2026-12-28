@@ -1,0 +1,227 @@
+package jp.nuits.echomuse.service
+
+import android.util.Log
+import jp.nuits.muse.protocol.Command
+import jp.nuits.muse.protocol.CommandFailure
+import jp.nuits.muse.protocol.JsonType
+import jp.nuits.muse.protocol.LinkSession
+import jp.nuits.muse.protocol.Parameter
+import jp.nuits.muse.protocol.sendChat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.ZoneId
+import java.util.UUID
+
+/**
+ * Asks Muse for new standby clips of the avatar in the background, and keeps those that fit.
+ * Muse delivers a clip with [COMMAND]. Everything is off until the user turns it on, since it uses Muse's allowance.
+ */
+internal class StandbyMotions(
+    private val scope: CoroutineScope,
+    private val state: MutableStateFlow<EchoMuseUiState>,
+    private val session: (String) -> LinkSession?,
+    private val matchesOwner: (String) -> Boolean,
+    private val parentDir: () -> File?,
+    /** The text for Muse with the request ID, for a black or a white background. */
+    private val message: (String, Boolean) -> String,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+    private var set: MotionSet? = null
+    private var knownClip: File? = null
+    private var knownAvatar = ""
+
+    private fun dir() = parentDir()?.let { File(it, "motions") }
+
+    fun start() {
+        scope.launch {
+            while (true) {
+                check()
+                delay(CHECK_MS)
+            }
+        }
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        state.update { it.copy(motionsEnabled = enabled) }
+        scope.launch { check() }
+    }
+
+    /** Applies a new background color at once. */
+    fun refresh() {
+        scope.launch { check() }
+    }
+
+    private suspend fun check() = try {
+        mutex.withLock { withContext(Dispatchers.IO) { update() } }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Standby clips were not updated: ${e.javaClass.simpleName}")
+    }
+
+    private suspend fun update() {
+        val st = state.value
+        val dir = dir() ?: return
+        if (st.initialized && !st.isPaired && !st.needsPairingRepair) {
+            // The clips belong to the avatar of the pairing that was removed.
+            if (dir.exists()) dir.deleteRecursively()
+            set = null
+            publish()
+            return
+        }
+        if (!st.motionsEnabled) {
+            // Also while this is off, a new background color deletes the clips.
+            if (dir.exists()) open(st, dir)
+            return publish()
+        }
+        var current = open(st, dir) ?: return
+        publish()
+        if (!st.linkConnected || st.callPhase != CallPhase.IDLE) return
+        if (current.overdue(now())) {
+            CallDiagnostics.record(COMMAND, "not_delivered")
+            current = store(dir, current.failed(now()))
+        }
+        if (!current.due(now(), ZoneId.systemDefault())) return
+        if (dir.usableSpace < MIN_FREE_BYTES) {
+            CallDiagnostics.record(COMMAND, "storage_low")
+            return
+        }
+        val link = session(st.pairedOwnerKey) ?: return
+        val id = UUID.randomUUID().toString()
+        // Saved first, so that a restart cannot ask twice.
+        current = store(dir, current.requested(id, now()))
+        try {
+            link.sendChat(message(id, current.black), sessionId = current.thread)
+            CallDiagnostics.record(COMMAND, "requested")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CallDiagnostics.record(COMMAND, "not_sent")
+            store(dir, current.failed(now()))
+        }
+    }
+
+    /** The clips of the present avatar. Null while its official clip is missing. */
+    private fun open(st: EchoMuseUiState, dir: File): MotionSet? {
+        val clip = st.avatarAssets.idleClip?.takeIf { it.isFile } ?: return null
+        if (st.avatarAssets.ownerKey != st.pairedOwnerKey) return null
+        if (clip != knownClip) {
+            knownAvatar = MessageDigest.getInstance("SHA-256").digest(clip.readBytes()).joinToString("") { "%02x".format(it) }
+            knownClip = clip
+        }
+        val look = MotionSet.Look(knownAvatar, st.avatarAssets.revision)
+        set?.takeIf { it.owner == st.pairedOwnerKey && it.look == look && it.black == st.avatarBlack }?.let { return it }
+        val opened = MotionSet.load(dir, st.pairedOwnerKey, look, st.avatarBlack)
+            ?: MotionSet(st.pairedOwnerKey, look, UUID.randomUUID().toString(), st.avatarBlack)
+        return store(dir, opened)
+    }
+
+    private fun store(dir: File, next: MotionSet): MotionSet {
+        next.save(dir)
+        set = next
+        publish()
+        MotionSet.clean(dir, next.clips)
+        return next
+    }
+
+    private fun publish() = state.update {
+        val clips = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey && set.black == it.avatarBlack }?.clips.orEmpty()
+        if (it.standbyMotions == clips) it else it.copy(standbyMotions = clips)
+    }
+
+    fun command(session: LinkSession, owner: String) = Command(
+        name = COMMAND,
+        description = "Deliver a standby clip that this device asked for in its side chat. Call it only for such a request, " +
+            "once the video is saved on this VM. The device checks the clip and reports what to correct.",
+        required = mapOf(
+            "request_id" to Parameter(JsonType.STRING, "The ID from the request."),
+            "path" to Parameter(JsonType.STRING, "Path of the MP4 file on the VM, e.g. workspace/standby.mp4"),
+        ),
+        timeoutMs = 420_000,
+    ) { args ->
+        try {
+            receive(session, owner, args.getString("request_id"), args.getString("path"))
+                .also { CallDiagnostics.record(COMMAND, "ok") }
+        } catch (e: CommandFailure) {
+            CallDiagnostics.record(COMMAND, e.code)
+            throw e
+        }
+    }
+
+    private suspend fun receive(session: LinkSession, owner: String, id: String, path: String): JSONObject {
+        val raw = MusePictures.rawPath(path) ?: throw CommandFailure("bad_params", "Invalid video path")
+        expect(owner, id)
+        val bytes = MusePictures.download(session, raw, MAX_BYTES, "video/mp4", "video")
+        // A call needs the video decoder and the processor.
+        state.first { it.callPhase == CallPhase.IDLE }
+        return mutex.withLock {
+            withContext(Dispatchers.IO) {
+                expect(owner, id)
+                val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
+                val file = MotionSet.newFile(dir, UUID.randomUUID().toString())
+                var kept = false
+                try {
+                    file.writeBytes(bytes)
+                    val current = checkNotNull(set)
+                    inspect(file, current.black)
+                    val next = store(dir, current.accepted(Motion(file, now())))
+                    kept = true
+                    JSONObject().put("accepted", true).put("clips", next.clips.size)
+                } catch (e: Rejected) {
+                    val next = store(dir, checkNotNull(set).rejected(now()))
+                    throw if (next.pending == null) {
+                        CommandFailure("rejected", "${e.message} Do not try again. The device asks for another clip later.")
+                    } else {
+                        CommandFailure("rejected", "${e.message} Correct the clip and call $COMMAND once more with the same request_id.")
+                    }
+                } catch (_: IOException) {
+                    throw CommandFailure("storage_error", "The device could not save the clip. Do not try again.")
+                } finally {
+                    if (!kept) file.delete()
+                }
+            }
+        }
+    }
+
+    private class Rejected(override val message: String) : Exception(message)
+
+    private fun expect(owner: String, id: String) {
+        if (!matchesOwner(owner) || state.value.pairedOwnerKey != owner) throw CommandFailure("unpaired", "unpaired")
+        if (!state.value.motionsEnabled) throw CommandFailure("disabled", "The user has turned new standby clips off. Do not try again.")
+        if (set?.takeIf { it.owner == owner && it.black == state.value.avatarBlack }?.pending?.id != id) throw CommandFailure("not_requested", "The device is not waiting for this clip. Do not try again.")
+    }
+
+    private fun inspect(file: File, black: Boolean) {
+        val info = try {
+            MotionVideo.info(file)
+        } catch (_: IOException) {
+            throw Rejected("The file must be an MP4 video.")
+        }
+        MotionCheck.videoProblem(info)?.let { throw Rejected(it) }
+        val frames = MotionVideo.frames(file) ?: throw Rejected("The device could not decode the video. Use H.264 with yuv420p.")
+        MotionCheck.frameProblem(frames, black)?.let { throw Rejected(it) }
+    }
+
+    companion object {
+        const val COMMAND = "standby.add_motion"
+        private const val TAG = "EchoMuse"
+        private const val CHECK_MS = 60_000L
+        private const val MAX_BYTES = 4 * 1024 * 1024
+        /** The clips take at most 80 MiB. Below this, the device keeps the space for itself. */
+        private const val MIN_FREE_BYTES = 200L * 1024 * 1024
+    }
+}

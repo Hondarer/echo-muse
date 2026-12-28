@@ -103,4 +103,32 @@ class WhiteKeyTest {
         assertEquals(0, pixels[0])
         assertEquals(cream, pixels[32 * 64 + 32])
     }
+
+    @Test fun removesOnlyBlackConnectedToTheEdge() {
+        val black = 0xFF030201.toInt()
+        val eye = 0xFF000000.toInt()
+        val pixels = picture { x, y ->
+            when {
+                box(x, y, 130, 160) -> eye
+                box(x, y, 60, 228) -> cream
+                box(x, y, 59, 229) -> 0xFF766F6A.toInt()
+                else -> black
+            }
+        }
+        WhiteKey.apply(pixels, size, size)
+        assertEquals(0, pixels[0])
+        assertEquals(0, pixels[50 * size + 50])
+        assertEquals(cream, pixels[100 * size + 100])
+        assertEquals("Black inside the character stays", eye, pixels[145 * size + 145])
+        val edge = pixels[140 * size + 59]
+        assertEquals(127f, (edge ushr 24).toFloat(), 8f)
+        assertTrue("No black fringe", edge shr 16 and 255 > 210)
+    }
+
+    @Test fun aDarkCharacterOnWhiteIsStillKeyedOnWhite() {
+        val pixels = picture { x, y -> if (box(x, y, 40, 248)) 0xFF000000.toInt() else white }
+        WhiteKey.apply(pixels, size, size)
+        assertEquals(0, pixels[0])
+        assertEquals(0xFF000000.toInt(), pixels[140 * size + 140])
+    }
 }

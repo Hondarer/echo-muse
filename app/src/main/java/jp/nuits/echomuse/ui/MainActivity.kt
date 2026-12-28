@@ -84,6 +84,8 @@ import jp.nuits.echomuse.service.EchoMuseService
 import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
+import jp.nuits.echomuse.service.Motion
+import jp.nuits.echomuse.service.MotionSet
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
@@ -194,6 +196,11 @@ class MainActivity : Activity() {
     private lateinit var standbyPrimaryCard: FrameLayout
     private lateinit var standbyAvatarImage: ImageView
     private lateinit var standbyAvatarVideo: TextureView
+    /** Lies on standbyAvatarVideo for fades, as in calls. */
+    private lateinit var standbyAvatarVideoTop: TextureView
+    /** The clip from Muse on the standby screen, or null for the official one. */
+    private var motion: Motion? = null
+    private var nextMotionAt = 0L
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
@@ -255,6 +262,9 @@ class MainActivity : Activity() {
     private lateinit var backgroundValue: TextView
     private lateinit var tuning: WakeTuning
     private lateinit var backgroundPicker: BackgroundPicker
+    private lateinit var motionsSwitch: android.widget.Switch
+    private lateinit var motionsValue: TextView
+    private lateinit var avatarColorButtons: List<TextView>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
@@ -287,6 +297,7 @@ class MainActivity : Activity() {
         private const val BACKGROUND_RETRY_MS = 60_000L
         /** Diameter of the avatar on the call screen before scaling. */
         private const val CALL_AVATAR = 420
+        private const val MOTION_INTERVAL_MS = 2 * 60_000L
         private const val FADE_MS = 300L
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
         private const val HIDDEN = 0.01f
@@ -315,6 +326,7 @@ class MainActivity : Activity() {
             while (isActive) {
                 updateClockText()
                 refreshBackground(EchoMuseRuntime.state.value)
+                changeMotion(EchoMuseRuntime.state.value)
                 walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
@@ -695,6 +707,8 @@ class MainActivity : Activity() {
         standbyPrimaryCard.place(standbyAvatarImage, 10, 21, 212, 212)
         standbyAvatarVideo = avatarVideo()
         standbyPrimaryCard.place(standbyAvatarVideo, 10, 21, 212, 212)
+        standbyAvatarVideoTop = avatarVideo()
+        standbyPrimaryCard.place(standbyAvatarVideoTop, 10, 21, 212, 212)
         standbyPrimaryTitle = label("", 20, true).apply {
             setTextColor(ink)
             setAutoSizeTextTypeUniformWithConfiguration(11, 20, 1, TypedValue.COMPLEX_UNIT_PX)
@@ -1080,19 +1094,32 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
-        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 3)
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 5)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
             transparencyValue = value
         }
-        backgroundValue = display.row(R.string.settings_row_background, 1).option("") { backgroundPicker.open() }.apply {
+        val avatarColors = display.row(R.string.settings_row_avatar_color, 1)
+        avatarColorButtons = listOf(R.string.settings_avatar_white, R.string.settings_avatar_black).mapIndexed { index, name ->
+            avatarColors.option(getString(name)) {
+                if (EchoMuseRuntime.state.value.avatarBlack != (index == 1)) confirmAvatarColor(index == 1)
+            }
+        }
+        backgroundValue = display.row(R.string.settings_row_background, 2).option("") { backgroundPicker.open() }.apply {
             minWidth = 128
             maxWidth = 416
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        val autoNight = display.row(R.string.settings_row_auto_night, 2)
+        val motions = display.row(R.string.settings_row_motions, 3)
+        motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
+        motions.addView(motionsValue)
+        motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
+            if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
+        }
+        motions.addView(motionsSwitch, 80, SETTINGS_ROW)
+        val autoNight = display.row(R.string.settings_row_auto_night, 4)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
         if (lightSensor() == null) {
@@ -1538,6 +1565,28 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun confirmAvatarColor(black: Boolean) {
+        val color = getString(if (black) R.string.settings_avatar_black else R.string.settings_avatar_white)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.settings_row_avatar_color))
+            .setMessage(getString(R.string.dialog_avatar_color_body, color, MotionSet.INITIAL))
+            .setPositiveButton(getString(R.string.dialog_avatar_color_change)) { _, _ -> EchoMuseRuntime.setAvatarBlack(black) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun confirmMotions() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.settings_row_motions))
+            .setMessage(getString(R.string.dialog_motions_body, MotionSet.INITIAL, MotionSet.MAX))
+            .setPositiveButton(getString(R.string.dialog_motions_start)) { _, _ -> EchoMuseRuntime.setMotionsEnabled(true) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            // The switch has moved already. Put it back if the user does not agree.
+            .setOnCancelListener { renderSettings(EchoMuseRuntime.state.value) }
+            .showChatDialog()
+        chatDialog?.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener { chatDialog?.cancel() }
+    }
+
     private fun showChatPicker() {
         val state = EchoMuseRuntime.state.value
         val chats = state.chats ?: return
@@ -1785,15 +1834,18 @@ class MainActivity : Activity() {
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
         // Messages use dark text, so they keep the white circle.
         val opacity = if (hasAvatar) 1f - avatarTransparency(st) / 100f else 1f
+        (standbyPrimaryCard.background as GradientDrawable).setColor(if (hasAvatar && st.avatarBlack) Color.BLACK else Color.WHITE)
         standbyPrimaryCard.background.alpha = (255 * opacity).roundToInt()
         if (hasAvatar) {
-            if (loadedStillBitmap != null && !covered(standbyAvatarVideo, st.avatarAssets.idleClip)) {
+            val shown = motion?.takeIf { it in st.standbyMotions && it.file.isFile }
+            val file = shown?.file ?: st.avatarAssets.idleClip
+            if (loadedStillBitmap != null && !covered(standbyAvatarVideo, file) && !covered(standbyAvatarVideoTop, file)) {
                 standbyAvatarImage.setImageBitmap(loadedStillBitmap)
                 standbyAvatarImage.visibility = View.VISIBLE
             } else {
                 standbyAvatarImage.visibility = View.GONE
             }
-            showClip(standbyAvatarVideo, st.avatarAssets.idleClip, st)
+            showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
             standbyPrimaryCard.setOnClickListener {
                 EchoMuseRuntime.startVoiceCall()
             }
@@ -1801,6 +1853,7 @@ class MainActivity : Activity() {
         } else {
             releaseClip()
             standbyAvatarVideo.visibility = View.GONE
+            standbyAvatarVideoTop.visibility = View.GONE
             standbyAvatarImage.visibility = View.GONE
             standbyPrimaryTitle.text = st.errorMessage.ifEmpty { st.museName } +
                 if (st.errorSeverity == ErrorSeverity.NETWORK_WARNING) getString(R.string.standby_long_press_wifi) else ""
@@ -1840,6 +1893,17 @@ class MainActivity : Activity() {
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
+    /** Picks another standby clip at random, the official one included. */
+    private fun changeMotion(st: EchoMuseUiState) {
+        val now = SystemClock.elapsedRealtime()
+        if (!resumed || !standbyContainer.isShown || now < nextMotionAt) return
+        nextMotionAt = now + MOTION_INTERVAL_MS
+        val others = (listOf(null) + st.standbyMotions).filter { it != motion }
+        if (others.isEmpty()) return
+        motion = others.random()
+        renderState(st)
+    }
+
     private fun renderCall(st: EchoMuseUiState) {
         // The scenery stays where the standby screen left it.
         callScenery.translationX = standbyScenery.translationX
@@ -1862,6 +1926,7 @@ class MainActivity : Activity() {
         }
         val live = st.videoCallEnabled && st.liveVideoActive
         val transparency = avatarTransparency(st)
+        callVideoBackdrop.setBackgroundColor(if (st.avatarBlack) Color.BLACK else Color.WHITE)
         callVideoBackdrop.alpha = 1f - transparency / 100f
         val liveTexture = callLiveVideoView.surfaceTexture
         if (st.videoCallEnabled && liveTexture != null && liveKeyed != transparency > 0) {
@@ -2017,6 +2082,9 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         autoNightSwitch.isChecked = st.autoNightDim
+        motionsSwitch.isChecked = st.motionsEnabled
+        motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
+        avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
@@ -2233,7 +2301,7 @@ class MainActivity : Activity() {
         val appearing = clip ?: return
         val leaving = fadingClip ?: return
         // An opaque lower clip can stay as it is. Under a clip with a transparent background, it would be seen.
-        val upper = if (appearing.view === callAvatarVideoTop) appearing else leaving
+        val upper = if (appearing.view === callAvatarVideoTop || appearing.view === standbyAvatarVideoTop) appearing else leaving
         val lower = if (upper === appearing) leaving else appearing
         if (lower.keyed) lower.view.animate().alpha(if (lower === appearing) 1f else HIDDEN).setDuration(FADE_MS)
         else lower.view.alpha = 1f

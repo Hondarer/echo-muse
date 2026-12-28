@@ -4,6 +4,7 @@ import android.util.Log
 import java.time.Instant
 
 internal object CallDiagnostics {
+    const val BACKGROUND = "avatar.background"
     private val recent = ArrayDeque<String>()
     private val shapes = ArrayDeque<String>()
     private const val MAX_SHAPE = 1_500
@@ -13,6 +14,7 @@ internal object CallDiagnostics {
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, UnreadNotices.LIST, UnreadNotices.MARK_READ,
+        StandbyMotions.COMMAND, BACKGROUND,
     )
     private val events = setOf(
         "registered", "wake", "manual", "voice_ready", "video_ready", "no_speech", "idle_timeout",
@@ -24,7 +26,8 @@ internal object CallDiagnostics {
         "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
         "blocked_address", "no_image", "skipped",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
-        "requested", "not_delivered", "rejected",
+        "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
+        "white", "black", "neither",
     )
 
     internal fun message(operation: String, event: String): String? {

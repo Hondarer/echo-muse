@@ -106,8 +106,10 @@ internal object MusePictures {
 
     fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")
     private fun callEnded() = CommandFailure("call_ended", "The call ended before the image could be shown")
-    private fun changed() = CommandFailure("download_failed", "Incomplete or changed image")
+    private fun changed(what: String) = CommandFailure("download_failed", "Incomplete or changed $what")
     private fun tooLarge() = CommandFailure("too_large", "The image exceeds 4 MiB or 50 megapixels")
+    private fun tooLarge(what: String, maxBytes: Int) =
+        CommandFailure("too_large", "The $what exceeds ${maxBytes / (1024 * 1024)} MiB")
 
     /** Total size from the Content-Range of a part starting at [offset], or null if it does not match. */
     fun totalBytes(contentRange: String?, offset: Int): Long? {
@@ -117,38 +119,40 @@ internal object MusePictures {
     }
 
     /** Reads the file in parts, as the official SDK does. */
-    private suspend fun download(session: LinkSession, path: String): ByteArray = try {
+    suspend fun download(
+        session: LinkSession, path: String, maxBytes: Int = MAX_BYTES, accept: String = "image/*", what: String = "image",
+    ): ByteArray = try {
         val data = ByteArrayOutputStream()
         var etag: String? = null
         do {
             val offset = data.size()
             val headers = listOf(
-                NoiseHeader("Accept", "image/*"),
+                NoiseHeader("Accept", accept),
                 NoiseHeader("Range", "bytes=$offset-${offset + PART_BYTES - 1}"),
             )
-            val total = session.streamHttp("GET", path, headers = headers, maxBufferBytes = MAX_BYTES) { status, stream ->
+            val total = session.streamHttp("GET", path, headers = headers, maxBufferBytes = maxBytes) { status, stream ->
                 fun header(name: String) = stream.responseHeaders.firstOrNull { it.key.equals(name, true) }?.value?.trim()
-                if (status == 404) throw CommandFailure("not_found", "Check the image path on this VM")
+                if (status == 404) throw CommandFailure("not_found", "Check the $what path on this VM")
                 if (status != 206 && !(status == 200 && offset == 0)) {
                     throw CommandFailure("download_failed", "VM returned HTTP $status")
                 }
-                val size = if (status == 200) null else totalBytes(header("Content-Range"), offset) ?: throw changed()
-                if (size != null && size > MAX_BYTES) throw tooLarge()
-                if (offset == 0) etag = header("ETag") else if (etag != header("ETag")) throw changed()
+                val size = if (status == 200) null else totalBytes(header("Content-Range"), offset) ?: throw changed(what)
+                if (size != null && size > maxBytes) throw tooLarge(what, maxBytes)
+                if (offset == 0) etag = header("ETag") else if (etag != header("ETag")) throw changed(what)
                 while (true) {
                     val chunk = stream.readChunk() ?: break
-                    if (chunk.size > MAX_BYTES - data.size()) throw tooLarge()
+                    if (chunk.size > maxBytes - data.size()) throw tooLarge(what, maxBytes)
                     data.write(chunk)
                 }
-                if (size != null && data.size().toLong() != minOf(size, offset + PART_BYTES.toLong())) throw changed()
+                if (size != null && data.size().toLong() != minOf(size, offset + PART_BYTES.toLong())) throw changed(what)
                 size ?: data.size().toLong()
             }
         } while (data.size() < total)
         data.toByteArray()
     } catch (_: ResponseSizeException) {
-        throw tooLarge()
+        throw tooLarge(what, maxBytes)
     } catch (_: IOException) {
-        throw CommandFailure("download_failed", "Could not download the image")
+        throw CommandFailure("download_failed", "Could not download the $what")
     }
 
     private fun decode(bytes: ByteArray): Drawable = try {

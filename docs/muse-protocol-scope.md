@@ -42,6 +42,17 @@ The SDK does not pass the transcript of the user's speech to the app. During a c
 - Video calls show the captions, too. The call itself carries only sound and pictures, so Muse's replies are also read from the chat ([ChatReplyLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatReplyLines.kt)) and their text can arrive at another time than the voice. `chat.reply received` and `chat.reply completed` give the times.
 - `dumpsys activity service` lists the arrival as `chat.user`, never the text. `received` means a new text, `updated` a changed one, and `no_text` a message without text. `shown`, `shown_late` (put before a reply already on the screen) and `held` tell what happened to it. `call turn_started` and `call reply_started` give the times to compare with.
 
+## Standby clips made by Muse (`standby.add_motion`)
+
+The implementation is in [StandbyMotions.kt](../app/src/main/java/jp/nuits/echomuse/service/StandbyMotions.kt). It runs only while the user has turned it on.
+
+- Echo Muse sends a request with `send_chat` to a side chat that it creates for this purpose. Muse saves the video on the VM and calls `standby.add_motion` with the `request_id` of the request and the `path`. The device reads the file via `/fs/raw/` (up to 4 MiB).
+- The device accepts square H.264 clips of 4 to 30 seconds. It checks 7 frames: the chosen background color, white or black, along the top and the upper part of the sides, a visible character, and a first and last frame that match. If a clip fails, the error says what to correct, and Muse may deliver it once more.
+- Only one request is open at a time. After 45 minutes without a clip, or after a failure, the device waits 1 hour before it asks again, and twice as long after each further failure, up to 24 hours.
+- A clip that arrives during a call is checked after the call.
+- The clips belong to the pairing and to the present avatar and its background color. When one of these changes, they are deleted.
+- `dumpsys activity service` lists the results as `standby.add_motion`.
+
 ## Messages that Muse starts
 
 Reminders and other messages that Muse starts itself appear on the standby screen. The implementation is in [ChatWatch.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatWatch.kt), [MuseNotices.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseNotices.kt) and [NoticeAnnouncer.kt](../app/src/main/java/jp/nuits/echomuse/service/NoticeAnnouncer.kt).

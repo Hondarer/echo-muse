@@ -64,6 +64,7 @@ class DeviceControlsTest {
                 "display.card",
                 "display.draw_file",
                 "display.draw_url",
+                "standby.add_motion",
                 "notices.list",
                 "notices.mark_read",
                 "audio.set_volume",
