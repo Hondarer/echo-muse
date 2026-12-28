@@ -81,17 +81,20 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     private val hours = List(HOURS) { hour() }
     private var state = WeatherState()
     private var wide = true
-    private val credit = context.getString(R.string.weather_credit)
-    private val creditPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xB3DFE9FF.toInt()
-        textSize = 12f
-        textAlign = Paint.Align.RIGHT
+
+    /** Open-Meteo asks for its name wherever its data is shown. The screen places it below the card. */
+    val credit = context.text(13, color = SECONDARY).apply {
+        setText(R.string.weather_credit)
+        gravity = Gravity.END
+        setPadding(0, 0, 16, 0)
+        setShadowLayer(3f, 0f, 1f, 0xCC000000.toInt())
     }
 
     init {
         gravity = Gravity.CENTER
         background = fill(CARD, 22f, CARD_EDGE, 1)
-        setPadding(14, 0, 14, 0)
+        // Lines have more space below their characters, so the content moves down a little to look centered.
+        setPadding(14, 3, 14, 0)
         addView(icon, LayoutParams(62, 62))
         addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 8; marginEnd = 14 })
         region.gravity = Gravity.CENTER_VERTICAL
@@ -105,12 +108,6 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         addView(texts)
         addView(divider, LayoutParams(1, 74).apply { marginStart = 12 })
         hours.forEach { addView(it.view, LayoutParams(0, MATCH_PARENT, 1f)) }
-    }
-
-    /** Open-Meteo asks for its name wherever its data is shown. */
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        if (state.forecast != null) canvas.drawText(credit, width - 16f, height - 8f, creditPaint)
     }
 
     private fun hour(): Hour {
@@ -137,7 +134,9 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         state = newState
         if (this.wide != wide) {
             this.wide = wide
-            layoutParams = layoutParams.apply { width = if (wide) WIDE else NARROW }
+            for (view in listOf(this, credit)) {
+                view.layoutParams = view.layoutParams.apply { width = if (wide) WIDE else NARROW }
+            }
         }
         refresh()
     }
@@ -145,10 +144,9 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     /** Moves on to the next hours as time passes. */
     fun refresh() {
         visibility = if (state.enabled) VISIBLE else GONE
-        invalidate()
         val forecast = state.forecast
         val place = state.region
-        setPadding(14, 0, 14, if (forecast == null) 0 else 12)
+        credit.visibility = if (state.enabled && forecast != null) VISIBLE else GONE
         temperature.visibility = if (forecast == null) GONE else VISIBLE
         rain.visibility = if (forecast?.rainChance == null) GONE else VISIBLE
         range.visibility = if (place == null) GONE else VISIBLE

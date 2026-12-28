@@ -697,6 +697,7 @@ class MainActivity : Activity() {
         // The cards stay in place, so that the music buttons are always where the hand expects them.
         weatherCard = WeatherCard(context) { openSettings(); regionPicker.open() }
         panel.place(weatherCard, 40, 352, WeatherCard.WIDE, 104)
+        panel.place(weatherCard.credit, 40, 459, WeatherCard.WIDE, 18)
         musicCard = MusicCard(context)
         panel.place(musicCard, 384, 352, 536, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
