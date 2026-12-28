@@ -20,7 +20,7 @@ private const val NOTICE_FILL = 0xFF0F1B45.toInt()
 
 private fun Context.noticeTitle(notice: MuseNotice, more: Int): String {
     val title = getString(R.string.notice_title, TIME.format(notice.time))
-    return if (more > 0) "$title  ·  " + getString(R.string.notice_more, more) else title
+    return if (more > 0) "$title (${getString(R.string.notice_more, more)})" else title
 }
 
 private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = ImageView(this).apply {
@@ -36,6 +36,12 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
 internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit) : LinearLayout(context) {
     private val title = context.text(19, true, MINT)
     private val body = context.text(LARGE, true)
+    private val count = context.text(24, true, MINT).apply {
+        gravity = Gravity.CENTER
+        background = fill(0x24FFFFFF, 20f)
+        setPadding(18, 0, 18, 0)
+        visibility = GONE
+    }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
@@ -49,6 +55,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
             addView(body, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 3 })
         }
         addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(count, LayoutParams(WRAP_CONTENT, 40).apply { marginStart = 14 })
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
     }
 
@@ -57,10 +64,13 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         val shown = notice?.let { it to more }
         if (notice == null || tag == shown) return
         tag = shown
-        title.text = context.noticeTitle(notice, more)
+        title.text = context.noticeTitle(notice, 0)
+        count.visibility = if (more > 0) VISIBLE else GONE
+        count.text = context.getString(R.string.notice_more, more)
+        val width = TEXT_WIDTH - if (more > 0) count.paint.measureText(count.text.toString()).toInt() + 50 else 0
         val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
         body.setTextSize(TypedValue.COMPLEX_UNIT_PX, LARGE.toFloat())
-        val fits = body.paint.measureText(line) <= TEXT_WIDTH
+        val fits = body.paint.measureText(line) <= width
         if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, SMALL.toFloat())
         body.setLineSpacing(0f, if (fits) 1f else 0.9f)
         body.maxLines = if (fits) 1 else 2
@@ -106,16 +116,19 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         visibility = View.GONE
     }
 
-    fun open(notice: MuseNotice) {
+    fun open(notice: MuseNotice, more: Int) {
         shown = notice
-        title.text = context.noticeTitle(notice, 0)
+        title.text = context.noticeTitle(notice, more)
         body.text = notice.text
         scroll.scrollTo(0, 0)
         visibility = VISIBLE
     }
 
-    /** Closes the page when its notice is gone. */
+    /** Closes the page when its notice is gone, and keeps the number of the others right. */
     fun keep(notices: List<MuseNotice>) {
-        if (visibility == VISIBLE && shown !in notices) hide()
+        val notice = current ?: return
+        if (notice !in notices) return hide()
+        val text = context.noticeTitle(notice, notices.size - 1)
+        if (title.text.toString() != text) title.text = text
     }
 }

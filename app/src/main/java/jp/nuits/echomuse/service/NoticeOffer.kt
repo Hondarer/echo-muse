@@ -22,9 +22,9 @@ internal class NoticeOffer(
     private val silenceTimer: CallSilenceTimer,
     /** Writes to the chat of the call and returns the reply, or null without one. */
     private val ask: suspend (List<MuseNotice>) -> ReplyLine?,
-    private val load: suspend (ReplyLine) -> ByteArray?,
+    private val load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     /** Plays the reply with the microphone closed. */
-    private val play: suspend (ReplyLine, ByteArray) -> Unit,
+    private val play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
 ) {
     private val stopped = CompletableDeferred<Unit>()
     @Volatile private var playing = false
@@ -61,7 +61,7 @@ internal class NoticeOffer(
             }
         }
         val reply: ReplyLine?
-        val voice: ByteArray?
+        val voice: MuseSpeech.Clip?
         try {
             reply = withTimeoutOrNull(REPLY_MS) { ask(notices) }
             CallDiagnostics.record(OPERATION, if (reply == null) "no_text" else "received")
@@ -78,14 +78,36 @@ internal class NoticeOffer(
         }
         CallDiagnostics.record(OPERATION, "started")
         playing = true
+        val open = launch {
+            while (true) {
+                silenceTimer.speech()
+                delay(1_000)
+            }
+        }
         val speaking = launch { play(reply, voice) }
         select<Unit> {
             speaking.onJoin {}
             stopped.onAwait { speaking.cancel() }
         }
         speaking.join()
+        open.cancelAndJoin()
         playing = false
         silenceTimer.reply(reply.text)
+        recordAnswer()
+    }
+
+    /** Tells an answer that began too early, or noise, from a proper one. Never records what was said. */
+    private suspend fun recordAnswer() {
+        val began = now()
+        while (now() - began < ANSWER_MS) {
+            val st = state.value
+            if (st.callPhase == CallPhase.SPEAKING) return
+            if (st.micRms >= QuietMoment.SPEECH_RMS) {
+                CallTimeline.record("notice answer after ${now() - began}ms rms=${st.micRms}")
+                return
+            }
+            delay(TICK_MS / 2)
+        }
     }
 
     private suspend fun waitFor(moment: QuietMoment, quietMs: Long? = null) {
@@ -99,6 +121,7 @@ internal class NoticeOffer(
         /** Starts the message to the chat, which is not something the user said. */
         const val PREFIX = "[Echo Muse]"
         private const val TICK_MS = 100L
+        private const val ANSWER_MS = 10_000L
         private const val REPLY_MS = 25_000L
         /** A question that comes much later would only disturb. */
         private const val TALK_MS = 20_000L
@@ -159,14 +182,14 @@ internal class QuietMoment {
         }
     }
 
-    private companion object {
+    companion object {
         /** The level that the call itself takes for speech. */
         const val SPEECH_RMS = 120
-        const val SPEECH_TICKS = 4
-        const val PAUSE_MS = 1_000L
-        const val START_MS = 2_500L
-        const val AFTER_REPLY_MS = 3_000L
+        private const val SPEECH_TICKS = 4
+        private const val PAUSE_MS = 1_000L
+        private const val START_MS = 2_500L
+        private const val AFTER_REPLY_MS = 3_000L
         /** For what the user said without an answer, such as noise. */
-        const val ANSWER_MS = 6_000L
+        private const val ANSWER_MS = 6_000L
     }
 }

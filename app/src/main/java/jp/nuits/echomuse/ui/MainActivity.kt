@@ -727,7 +727,7 @@ class MainActivity : Activity() {
         musicCard = MusicCard(context)
         panel.place(musicCard, 384, 352, 536, 104)
         noticeCard = NoticeCard(context, open = {
-            EchoMuseRuntime.state.value.notices.firstOrNull()?.let(noticePage::open)
+            EchoMuseRuntime.state.value.notices.let { all -> all.firstOrNull()?.let { noticePage.open(it, all.size - 1) } }
         }, close = ::closeNotice)
         panel.place(noticeCard, 40, 352, WeatherCard.WIDE, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))

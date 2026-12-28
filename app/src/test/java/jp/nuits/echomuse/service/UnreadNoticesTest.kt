@@ -93,8 +93,12 @@ class UnreadNoticesTest {
                 delay(300)
                 ReplyLine("r", "聞きますか?", done = true)
             },
-            load = { ByteArray(1) },
-            play = { line, _ -> log += "play ${line.id}" },
+            load = { MuseSpeech.Clip(ByteArray(1), null) },
+            play = { line, _ ->
+                log += "play ${line.id}"
+                // Muse answers at once, so that the test does not wait for the user.
+                state.update { it.copy(callPhase = CallPhase.SPEAKING) }
+            },
         ).run()
         log
     }

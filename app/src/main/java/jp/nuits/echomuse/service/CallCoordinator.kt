@@ -30,7 +30,7 @@ internal class CallCoordinator(
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
     /** The device itself plays something that Muse says. */
-    @Volatile var announcing = false
+    @Volatile private var announcing = false
     private var replyStarted = false
     @Volatile private var speaking = false
     /** The user stopped the reply, so listen until Muse starts something new. */
@@ -140,6 +140,12 @@ internal class CallCoordinator(
         if (line.done) silenceTimer.reply(line.text)
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
+    }
+
+    /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
+    fun announcing(on: Boolean) {
+        announcing = on
+        updateCall { it.copy(callPhase = if (on) CallPhase.SPEAKING else CallPhase.LISTENING, micRms = 0) }
     }
 
     /** What Muse says outside the sound of the call. */

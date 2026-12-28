@@ -228,7 +228,7 @@ object EchoMuseRuntime {
         wakeScreen = ::wakeDisplayAndBringToFront,
     )
     /** The sound of the device still reaches the microphone for a moment. */
-    private const val ECHO_MS = 300L
+    private const val ECHO_MS = 250L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
@@ -1162,7 +1162,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     track = createdTrack
                 }
 
-                val pcmSource = CallInput(preRollBuffer) { isCallGenActive(callGen) }
+                val useVideoCall = _state.value.videoCallEnabled
+                val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall) { isCallGenActive(callGen) }
 
                 val silenceTimer = CallSilenceTimer { seconds ->
                     if (isCallGenActive(callGen)) {
@@ -1187,7 +1188,6 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 }
                 var admissionSent = false
 
-                val useVideoCall = _state.value.videoCallEnabled
                 h264Decoder.resetSession()
 
                 suspend fun runOnSession(session: LinkSession) {
@@ -2080,14 +2080,15 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             load = { reply -> controlSession(ownerKey, vmId)?.let { speech.load(it, reply.id) } },
             play = { reply, voice ->
                 input.muted = true
-                events.announcing = true
+                events.announcing(true)
                 try {
                     events.onAnnouncement(reply)
                     speech.play(voice)
                 } finally {
-                    events.announcing = false
                     withContext(NonCancellable) { delay(ECHO_MS) }
                     input.muted = false
+                    events.announcing(false)
+                    CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
                 }
             },
         )

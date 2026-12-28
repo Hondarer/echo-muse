@@ -1,24 +1,39 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.VoicePcmSource
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
 import kotlinx.coroutines.delay
 
 internal class CallInput(
     private val buffer: PreRollFrameBuffer,
+    /** What a call sends while [muted]: video calls need a steady stream of sound, voice calls get nothing. */
+    private val silenceWhenMuted: Boolean = false,
     private val active: () -> Boolean,
 ) : VoicePcmSource {
     override val realtime = true
     // Both entry points rely on CallSilenceTimer. The independent wake guard can reject quiet speech.
     override val wakePreRollBytes: Int? get() = null
-    /** Sends silence instead, while the device itself plays something that Muse must not hear. */
+    /**
+     * Drops the sound, while the device itself plays something that Muse must not hear.
+     * The library treats the microphone in the same way during the replies of each kind of call.
+     */
     @Volatile var muted = false
+    /** How loud the last frame was that was dropped. */
+    @Volatile var mutedRms = 0
+        private set
 
     override fun backlogBytes() = buffer.backlogBytes()
 
     override suspend fun nextFrame(): ByteArray? {
         while (active()) {
-            buffer.pollTriggeredFrame()?.let { return if (muted) ByteArray(it.size) else it }
+            val frame = buffer.pollTriggeredFrame()
+            if (frame != null) {
+                if (!muted) return frame
+                mutedRms = RealtimeVoiceCall.pcmRms(frame)
+                if (silenceWhenMuted) return ByteArray(frame.size)
+                continue
+            }
             delay(10L)
         }
         return null
