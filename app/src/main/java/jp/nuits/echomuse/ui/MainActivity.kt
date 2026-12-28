@@ -902,8 +902,8 @@ class MainActivity : Activity() {
             }
             addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        // From the top edge of the screen. The last bubble ends level with the ring of the avatar.
-        place(captionScrollView, 302, 0, 642, 384)
+        // From the top edge of the screen. The last bubble ends 12 px above the buttons.
+        place(captionScrollView, 302, 0, 642, 392)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
