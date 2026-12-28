@@ -9,7 +9,7 @@
 
 - **Repository**: <https://github.com/nuitsjp/muse-gadget-android> (`com.github.nuitsjp.muse-gadget-android:media-rtc`, `wakeword`, and transitive `core`)
 - **Used for**: Muse Gadget BLE pairing, Noise XX / Device API / Link protocol, Realtime voice & RTC video call, `sound.play` playback, `libmuse_opus.so`, and `libmuse_wakeword.so` (`arm64-v8a` and `armeabi-v7a`)
-- **License**: MIT License
+- **License**: MIT License, Copyright (c) 2026 Atsushi Nakamura (the MIT License text is in section 8)
 
 ---
 
@@ -154,11 +154,15 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 6. Runtime Maven Dependencies (Fetched via Gradle)
 
+- **Kotlin Standard Library** (`org.jetbrains.kotlin:kotlin-stdlib*`) and **JetBrains Annotations** (`org.jetbrains:annotations`) — Apache License 2.0
 - **Kotlin Coroutines** (`org.jetbrains.kotlinx:kotlinx-coroutines-*`) — Apache License 2.0
 - **Gson** (`com.google.code.gson:gson`, transitive via `muse-gadget-android:core`) — Apache License 2.0
 - **OkHttp** (`com.squareup.okhttp3:okhttp`, transitive via `muse-gadget-android:core`) — Apache License 2.0
-- **Bouncy Castle Provider** (`org.bouncycastle:bcprov-jdk18on`, transitive via `muse-gadget-android:core`) — MIT License
-- **ONNX Runtime** (`com.microsoft.onnxruntime:onnxruntime-android`) — MIT License
+- **Okio** (`com.squareup.okio:okio`, transitive via OkHttp) — Apache License 2.0
+- **Bouncy Castle Provider** (`org.bouncycastle:bcprov-jdk18on`, transitive via `muse-gadget-android:core`) — MIT License, Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (<https://www.bouncycastle.org>)
+- **ONNX Runtime** (`com.microsoft.onnxruntime:onnxruntime-android`) — MIT License, Copyright (c) Microsoft Corporation. Notices for the components inside it: <https://github.com/microsoft/onnxruntime/blob/v1.32.0/ThirdPartyNotices.txt>
+
+The Apache License 2.0 is at <http://www.apache.org/licenses/LICENSE-2.0>. The MIT License text in section 8 also applies to the MIT components here, with the copyright notices above.
 
 ---
 
@@ -173,7 +177,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 8. `muserooms/android`
 
 - **Repository**: <https://github.com/muserooms/android>
-- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream)
+- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream) and `BluetoothMusic.kt` (reading the track of a phone from the Bluetooth media browser service)
 - **License**: MIT License
 
 ```text
@@ -203,8 +207,25 @@ SOFTWARE.
 
 ---
 
-## 9. Weather and region data
+## 9. Open-Meteo
 
-- **Weather**: [Open-Meteo](https://open-meteo.com/), downloaded while the app runs. License: CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>)
-- **City positions**: `app/src/main/assets/municipalities.tsv`, made from [Geolonia Japanese addresses](https://github.com/geolonia/japanese-addresses) by taking the median position of each city and adjusting some names. License: CC BY 4.0
-- **Postal codes**: [`ttskch/jp-postal-code-api`](https://github.com/ttskch/jp-postal-code-api), asked while the app runs. It serves the postal code data of Japan Post
+- **Website**: <https://open-meteo.com/>
+- **Used for**: Weather on the standby screen, downloaded while the app runs. The weather card names the source.
+- **License**: Weather data by [Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app rounds the temperatures and groups the weather codes into icons. The free service is for non-commercial use only ([terms](https://open-meteo.com/en/terms)).
+
+---
+
+## 10. Geolonia Japanese addresses
+
+- **Repository**: <https://github.com/geolonia/japanese-addresses>
+- **Used in**: `app/src/main/assets/municipalities.tsv`
+- **License**: Geolonia 住所データ (Geolonia Japanese addresses), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: each city has the median position of its districts, some names follow the current postal code data, and a few missing positions were added.
+- **Its sources**: [位置参照情報 (Ministry of Land, Infrastructure, Transport and Tourism)](https://nlftp.mlit.go.jp/cgi-bin/isj/dls/_choose_method.cgi) and [postal code data of Japan Post](https://www.post.japanpost.jp/zipcode/download.html)
+
+---
+
+## 11. `ttskch/jp-postal-code-api`
+
+- **Repository**: <https://github.com/ttskch/jp-postal-code-api>
+- **Used for**: Finding the city of a postal code, asked while the app runs. None of its code is included.
+- **License**: MIT License, Copyright (c) 2024 Takashi Kanemoto. It serves the postal code data of Japan Post, which claims no copyright on that data.

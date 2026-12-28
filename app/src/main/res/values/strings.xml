@@ -213,7 +213,8 @@
     <string name="settings_row_weather">Show weather on standby</string>
     <string name="settings_row_region">Region</string>
     <string name="settings_region_unset">Not set</string>
-    <string name="settings_weather_source">Weather: Open-Meteo.com (CC BY 4.0)\nCity positions: Geolonia (CC BY 4.0)</string>
+    <string name="settings_weather_source">Weather data by Open-Meteo.com (CC BY 4.0)\nCity positions: based on Geolonia Japanese addresses (CC BY 4.0)</string>
+    <string name="weather_credit">Weather data by Open-Meteo.com</string>
     <string name="region_title">Region by postal code</string>
     <string name="region_hint">Enter the 7 digits of a Japanese postal code to see the region.</string>
     <string name="region_searching">Searching…</string>

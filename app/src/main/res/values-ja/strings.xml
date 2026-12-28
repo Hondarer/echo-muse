@@ -212,7 +212,8 @@
     <string name="settings_row_weather">待機画面に天気を出す</string>
     <string name="settings_row_region">地域</string>
     <string name="settings_region_unset">未設定</string>
-    <string name="settings_weather_source">天気: Open-Meteo.com (CC BY 4.0)\n市区町村の位置: Geolonia (CC BY 4.0)</string>
+    <string name="settings_weather_source">天気: Open-Meteo.com (CC BY 4.0)\n市区町村の位置: Geolonia 住所データを加工 (CC BY 4.0)</string>
+    <string name="weather_credit">天気: Open-Meteo.com</string>
     <string name="region_title">郵便番号で地域を選ぶ</string>
     <string name="region_hint">7 桁を入れると、地域名が出ます。</string>
     <string name="region_searching">調べています…</string>
