@@ -128,6 +128,12 @@
     <string name="settings_row_avatar_color">Avatar background</string>
     <string name="settings_avatar_white">White</string>
     <string name="settings_avatar_black">Black</string>
+    <string name="settings_row_bubble_color">Color of your bubbles</string>
+    <string name="bubble_color_brown">Brown</string>
+    <string name="bubble_color_blue">Blue</string>
+    <string name="bubble_color_green">Green</string>
+    <string name="bubble_color_purple">Purple</string>
+    <string name="bubble_color_pink">Pink</string>
     <string name="dialog_avatar_color_body">The background color changes to: %1$s. The official avatar changes, too, if it has a version on this color.\n\nClips that Muse made so far are deleted. If new standby clips are on, Muse starts again with %2$d, which uses some of your Muse allowance.</string>
     <string name="dialog_avatar_color_change">Delete and change</string>
     <string name="motion_request_white">Plain white background (#FFFFFF) without shadows or a floor, fixed camera</string>
@@ -279,6 +285,14 @@
     <string name="notice_pictures">Pictures have arrived for you: %1$d.</string>
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
+    <string name="settings_row_camera">Camera (take photos, look)</string>
+    <string name="cd_camera">Live picture of the camera. Tap to stop.</string>
+    <string name="camera_soon">Starting soon  •  Tap to stop</string>
+    <string name="camera_photo_in">Photo in %1$d s  •  Tap to stop</string>
+    <string name="camera_video_in">Video in %1$d s  •  Tap to stop</string>
+    <string name="camera_taking">●  Taking a photo</string>
+    <string name="camera_recording">●  Recording  %1$d s left</string>
+    <string name="camera_permission_denied">Allow the camera for Echo Muse in the Android settings</string>
 
     <!-- Disaster information -->
     <string name="disaster_summary">Disaster information</string>

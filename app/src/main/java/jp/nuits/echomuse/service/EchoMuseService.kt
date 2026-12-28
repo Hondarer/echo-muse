@@ -225,6 +225,7 @@ object EchoMuseRuntime {
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
     )
     private var chatWatchJob: Job? = null
+    @Volatile private var identityRecorded = false
     private val unread = UnreadNotices(_state)
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive },
@@ -315,11 +316,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- Use `${Disasters.SHOW}` and `${Disasters.HISTORY}` for warnings (警報) and earthquakes (地震).
+- Use `disaster.*` for 警報 and 地震.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
 - During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
 - For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
+- Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for music, first for a phone connected over Bluetooth. Use pause for stop requests.
 - For music, prefer these commands over Spotify or other services, even if those are connected. "Play music" or "音楽をかけて" means `media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
@@ -344,6 +346,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         avatarTransparency = transparency, standbyBackground = background,
                         motionsEnabled = display.getBoolean("motions", false),
                         avatarBlack = display.getBoolean("avatar_black", false),
+                        cameraEnabled = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("camera", false) &&
+                            MuseCamera.allowed(ctx),
+                        bubbleColor = BubbleColor.of(display.getString("bubble_color", null)),
                     )
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
@@ -392,6 +397,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     fun toggleVideoCallMode() {
         _state.update { it.copy(videoCallEnabled = !it.videoCallEnabled) }
+    }
+
+    /** The permission of Android has to be there already. */
+    fun setCameraEnabled(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("camera", enabled)?.apply()
+        _state.update { it.copy(cameraEnabled = enabled) }
     }
 
     fun setCallMusicPercent(percent: Int) {
@@ -638,6 +649,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putBoolean("motions", enabled)?.apply()
         motions.setEnabled(enabled)
+    }
+
+    fun setBubbleColor(color: BubbleColor) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putString("bubble_color", color.key)?.apply()
+        _state.update { it.copy(bubbleColor = color) }
     }
 
     /** Fetches the official media on this background. Standby clips on the other one are deleted and made anew. */
@@ -1741,6 +1758,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     }
                 }
             }
+            if (!identityRecorded) {
+                identityRecorded = true
+                try {
+                    chatWatchLog.add(MuseIdentity.describe(session))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    chatWatchLog.add("identity failed")
+                }
+            }
             if (st.matchesPairing(ownerKey) && _state.value.avatarAssets != synced) {
                 _state.update { s ->
                     if (s.pairedOwnerKey == ownerKey || s.pairedOwnerKey.isEmpty()) s.copy(avatarAssets = synced) else s
@@ -2150,6 +2177,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
     }
 
+    internal val camera = MuseCamera(
+        _state, { appContext }, ::isCallGenActive,
+        show = { callGen, picture -> showPicture(callGen, picture, fromChat = false, sound = false) },
+    )
+
+    /** Returns the call the camera is used in. */
+    private fun beginCamera(ownerKey: String): Long {
+        val callGen = activeCallGen
+        if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MuseCamera.noCall()
+        return callGen
+    }
+
     private val webPictures = WebPictures()
     @Volatile private var chatPictureReplacing = false
     /** Decides when to show the pictures of the current call. */
@@ -2214,6 +2254,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         },
         onReaction = events::onReaction,
         onEvent = { approvals.feed(threadId, it) },
+        deviceBusy = { camera.busy },
     )
 
     /**
@@ -2322,13 +2363,13 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
     }
 
-    private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean): Boolean {
+    private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
         _state.update {
             shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
             if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
         }
-        if (shown) EarconPlayer.playPictureShown()
+        if (shown && sound) EarconPlayer.playPictureShown()
         return shown
     }
 
@@ -2351,6 +2392,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             MusePictures.command(session) { beginPicture(ownerKey) },
             MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
             motions.command(session, ownerKey),
+        ) + camera.commands(session) { beginCamera(ownerKey) } + listOf(
             Command(
                 name = "echomuse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",

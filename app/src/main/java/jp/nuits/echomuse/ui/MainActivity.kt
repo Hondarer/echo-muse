@@ -22,6 +22,9 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
@@ -73,9 +76,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import jp.nuits.echomuse.service.BubbleColor
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.CallVolume
+import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
 import jp.nuits.echomuse.service.EchoMuseRuntime
 import jp.nuits.echomuse.service.EchoMuseService
@@ -84,6 +89,7 @@ import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
+import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
@@ -210,8 +216,10 @@ class MainActivity : Activity() {
     private lateinit var callAvatarImage: ImageView
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
-    private lateinit var captionTextView: TextView
+    private lateinit var captionBubbles: CaptionBubbles
     private lateinit var callPictureView: CallPictureView
+    private lateinit var callCameraView: CallCameraView
+    private lateinit var cameraSwitch: android.widget.Switch
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
@@ -265,6 +273,7 @@ class MainActivity : Activity() {
     private lateinit var motionsSwitch: android.widget.Switch
     private lateinit var motionsValue: TextView
     private lateinit var avatarColorButtons: List<TextView>
+    private lateinit var bubbleColorButtons: List<View>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
@@ -286,11 +295,13 @@ class MainActivity : Activity() {
     private var lastRenderedTranscript = ""
     private var lastRenderedUserParts = emptyList<IntRange>()
     private var lastRenderedReactions = emptyList<IntRange>()
+    private var lastRenderedBubbleColor: BubbleColor? = null
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private const val REQ_PERMISSIONS = 2001
         private const val REQ_PICTURES = 2002
+        private const val REQ_CAMERA = 2003
         private const val SCENERY_WIDTH = 1094
         private const val SCENERY_HEIGHT = 548
         private const val SETTINGS_ROW = 52
@@ -510,6 +521,10 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_PICTURES) backgroundPicker.refresh()
+        if (requestCode == REQ_CAMERA) {
+            if (MuseCamera.allowed(this)) EchoMuseRuntime.setCameraEnabled(true)
+            else showCommandResult(getString(R.string.camera_permission_denied))
+        }
         EchoMuseRuntime.refreshPermissions()
     }
 
@@ -833,7 +848,7 @@ class MainActivity : Activity() {
         place(callHeaderText, 24, 386, 436, 46)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
-            setPadding(0, 6, 20, 6)
+            setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
             isVerticalScrollBarEnabled = true
             setOnTouchListener { _, ev ->
@@ -844,19 +859,26 @@ class MainActivity : Activity() {
                 }
                 false
             }
-            captionTextView = TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
-                setTextColor(0xFFFFFFFF.toInt())
+            captionBubbles = CaptionBubbles(context).apply {
+                // Level with the avatar while the captions are short. Later it scrolls away with the first bubble.
+                setPadding(0, 16, 0, 0)
             }
-            addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        place(captionScrollView, 404, 16, 540, MusePictures.HEIGHT)
+        // From the top edge of the screen down to just above the buttons.
+        place(captionScrollView, 404, 0, 540, 396)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
         }
         val room = CallPictureView.ROOM
         place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
+        val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
+        place(
+            callCameraView, 206 + (MusePictures.WIDTH - cameraWidth) / 2 - room, 16 - room,
+            cameraWidth + 2 * room, MusePictures.HEIGHT + 2 * room,
+        )
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -873,7 +895,7 @@ class MainActivity : Activity() {
                 captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        place(jumpLatestBtn, 739, 320, 176, 54)
+        place(jumpLatestBtn, 739, 334, 176, 54)
         bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
             setTextColor(ink)
             background = roundedBg(mint, 32f)
@@ -1015,7 +1037,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 4)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 5)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1098,7 +1120,14 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
-        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 5)
+        cameraSwitch = settingSwitch(R.string.settings_row_camera) { on ->
+            if (on && !MuseCamera.allowed(this@MainActivity)) {
+                cameraSwitch.isChecked = false
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            } else EchoMuseRuntime.setCameraEnabled(on)
+        }
+        conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
@@ -1110,20 +1139,35 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.avatarBlack != (index == 1)) confirmAvatarColor(index == 1)
             }
         }
-        backgroundValue = display.row(R.string.settings_row_background, 2).option("") { backgroundPicker.open() }.apply {
+        val bubbleColors = display.row(R.string.settings_row_bubble_color, 2)
+        bubbleColorButtons = BubbleColor.entries.map { color ->
+            View(context).apply {
+                contentDescription = getString(bubbleColorName(color))
+                // The ring shows only around the selected color.
+                background = LayerDrawable(arrayOf<Drawable>(
+                    StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_selected), roundedBg(Color.TRANSPARENT, 22f, mint, 3))
+                    },
+                    InsetDrawable(roundedBg(color.argb, 16f), 6),
+                ))
+                setOnClickListener { EchoMuseRuntime.setBubbleColor(color) }
+                bubbleColors.addView(this, LinearLayout.LayoutParams(44, 44).apply { marginStart = 14 })
+            }
+        }
+        backgroundValue = display.row(R.string.settings_row_background, 3).option("") { backgroundPicker.open() }.apply {
             minWidth = 128
             maxWidth = 416
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        val motions = display.row(R.string.settings_row_motions, 3)
+        val motions = display.row(R.string.settings_row_motions, 4)
         motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         motions.addView(motionsValue)
         motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
-        val autoNight = display.row(R.string.settings_row_auto_night, 4)
+        val autoNight = display.row(R.string.settings_row_auto_night, 5)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
         if (lightSensor() == null) {
@@ -1569,6 +1613,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun bubbleColorName(color: BubbleColor) = when (color) {
+        BubbleColor.BROWN -> R.string.bubble_color_brown
+        BubbleColor.BLUE -> R.string.bubble_color_blue
+        BubbleColor.GREEN -> R.string.bubble_color_green
+        BubbleColor.PURPLE -> R.string.bubble_color_purple
+        BubbleColor.PINK -> R.string.bubble_color_pink
+    }
+
     private fun confirmAvatarColor(black: Boolean) {
         val color = getString(if (black) R.string.settings_avatar_black else R.string.settings_avatar_white)
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -1972,27 +2024,35 @@ class MainActivity : Activity() {
             if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
         if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
-            st.transcriptReactions != lastRenderedReactions) {
+            st.transcriptReactions != lastRenderedReactions || st.bubbleColor != lastRenderedBubbleColor) {
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
             lastRenderedReactions = st.transcriptReactions
-            captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions)
+            lastRenderedBubbleColor = st.bubbleColor
+            val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions)
+                else if (transcript.isEmpty()) emptyList() else listOf(CaptionMessage(transcript, user = false, plain = true))
+            captionBubbles.show(messages, st.bubbleColor.argb)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
-        showCallPicture(st.callPicture ?: st.alertPanel)
+        showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed })
         bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
     }
 
-    private fun showCallPicture(picture: Drawable?) {
-        if (callPictureView.drawable === picture) return
-        arrangeCall(picture != null)
-        callPictureView.setImageDrawable(picture)
-        (picture as? Animatable)?.start()
-        callPictureView.visibility = if (picture != null) View.VISIBLE else View.GONE
-        captionScrollView.visibility = if (picture != null) View.INVISIBLE else View.VISIBLE
+    /** The live picture of the camera takes the same place, and comes before any other picture. */
+    private fun showCallPicture(picture: Drawable?, shot: CameraShot?) {
+        callCameraView.show(shot)
+        callPictureView.visibility = if (picture != null && shot == null) View.VISIBLE else View.GONE
+        if (callPictureView.drawable !== picture) {
+            callPictureView.setImageDrawable(picture)
+            (picture as? Animatable)?.start()
+        }
+        val covered = picture != null || shot != null
+        if (covered == (captionScrollView.visibility != View.VISIBLE)) return
+        arrangeCall(covered)
+        captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
         userScrolledUp = false
         jumpLatestBtn.visibility = View.GONE
-        if (picture == null) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
+        if (!covered) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun renderSetup(st: EchoMuseUiState) {
@@ -2094,10 +2154,12 @@ class MainActivity : Activity() {
         }
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
+        cameraSwitch.isChecked = st.cameraEnabled
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
+        bubbleColorButtons.forEachIndexed { i, button -> button.isSelected = i == st.bubbleColor.ordinal }
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()

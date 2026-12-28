@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `camera.capture`, `camera.record`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -31,7 +31,25 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 - Web access is limited to https on port 443, 3 redirects, 4 MiB per image, 1 MiB per page and 25 seconds. No cookies are sent. Addresses on the home network and other non-public addresses are refused, also after a redirect. The web server sees the public IP address of the home.
 - `dumpsys activity service` lists the results as `chat.picture`, and the field names and value types of cards as `chat.shape`. It never contains message text, file names or addresses.
 - While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. `needs_approval` does not count as work, because Muse then waits for the user, possibly for a request from before the call. This adds at most 2 minutes per call, and the 5-minute limit still applies. Video calls carry no notice of work, so `agent.status` also shows there that Muse is working, once it lasts 2 seconds.
-- While Muse works, the call screen shows `activity_text` of `agent.status`, or its own words without one. The text arrived only in English, always with the code `working`, and the SDK offers no choice of language. It seems to be worded to fit the task ("Creating illustration"), so it is shown as it is. Only "Responding" is translated. An emoji in `activity_emoji` appears as a small badge after what the user said, with a soft sound. The SDK does not document these fields. `dumpsys activity service` lists only the activity code, whether the text has Japanese letters, its length, and whether there was an emoji.
+- While Muse works, the call screen shows `activity_text` of `agent.status`, or its own words without one. The text arrived only in English, always with the code `working`, and the SDK offers no choice of language. It seems to be worded to fit the task ("Creating illustration"), so it is shown as it is. Only "Responding" is translated. An emoji in `activity_emoji` appears as a round badge on the lower right edge of the bubble with what the user said, with a soft sound. The SDK does not document these fields. `dumpsys activity service` lists only the activity code, whether the text has Japanese letters, its length, and whether there was an emoji.
+
+## Taking photos and looking through the camera (`camera.capture`, `camera.record`)
+
+During a call, "写真撮って" makes Muse take a photo, and "見て" makes it watch a short clip. The implementation is in [MuseCamera.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseCamera.kt), [ClipWriter.kt](../app/src/main/java/jp/nuits/echomuse/service/ClipWriter.kt) and [MuseFiles.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseFiles.kt).
+
+- It is off until the user turns on the camera in the settings under "Conversation", which also asks for Android's camera permission. Until then the commands return `camera_off`.
+- The camera works only during a call and only while the live picture is on the screen, in the place of the pictures of a call. A tap on the live picture stops it, and so does the end of the call. In both cases nothing is saved on the VM.
+- The device cannot tell whether the user asked for it. The descriptions of the commands and `device.guide` tell Muse to use the camera only on request.
+- Nobody presses a shutter. Muse says that it is about to, and 0.6 seconds after it stops speaking a countdown of 5 seconds starts. If Muse says nothing, the countdown starts after 3 seconds, and after 12 seconds in any case. The countdown and the seconds left of a clip are shown in a band at the top of the live picture. A sound marks the photo, and the start and the end of a clip.
+- `camera.capture` follows the command of the same name in Meta's `muse-gadget-sdk`. Like the version for the AI Toy (`beken/components/aitoy_camera`), it saves a JPEG with `POST /fs/upload` in `workspace/devices/camera/` and returns its `path`. The files stay there until Muse or the user deletes them.
+- `camera.record` is a command of Echo Muse. It records 2 to 10 seconds (5 by default) without sound, 640x480 at up to 10 frames per second, as an MP4 in `path`. Nothing in the SDK tells whether Muse can watch a video file, so `frames_path` also names a JPEG with 6 moments of the clip. If the clip cannot be encoded or saved, the moments are enough.
+- `brightness` is the mean brightness from 0 to 255. Below 12, `hint` tells Muse that the slider may cover the lens.
+- The photo, or the last moment of the clip, then stays on the screen like a picture that Muse shows.
+- `dumpsys activity service` lists the results as `camera.capture` and `camera.record`.
+
+## What the identity of Muse contains
+
+The SDK reads the avatar from `/api/gadget/identity`. Once per start of the app, `dumpsys activity service` gets a `chat.watch` line with the field names and value types of that answer, and with values that are colors (`#rrggbb`). It shows whether Muse sends the colors of its app. No other value is recorded. The implementation is in [MuseIdentity.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseIdentity.kt).
 
 ## Disaster information (`disaster.show`, `disaster.history`)
 
@@ -50,7 +68,7 @@ These commands belong to Echo Muse. The implementation is in [Disasters.kt](../a
 
 The SDK does not pass the transcript of the user's speech to the app. During a call, Echo Muse reads it from the call's chat instead, through the subscription that also delivers the pictures. The implementation is in [ChatUserLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatUserLines.kt).
 
-- It shows the text of `message.user` events in light blue among the captions. The placeholder `[Voice note]` and attachment lines (`[file:...]`) are left out. If the text of a message changes, the caption changes, too.
+- It shows the text of `message.user` events in bubbles on the right, like in a chat. The replies of Muse are in dark bubbles on the left, one for each paragraph. The placeholder `[Voice note]` and attachment lines (`[file:...]`) are left out. If the text of a message changes, the caption changes, too.
 - If the text arrives after Muse has started its reply, it is put before that reply. A message that arrives before the first turn waits for that turn, and is dropped if the turn starts more than 5 seconds later.
 - Messages typed into the same chat from another device during the call look the same and are shown, too.
 - Pictures stay on the screen when the user speaks. The caption is visible again when the picture is removed.

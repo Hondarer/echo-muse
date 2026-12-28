@@ -110,6 +110,10 @@ To update an SDK you have already installed, check the [SDK releases](https://gi
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
+## Captions
+
+During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble.
+
 ## Transparent avatar background
 
 The official avatar media has a white or black background. Choose which one to use in **Settings → Display → Avatar background** (white by default); black suits a pale character. If the avatar has no media on that color, the other one is used. The app removes the background on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original circle) to 100% (default, only the two rings around the circle remain on the standby screen). The setting is kept across restarts.

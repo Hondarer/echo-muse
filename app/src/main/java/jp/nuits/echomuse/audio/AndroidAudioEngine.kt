@@ -89,6 +89,34 @@ object EarconPlayer {
         )
     }
 
+    /** Two clicks, like the shutter of a camera. */
+    internal val shutterPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 170,
+            tones = listOf(
+                ToneSpec(freqHz = 2637.02, durationMs = 45, startOffsetMs = 0, amplitude = 0.30, decayRate = 70.0),
+                ToneSpec(freqHz = 1760.00, durationMs = 70, startOffsetMs = 85, amplitude = 0.34, decayRate = 55.0),
+            ),
+        )
+    }
+
+    internal val recordStartPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 160,
+            tones = listOf(ToneSpec(freqHz = 880.00, durationMs = 150, startOffsetMs = 0, amplitude = 0.22, decayRate = 9.0)),
+        )
+    }
+
+    internal val recordEndPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 250,
+            tones = listOf(
+                ToneSpec(freqHz = 880.00, durationMs = 90, startOffsetMs = 0, amplitude = 0.20, decayRate = 14.0),
+                ToneSpec(freqHz = 880.00, durationMs = 110, startOffsetMs = 130, amplitude = 0.20, decayRate = 14.0),
+            ),
+        )
+    }
+
     /** Three rising bell tones that ring out, unlike the shorter call chimes. */
     private val noticeChimePcm: ByteArray by lazy {
         synthesize(
@@ -108,6 +136,9 @@ object EarconPlayer {
     fun playPictureShown() = playPcmAsync(pictureShownPcm)
     fun playPictureHidden() = playPcmAsync(pictureHiddenPcm)
     fun playReaction() = playPcmAsync(reactionPcm)
+    fun playShutter() = playPcmAsync(shutterPcm)
+    fun playRecordStart() = playPcmAsync(recordStartPcm)
+    fun playRecordEnd() = playPcmAsync(recordEndPcm)
 
     private fun synthesize(totalDurationMs: Int, tones: List<ToneSpec>): ByteArray {
         val totalSamples = (SAMPLE_RATE * totalDurationMs) / 1000

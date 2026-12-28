@@ -1,0 +1,76 @@
+package jp.nuits.echomuse.service
+
+import jp.nuits.muse.protocol.CommandFailure
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class MuseCameraTest {
+    /** When the cue comes, in ms after the camera has started. Muse speaks during [speech]. */
+    private fun cueMs(vararg speech: LongRange): Long {
+        val cue = ShutterCue(startMs = 5_000L)
+        for (ms in 0L..60_000L step 50) if (cue.due(speech.any { ms in it }, 5_000L + ms)) return ms
+        error("no cue")
+    }
+
+    @Test fun theCountdownStartsWhenMuseStopsSpeaking() {
+        assertEquals(3_000L + ShutterCue.PAUSE_MS + 50, cueMs(500L..3_000L))
+    }
+
+    @Test fun aPauseBetweenTwoSentencesIsNotTheEnd() {
+        assertEquals(4_000L + ShutterCue.PAUSE_MS + 50, cueMs(0L..2_000L, 2_400L..4_000L))
+    }
+
+    @Test fun withoutAnyWordsAShortWaitIsEnough() {
+        assertEquals(ShutterCue.SILENT_MS, cueMs())
+    }
+
+    @Test fun wordsThatStartLateAreWaitedFor() {
+        assertEquals(5_000L + ShutterCue.PAUSE_MS + 50, cueMs(2_500L..5_000L))
+    }
+
+    @Test fun aLongTalkDoesNotKeepTheCameraWaiting() {
+        assertEquals(ShutterCue.MAX_MS, cueMs(0L..60_000L))
+    }
+
+    @Test fun theCountdownEndsWithOne() {
+        assertEquals(listOf(5, 5, 4, 1, 1), listOf(5_000L, 4_001L, 4_000L, 1_000L, 1L).map(MuseCamera::secondsLeft))
+    }
+
+    @Test fun theLengthOfAClipIsLimited() {
+        assertEquals(MuseCamera.DEFAULT_SECONDS, MuseCamera.clipSeconds(JSONObject()))
+        assertEquals(10, MuseCamera.clipSeconds(JSONObject().put("seconds", 10)))
+        for (bad in listOf(1L, 11L, 4_294_967_300L)) {
+            assertThrows(CommandFailure::class.java) { MuseCamera.clipSeconds(JSONObject().put("seconds", bad)) }
+        }
+    }
+
+    @Test fun photosHaveTheShapeOfTheLivePicture() {
+        // What the Echo Show 5 (2nd generation) reports.
+        val sizes = listOf(1600 to 1200, 1600 to 896, 1280 to 960, 1280 to 720, 640 to 480, 176 to 144)
+        assertEquals(1600 to 1200, Lens.photoSize(sizes))
+        assertEquals(1280 to 960, Lens.photoSize(listOf(4000 to 3000, 1920 to 1080, 1280 to 960)))
+        assertEquals(1280 to 720, Lens.photoSize(listOf(640 to 360, 1280 to 720)))
+        assertEquals(4000 to 3000, Lens.photoSize(listOf(4000 to 3000)))
+    }
+
+    @Test fun theUploadHasTheFormOfTheOfficialSdk() {
+        val body = MuseFiles.body("b", "workspace/devices/camera/a.jpg", "image/jpeg", byteArrayOf(1, 2)).toString(Charsets.ISO_8859_1)
+        assertEquals(
+            "--b\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\nworkspace/devices/camera/a.jpg\r\n" +
+                "--b\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n" +
+                "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n" +
+                "\u0001\u0002\r\n--b--\r\n",
+            body,
+        )
+    }
+
+    @Test fun theVmCanNameAnotherPath() {
+        assertEquals("x/a.jpg", MuseFiles.savedPath("""{"path":"x/a.jpg"}""".toByteArray()))
+        assertEquals("x/a.jpg", MuseFiles.savedPath("""{"ok":true,"result":{"path":"x/a.jpg"}}""".toByteArray()))
+        assertNull(MuseFiles.savedPath("""{"ok":true}""".toByteArray()))
+        assertNull(MuseFiles.savedPath(ByteArray(0)))
+    }
+}

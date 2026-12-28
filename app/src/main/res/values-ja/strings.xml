@@ -127,6 +127,12 @@
     <string name="settings_row_avatar_color">キャラクターの背景色</string>
     <string name="settings_avatar_white">白</string>
     <string name="settings_avatar_black">黒</string>
+    <string name="settings_row_bubble_color">吹き出しの色</string>
+    <string name="bubble_color_brown">茶</string>
+    <string name="bubble_color_blue">青</string>
+    <string name="bubble_color_green">緑</string>
+    <string name="bubble_color_purple">紫</string>
+    <string name="bubble_color_pink">ピンク</string>
     <string name="dialog_avatar_color_body">背景色を「%1$s」に変えます。公式の画像と動画も、この色の素材があれば切り替わります。\n\nこれまでに Muse が作った動画はすべて消えます。新しい動きを作る設定がオンなら、%2$d 本から作り直し、その分の利用枠を使います。</string>
     <string name="dialog_avatar_color_change">消して変える</string>
     <string name="motion_request_white">背景は影も床もない純白 (#FFFFFF)、カメラは固定</string>
@@ -278,6 +284,14 @@
     <string name="notice_pictures">画像が %1$d 枚届いています。</string>
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
+    <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
+    <string name="cd_camera">カメラの映像。タップで中止します</string>
+    <string name="camera_soon">まもなく撮影　タップで中止</string>
+    <string name="camera_photo_in">%1$d 秒後に撮影　タップで中止</string>
+    <string name="camera_video_in">%1$d 秒後に録画　タップで中止</string>
+    <string name="camera_taking">●  撮影中</string>
+    <string name="camera_recording">●  録画中　あと %1$d 秒</string>
+    <string name="camera_permission_denied">Android の設定で、Echo Muse にカメラを許可してください</string>
 
     <!-- 災害情報 -->
     <string name="disaster_summary">防災のまとめ</string>

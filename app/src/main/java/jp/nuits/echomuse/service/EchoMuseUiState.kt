@@ -71,6 +71,8 @@ data class EchoMuseUiState(
     val callPictureFromChat: Boolean = false,
     /** Disaster information that opened the call screen by itself. A call and its pictures cover it. */
     val alertPanel: Drawable? = null,
+    /** Set while the camera is on for the user. */
+    val callCamera: CameraShot? = null,
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
     /** What Muse said of its own accord and the user has not read yet, oldest first. */
@@ -78,6 +80,8 @@ data class EchoMuseUiState(
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
+    /** Muse may use the camera during a call when the user asks for it. */
+    val cameraEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
     /** How much louder than the music Muse's voice and the chimes are, in dB. */
@@ -90,6 +94,8 @@ data class EchoMuseUiState(
     val motionsEnabled: Boolean = false,
     /** The avatar uses media on black instead of white: the official ones and the standby clips. */
     val avatarBlack: Boolean = false,
+    /** The bubbles with what the user said in a call. */
+    val bubbleColor: BubbleColor = BubbleColor.BROWN,
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
     val weather: WeatherState = WeatherState(),

@@ -67,6 +67,8 @@ class DeviceControlsTest {
                 "disaster.show",
                 "disaster.history",
                 "standby.add_motion",
+                "camera.capture",
+                "camera.record",
                 "notices.list",
                 "notices.mark_read",
                 "audio.set_volume",

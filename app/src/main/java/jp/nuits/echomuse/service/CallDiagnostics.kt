@@ -14,7 +14,7 @@ internal object CallDiagnostics {
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ,
-        StandbyMotions.COMMAND, BACKGROUND,
+        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD,
         Disasters.OPERATION, Disasters.SHOW, Disasters.HISTORY, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(
@@ -29,6 +29,7 @@ internal object CallDiagnostics {
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
         "white", "black", "neither", "approval", "damaged", "no_region",
+        "camera_off", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
     )
 
     internal fun message(operation: String, event: String): String? {
