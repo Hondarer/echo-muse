@@ -55,7 +55,8 @@ class UnreadNoticesTest {
         val more = notice("a").copy(pictures = listOf(ChatPicture("a", "x.png", web = false)))
         assertFalse(unread.put(more))
         assertEquals(1, state.value.notices.single().pictures.size)
-        assertEquals("1. (2026-12-28 13:10) a [1]", UnreadNotices.lines(unread.tell()) { "[$it]" })
+        // The device has not loaded the picture, so Muse is not told that it appears by itself.
+        assertEquals("1. (2026-12-28 13:10) a", UnreadNotices.lines(unread.tell()) { "[$it]" })
         unread.remove(listOf("a"))
         assertFalse(unread.put(more))
         assertTrue(ids.isEmpty())

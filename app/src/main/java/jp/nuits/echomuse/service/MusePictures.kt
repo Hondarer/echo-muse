@@ -58,7 +58,8 @@ internal object MusePictures {
         name = COMMAND,
         description = "Show an image file from this VM on the screen during a voice or video call. " +
             "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
-            "even without naming a device, and whenever you offer such a picture. " +
+            "even without naming a device, and whenever you offer such a picture " +
+            "or read out a message that you sent with one. " +
             "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
             "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +

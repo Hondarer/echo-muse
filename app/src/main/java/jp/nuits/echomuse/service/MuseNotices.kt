@@ -35,8 +35,9 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
         return reporter === subscription
     }
 
-    private class Draft {
+    private inner class Draft {
         var id: String? = null
+        val since = clock()
         var text = ""
         var done = false
         val pictures = linkedMapOf<String, ChatPicture>()
@@ -50,6 +51,8 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
         private val unasked = linkedMapOf<String, Boolean>()
         private val drafts = linkedMapOf<String, Draft>()
         private var unnamedUser: LocalDateTime? = null
+        /** A message that Muse has started and not finished yet. */
+        private var writingSince: LocalDateTime? = null
         /** The latest notice, until the user says something. Pictures can follow the text in a message of their own. */
         private var latest: Draft? = null
 
@@ -57,7 +60,8 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
         fun feed(event: JSONObject): MuseNotice? {
             val payload = event.optJSONObject("payload") ?: return null
             if (threadId == null && payload.opt("is_thread") == true) return null
-            val id = payload.text("message_id") ?: event.text("message_id") ?: payload.text("id")
+            // A card has an ID of its own, and may name the message that it belongs to.
+            val id = payload.text("host_message_id") ?: payload.text("message_id") ?: event.text("message_id") ?: payload.text("id")
             val context = payload.optJSONObject("chat_context")
             val device = context?.text("device_id")
             if (event.opt("event") == "message.user") {
@@ -66,10 +70,16 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
                 // Replies to such a message cannot be told from a reminder.
                 unnamedUser = if (device == null) clock() else null
                 latest = null
+                drafts.keys.removeAll { unasked[it] == null }
                 return null
             }
             val reply = replies.feed(event)
-            val key = id?.removePrefix("assistant-msg-") ?: return null
+            if (id == null) {
+                val before = latest?.takeIf(::isRecent) ?: return null
+                add(before, ChatPicture.inEvent(event))
+                return report(before)
+            }
+            val key = id.removePrefix("assistant-msg-")
             if (context != null && key !in unasked) {
                 val parent = payload.text("reply_to_message_id") ?: payload.text("parent_message_id")
                 unasked[key] = device == null && parent !in users && !unnamedUserWaits()
@@ -77,6 +87,8 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
             }
             if (unasked[key] == false) return null
             val done = reply?.takeIf { it.done }
+            val begins = reply != null || event.opt("event") == "delta.message_start"
+            if (done != null) writingSince = null else if (begins && unasked[key] == true) writingSince = clock()
             val pictures = ChatPicture.inEvent(event) + done?.let { ChatPicture.inText(it.messageId, it.text) }.orEmpty()
             if (done == null && pictures.isEmpty()) return null
             val draft = drafts.getOrPut(key) { Draft() }
@@ -89,13 +101,19 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
             add(draft, pictures)
             // Muse sends some cards without telling whom they answer.
             val follows = unasked[key] == null || draft.text.isEmpty()
-            val before = latest?.takeIf { follows && it !== draft && draft.reported == null && isRecent(it) }
+            val before = latest?.takeIf { follows && !isWriting() && it !== draft && draft.reported == null && isRecent(it) }
             if (before != null && draft.pictures.isNotEmpty()) {
                 add(before, draft.pictures.values)
                 return report(before)
             }
             if (!draft.done || unasked[key] != true || draft.text.isEmpty() && draft.pictures.isEmpty()) return null
             if (!reports(this, key)) return null
+            // In the recorded order, the card arrives between the start and the end of the text.
+            if (draft.reported == null && draft.text.isNotEmpty()) {
+                val waiting = drafts.values.filter { it !== draft && !it.done && it.pictures.isNotEmpty() && isRecent(it.since) }
+                for (other in waiting) add(draft, other.pictures.values)
+                drafts.values.removeAll(waiting.toSet())
+            }
             latest = draft
             return report(draft)
         }
@@ -116,8 +134,11 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
             return notice
         }
 
-        private fun isRecent(draft: Draft) =
-            draft.reported?.let { ChronoUnit.SECONDS.between(it.time, clock()) < FOLLOW_SECONDS } == true
+        private fun isRecent(draft: Draft) = draft.reported?.let { isRecent(it.time) } == true
+
+        private fun isWriting() = writingSince?.let(::isRecent) == true
+
+        private fun isRecent(time: LocalDateTime) = ChronoUnit.SECONDS.between(time, clock()) < FOLLOW_SECONDS
 
         private fun unnamedUserWaits() =
             unnamedUser?.let { ChronoUnit.SECONDS.between(it, clock()) < ANSWER_SECONDS } == true
@@ -126,7 +147,7 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
     companion object {
         const val MAX_KEPT = 20
         const val MAX_PICTURES = 4
-        private const val FOLLOW_SECONDS = 30L
+        private const val FOLLOW_SECONDS = 120L
         private const val ANSWER_SECONDS = 600L
         private const val MAX_CHARS = 2_000
         private val link = Regex("""\[([^\]]+)]\([^)]*\)""")

@@ -2143,9 +2143,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             ask = { notices ->
                 val text = noticeOfferStart() + sf(
                     R.string.notice_offer,
-                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d.",
-                    notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(with pictures: %1\$d)", it) },
-                    UnreadNotices.MARK_READ,
+                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
+                    notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
+                    UnreadNotices.MARK_READ, MusePictures.COMMAND,
                 )
                 controlSession(ownerKey, vmId)?.let { firstReply(it, threadId, text) }
             },

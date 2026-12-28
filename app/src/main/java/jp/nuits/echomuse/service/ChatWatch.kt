@@ -77,7 +77,10 @@ internal class ChatWatch(
                 val found = notices.Subscription(threadId)
                 session.subscribeChat(threadId, onOpen = { log.add("subscribed $name") }) {
                     chat.feed(it)
-                    found.feed(it)?.let(onNotice)
+                    found.feed(it)?.let { notice ->
+                        log.add("notice $name pictures=${notice.pictures.size}")
+                        onNotice(notice)
+                    }
                 }
                 log.add("subscription ended $name")
             } catch (_: TimeoutCancellationException) {

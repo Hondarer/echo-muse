@@ -71,12 +71,13 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
             "List the messages you sent on your own, such as reminders, that the user has not read on this device yet. Oldest first. " +
                 "This device asks about them at the start of a call. If the user then says something short such as \"yes\", \"はい\" or \"確認して\", " +
                 "it is about these messages (お知らせ) and not about an earlier topic: call this and read them aloud. " +
-                "Read the text of those with pictures word for word: this screen shows the pictures by itself then.",
+                "The picture field says what to do about a picture. Never wait for the user to ask for it.",
         ) {
             allowed()
             val list = tell()
             JSONObject().put("unread", state.value.notices.size).put("messages", JSONArray(list.mapIndexed { i, notice ->
-                JSONObject().put("number", i + 1).put("time", TIME.format(notice.time)).put("text", notice.text).put("pictures", notice.pictures.size)
+                JSONObject().put("number", i + 1).put("time", TIME.format(notice.time)).put("text", notice.text)
+                    .put("picture", if (notice.images.isEmpty()) NOT_HERE else HERE)
             })).also { CallDiagnostics.record(LIST, "ok") }
         },
         Command(
@@ -99,12 +100,15 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
         const val LIST = "notices.list"
         const val MARK_READ = "notices.mark_read"
         private const val MAX_CHARS = 4_000
+        private const val HERE = "This screen shows it by itself while you read the text word for word. Do not send it again."
+        private const val NOT_HERE =
+            "If you sent a picture with this message, show it with ${MusePictures.COMMAND} right before you read the text. Otherwise just read the text."
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-        /** [note] follows the text of those with pictures. */
+        /** [note] follows the text of those whose pictures the device has. */
         fun lines(notices: List<MuseNotice>, note: (Int) -> String = { "" }) = notices.withIndex().joinToString("\n") { (i, notice) ->
             "${i + 1}. (${TIME.format(notice.time)}) ${notice.text}" +
-                notice.pictures.size.takeIf { it > 0 }?.let { " " + note(it) }.orEmpty()
+                notice.images.size.takeIf { it > 0 }?.let { " " + note(it) }.orEmpty()
         }
     }
 }

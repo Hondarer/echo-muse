@@ -77,6 +77,29 @@ class MuseNoticesTest {
         assertEquals("r" to "", alone.id to alone.text)
     }
 
+    /** The device recorded these fields in this order. Which IDs the card has in common with the text is not known. */
+    @Test fun aCardThatArrivesBeforeTheEndOfTheTextJoinsIt() {
+        for ((i, ids) in listOf(""""message_id":"r0"""", """"message_id":"c1"""", """"message_id":"c2","host_message_id":"r2"""").withIndex()) {
+            assertNull(chat.send("delta.message_start", """{"message_id":"r$i",$nobody}"""))
+            assertNull(chat.send("delta.presentation",
+                """{$ids,$nobody,"kind":"x","data":{"fallback_text":"","images":[{}]},"image_path":"/workspace/$i.png"}"""))
+            val notice = checkNotNull(chat.send("delta.message_done", """{"message_id":"r$i",$nobody,"display_text":"描いたよ","presentations":[]}"""))
+            assertEquals("r$i" to "/workspace/$i.png", notice.id to notice.pictures.single().address)
+        }
+        assertEquals(0, checkNotNull(chat.reminder("next")).pictures.size)
+    }
+
+    @Test fun picturesInOtherFormsAreFound() {
+        chat.reminder("t")
+        assertEquals("a.png", checkNotNull(chat.send("delta.presentation", card("", "a.png"))).pictures.single().address)
+        val image = checkNotNull(chat.send("delta.message_done",
+            """{"message_id":"m",$nobody,"display_text":"描いたよ ![絵](/workspace/b c.png)![絵](workspace/d.png)"}"""))
+        assertEquals("描いたよ" to "workspace/d.png", image.text to image.pictures.single().address)
+        val file = checkNotNull(chat.send("delta.message_done",
+            """{"message_id":"n",$nobody,"display_text":"どうぞ","attachments":[{"mime_type":"image/png","path":"workspace/e"}]}"""))
+        assertEquals("workspace/e", file.pictures.single().address)
+    }
+
     @Test fun picturesOfAnswersAreNotNotices() {
         chat.reminder("t")
         chat.send("message.user", """{"message_id":"u",$phone,"display_text":"写真を見せて"}""")

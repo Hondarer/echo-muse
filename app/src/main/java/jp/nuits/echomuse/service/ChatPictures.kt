@@ -179,12 +179,14 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
     companion object {
         private const val PRESENTATION = "delta.presentation"
         private const val SANDBOX = "sandbox:"
+        private val finished = setOf("message.assistant", "delta.message_done")
         private const val MAX_DEPTH = 8
         private const val MAX_PER_MESSAGE = 8
         private const val EXTENSIONS = "png|jpe?g|webp|gif"
         private val ignoreCase = RegexOption.IGNORE_CASE
         private val imageFile = Regex(""".+\.($EXTENSIONS)""", ignoreCase)
         private val fileInText = Regex("""sandbox:/[^\s()\[\]"'<>]+\.($EXTENSIONS)\b""", ignoreCase)
+        private val vmImageInText = Regex("""!\[[^\]]*]\(\s*<?((?![A-Za-z][A-Za-z0-9+.-]*:)[^\s()<>"']+\.($EXTENSIONS))\b""", ignoreCase)
         /** One level of parentheses is common in addresses, for example on Wikipedia. */
         private const val ADDRESS = """https?://(?:[^\s()<>\]"]|\([^\s()<>]*\))+"""
         private val imageInText = Regex("""!\[[^\]]*]\(\s*<?($ADDRESS)""", ignoreCase)
@@ -216,7 +218,7 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
             if (payload.opt("role") == "user" || event.opt("event") == "message.user") return emptyList()
             val id = messageId(event, payload)
             val found = cards(event, payload).flatMap { inCard(id, it) }.distinct()
-            if (found.isNotEmpty() || event.opt("event") != "message.assistant") return found.take(MAX_PER_MESSAGE)
+            if (found.isNotEmpty() || event.opt("event") !in finished) return found.take(MAX_PER_MESSAGE)
             return files(payload, image = false, depth = 0).distinct().take(MAX_PER_MESSAGE).map { ChatPicture(id, it, web = false) }
         }
 
@@ -225,6 +227,10 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
             if (kind in otherKinds) return emptyList()
             files(card, image = false, depth = 0).ifEmpty { null }?.let { found -> return found.map { ChatPicture(id, it, web = false) } }
             webImages(card, 0).ifEmpty { null }?.let { found -> return found.map { ChatPicture(id, it, web = true) } }
+            card.text("image_path")?.let { path ->
+                vmPath(path)?.let { return listOf(ChatPicture(id, it, web = false)) }
+                address(path)?.let { return listOf(ChatPicture(id, it, web = true)) }
+            }
             if (kind != "external_link") return emptyList()
             val page = card.optJSONObject("data")?.text("url") ?: card.text("url")
             return listOfNotNull(page?.takeIf(addressInText::matches)?.let { ChatPicture(id, it, web = true) })
@@ -232,7 +238,8 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
 
         /** Pictures named in the text of a finished reply. The official app shows links as cards, too. */
         fun inText(id: String, text: String): List<ChatPicture> {
-            val images = fileInText.findAll(text).mapNotNull { vmPath(it.value) }.map { ChatPicture(id, it, web = false) } +
+            val files = fileInText.findAll(text).map { it.value } + vmImageInText.findAll(text).map { it.groupValues[1] }
+            val images = files.mapNotNull(::vmPath).map { ChatPicture(id, it, web = false) } +
                 imageInText.findAll(text).map { ChatPicture(id, it.groupValues[1], web = true) } +
                 addressInText.findAll(text).map { it.value }.filter(webImageFile::matches).map { ChatPicture(id, it, web = true) }
             val pages = text.lineSequence().mapNotNull { line ->
@@ -322,10 +329,14 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
         fun textShape(text: String): String? {
             val links = addressInText.findAll(text).count()
             val files = fileInText.findAll(text).count()
-            if (links + files == 0) return null
+            // Other ways in which a picture may be attached, not understood yet.
+            val others = listOf("vm_image" to vmImageInText.findAll(text).count(), "widget" to text.split("[[hatch_widget:").size - 1,
+                "file_line" to text.lineSequence().count { it.startsWith("[file:") }).filter { it.second > 0 }
+            if (links + files == 0 && others.isEmpty()) return null
             val images = addressInText.findAll(text).count { webImageFile.matches(it.value) }
             val lines = text.lineSequence().count(linkLine::matches)
-            return "text {markdown_image:${imageInText.findAll(text).count()},image_address:$images,link_line:$lines,link:$links,vm_file:$files}"
+            return "text {markdown_image:${imageInText.findAll(text).count()},image_address:$images,link_line:$lines,link:$links,vm_file:$files" +
+                others.joinToString("") { (name, count) -> ",$name:$count" } + "}"
         }
     }
 }
