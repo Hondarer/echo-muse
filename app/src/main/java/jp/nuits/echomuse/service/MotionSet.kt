@@ -136,7 +136,7 @@ internal data class MotionSet(
 
     companion object {
         const val INITIAL = 2
-        const val MAX = 20
+        const val MAX = 40
         const val CYCLE = 4
         private const val HOUR_MS = 3_600_000L
         private const val LIMIT_MS = 45 * 60_000L

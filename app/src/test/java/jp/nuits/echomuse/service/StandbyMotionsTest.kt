@@ -42,8 +42,8 @@ class StandbyMotionsTest {
             set = set.accepted(clip(noon + it).copy(kind = set.pending!!.kind))
             if (it == 7) assertEquals(listOf(AWAKE, ASLEEP, MUSIC, AWAKE, AWAKE, ASLEEP, MUSIC, AWAKE), set.clips.map { clip -> clip.kind })
         }
-        assertEquals(5, set.clips.count { it.kind == ASLEEP })
-        assertEquals(5, set.clips.count { it.kind == MUSIC })
+        assertEquals(MotionSet.MAX / 4, set.clips.count { it.kind == ASLEEP })
+        assertEquals(MotionSet.MAX / 4, set.clips.count { it.kind == MUSIC })
         val old = empty.accepted(clip(noon)).accepted(clip(noon + 1))
         assertEquals("A failed one is asked for again", ASLEEP, old.requested("a", noon).failed(noon).nextKind)
         assertEquals(MUSIC, old.accepted(clip(noon + 2).copy(kind = ASLEEP)).nextKind)

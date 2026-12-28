@@ -225,7 +225,7 @@ internal class StandbyMotions(
         private const val TAG = "EchoMuse"
         private const val CHECK_MS = 60_000L
         private const val MAX_BYTES = 4 * 1024 * 1024
-        /** The clips take at most 80 MiB. Below this, the device keeps the space for itself. */
+        /** The clips take at most 160 MiB. Below this, the device keeps the space for itself. */
         private const val MIN_FREE_BYTES = 200L * 1024 * 1024
     }
 }
