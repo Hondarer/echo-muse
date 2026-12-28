@@ -722,15 +722,15 @@ class MainActivity : Activity() {
         muse.place(talk, 0, 258, 300, 60)
         // The cards stay in place, so that the music buttons are always where the hand expects them.
         weatherCard = WeatherCard(context) { openSettings(); regionPicker.open() }
-        panel.place(weatherCard, 40, 352, WeatherCard.WIDE, 104)
-        panel.place(weatherCard.credit, 40, 459, WeatherCard.WIDE, 18)
+        panel.place(weatherCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        panel.place(weatherCard.credit, WeatherCard.LEFT, 459, WeatherCard.WIDE, 18)
         musicCard = MusicCard(context)
-        panel.place(musicCard, 384, 352, 536, 104)
+        panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, open = {
             val st = EchoMuseRuntime.state.value
             st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
         }, close = ::closeNotice)
-        panel.place(noticeCard, 40, 352, WeatherCard.WIDE, 104)
+        panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
     }
 

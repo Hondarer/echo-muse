@@ -88,7 +88,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         const val LARGE = 30
         const val SMALL = 22
         /** The card without its padding and the button. */
-        const val TEXT_WIDTH = 766
+        const val TEXT_WIDTH = WeatherCard.WIDE - 114
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 650
     }
