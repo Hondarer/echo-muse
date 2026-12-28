@@ -226,6 +226,8 @@ Make these requests while Echo Muse is displayed on the screen. If Android setti
 | "Set the screen brightness to 40%" | Allow "Modify system settings". Brightness for the entire device switches to manual. |
 | "Stop the music", "Next song", "What song is this?" | Allow "Notification access". A music app with a playback session is required. Echo Muse does not read or send notification content. |
 
+Music that plays on the device, including music from a phone over Bluetooth, becomes quieter during a call and returns to its volume afterward. Muse's voice keeps the volume you set. During a call, the volume keys and "Set the volume to 30%" change Muse's voice, and the music follows after the call.
+
 After you return from settings, the result is shown on the device. For details, see [Permissions and Gadget SDK findings](docs/muse-protocol-scope.md#permissions-required-for-actions-and-responses-to-muse).
 
 ## When Muse is suspended

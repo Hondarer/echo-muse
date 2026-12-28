@@ -167,3 +167,44 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **Repository**: <https://github.com/livekit/livekit-wakeword> (Copyright 2026 LiveKit, Inc.)
 - **Used in**: `app/src/main/assets/wakewords/moshimoshi-mofuko/model.onnx` (trained from its pretrained encoder) and `CustomWakeWord.kt` (Kotlin port of its streaming client and resampler)
 - **License**: Apache License 2.0 (<http://www.apache.org/licenses/LICENSE-2.0>)
+
+---
+
+## 8. `muserooms/android`
+
+- **Repository**: <https://github.com/muserooms/android>
+- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream)
+- **License**: MIT License
+
+```text
+MIT License
+
+Copyright (c) 2026 Atsushi Nakamura
+Copyright (c) 2026 Tsuyoshi Tsurushima
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## 9. Weather and region data
+
+- **Weather**: [Open-Meteo](https://open-meteo.com/), downloaded while the app runs. License: CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>)
+- **City positions**: `app/src/main/assets/municipalities.tsv`, made from [Geolonia Japanese addresses](https://github.com/geolonia/japanese-addresses) by taking the median position of each city and adjusting some names. License: CC BY 4.0
+- **Postal codes**: [`ttskch/jp-postal-code-api`](https://github.com/ttskch/jp-postal-code-api), asked while the app runs. It serves the postal code data of Japan Post

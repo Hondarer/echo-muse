@@ -246,4 +246,5 @@
     <string name="cd_music_next">Next track</string>
     <string name="preview_music_title">When the Snow Melts</string>
     <string name="preview_music_artist">Birch Orchestra</string>
+    <string name="call_volume">Volume %1$d%%</string>
 </resources>

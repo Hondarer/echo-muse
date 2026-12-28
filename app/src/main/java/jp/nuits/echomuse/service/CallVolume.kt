@@ -1,0 +1,142 @@
+package jp.nuits.echomuse.service
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.util.Log
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * Turns the music down during a call without making Muse quieter.
+ *
+ * On Android 11, music from a phone over Bluetooth ignores audio focus ducking, so the call lowers the music
+ * stream itself. Muse's voice and the chimes play on the voice call stream, as loud as the music was before.
+ * The approach comes from MuseRooms, see THIRD_PARTY_NOTICES.md.
+ */
+internal object CallVolume {
+    /** What Muse's voice and the chimes play as, to have a volume apart from the music. */
+    const val VOICE_USAGE = AudioAttributes.USAGE_VOICE_COMMUNICATION
+    private const val VOICE = AudioManager.STREAM_VOICE_CALL
+    private const val MUSIC = AudioManager.STREAM_MUSIC
+    private const val DUCK_PERCENT = 25
+    private const val TAG = "EchoMuse"
+
+    /** [level] is the volume the user chose, and [lowered] the one that the call set. */
+    internal data class Ducked(val level: Int, val lowered: Int)
+
+    private var ducked: Ducked? = null
+
+    /** Volume of each voice track. The steps of the voice stream alone are too coarse to match the music. */
+    @Volatile var voiceGain = 1f
+        private set
+
+    /** Quieter, but never silent. */
+    internal fun lowered(level: Int): Int =
+        if (level <= 1) level else (level * DUCK_PERCENT / 100.0).roundToInt().coerceAtLeast(1)
+
+    /**
+     * The volume to return to, or null to keep [current] because someone else changed it.
+     * A phone may answer the change with its own rounded volume, so one step is not a change.
+     */
+    internal fun levelAfterCall(current: Int, ducked: Ducked): Int? =
+        ducked.level.takeIf { ducked.level != ducked.lowered && abs(current - ducked.lowered) <= 1 }
+
+    /** The quietest index that reaches [target] dB, and the gain that takes away the excess. */
+    internal fun voiceLevel(target: Float, indices: IntRange, db: (Int) -> Float): Pair<Int, Float> {
+        val index = indices.firstOrNull { db(it) >= target } ?: indices.last
+        val gain = 10f.pow((target - db(index)) / 20f)
+        return index to if (gain.isNaN()) 1f else gain.coerceIn(0f, 1f)
+    }
+
+    /** Restores the music if the app stopped during a call. */
+    @Synchronized
+    fun recover(ctx: Context) {
+        val prefs = prefs(ctx)
+        val level = prefs.getInt("level", -1)
+        if (level >= 0) ducked = Ducked(level, prefs.getInt("lowered", level))
+        end(ctx)
+    }
+
+    @Synchronized
+    fun begin(ctx: Context) {
+        val audio = ctx.getSystemService(AudioManager::class.java) ?: return
+        if (ducked != null || audio.isVolumeFixed) return
+        lower(ctx, audio, audio.getStreamVolume(MUSIC))
+    }
+
+    @Synchronized
+    fun end(ctx: Context) {
+        val last = ducked ?: return
+        ducked = null
+        prefs(ctx).edit().clear().apply()
+        val audio = ctx.getSystemService(AudioManager::class.java) ?: return
+        levelAfterCall(audio.getStreamVolume(MUSIC), last)?.let { set(audio, MUSIC, it) }
+    }
+
+    /** The music volume that the user chose, even while a call lowers it. */
+    @Synchronized
+    fun level(audio: AudioManager): Int = ducked?.level ?: audio.getStreamVolume(MUSIC)
+
+    /** Sets the volume that the user hears Muse at, and the music after the call. */
+    @Synchronized
+    fun setLevel(ctx: Context, audio: AudioManager, level: Int) {
+        if (ducked == null) set(audio, MUSIC, level) else lower(ctx, audio, level)
+    }
+
+    /** A volume key during a call. Returns the new volume in percent, or null outside a call. */
+    @Synchronized
+    fun step(ctx: Context, up: Boolean): Int? {
+        val level = ducked?.level ?: return null
+        val audio = ctx.getSystemService(AudioManager::class.java) ?: return null
+        val max = audio.getStreamMaxVolume(MUSIC)
+        val next = (level + if (up) 1 else -1).coerceIn(0, max)
+        setLevel(ctx, audio, next)
+        return (next * 100.0 / max).roundToInt()
+    }
+
+    /** Makes the voice stream as loud as the music is without a call. */
+    @Synchronized
+    fun matchVoice(ctx: Context) {
+        val audio = ctx.getSystemService(AudioManager::class.java) ?: return
+        val level = level(audio)
+        if (level == 0 || ducked == null && audio.isStreamMute(MUSIC)) {
+            voiceGain = 0f
+            return
+        }
+        val indices = audio.getStreamMinVolume(VOICE)..audio.getStreamMaxVolume(VOICE)
+        val (index, gain) = try {
+            val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            voiceLevel(audio.getStreamVolumeDb(MUSIC, level, speaker), indices) {
+                audio.getStreamVolumeDb(VOICE, it, speaker)
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Volume curves unavailable, matching the voice by its share of the range", e)
+            (level * indices.last / audio.getStreamMaxVolume(MUSIC).coerceAtLeast(1)).coerceIn(indices) to 1f
+        }
+        set(audio, VOICE, index)
+        voiceGain = gain
+    }
+
+    private fun lower(ctx: Context, audio: AudioManager, level: Int) {
+        val next = Ducked(level, lowered(level))
+        // Saved before the change, so that an app that stops in between still restores the music.
+        prefs(ctx).edit().putInt("level", next.level).putInt("lowered", next.lowered).apply()
+        ducked = next
+        matchVoice(ctx)
+        set(audio, MUSIC, next.lowered)
+    }
+
+    private fun set(audio: AudioManager, stream: Int, index: Int) {
+        if (audio.getStreamVolume(stream) == index) return
+        try {
+            audio.setStreamVolume(stream, index, 0)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Volume change refused", e) // Do Not Disturb
+        }
+    }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("call_volume", Context.MODE_PRIVATE)
+}
