@@ -57,10 +57,11 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
                 gravity = Gravity.CENTER_VERTICAL
                 addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(count, LayoutParams(WRAP_CONTENT, 25).apply { marginStart = 12 })
-            })
-            addView(body, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 3 })
+            }, LayoutParams(MATCH_PARENT, 25).apply { topMargin = 9 })
+            // The heading stays in place, and the text is centered below it.
+            addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply { bottomMargin = 6 })
         }
-        addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(texts, LayoutParams(0, MATCH_PARENT, 1f))
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
     }
 
