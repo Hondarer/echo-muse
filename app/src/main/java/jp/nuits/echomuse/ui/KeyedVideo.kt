@@ -17,7 +17,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Draws a video to a TextureView without its white background (see [WhiteKey]).
+ * Draws a video to a TextureView without its white or black background (see [WhiteKey]).
  * [onReady] receives the Surface for the player or decoder. Both callbacks run on the main thread.
  */
 internal class KeyedVideo(
@@ -46,6 +46,9 @@ internal class KeyedVideo(
     private val matrix = FloatArray(16)
     private val readback = ByteBuffer.allocateDirect(WhiteKey.GRID * WhiteKey.GRID * 4)
     private val cells = IntArray(WhiteKey.GRID * WhiteKey.GRID)
+    private val fromBlack = IntArray(WhiteKey.GRID * WhiteKey.GRID)
+    private var black = false
+    private var seen = false
     private val search = WhiteKey.Search()
     private val mask = ByteBuffer.wrap(search.mask)
     private val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
@@ -99,7 +102,7 @@ internal class KeyedVideo(
         EGL14.eglSwapInterval(display, 0)
 
         gridProgram = program(GRID_SHADER)
-        keyProgram = program(keyShader(range))
+        keyProgram = program(keyShader())
         videoTexture = texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
         maskTexture = texture(GLES20.GL_TEXTURE_2D)
         val gridTexture = texture(GLES20.GL_TEXTURE_2D)
@@ -129,14 +132,27 @@ internal class KeyedVideo(
         render(gridProgram, WhiteKey.GRID, WhiteKey.GRID)
         readback.clear()
         GLES20.glReadPixels(0, 0, WhiteKey.GRID, WhiteKey.GRID, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readback)
-        for (i in cells.indices) cells[i] = readback.get(i * 4).toInt() and 255
-        search.run(cells, range.limit)
+        for (i in cells.indices) {
+            cells[i] = readback.get(i * 4).toInt() and 255
+            fromBlack[i] = readback.get(i * 4 + 1).toInt() and 255
+        }
+        val found = WhiteKey.isBlack(cells, fromBlack, range.limit)
+        if (!seen) WhiteKey.report(found)
+        seen = true
+        black = found ?: black
+        val used = if (black) WhiteKey.BLACK else range
+        search.run(if (black) fromBlack else cells, used.limit)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTexture)
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, WhiteKey.GRID, WhiteKey.GRID, 0,
             GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, mask)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glUseProgram(keyProgram)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "black"), if (black) 1f else 0f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "noise"), used.noise / 255f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "limit"), used.limit / 255f)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "solidFrom"), used.solid / 255f)
         render(keyProgram, width, height)
         val error = GLES20.glGetError()
         check(error == GLES20.GL_NO_ERROR) { "OpenGL error $error" }
@@ -218,44 +234,48 @@ internal class KeyedVideo(
             vec3 color(vec2 p) {
                 return texture2D(video, (matrix * vec4(clamp(p, 0.0, 1.0), 0.0, 1.0)).xy).rgb;
             }
-            float away(vec2 p) {
-                vec3 c = color(p);
-                return 1.0 - min(c.r, min(c.g, c.b));
-            }
         """
 
-        /** The largest distance from white in each grid cell. */
+        /** The largest distance from white (red) and from black (green) in each grid cell. */
         val GRID_SHADER = COMMON.trim() + """
             void main() {
-                float far = 0.0;
+                vec2 far = vec2(0.0);
                 for (int y = 0; y < 4; y++) {
                     for (int x = 0; x < 4; x++) {
-                        far = max(far, away(at + (vec2(float(x), float(y)) - 1.5) * 0.25 * pixel));
+                        vec3 c = color(at + (vec2(float(x), float(y)) - 1.5) * 0.25 * pixel);
+                        far = max(far, vec2(1.0 - min(c.r, min(c.g, c.b)), max(c.r, max(c.g, c.b))));
                     }
                 }
-                gl_FragColor = vec4(far);
+                gl_FragColor = vec4(far, 0.0, 1.0);
             }
         """
 
         private fun level(value: Int) = "($value.0 / 255.0)"
 
         /** The same calculation as WhiteKey.apply, with premultiplied output for TextureView. */
-        fun keyShader(range: WhiteKey.Range) = COMMON.trim() + """
+        fun keyShader() = COMMON.trim() + """
             uniform sampler2D mask;
+            uniform float black;
+            uniform float noise;
+            uniform float limit;
+            uniform float solidFrom;
+            // On black, all calculations use the negative. There the background is white, too.
+            vec3 seen(vec2 p) {
+                vec3 c = color(p);
+                return mix(c, 1.0 - c, black);
+            }
             float ramp(float value, float from, float to) {
                 return clamp((value - from) / (to - from), 0.0, 1.0);
             }
-            void main() {
-                vec3 c = color(at);
+            vec4 key() {
+                vec3 c = seen(at);
                 float area = texture2D(mask, at).r;
                 if (area == 0.0) {
-                    gl_FragColor = vec4(c, 1.0);
-                    return;
+                    return vec4(c, 1.0);
                 }
                 // Only the outline needs the samples below. Skipping the open background keeps the video smooth.
                 if (area > 0.95) {
-                    gl_FragColor = vec4(0.0);
-                    return;
+                    return vec4(0.0);
                 }
                 area = min(area * 255.0 / ${WhiteKey.EDGE}.0, 1.0);
                 float near = 1.0;
@@ -267,29 +287,33 @@ internal class KeyedVideo(
                 for (int y = -2; y <= 2; y++) {
                     for (int x = -2; x <= 2; x++) {
                         vec2 offset = vec2(float(x), float(y));
-                        vec3 other = color(at + offset * pixel);
+                        vec3 other = seen(at + offset * pixel);
                         float d = 1.0 - min(other.r, min(other.g, other.b));
                         float weight = exp(-dot(offset, offset) * 0.5);
                         near = min(near, d);
                         far = max(far, d);
                         sum += weight;
-                        solid += weight * ramp(d, ${level(range.noise)}, ${level(range.solid)});
-                        float body = ramp(d, ${level(range.limit)}, ${level(WhiteKey.PALE)});
+                        solid += weight * ramp(d, noise, solidFrom);
+                        float body = ramp(d, limit, ${level(WhiteKey.PALE)});
                         weight *= body * body + 0.0001;
                         inside += weight * other;
                         total += weight;
                     }
                 }
                 vec4 result = vec4(c, 1.0);
-                if (near <= ${level(range.limit)}) {
+                if (near <= limit) {
                     float own = 1.0 - min(c.r, min(c.g, c.b));
                     float cut = smoothstep(${WhiteKey.CUT_FROM}, ${WhiteKey.CUT_TO}, solid / sum);
-                    float blended = ramp(own, ${level(range.noise)}, max(far, ${level(WhiteKey.PALE)}));
+                    float blended = ramp(own, noise, max(far, ${level(WhiteKey.PALE)}));
                     vec4 pale = cut < 1.0 ? vec4(inside / total * cut, cut) : vec4(c, 1.0);
                     vec4 deep = vec4(max(c - (1.0 - blended), 0.0), blended);
                     result = mix(pale, deep, smoothstep(${level(WhiteKey.DARK_FROM)}, ${level(WhiteKey.DARK_TO)}, far));
                 }
-                gl_FragColor = mix(vec4(c, 1.0), result, area);
+                return mix(vec4(c, 1.0), result, area);
+            }
+            void main() {
+                vec4 result = key();
+                gl_FragColor = vec4(mix(result.rgb, result.a - result.rgb, black), result.a);
             }
         """
     }

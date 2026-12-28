@@ -14,7 +14,8 @@ class StandbyMotionsTest {
     private val zone = ZoneId.of("Asia/Tokyo")
     private val hour = 3_600_000L
     private val noon = ZonedDateTime.of(2026, 12, 28, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
-    private val empty = MotionSet("owner", "look", "thread")
+    private val look = MotionSet.Look("clip", "7")
+    private val empty = MotionSet("owner", look, "thread")
 
     private fun clip(at: Long) = Motion(
         MotionSet.newFile(folder.root, UUID.randomUUID().toString()).apply { writeText("x") }, at)
@@ -72,11 +73,29 @@ class StandbyMotionsTest {
         set.save(folder.root)
         MotionSet.clean(folder.root, set.clips)
         assertFalse(stray.exists())
-        assertEquals(set, MotionSet.load(folder.root, "owner", "look"))
-        assertNull(MotionSet.load(folder.root, "other", "look"))
-        assertNull(MotionSet.load(folder.root, "owner", "new look"))
+        assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
+        assertNull(MotionSet.load(folder.root, "other", look, false))
+        assertNull(MotionSet.load(folder.root, "owner", MotionSet.Look("new", "8"), false))
+        // The same avatar on another background, and a change that did not touch its look.
+        for (same in listOf(MotionSet.Look("new", "7"), MotionSet.Look("clip", "8"))) {
+            assertEquals(set.copy(look = same), MotionSet.load(folder.root, "owner", same, false))
+        }
+        assertNull(MotionSet.load(folder.root, "owner", MotionSet.Look("new", ""), false))
         set.clips.single().file.delete()
-        assertEquals(0, MotionSet.load(folder.root, "owner", "look")?.clips?.size)
+        assertEquals(0, MotionSet.load(folder.root, "owner", look, false)?.clips?.size)
+    }
+
+    @Test fun anotherBackgroundStartsAgainInTheSameChat() {
+        val set = empty.accepted(clip(noon)).accepted(clip(noon + 1)).requested("a", noon).failed(noon)
+        set.save(folder.root)
+        val black = MotionSet.load(folder.root, "owner", look, true)!!
+        assertEquals(MotionSet("owner", look, "thread", true), black)
+        assertTrue(black.due(noon + 2, zone))
+        MotionSet.clean(folder.root, black.clips)
+        assertTrue(set.clips.none { it.file.exists() })
+        val made = black.accepted(clip(noon))
+        made.save(folder.root)
+        assertEquals(made, MotionSet.load(folder.root, "owner", look, true))
     }
 
     // A round head with two eyes and a smaller body below, on white.
@@ -109,5 +128,13 @@ class StandbyMotionsTest {
         val closeUp = character(scale = 1.8f, dy = 60)
         assertNull("Cut off at the bottom", MotionCheck.frameProblem(listOf(closeUp, closeUp)))
         assertTrue(MotionCheck.frameProblem(listOf(still, still, character(dy = 30)))!!.contains("last frame"))
+    }
+
+    @Test fun aBlackBackgroundIsCheckedInsteadOfAWhiteOne() {
+        val still = character(background = 0xFF020202.toInt())
+        assertNull(MotionCheck.frameProblem(listOf(still, still), black = true))
+        assertTrue(MotionCheck.frameProblem(listOf(character(), character()), black = true)!!.contains("#000000"))
+        assertTrue(MotionCheck.frameProblem(listOf(still, still))!!.contains("#FFFFFF"))
+        assertTrue(MotionCheck.frameProblem(listOf(character(dx = 100, background = 0xFF000000.toInt())), black = true)!!.contains("sides"))
     }
 }

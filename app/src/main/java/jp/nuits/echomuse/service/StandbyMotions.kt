@@ -35,8 +35,8 @@ internal class StandbyMotions(
     private val session: (String) -> LinkSession?,
     private val matchesOwner: (String) -> Boolean,
     private val parentDir: () -> File?,
-    /** The text for Muse with the request ID. */
-    private val message: (String) -> String,
+    /** The text for Muse with the request ID, for a black or a white background. */
+    private val message: (String, Boolean) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -60,6 +60,11 @@ internal class StandbyMotions(
         scope.launch { check() }
     }
 
+    /** Applies a new background color at once. */
+    fun refresh() {
+        scope.launch { check() }
+    }
+
     private suspend fun check() = try {
         mutex.withLock { withContext(Dispatchers.IO) { update() } }
     } catch (e: CancellationException) {
@@ -78,7 +83,11 @@ internal class StandbyMotions(
             publish()
             return
         }
-        if (!st.motionsEnabled) return publish()
+        if (!st.motionsEnabled) {
+            // Also while this is off, a new background color deletes the clips.
+            if (dir.exists()) open(st, dir)
+            return publish()
+        }
         var current = open(st, dir) ?: return
         publish()
         if (!st.linkConnected || st.callPhase != CallPhase.IDLE) return
@@ -96,7 +105,7 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         current = store(dir, current.requested(id, now()))
         try {
-            link.sendChat(message(id), sessionId = current.thread)
+            link.sendChat(message(id, current.black), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
         } catch (e: CancellationException) {
             throw e
@@ -114,9 +123,10 @@ internal class StandbyMotions(
             knownAvatar = MessageDigest.getInstance("SHA-256").digest(clip.readBytes()).joinToString("") { "%02x".format(it) }
             knownClip = clip
         }
-        set?.takeIf { it.owner == st.pairedOwnerKey && it.avatar == knownAvatar }?.let { return it }
-        val opened = MotionSet.load(dir, st.pairedOwnerKey, knownAvatar)
-            ?: MotionSet(st.pairedOwnerKey, knownAvatar, UUID.randomUUID().toString())
+        val look = MotionSet.Look(knownAvatar, st.avatarAssets.revision)
+        set?.takeIf { it.owner == st.pairedOwnerKey && it.look == look && it.black == st.avatarBlack }?.let { return it }
+        val opened = MotionSet.load(dir, st.pairedOwnerKey, look, st.avatarBlack)
+            ?: MotionSet(st.pairedOwnerKey, look, UUID.randomUUID().toString(), st.avatarBlack)
         return store(dir, opened)
     }
 
@@ -129,7 +139,7 @@ internal class StandbyMotions(
     }
 
     private fun publish() = state.update {
-        val clips = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey }?.clips.orEmpty()
+        val clips = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey && set.black == it.avatarBlack }?.clips.orEmpty()
         if (it.standbyMotions == clips) it else it.copy(standbyMotions = clips)
     }
 
@@ -166,8 +176,8 @@ internal class StandbyMotions(
                 var kept = false
                 try {
                     file.writeBytes(bytes)
-                    inspect(file)
                     val current = checkNotNull(set)
+                    inspect(file, current.black)
                     val next = store(dir, current.accepted(Motion(file, now())))
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
@@ -192,10 +202,10 @@ internal class StandbyMotions(
     private fun expect(owner: String, id: String) {
         if (!matchesOwner(owner) || state.value.pairedOwnerKey != owner) throw CommandFailure("unpaired", "unpaired")
         if (!state.value.motionsEnabled) throw CommandFailure("disabled", "The user has turned new standby clips off. Do not try again.")
-        if (set?.takeIf { it.owner == owner }?.pending?.id != id) throw CommandFailure("not_requested", "The device is not waiting for this clip. Do not try again.")
+        if (set?.takeIf { it.owner == owner && it.black == state.value.avatarBlack }?.pending?.id != id) throw CommandFailure("not_requested", "The device is not waiting for this clip. Do not try again.")
     }
 
-    private fun inspect(file: File) {
+    private fun inspect(file: File, black: Boolean) {
         val info = try {
             MotionVideo.info(file)
         } catch (_: IOException) {
@@ -203,7 +213,7 @@ internal class StandbyMotions(
         }
         MotionCheck.videoProblem(info)?.let { throw Rejected(it) }
         val frames = MotionVideo.frames(file) ?: throw Rejected("The device could not decode the video. Use H.264 with yuv420p.")
-        MotionCheck.frameProblem(frames)?.let { throw Rejected(it) }
+        MotionCheck.frameProblem(frames, black)?.let { throw Rejected(it) }
     }
 
     companion object {

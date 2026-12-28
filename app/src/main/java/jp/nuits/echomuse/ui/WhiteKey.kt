@@ -1,7 +1,10 @@
 package jp.nuits.echomuse.ui
 
+import jp.nuits.echomuse.service.CallDiagnostics
+
 /**
- * Removes the white background of the official avatar.
+ * Removes the white or black background of the avatar. The picture itself tells which of the two it has,
+ * because an avatar may lack one of the variants. On black, everything is calculated with the negative.
  *
  * Only white connected to the edge of the picture is treated as background, so white parts inside the
  * character stay opaque. The connection is searched on a coarse grid; pixels near it are then keyed at full size.
@@ -31,6 +34,12 @@ internal object WhiteKey {
     /** Live call video. Its background is 3 to 5 away from white, and up to about 7 near the character. */
     val LIVE = Range(noise = 6, limit = 9)
 
+    /**
+     * Media on black, as negatives. Dark areas of a video are noisier, and the outline of
+     * a pale character is far from black. Must stay below [PALE].
+     */
+    val BLACK = Range(noise = 6, limit = 12)
+
     /** The palest fur of the official avatar starts at about 12 to 14. */
     const val PALE = 14
     const val DARK_FROM = 40
@@ -52,6 +61,30 @@ internal object WhiteKey {
     }
 
     fun distance(color: Int) = 255 - minOf(color shr 16 and 255, color shr 8 and 255, color and 255)
+
+    /**
+     * Whether the outermost cells are black. Null if neither white nor black takes up more than half of them.
+     * [white] and [black] hold the largest distance from each color in each cell.
+     */
+    fun isBlack(white: IntArray, black: IntArray, limit: Int): Boolean? {
+        var whites = 0
+        var blacks = 0
+        for (i in 0 until GRID) for (cell in intArrayOf(i, (GRID - 1) * GRID + i, i * GRID, i * GRID + GRID - 1)) {
+            if (white[cell] <= limit) whites++
+            if (black[cell] <= BLACK.limit) blacks++
+        }
+        return if (blacks > 2 * GRID) true else if (whites > 2 * GRID) false else null
+    }
+
+    private var reported = ""
+
+    /** Lists the background of the avatar media in the diagnostics when it changes. */
+    @Synchronized
+    fun report(black: Boolean?) {
+        val name = if (black == null) "neither" else if (black) "black" else "white"
+        if (name != reported) CallDiagnostics.record(CallDiagnostics.BACKGROUND, name)
+        reported = name
+    }
 
     /** Finds the background. Keeps its memory between calls because this runs for every video frame. */
     class Search {
@@ -123,21 +156,36 @@ internal object WhiteKey {
      * the noise of compressed video for that, so they are cut along a smoothed line and take their color from inside.
      */
     fun apply(pixels: IntArray, width: Int, height: Int, range: Range = MEDIA) {
-        val source = pixels.copyOf()
         // Media that already has a transparent background needs no keying.
-        if (source.any { it ushr 24 < 128 }) return
-        val away = IntArray(source.size) { distance(source[it]) }
+        if (pixels.any { it ushr 24 < 128 }) return
+        val negative = IntArray(pixels.size) { pixels[it] xor 0xFFFFFF }
+        val black = isBlack(cells(pixels, width, height), cells(negative, width, height), range.limit)
+        report(black)
+        if (black != true) return key(pixels, width, height, range)
+        key(negative, width, height, BLACK)
+        for (i in pixels.indices) pixels[i] = if (negative[i] ushr 24 == 0) 0 else negative[i] xor 0xFFFFFF
+    }
+
+    /** The largest distance from white in each cell. */
+    private fun cells(source: IntArray, width: Int, height: Int): IntArray {
         val cells = IntArray(GRID * GRID)
         for (y in 0 until height) for (x in 0 until width) {
             val cell = y * GRID / height * GRID + x * GRID / width
-            cells[cell] = maxOf(cells[cell], away[y * width + x])
+            cells[cell] = maxOf(cells[cell], distance(source[y * width + x]))
         }
         // Pictures smaller than the grid leave gaps; fill every cell from its nearest pixel.
         if (width < GRID || height < GRID) {
             for (y in 0 until GRID) for (x in 0 until GRID) {
-                cells[y * GRID + x] = away[y * height / GRID * width + x * width / GRID]
+                cells[y * GRID + x] = distance(source[y * height / GRID * width + x * width / GRID])
             }
         }
+        return cells
+    }
+
+    private fun key(pixels: IntArray, width: Int, height: Int, range: Range) {
+        val source = pixels.copyOf()
+        val away = IntArray(source.size) { distance(source[it]) }
+        val cells = cells(source, width, height)
         val mask = Search().apply { run(cells, range.limit) }.mask
         for (y in 0 until height) for (x in 0 until width) {
             val area = mask[y * GRID / height * GRID + x * GRID / width]

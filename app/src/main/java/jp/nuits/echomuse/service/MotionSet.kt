@@ -18,15 +18,25 @@ data class Motion(val file: File, val addedMs: Long)
  */
 internal data class MotionSet(
     val owner: String,
-    /** Identifies the look of the avatar. Clips of an earlier look are not used. */
-    val avatar: String,
+    /** Clips of an earlier look are not used. */
+    val look: Look,
     /** The side chat for the requests. Muse sees the earlier ones there, so it can choose something new. */
     val thread: String,
+    /** The background that Muse is asked for: black, or white. */
+    val black: Boolean = false,
     val clips: List<Motion> = emptyList(),
     val pending: Request? = null,
     val failures: Int = 0,
     val retryAtMs: Long = 0L,
 ) {
+    /**
+     * Identifies the look of the avatar. The [clip] hash alone changes with the background color,
+     * and the [revision] alone may change without a new look, so one of them has to match.
+     */
+    data class Look(val clip: String, val revision: String) {
+        fun matches(other: Look) = clip == other.clip || revision.isNotEmpty() && revision == other.revision
+    }
+
     data class Request(val id: String, val sentMs: Long, val rejections: Int = 0)
 
     /** Whether Muse has not delivered in time. A clock that was set back counts, too. */
@@ -56,6 +66,9 @@ internal data class MotionSet(
         else -> failed(nowMs)
     }
 
+    /** Clips on another background are made anew. The chat stays, so that Muse still knows what it made. */
+    fun withBackground(black: Boolean) = if (black == this.black) this else MotionSet(owner, look, thread, black)
+
     fun accepted(motion: Motion) = copy(
         clips = (clips + motion).sortedBy { it.addedMs }.takeLast(MAX),
         pending = null, failures = 0, retryAtMs = 0L,
@@ -66,7 +79,7 @@ internal data class MotionSet(
         for (clip in clips) {
             list.put(JSONObject().put("file", clip.file.name).put("added", clip.addedMs))
         }
-        val data = JSONObject().put("owner", owner).put("avatar", avatar).put("thread", thread).put("clips", list)
+        val data = JSONObject().put("owner", owner).put("avatar", look.clip).put("revision", look.revision).put("thread", thread).put("black", black).put("clips", list)
             .put("failures", failures).put("retry_at", retryAtMs)
         pending?.let {
             data.put("pending", JSONObject().put("id", it.id).put("sent", it.sentMs)
@@ -98,11 +111,16 @@ internal data class MotionSet(
 
         private fun day(ms: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
-        /** Null if nothing usable is saved for this owner and avatar. */
-        fun load(dir: File, owner: String, avatar: String): MotionSet? = try {
+        /** Null if nothing usable is saved for this owner and avatar. Clips on the other background are left out. */
+        fun load(dir: File, owner: String, look: Look, black: Boolean): MotionSet? =
+            load(dir, owner)?.takeIf { it.look.matches(look) }?.copy(look = look)?.withBackground(black)
+
+        private fun load(dir: File, owner: String): MotionSet? = try {
             val data = JSONObject(File(dir, FILE).readText())
-            if (data.getString("owner") != owner || data.getString("avatar") != avatar) null
+            if (data.getString("owner") != owner) null
             else {
+                // Clips from before the choice are on white.
+                val black = data.optBoolean("black", false)
                 val list = data.getJSONArray("clips")
                 val clips = (0 until list.length()).map { list.getJSONObject(it) }.mapNotNull { row ->
                     val file = row.getString("file").takeIf(clipName::matches)?.let { File(dir, it) }
@@ -112,7 +130,7 @@ internal data class MotionSet(
                 val pending = data.optJSONObject("pending")?.let {
                     Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"))
                 }
-                MotionSet(owner, avatar, data.getString("thread"), clips, pending, data.getInt("failures"), data.getLong("retry_at"))
+                MotionSet(owner, Look(data.getString("avatar"), data.optString("revision")), data.getString("thread"), black, clips, pending, data.getInt("failures"), data.getLong("retry_at"))
             }
         } catch (_: Exception) {
             null

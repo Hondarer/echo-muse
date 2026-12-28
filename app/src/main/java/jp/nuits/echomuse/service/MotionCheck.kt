@@ -29,14 +29,20 @@ internal object MotionCheck {
         else -> null
     }
 
+    private fun negative(frame: Frame) = Frame(IntArray(frame.pixels.size) { frame.pixels[it] xor 0xFFFFFF }, frame.size)
+
     /** [frames] are in order, from the first to the last one of the clip. */
-    fun frameProblem(frames: List<Frame>): String? {
+    fun frameProblem(frames: List<Frame>, black: Boolean = false): String? =
+        if (black) problem(frames.map(::negative), WhiteKey.BLACK.limit, "plain black (#000000)")
+        else problem(frames, WhiteKey.MEDIA.limit, "plain white (#FFFFFF)")
+
+    private fun problem(frames: List<Frame>, limit: Int, background: String): String? {
         for (frame in frames) {
-            if (whiteEdge(frame) < WHITE_SHARE) {
-                return "The background must be plain white (#FFFFFF) in every frame, " +
+            if (whiteEdge(frame, limit) < WHITE_SHARE) {
+                return "The background must be $background in every frame, " +
                     "and the character and props may be cut off only at the bottom, not at the top or the sides."
             }
-            if (characterShare(frame) !in 0.05..0.95) return "The character must be clearly visible in every frame."
+            if (characterShare(frame, limit) !in 0.05..0.95) return "The character must be clearly visible in every frame."
         }
         if (difference(small(frames.first()), small(frames.last())) > LOOP_LIMIT) {
             return "The last frame must match the first one, so that the clip repeats without a jump."
@@ -48,7 +54,7 @@ internal object MotionCheck {
      * The share of white along the top and the upper part of the sides. The circle of the standby screen hides
      * the rest of the edge, so a close-up may be cut off there.
      */
-    private fun whiteEdge(frame: Frame): Double {
+    private fun whiteEdge(frame: Frame, limit: Int): Double {
         val size = frame.size
         val edge = maxOf(1, size / 100)
         var white = 0
@@ -56,13 +62,13 @@ internal object MotionCheck {
         for (y in 0 until size) for (x in 0 until size) {
             if (y >= edge && (x >= edge && x < size - edge || y > size * SIDE)) continue
             all++
-            if (WhiteKey.distance(frame.pixels[y * size + x]) <= WhiteKey.MEDIA.limit) white++
+            if (WhiteKey.distance(frame.pixels[y * size + x]) <= limit) white++
         }
         return white.toDouble() / all
     }
 
-    private fun characterShare(frame: Frame) =
-        frame.pixels.count { WhiteKey.distance(it) > WhiteKey.MEDIA.limit }.toDouble() / frame.pixels.size
+    private fun characterShare(frame: Frame, limit: Int) =
+        frame.pixels.count { WhiteKey.distance(it) > limit }.toDouble() / frame.pixels.size
 
     /** Average brightness in a coarse grid. */
     private fun small(frame: Frame): FloatArray {

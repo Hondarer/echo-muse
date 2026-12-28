@@ -264,6 +264,7 @@ class MainActivity : Activity() {
     private lateinit var backgroundPicker: BackgroundPicker
     private lateinit var motionsSwitch: android.widget.Switch
     private lateinit var motionsValue: TextView
+    private lateinit var avatarColorButtons: List<TextView>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
@@ -1075,26 +1076,32 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
-        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 4)
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 5)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
             transparencyValue = value
         }
-        backgroundValue = display.row(R.string.settings_row_background, 1).option("") { backgroundPicker.open() }.apply {
+        val avatarColors = display.row(R.string.settings_row_avatar_color, 1)
+        avatarColorButtons = listOf(R.string.settings_avatar_white, R.string.settings_avatar_black).mapIndexed { index, name ->
+            avatarColors.option(getString(name)) {
+                if (EchoMuseRuntime.state.value.avatarBlack != (index == 1)) confirmAvatarColor(index == 1)
+            }
+        }
+        backgroundValue = display.row(R.string.settings_row_background, 2).option("") { backgroundPicker.open() }.apply {
             minWidth = 128
             maxWidth = 416
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        val motions = display.row(R.string.settings_row_motions, 2)
+        val motions = display.row(R.string.settings_row_motions, 3)
         motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         motions.addView(motionsValue)
         motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
-        val autoNight = display.row(R.string.settings_row_auto_night, 3)
+        val autoNight = display.row(R.string.settings_row_auto_night, 4)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
         if (lightSensor() == null) {
@@ -1540,6 +1547,16 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun confirmAvatarColor(black: Boolean) {
+        val color = getString(if (black) R.string.settings_avatar_black else R.string.settings_avatar_white)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.settings_row_avatar_color))
+            .setMessage(getString(R.string.dialog_avatar_color_body, color, MotionSet.INITIAL))
+            .setPositiveButton(getString(R.string.dialog_avatar_color_change)) { _, _ -> EchoMuseRuntime.setAvatarBlack(black) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
     private fun confirmMotions() {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.settings_row_motions))
@@ -1795,6 +1812,7 @@ class MainActivity : Activity() {
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
         // Messages use dark text, so they keep the white circle.
         val opacity = if (hasAvatar) 1f - avatarTransparency(st) / 100f else 1f
+        (standbyPrimaryCard.background as GradientDrawable).setColor(if (hasAvatar && st.avatarBlack) Color.BLACK else Color.WHITE)
         standbyPrimaryCard.background.alpha = (255 * opacity).roundToInt()
         if (hasAvatar) {
             val shown = motion?.takeIf { it in st.standbyMotions && it.file.isFile }
@@ -1867,6 +1885,7 @@ class MainActivity : Activity() {
         }
         val live = st.videoCallEnabled && st.liveVideoActive
         val transparency = avatarTransparency(st)
+        callVideoBackdrop.setBackgroundColor(if (st.avatarBlack) Color.BLACK else Color.WHITE)
         callVideoBackdrop.alpha = 1f - transparency / 100f
         val liveTexture = callLiveVideoView.surfaceTexture
         if (st.videoCallEnabled && liveTexture != null && liveKeyed != transparency > 0) {
@@ -2024,6 +2043,7 @@ class MainActivity : Activity() {
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
+        avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
