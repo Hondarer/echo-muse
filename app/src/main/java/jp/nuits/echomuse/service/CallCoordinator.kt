@@ -171,6 +171,13 @@ internal class CallCoordinator(
         showTranscript()
     }
 
+    /** Call often. The levels of the sound arrive during the whole call. */
+    private fun fillReaction() {
+        if (!transcript.fill(clock())) return
+        CallDiagnostics.record(MuseReactions.COMMAND, "filled")
+        showTranscript()
+    }
+
     /** Muse chose an emoji for what the user said, see [MuseReactions]. */
     fun onChosenReaction(emoji: String) {
         if (!active() || _state.value.callPhase !in talking) throw MuseReactions.noCall()
@@ -297,6 +304,7 @@ internal class CallCoordinator(
                 // Levels keep arriving during the whole call, so they also notice when the sound ends.
                 speaking = ev.speaking
                 rms = ev.micRms
+                fillReaction()
             }
             is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) stopped = false
             is VoiceCallEvent.PlaybackFlushed -> {
@@ -336,6 +344,7 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
+                fillReaction()
                 if (goodbye.ended(ev.micRms, ev.speaking || announcing, now)) {
                     farewell()
                     return
@@ -370,10 +379,13 @@ internal class CallCoordinator(
 
 /** The captions of a call, oldest first. Muse's replies and the user's lines arrive on different connections. */
 internal class CallTranscript {
-    private class Entry(val key: String, val user: Boolean, var text: String) {
+    /** Who gave an emoji. A later one here replaces an earlier one, never the other way round. */
+    private enum class Giver { APP, WORK, MUSE }
+    private class Entry(val key: String, val user: Boolean, var text: String, val atMs: Long = 0L) {
         var reaction: String? = null
-        /** Muse chose [reaction] itself. The emoji of its work does not replace it. */
-        var chosen = false
+        var giver = Giver.APP
+        /** Whether [fill] has looked at this line. */
+        var considered = false
         val shown get() = reaction?.let { "$text$REACTION_GAP$it" } ?: text
     }
     data class Snapshot(val text: String, val userParts: List<IntRange>, val reactions: List<IntRange>)
@@ -388,9 +400,11 @@ internal class CallTranscript {
     /** What arrived before the first turn, with the time. */
     private var held: Pair<UserLine, Long>? = null
     /** A reaction that arrived before the line it belongs to. */
-    private class Early(val emoji: String, val chosen: Boolean, val atMs: Long)
+    private class Early(val emoji: String, val giver: Giver, val atMs: Long)
     private var early: Early? = null
     private var newReaction = false
+    /** How many emojis came from the app. */
+    private var filled = 0
 
     /** Call when Muse starts to work on what the user said. */
     @Synchronized
@@ -456,8 +470,8 @@ internal class CallTranscript {
         }
         // The text of the user can also arrive after the reply to it has begun.
         val late = if (!turnOpen || turnHasUser) -1 else entries.indexOf(turnReply)
-        val entry = Entry(key, user = true, text = line.text)
-        early?.let { if (nowMs - it.atMs <= HOLD_MS) entry.give(it.emoji, it.chosen) }
+        val entry = Entry(key, user = true, text = line.text, atMs = nowMs)
+        early?.let { if (nowMs - it.atMs <= HOLD_MS) entry.give(it.emoji, it.giver) }
         early = null
         if (late >= 0) entries.add(late, entry) else entries.add(entry)
         turnHasUser = true
@@ -470,8 +484,8 @@ internal class CallTranscript {
     fun react(emoji: String, latest: Boolean, nowMs: Long) {
         val known = latest || turnOpen && turnHasUser || entries.lastOrNull()?.user == true
         val entry = if (known) entries.lastOrNull { it.user } else null
-        if (entry != null) entry.give(emoji, chosen = false)
-        else if (early?.let { it.chosen && nowMs - it.atMs <= HOLD_MS } != true) early = Early(emoji, chosen = false, nowMs)
+        if (entry != null) entry.give(emoji, Giver.WORK)
+        else if (early?.let { it.giver == Giver.MUSE && nowMs - it.atMs <= HOLD_MS } != true) early = Early(emoji, Giver.WORK, nowMs)
     }
 
     /**
@@ -483,12 +497,26 @@ internal class CallTranscript {
         // The text of the user is still to come if a turn has none yet.
         val missing = !latest && turnOpen && !turnHasUser && entries.lastOrNull()?.user != true
         val entry = if (missing) null else entries.lastOrNull { it.user }
-        if (entry != null) entry.give(emoji, chosen = true) else early = Early(emoji, chosen = true, nowMs)
+        if (entry != null) entry.give(emoji, Giver.MUSE) else early = Early(emoji, Giver.MUSE, nowMs)
     }
 
-    private fun Entry.give(emoji: String, chosen: Boolean) {
-        if (this.chosen && !chosen) return
-        this.chosen = chosen
+    /** Gives the last line of the user an emoji of the app if Muse has given none for a while. Returns true if it did. */
+    @Synchronized
+    fun fill(nowMs: Long): Boolean {
+        val lines = entries.filter { it.user }
+        val entry = lines.lastOrNull() ?: return false
+        if (entry.considered || entry.reaction != null || nowMs - entry.atMs < FILL_MS) return false
+        entry.considered = true
+        val before = lines.getOrNull(lines.size - 2)
+        val emoji = SpareReactions.pick(entry.text, bare = before == null || before.reaction == null, number = filled) ?: return false
+        filled++
+        entry.give(emoji, Giver.APP)
+        return true
+    }
+
+    private fun Entry.give(emoji: String, giver: Giver) {
+        if (reaction != null && giver < this.giver) return
+        this.giver = giver
         if (reaction == null) newReaction = true
         reaction = emoji
     }
@@ -524,6 +552,8 @@ internal class CallTranscript {
         /** Does not break, so that the emoji never stands alone on a line. */
         const val REACTION_GAP = "\u00a0"
         const val HOLD_MS = 5_000L
+        /** Muse's own emoji usually arrives earlier. */
+        const val FILL_MS = 3_000L
     }
 }
 
