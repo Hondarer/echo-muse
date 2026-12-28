@@ -16,6 +16,15 @@ The `sound.play` command is exposed through `AndroidSoundPlayer` and `LinkSessio
 - It fetches an MP3 file from the Muse VM via `/fs/raw/` and plays it (up to 512 KiB and 30 seconds).
 - Only one sound can play at a time; overlapping requests during playback return `busy`. When a voice call starts, the control connection ends, the device is unpaired, or the service stops, `AndroidSoundPlayer.close()` stops playback and releases resources.
 
+## Ending a video call with a goodbye
+
+In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. Echo Muse therefore reads what the user said from the `message.user` events of the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
+
+- The call ends when the user's last line is or ends with a goodbye, such as "バイバイ", "またね", "おやすみ" or "Goodbye". Questions do not count.
+- The device waits until Muse has been silent for 1.5 seconds after its reply. If Muse does not reply, the call ends after 8 seconds.
+- Speech after Muse's reply delays the end by up to 10 seconds. If its text is not a goodbye, the call goes on.
+- `dumpsys activity service` lists `call farewell_heard` and `call farewell`, never the text.
+
 ## Media playback
 
 When Echo Muse is allowed under "Notification access" in LineageOS, it can control the active MediaSession that Android gives the highest priority. Notification content is not used.

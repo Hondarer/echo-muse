@@ -10,9 +10,13 @@ internal class CallCoordinator(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val active: () -> Boolean,
     private val silenceTimer: CallSilenceTimer,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** The user said goodbye in a video call and Muse has answered. */
+    private val farewell: () -> Unit = {},
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
+    private val goodbye = CallFarewell()
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
@@ -75,8 +79,20 @@ internal class CallCoordinator(
                 if (it.liveVideoWidth == ev.width && it.liveVideoHeight == ev.height) it
                 else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
             }
-            is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
+            is VideoCallEvent.AudioLevel ->
+                if (goodbye.ended(ev.micRms, ev.speaking, clock())) farewell() else audioLevel(ev.micRms, ev.speaking)
         }
+    }
+
+    /** What the user said in a video call. It tells when the call can end. */
+    fun onVideoUserLine(line: UserLine) {
+        // A new subscription could repeat messages from before the call.
+        if (!active() || _state.value.callPhase !in talking) return
+        if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
+    }
+
+    private companion object {
+        val talking = setOf(CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING)
     }
 }
 

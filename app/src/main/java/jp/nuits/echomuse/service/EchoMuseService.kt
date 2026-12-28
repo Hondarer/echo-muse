@@ -938,7 +938,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         Log.i(TAG, "Silence countdown: $seconds")
                     }
                 }
-                val events = CallCoordinator(_state, { isCallGenActive(callGen) }, silenceTimer) {
+                val events = CallCoordinator(
+                    _state,
+                    { isCallGenActive(callGen) },
+                    silenceTimer,
+                    farewell = { hangupCall("farewell", expectedCall = callGen) },
+                ) {
                     preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + READY_CHIME_MUTE_MS)
                     EarconPlayer.playReadyChime()
                 }
@@ -988,9 +993,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
+                    val chat = if (useVideoCall) launch { callChat(ownerKey, session.vmId, destination, events).run() } else null
                     val reason = try {
                         call.run(pcmSource, createdTrack)
                     } finally {
+                        chat?.cancel()
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
@@ -1086,6 +1093,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
         return true
     }
+
+    /** Uses the control connection, which stays open next to the call. */
+    private fun callChat(ownerKey: String, vmId: String, threadId: String?, events: CallCoordinator) = CallChat(
+        threadId = threadId,
+        session = {
+            activeControlLink.get()
+                ?.takeIf { it.ownerKey == ownerKey && it.session.vmId == vmId && it.session.isReadyAndOpen }?.session
+        },
+        onUserLine = events::onVideoUserLine,
+    )
 
     private fun wakeDisplayAndBringToFront() {
         val ctx = appContext ?: return
