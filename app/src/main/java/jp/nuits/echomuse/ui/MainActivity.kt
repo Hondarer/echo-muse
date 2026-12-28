@@ -63,6 +63,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import jp.nuits.echomuse.service.AxisStatus
 import jp.nuits.echomuse.service.ChatAction
 import jp.nuits.echomuse.service.ChatTargets
 import jp.nuits.muse.protocol.CommandFailure
@@ -275,6 +276,7 @@ class MainActivity : Activity() {
     private lateinit var avatarColorButtons: List<TextView>
     private lateinit var bubbleColorButtons: List<View>
     private lateinit var weatherSwitch: android.widget.Switch
+    private lateinit var axisValue: TextView
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
@@ -1174,7 +1176,7 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud)
+        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 3)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
         val regionRow = weather.row(R.string.settings_row_region, 1)
@@ -1193,10 +1195,26 @@ class MainActivity : Activity() {
             compoundDrawablePadding = 12
             setCompoundDrawables(null, null, chevron, null)
         }
+        axisValue = label("", 18).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        weather.row(R.string.settings_row_axis, 2).addView(axisValue)
         content.addView(label(getString(R.string.settings_weather_source), 15).apply {
             setTextColor(0xFF9FB0D0.toInt())
             gravity = Gravity.END
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
+    }
+
+    private fun showAxis(st: EchoMuseUiState) {
+        val phase = st.axis.phase
+        val stopped = phase == AxisStatus.Phase.EXPIRED || phase == AxisStatus.Phase.REJECTED
+        axisValue.setTextColor(if (stopped) 0xFFFFB74D.toInt() else 0xFFDFE9FF.toInt())
+        axisValue.text = getString(when {
+            phase == AxisStatus.Phase.OFF -> R.string.settings_axis_off
+            phase == AxisStatus.Phase.EXPIRED -> R.string.settings_axis_expired
+            phase == AxisStatus.Phase.REJECTED -> R.string.settings_axis_rejected
+            st.weather.region == null -> R.string.settings_axis_no_region
+            phase == AxisStatus.Phase.CONNECTED -> R.string.settings_axis_connected
+            else -> R.string.settings_axis_connecting
+        })
     }
 
     private fun openSettings() {
@@ -2164,6 +2182,7 @@ class MainActivity : Activity() {
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
         regionValue.text = region?.fullName(isJapanese()) ?: getString(R.string.settings_region_unset)
+        showAxis(st)
         wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f

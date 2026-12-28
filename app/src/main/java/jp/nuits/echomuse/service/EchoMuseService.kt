@@ -250,6 +250,7 @@ object EchoMuseRuntime {
     @Volatile
     private var disasters: Disasters? = null
     private var disasterJob: Job? = null
+    private var axis: AxisLink? = null
     private var avatarSyncJob: Job? = null
     private var avatarSyncLoopJob: Job? = null
     private val h264Decoder = AndroidH264SurfaceDecoder(
@@ -1638,6 +1639,35 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
         disasters = center
         disasterJob = scope.launch { center.run() }
+        startAxis(ctx, center) { areas }
+    }
+
+    private fun startAxis(ctx: Context, center: Disasters, areas: () -> MapAreas) {
+        val lines = { name: String -> ctx.assets.open(name).bufferedReader().readLines().asSequence() }
+        val region = MutableStateFlow(_state.value.weather.region)
+        val saved = AxisLink.Preferences(ctx)
+        val feed = DisasterFeed(
+            areas, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { region.value }, center::receive, saved,
+        )
+        val link = AxisLink(saved, feed, region, ::isNetworkOnline)
+        axis = link
+        scope.launch { state.collect { region.value = it.weather.region } }
+        scope.launch { link.status.collect { status -> _state.update { it.copy(axis = status) } } }
+        scope.launch { link.run() }
+    }
+
+    /** Returns when the token expires, or null if it cannot be used. */
+    internal fun setAxisToken(text: String): java.time.Instant? = axis?.setToken(text)
+
+    internal fun clearAxisToken() {
+        axis?.clearToken()
+    }
+
+    /** For the PC over ADB. It never has the token. */
+    internal fun axisStatus(): String = _state.value.axis.run {
+        "phase=$phase expires=${expires ?: "-"} last_message=${lastMessage ?: "-"} feeds_read=${refilled ?: "-"} " +
+            "region=${if (_state.value.weather.region == null) "unset" else "set"} received=" +
+            counts.entries.joinToString("; ") { "${it.key}: ${it.value}" }.ifEmpty { "-" }
     }
 
     private fun ensureChatWatch() {
@@ -2580,6 +2610,8 @@ class EchoMuseService : Service() {
 class AdminCommandReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_SET_TOKEN = "jp.nuits.echomuse.ACTION_SET_TOKEN"
+        const val ACTION_SET_AXIS_TOKEN = "jp.nuits.echomuse.ACTION_SET_AXIS_TOKEN"
+        const val ACTION_AXIS_STATUS = "jp.nuits.echomuse.ACTION_AXIS_STATUS"
         const val ACTION_START_PAIRING = "jp.nuits.echomuse.ACTION_START_PAIRING"
         const val ACTION_STOP_PAIRING = "jp.nuits.echomuse.ACTION_STOP_PAIRING"
         const val ACTION_START_CALL = "jp.nuits.echomuse.ACTION_START_CALL"
@@ -2606,6 +2638,21 @@ class AdminCommandReceiver : BroadcastReceiver() {
                 } else {
                     "ERROR: ${res.exceptionOrNull()?.message}"
                 }
+            }
+            ACTION_SET_AXIS_TOKEN -> {
+                if (intent.getBooleanExtra("clear", false)) {
+                    EchoMuseRuntime.clearAxisToken()
+                    resultCode = 0
+                    resultData = "OK: cleared"
+                } else {
+                    val expires = EchoMuseRuntime.setAxisToken(intent.getStringExtra("token").orEmpty())
+                    resultCode = if (expires != null) 0 else 1
+                    resultData = if (expires != null) "OK: expires $expires" else "ERROR: not a token, or it has expired"
+                }
+            }
+            ACTION_AXIS_STATUS -> {
+                resultCode = 0
+                resultData = EchoMuseRuntime.axisStatus()
             }
             ACTION_START_PAIRING -> {
                 EchoMuseRuntime.openSetupStep(2)

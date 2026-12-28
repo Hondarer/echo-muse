@@ -54,11 +54,11 @@ The SDK reads the avatar from `/api/gadget/identity`. Once per start of the app,
 
 ## Disaster information (`disaster.show`, `disaster.history`)
 
-These commands belong to Echo Muse. The implementation is in [Disasters.kt](../app/src/main/java/jp/nuits/echomuse/service/Disasters.kt). It has no source of real reports yet. Only the samples described in the [README](../README.md#disaster-information-trial-with-sample-data) produce any.
+These commands belong to Echo Muse. The implementation is in [Disasters.kt](../app/src/main/java/jp/nuits/echomuse/service/Disasters.kt). The real reports come through AXIS, as described in [axis.md](axis.md). The samples are described in the [README](../README.md#disaster-information).
 
-- `disaster.show` puts a panel (`summary`, `warnings` or `earthquake`) in the place of a picture and returns its facts, so that Muse can explain them. Outside a call it returns the facts with `shown: false`. Data that never arrived is `not_received`, which differs from an empty list of warnings.
+- `disaster.show` puts a panel (`summary`, `warnings` or `earthquake`) in the place of a picture and returns its facts, so that Muse can explain them. Outside a call it returns the facts with `shown: false`. Data that never arrived is `not_received`, which differs from an empty list of warnings. While AXIS is not connected, `receiver` says so.
 - `disaster.history` returns up to 20 earlier earthquakes or warnings from the device.
-- The screen opens by itself for a new or raised warning of level 3 or more in the region, and for an earthquake that shook the region with intensity 3 or more and was reported within the last 10 minutes. Advisories and weaker earthquakes are only stored.
+- The screen opens by itself for a new or raised warning (also when its name changes with the level) of level 3 or more in the region, and for an earthquake that shook the region with intensity 3 or more and was reported within the last 10 minutes. Advisories and weaker earthquakes are only stored.
 - The device sends the facts as a chat message, as it does for unread notices, as soon as the panel is shown, and starts a call after the chime. Muse speaks as soon as the call is connected and the explanation has arrived. Until then the screen shows that Muse is thinking, the microphone is closed, and the sound that asks the user to talk is left out. It plays only if there is no explanation. The call ends by silence like any other. If Muse cannot be reached, the panel stays for a minute without a voice.
 - At night the panel opens dimmed and silent, unless the warning has level 4 or more or the intensity at home is 5弱 or more.
 - During a call, such a severe report appears at once and is explained after the call. Others wait for the end of the call.

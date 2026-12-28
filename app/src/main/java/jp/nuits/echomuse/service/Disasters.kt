@@ -31,7 +31,7 @@ internal sealed interface DisasterView {
 
 /**
  * Keeps the reports, opens the screen by itself when an important one arrives, and answers Muse.
- * It does not receive anything yet: only [sample] calls [receive].
+ * [DisasterFeed] brings the real reports, and [sample] makes some up.
  */
 internal class Disasters(
     private val state: MutableStateFlow<EchoMuseUiState>,
@@ -206,6 +206,7 @@ internal class Disasters(
         fun put(key: String, event: DisasterEvent?) = result.put(key, event?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
         if (name != "earthquake") put("warnings", warnings)
         if (name != "warnings") put("earthquake", quake)
+        problem(state.value.axis.phase)?.let { result.put("receiver", it) }
         return result
     }
 
@@ -231,6 +232,15 @@ internal class Disasters(
         const val HISTORY = "disaster.history"
         const val NOT_RECEIVED = "not_received"
         private const val CHECK_MS = 200L
+
+        /** Tells Muse that the facts can be out of date. */
+        private fun problem(phase: AxisStatus.Phase): String? = when (phase) {
+            AxisStatus.Phase.CONNECTED -> null
+            AxisStatus.Phase.CONNECTING, AxisStatus.Phase.WAITING -> "Not connected now, so newer reports can be missing. It reconnects by itself."
+            AxisStatus.Phase.EXPIRED, AxisStatus.Phase.REJECTED ->
+                "Stopped, so newer reports are missing. Tell the user to issue a new AXIS token and set it on this device."
+            AxisStatus.Phase.OFF -> "Not set up. No real reports arrive."
+        }
         private const val MAX_LISTED = 20
         private val SAMPLE_REGION = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
 

@@ -26,7 +26,9 @@ internal object WebText {
             .build()
     }
 
-    suspend fun get(url: HttpUrl): Reply = suspendCancellableCoroutine { waiting ->
+    suspend fun get(url: HttpUrl) = get(url, MAX_BYTES)
+
+    suspend fun get(url: HttpUrl, maxBytes: Int): Reply = suspendCancellableCoroutine { waiting ->
         val call = client.newCall(Request.Builder().url(url).header("User-Agent", "EchoMuse").build())
         waiting.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -34,7 +36,7 @@ internal object WebText {
             override fun onResponse(call: Call, response: Response) {
                 val reply = try {
                     response.use {
-                        val (body, cut) = WebPictures.readUpTo(it.body?.byteStream() ?: ByteArray(0).inputStream(), MAX_BYTES)
+                        val (body, cut) = WebPictures.readUpTo(it.body?.byteStream() ?: ByteArray(0).inputStream(), maxBytes)
                         if (cut) throw IOException("The reply is too long")
                         Reply(it.code, body.decodeToString())
                     }

@@ -38,7 +38,14 @@ sealed interface DisasterEvent {
 }
 
 /** One warning or advisory. [level] is 2 for an advisory, 3 warning, 4 danger warning and 5 emergency warning. */
-data class Warning(val name: String, val level: Int)
+data class Warning(val name: String, val level: Int) {
+    /** What it warns of. The official name changes with the level, for example from レベル３高潮警報 to レベル４高潮危険警報. */
+    val danger get() = name.replace(LEVELS, "")
+
+    private companion object {
+        val LEVELS = Regex("^レベル.|(特別警報|危険警報|警報|注意報)$")
+    }
+}
 
 /** All that is in force in the region of the user. An empty list means that everything was lifted. */
 data class RegionWarnings(
@@ -143,8 +150,8 @@ internal object DisasterRules {
     fun react(event: DisasterEvent, previous: DisasterEvent?, now: Instant, night: Boolean): DisasterReaction {
         val open = when (event) {
             is RegionWarnings -> {
-                val before = (previous as? RegionWarnings)?.warnings.orEmpty().associate { it.name to it.level }
-                event.warnings.any { it.level >= 3 && it.level > (before[it.name] ?: 0) }
+                val before = (previous as? RegionWarnings)?.warnings.orEmpty().groupBy({ it.danger }, { it.level }).mapValues { it.value.max() }
+                event.warnings.any { it.level >= 3 && it.level > (before[it.danger] ?: 0) }
             }
             is Quake -> {
                 val before = (previous as? Quake)?.home?.code ?: 0

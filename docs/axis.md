@@ -1,0 +1,36 @@
+# Receiving disaster information through AXIS
+
+[AXIS](https://axis.prioris.jp/) sends the reports of the Japan Meteorological Agency (JMA) and others over a WebSocket. The implementation is in [AxisLink.kt](../app/src/main/java/jp/nuits/echomuse/service/AxisLink.kt) (connection and token), [DisasterFeed.kt](../app/src/main/java/jp/nuits/echomuse/service/DisasterFeed.kt) (what is in force) and [JmaReports.kt](../app/src/main/java/jp/nuits/echomuse/service/JmaReports.kt) (format of the reports).
+
+## Rules of AXIS
+
+Read on 2026-12-28 from the pages on [subscribing](https://axis.prioris.jp/docs/stream/subscriber/), [authentication](https://axis.prioris.jp/docs/authentication/) and [signing up](https://axis.prioris.jp/accounts/signup/). Breaking them can block the account, partly automatically.
+
+- The data is for private use, experiments and research. Passing it on, copying it elsewhere and commercial use are forbidden.
+- One account per person, and at most 2 connections at a time.
+- Endless reconnecting is forbidden. The wait has to grow with each failure.
+- The token renewal API must not be polled. Calls while the token is valid for 7 days or more are forbidden.
+- If software that connects to AXIS is distributed, each of its users needs an account of their own.
+
+## Token
+
+- The token is a JWT. Its contents (user name, channels, expiry) are only encoded, not encrypted, so it must not appear in a chat, a log or the repository.
+- It is sent as `Authorization: Bearer` when asking for the servers, connecting and renewing.
+- It is valid until the end of a month. In the last 7 days, `https://axis.prioris.jp/api/token/refresh/` returns one for the next month. It can also return the present token (`not due for refresh yet`, or no contract for the next month), so only the expiry inside the token tells whether it is new. An expired contract gives status 402.
+- An expired token cannot be renewed. The user has to issue a new one on the website. The same is true after a change of the channels, which are part of the token.
+
+## What the device does
+
+- It asks for the renewal at most once a day, and only when less than 7 days (minus 1 hour) are left. The time is kept over a restart. A renewed token does not interrupt the connection.
+- After a lost connection it waits 5 seconds, then twice as long after each failure, up to 30 minutes, plus a random part. The waits begin anew only after a connection that lasted 10 minutes. After `Connection limit exceeded` it waits at least 10 minutes, and after a refusal (401, 402, 403) 6 hours or until a new token is set.
+- A WebSocket ping every 60 seconds keeps the connection open.
+- The token is stored in the private files of the app and sent only to `axis.prioris.jp` and the servers it names, over TLS. It is set with `scripts/set-axis-token.ps1`.
+- The state is shown in the settings. `scripts/set-axis-token.ps1 -Status` also gives the number of messages by kind.
+
+## Reports
+
+- `jmx-meteorology`: the warnings in the format of May 2026, titled `気象警報・注意報（Ｒ０６）（...）` (VPWW55 and later). There is one report for each kind of danger, and the device combines the last ones for the area of the region (一次細分区域). If AXIS has only the old format, the device reads the new reports from the feeds of JMA instead.
+- `jmx-seismology`: `震源・震度に関する情報` (VXSE53). The intensity of the region is the strongest in the area that the warnings use, not only in the city. The quick report (震度速報, VXSE51) has no epicenter and is not used. If a report is withdrawn (取消), what was shown before stays.
+- Reports with a status other than `通常` are drills or tests and are dropped.
+- `eew`, `breaking-news`, `quake-one` and `jmx-volcanology` are counted and dropped.
+- AXIS does not send what is in force already. So after connecting, and when the region changes, the device reads the public [feeds of JMA](https://xml.kishou.go.jp/) (about a week) for the region and up to 5 offices around, at most every 10 minutes. Until then it shows no warnings, because it does not know all of them.
