@@ -231,7 +231,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 ### If you cannot change the chat destination by voice
 
-"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation.
+"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation. The call screen shows how long you have been talking. The time turns orange at 13:30 and red at 14:15.
 
 In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 

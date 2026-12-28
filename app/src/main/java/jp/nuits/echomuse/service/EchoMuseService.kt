@@ -253,8 +253,8 @@ object EchoMuseRuntime {
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
     private const val POST_HANGUP_GUARD_MS = 1_000L
-    /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. */
-    private const val MAX_CALL_SEC = 900.0
+    /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. [CallTimer] turns red before. */
+    const val MAX_CALL_MS = 900_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
@@ -934,6 +934,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         wakeWordEnabled = true,
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
+                        callTalkSince = null,
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                     )
@@ -1029,6 +1030,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     it.copy(
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
+                        callTalkSince = null,
                         transcriptText = "",
                         transcriptUserParts = emptyList(),
                         transcriptReactions = emptyList(),
@@ -1158,6 +1160,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     workText = "",
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
+                    callTalkSince = null,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
                     transcriptReactions = emptyList(),
@@ -1391,7 +1394,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             threadId = destination,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
-                            overallTimeoutSec = MAX_CALL_SEC,
+                            overallTimeoutSec = MAX_CALL_MS / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVideo,
                         ).also { videoCall = it }
@@ -1403,7 +1406,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             screen = true,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
-                            overallTimeoutSec = MAX_CALL_SEC,
+                            overallTimeoutSec = MAX_CALL_MS / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVoice,
                         )
@@ -1627,6 +1630,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             it.copy(
                 callPhase = CallPhase.IDLE,
                 hangupSeconds = 0,
+                callTalkSince = null,
                 callPicture = null,
                 micRms = 0,
                 liveVideoActive = false,
