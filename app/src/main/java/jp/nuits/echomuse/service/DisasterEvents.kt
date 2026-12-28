@@ -220,7 +220,9 @@ internal object DisasterRules {
         is Tsunami -> (event.home?.level ?: TsunamiLevel.FORECAST) >= TsunamiLevel.WARNING
         is Volcanoes -> event.all.any { it.near && it.level >= 4 } || event.eruptions.any { urgent(it, event.reported) }
         is Bulletin -> event.severe
-        is Outlook, is WeekForecast, is NewsFlash -> false
+        is GreatQuake -> event.near && event.stage == GreatQuake.Stage.ALERT
+        is RiverFlood -> event.near && event.level >= 4
+        is Outlook, is WeekForecast, is NewsFlash, is LongShaking, is Typhoon, is StormChance, is HeatAlert -> false
     }
 
     private fun urgent(eruption: Volcanoes.Eruption, now: Instant) =
@@ -235,8 +237,9 @@ internal object DisasterRules {
             event.home?.level == TsunamiLevel.ADVISORY -> DisasterSound.WARNING
             else -> DisasterSound.INFO
         }
-        is Volcanoes, is Bulletin -> if (severe(event)) DisasterSound.DANGER else DisasterSound.WARNING
-        is Outlook, is WeekForecast, is NewsFlash -> DisasterSound.INFO
+        is GreatQuake -> if (event.stage >= GreatQuake.Stage.CAUTION) DisasterSound.WARNING else DisasterSound.INFO
+        is Volcanoes, is Bulletin, is RiverFlood -> if (severe(event)) DisasterSound.DANGER else DisasterSound.WARNING
+        is Outlook, is WeekForecast, is NewsFlash, is LongShaking, is Typhoon, is StormChance, is HeatAlert -> DisasterSound.INFO
     }
 
     /**
@@ -276,6 +279,15 @@ internal object DisasterRules {
             }
             // Later reports on the same thing, about once an hour, only change the text.
             is Bulletin -> event.until > now && ((previous as? Bulletin)?.until ?: Instant.MIN) < event.reported
+            is GreatQuake -> {
+                val before = (previous as? GreatQuake)?.takeIf { it.urgent && it.until > now }?.stage
+                // Whoever got ready needs to know that it was a false alarm, but not days later.
+                event.near && event.until > now && if (event.urgent) before == null || event.stage > before || event.stage != before && fresh else before != null && fresh
+            }
+            is RiverFlood -> event.near && event.level >= 3 && event.reported.plus(RiverFlood.LASTS) > now &&
+                event.level > ((previous as? RiverFlood)?.takeIf { it.near && it.reported.plus(RiverFlood.LASTS) > now }?.level ?: 0)
+            // The warnings of the region tell when it becomes dangerous there.
+            is Typhoon, is StormChance, is HeatAlert, is LongShaking -> false
             is Outlook, is WeekForecast, is NewsFlash -> false
         }
         return when {
@@ -324,8 +336,53 @@ internal object DisasterFacts {
             })
         is Volcanoes -> volcanoes(event, japanese)
         is Bulletin -> JSONObject().put("type", "bulletin").put("about", event.name).put("text", event.text).put("counts_until", time(event.until))
+        is GreatQuake -> JSONObject().put("type", "great_earthquake_information").put("name", event.title(japanese))
+            .put("stage", event.name(japanese)).put("text", event.text).put("region_is_called_on_to_prepare", event.near)
+            .put("meaning", when (event.stage) {
+                GreatQuake.Stage.ALERT -> "A very large earthquake is much more likely than usual. For one week, those who could not flee from a tsunami in time leave beforehand, as their city asks."
+                GreatQuake.Stage.CAUTION -> "A very large earthquake is somewhat more likely than usual, but far from certain. For about a week: check supplies and ways to flee, and be ready to flee at once."
+                GreatQuake.Stage.INVESTIGATING -> "The agency has begun to examine whether an earthquake is connected with a very large one. The result follows, usually within hours."
+                GreatQuake.Stage.OVER -> "The state of alert does not apply. An earthquake can still come at any time."
+                GreatQuake.Stage.NOTE -> "An explanation only. No state of alert."
+            })
+            .put("until_about", if (event.urgent && event.stage != GreatQuake.Stage.INVESTIGATING) time(event.until) else null)
+        is LongShaking -> JSONObject().put("type", "long_period_ground_motion").put("max_class", event.strongest).put("class_in_region", event.home ?: "none")
+            .put("meaning", "How strongly high buildings swayed, from 1 to 4. From 3 it is hard to stand on high floors.")
+        is Typhoon -> typhoon(event, region, japanese)
+        is StormChance -> JSONObject().put("type", "storm_probability").put("region", region.fullName(japanese))
+            .put("percent", JSONArray(event.days.mapIndexed { i, percent -> JSONObject().put("until", time(event.from.plus(java.time.Duration.ofDays(i + 1L)))).put("percent", percent) }))
+            .put("most_likely_from", event.peak?.let(::time))
+        is RiverFlood -> JSONObject().put("type", "river_flood_forecast").put("river", event.river).put("level", event.level).put("name", event.name)
+            .put("text", event.text).put("city_of_the_user_can_be_flooded", event.near)
+            .put("stations", JSONArray(event.stations.take(4).map { station ->
+                val now = station.waters.first()
+                val highest = station.waters.maxBy { it.height }
+                JSONObject().put("name", station.name).put("place", station.place).put("water", "${now.height} ${now.unit}").put("water_level_class", now.level)
+                    .put("measured", time(now.at)).put("highest_expected", "${highest.height} ${highest.unit}").put("highest_expected_class", highest.level).put("highest_expected_at", time(highest.at))
+            }))
+            .put("advice", when {
+                !event.near || event.level < 3 -> null
+                event.level == 3 -> "Old people and others who need time leave the area that can be flooded now. The others get ready."
+                event.level == 4 -> "Everyone leaves the area that can be flooded now."
+                else -> "It is probably flooding already. Everyone goes at once to the safest place that is still in reach, such as an upper floor."
+            })
+        is HeatAlert -> JSONObject().put("type", "heat_alert").put("name", event.title(japanese)).put("date", event.date.toString()).put("text", event.text)
+            .put("highest_heat_index", event.index).put("advice", "Stay in cooled rooms, drink often, and do not exercise outside.")
         is NewsFlash -> JSONObject().put("type", "news").put("source", event.source).put("text", event.lines.joinToString("\n"))
     }.put("reported", time(event.reported)).apply { if (event.sample) put("sample", SAMPLE) }
+
+    private fun typhoon(event: Typhoon, region: Region, japanese: Boolean): JSONObject {
+        val (at, km) = event.nearest(region.latitude, region.longitude, event.now.at)
+        fun JSONObject.strength(point: Typhoon.Point) = put("size", point.size.ifEmpty { null }).put("strength", point.strength.ifEmpty { null })
+            .put("pressure_hpa", point.pressure).put("max_wind_ms", point.wind).put("max_gust_ms", point.gust)
+        return JSONObject().put("type", "typhoon").put("name", event.title(japanese)).put("international_name", event.name.ifEmpty { null })
+            .put("center", event.place).put("moves", event.course.ifEmpty { null }).strength(event.now).put("as_of", time(event.now.at))
+            .put("distance_from_user_km", MapAreas.distanceKm(region.latitude, region.longitude, event.now.latitude, event.now.longitude).toInt())
+            .put("nearest_to_user", JSONObject().put("at", time(at)).put("km", km.toInt()).put("note", "A guess from the middle of the forecast. The way can change."))
+            .put("forecast", JSONArray(event.points.drop(1).filter { it.circle != null }.takeLast(5).map {
+                JSONObject().put("at", time(it.at)).put("latitude", it.latitude).put("longitude", it.longitude).put("circle_radius_km", it.circle).strength(it)
+            }))
+    }
 
     /** From when until when each danger has which level. */
     private fun outlook(event: Outlook) = JSONObject().put("type", "outlook").put("dangers", JSONArray(event.rows.filter { it.strongest >= 2 }.map { row ->

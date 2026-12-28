@@ -46,6 +46,12 @@ internal class DisasterFeed(
      */
     private var filled: String? = null
 
+    /**
+     * Files of [HAZARD_FILE]. It is not known in which feed the agency lists them, and the feeds are too large to read them twice.
+     * Only [refill] uses it.
+     */
+    private val rare = mutableListOf<MatchResult>()
+
     private var place: Pair<Region, ReportPlace>? = null
     /** The last report on each part of the forecast, for this area. */
     private var forecast: Pair<String, MutableMap<String, DashboardReports.ForecastPart>>? = null
@@ -124,11 +130,22 @@ internal class DisasterFeed(
             return true
         }
         if (place == null) return false
-        if (dashboard(report, reportPlace(place), place)) return true
+        if (dashboard(report, reportPlace(place), place) || hazard(report, place)) return true
         reports.withdrawal(report)?.let(withdraw)
             ?: (reports.quake(report, place) ?: reports.earlyQuake(report, place) ?: reports.tsunami(report, place))?.let(receive)
             ?: return false
         true
+    }
+
+    private fun hazard(report: ReportNode, region: Region): Boolean {
+        val here = reportPlace(region)
+        val office = officesOf(region).firstOrNull().orEmpty()
+        val event = HazardReports.greatQuake(report, here)
+            ?: HazardReports.longShaking(report) { quakeAreas().at(region.latitude, region.longitude).code }
+            ?: HazardReports.typhoon(report) ?: HazardReports.stormChance(report, here)
+            ?: HazardReports.river(report, region, here, office) ?: HazardReports.heat(report, region, office) ?: return false
+        receive(event)
+        return true
     }
 
     private fun dashboard(report: ReportNode, here: ReportPlace, region: Region): Boolean {
@@ -209,9 +226,10 @@ internal class DisasterFeed(
     /** Reads the feeds. Throws if that fails. What has arrived until then is shown all the same. */
     suspend fun refill() {
         val place = region() ?: return
+        rare.clear()
         var failure: IOException? = null
         // The rest is tried all the same if one fails.
-        for (part in listOf<suspend (Region) -> Unit>(::refillQuakes, ::refillWarnings, ::refillVolcanoes, ::refillForecast)) try {
+        for (part in listOf<suspend (Region) -> Unit>(::refillQuakes, ::refillWarnings, ::refillVolcanoes, ::refillForecast, ::refillHazards)) try {
             part(place)
         } catch (e: IOException) {
             failure = failure ?: e
@@ -233,6 +251,31 @@ internal class DisasterFeed(
         }
         val here = reportPlace(place)
         for ((kind, file) in found) apply(ReportNode.ofXml(text(file.value), DashboardReports.wanted(kind, here)))
+    }
+
+    /** What is in force of the reports that come only now and then. The other parts have found them in the feeds. */
+    private suspend fun refillHazards(place: Region) {
+        val prefecture = area(place).take(2)
+        fun since(length: Duration) = FILE_TIME.format(clock().minus(length))
+        val typhoons = since(Typhoon.LASTS)
+        val rivers = since(RiverFlood.LASTS)
+        val heat = since(HEAT_LASTS)
+        val files = rare.filter {
+            val (at, kind, office) = it.destructured
+            when {
+                kind.startsWith("VPT") -> at >= typhoons
+                // Each river has its own number within the prefecture.
+                kind.startsWith("VXKO") -> at >= rivers && office.take(2) == prefecture
+                else -> at >= heat
+            }
+        }.distinctBy { it.value }.sortedBy { it.groupValues[1] }
+        val (alerts, others) = files.partition { it.groupValues[2] == "VPFT50" }
+        val last = others.groupBy { it.groupValues[2] to it.groupValues[3] }.values.map { it.last() }.takeLast(MAX_HAZARDS)
+        val here = reportPlace(place)
+        for (file in last) apply(ReportNode.ofXml(text(file.value), DashboardReports.wanted(file.groupValues[2], here)))
+        // Only the report itself tells the prefecture if the name of the file has the office in Tokyo.
+        val own = alerts.filter { it.groupValues[3].take(2) == prefecture }.ifEmpty { alerts.takeLast(MAX_ALERTS) }
+        for (file in own.takeLast(MAX_ALERTS)) apply(ReportNode.ofXml(text(file.value)))
     }
 
     private suspend fun refillVolcanoes(place: Region) {
@@ -300,12 +343,19 @@ internal class DisasterFeed(
             apply(ReportNode.ofXml(text(file.value)))
             quakesRead.value = at
         }
+        // The last of each, and how the last earthquakes shook high buildings.
+        val great = files.filter { it.groupValues[2].startsWith("VYSE") }.groupBy { it.groupValues[2] }.values.map { it.last() }
+        for (file in great + files.filter { it.groupValues[2] == "VXSE62" }.takeLast(MAX_LONG_SHAKING)) apply(ReportNode.ofXml(text(file.value)))
     }
 
     /** The files that a feed lists. It has several megabytes and one address in a line. */
     private suspend fun files(feed: String, form: Regex, wanted: (MatchResult) -> Boolean): List<MatchResult> {
         val found = mutableListOf<MatchResult>()
-        lines(feed.toHttpUrl()) { line -> if ("<id>" in line) form.find(line)?.takeIf(wanted)?.let(found::add) }
+        lines(feed.toHttpUrl()) { line ->
+            if ("<id>" !in line) return@lines
+            form.find(line)?.takeIf(wanted)?.let(found::add)
+            HAZARD_FILE.find(line)?.let(rare::add)
+        }
         return found
     }
 
@@ -328,14 +378,15 @@ internal class DisasterFeed(
         private const val TREND = "VPCK70"
         private const val FILE = """https://www\.data\.jma\.go\.jp/developer/xml/data/(\d{14})_\d+_"""
         private val WARNING_FILE = Regex(FILE + """(VPWW(?:5[5-9]|6\d)|VPHW51|VPBS50)_(\d{6})\.xml""")
-        private val QUAKE_FILE = Regex(FILE + """(VXSE5[13]|VTSE(?:4[12]|5[13]))_\d{6}\.xml""")
+        private val QUAKE_FILE = Regex(FILE + """(VXSE5[13]|VTSE(?:4[12]|5[13])|VYSE(?:5[0-2]|60)|VXSE62)_\d{6}\.xml""")
+        private val HAZARD_FILE = Regex(FILE + """(VPTW6\d|VPTA5\d|VXKO[5-8]\d|VPFT50)_(\d{6})\.xml""")
         private val TSUNAMI_WARNINGS = listOf("VTSE41", "VTSE42")
         private val TSUNAMI_REPORTS = listOf("VTSE51", "VTSE53")
         private val CODE = Regex("""_([A-Z]{4}\d\d)_""")
         private val OFFICE = Regex("""_[A-Z]{4}\d\d_(\d{6})""")
-        private val LARGE = Regex("VPWP50|VPCK70")
+        private val LARGE = Regex("VPWP50|VPCK70|VPTA5\\d")
         private val LOCAL = Regex("VPWP50|VPFD[56]1|VPFW[56]0|VPHW51|VPBS50")
-        private val USED = Regex("""VPWW(5[4-9]|6\d)|VXSE5[13]|VTSE(4[12]|5[13])|$LOCAL|$TREND|VFVO5[02-6]""")
+        private val USED = Regex("""VPWW(5[4-9]|6\d)|VXSE5[13]|VTSE(4[12]|5[13])|$LOCAL|$TREND|VFVO5[02-6]|VYSE(5[0-2]|60)|VXSE62|VPTW6\d|VPTA5\d|VXKO[5-8]\d|VPFT50""")
         private val OFFICIAL = listOf("jmx-meteorology", "jmx-seismology", "jmx-volcanology")
         private val FORECAST_OFFICES = mapOf("014030" to "014100", "460040" to "460100")
         private val FORECAST_FILE = Regex(FILE + """(VPWP50|VPFD[56]1|VPFW[56]0|VPCK70)_(\d{6})\.xml""")
@@ -349,6 +400,11 @@ internal class DisasterFeed(
         private const val FORECASTS = 6
         private const val MAX_ERUPTIONS = 5
         private const val MAX_ASH = 6
+        private const val MAX_LONG_SHAKING = 3
+        private const val MAX_HAZARDS = 20
+        private const val MAX_ALERTS = 60
+        /** An alert comes at 17:00 of the day before at the earliest. */
+        private val HEAT_LASTS = Duration.ofHours(31)
         /** A volcano this near concerns the user even if no city is named. */
         private const val VOLCANO_KM = 50.0
         private const val ASH_KM = 500.0

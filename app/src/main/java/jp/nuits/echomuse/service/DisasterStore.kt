@@ -25,6 +25,8 @@ internal interface DisasterStore {
     fun bulletins(now: Instant): List<Bulletin>
     /** The news since then, newest first. */
     fun news(since: Instant): List<NewsFlash>
+    /** The last report on each subject of this kind, newest first. Some of them can be over. */
+    fun <T : DisasterEvent> each(type: Class<T>): List<T>
     fun clearSamples()
 }
 
@@ -116,13 +118,15 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
                     is Volcanoes -> VOLCANOES
                     is Bulletin -> BULLETIN
                     is NewsFlash -> NEWS
+                    is GreatQuake, is LongShaking, is Typhoon, is StormChance, is RiverFlood, is HeatAlert -> HAZARDS.getValue(event.javaClass).first
                 })
                 put("reported", event.reported.toEpochMilli())
                 put("strength", when (event) {
                     is Quake -> event.strongest.code
                     is RegionWarnings -> event.level
                     is Tsunami -> event.coasts.maxOfOrNull { it.level.code } ?: 0
-                    is Outlook, is WeekForecast, is Volcanoes, is Bulletin, is NewsFlash -> 0
+                    is Outlook, is WeekForecast, is Volcanoes, is Bulletin, is NewsFlash, is GreatQuake, is LongShaking, is Typhoon, is StormChance, is HeatAlert -> 0
+                    is RiverFlood -> event.level
                 })
                 put("sample", if (event.sample) 1 else 0)
                 put("body", event.toJson().toString())
@@ -130,7 +134,7 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
             val new = db.insertWithOnConflict("reports", null, row, SQLiteDatabase.CONFLICT_IGNORE) != -1L
             // Of these only the last one is of use, and there are many.
             when (event) {
-                is Outlook, is WeekForecast, is Volcanoes -> if (new) db.delete(
+                is Outlook, is WeekForecast, is Volcanoes, is Typhoon, is StormChance, is RiverFlood -> if (new) db.delete(
                     "reports", "subject = ? AND key != ? AND sample = ${if (event.sample) 1 else 0} AND reported <= ${event.reported.toEpochMilli()}", arrayOf(event.subject, event.key),
                 )
                 is NewsFlash -> db.delete("reports", "kind = '$NEWS' AND reported < ${clock().minus(NewsFlash.KEPT).toEpochMilli()}", null)
@@ -163,6 +167,9 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
     override fun news(since: Instant): List<NewsFlash> =
         read("kind = '$NEWS' AND reported >= CAST(? AS INTEGER)", arrayOf(since.toEpochMilli().toString()), limit = 50).filterIsInstance<NewsFlash>()
 
+    override fun <T : DisasterEvent> each(type: Class<T>): List<T> =
+        read("kind = ? AND $LAST", arrayOf(HAZARDS.getValue(type).first), limit = 50).filterIsInstance(type)
+
     override fun clearSamples() = use { db -> db.delete("reports", "sample = 1", null) }.let {}
 
     /** The arguments arrive as text, so [where] has to cast those that are numbers. */
@@ -178,7 +185,8 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
                         VOLCANOES -> Volcanoes.fromJson(body)
                         BULLETIN -> Bulletin.fromJson(body)
                         NEWS -> NewsFlash.fromJson(body)
-                        else -> RegionWarnings.fromJson(body)
+                        WARNINGS -> RegionWarnings.fromJson(body)
+                        else -> HAZARDS.values.first { it.first == kind }.second(body)
                     }
                 }
                 .toList()
@@ -202,6 +210,14 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
         private const val VOLCANOES = "volcanoes"
         private const val BULLETIN = "bulletin"
         private const val NEWS = "news"
+        private val HAZARDS: Map<Class<out DisasterEvent>, Pair<String, (JSONObject) -> DisasterEvent>> = mapOf(
+            GreatQuake::class.java to ("great_quake" to GreatQuake::fromJson),
+            LongShaking::class.java to ("long_shaking" to LongShaking::fromJson),
+            Typhoon::class.java to ("typhoon" to Typhoon::fromJson),
+            StormChance::class.java to ("storm" to StormChance::fromJson),
+            RiverFlood::class.java to ("river" to RiverFlood::fromJson),
+            HeatAlert::class.java to ("heat" to HeatAlert::fromJson),
+        )
         /** Leaves only the last report on each subject. */
         private const val LAST = "NOT EXISTS (SELECT 1 FROM reports later WHERE later.subject = reports.subject AND " +
             "(later.reported, later.id) > (reports.reported, reports.id))"

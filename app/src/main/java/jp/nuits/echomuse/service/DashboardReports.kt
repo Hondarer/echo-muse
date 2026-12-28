@@ -17,6 +17,8 @@ internal class ReportPlace(
     val weeks: List<Pair<String, String>>,
     /** The codes in the reports by city. More than [city] if the agency divides it and it is not known which part is meant. */
     val parts: Set<String> = setOf(city),
+    /** The areas of the city between it and [area], which only the report on the storm of a typhoon uses. */
+    val districts: Set<String> = emptySet(),
 ) {
     fun isCity(code: String) = code.take(5) == city.take(5)
 
@@ -30,11 +32,11 @@ internal class ReportPlace(
             val base = region.city.substringBefore('市') + "市"
             val whole = names.filter { region.city.endsWith(it[2]) || region.city.startsWith(it[2]) }.maxByOrNull { it[2].length }
             val divided = names.filter { it[2].startsWith(base) }.let { parts -> parts.filter { it[1] == area }.ifEmpty { parts } }
-            val parts = listOfNotNull(whole).ifEmpty { divided }.ifEmpty { names.filter { it[1] == area }.take(1) }.map { it[0] }
+            val parts = listOfNotNull(whole).ifEmpty { divided }.ifEmpty { names.filter { it[1] == area }.take(1) }
             val forecast = forecasts.map { it.split('\t') }.firstOrNull { it[0] == area }
             return ReportPlace(
-                area, parts.firstOrNull().orEmpty(), forecast?.get(1).orEmpty(),
-                forecast?.get(2)?.split(' ')?.map { it.substringBefore(':') to it.substringAfter(':') }.orEmpty(), parts.toSet(),
+                area, parts.firstOrNull()?.get(0).orEmpty(), forecast?.get(1).orEmpty(),
+                forecast?.get(2)?.split(' ')?.map { it.substringBefore(':') to it.substringAfter(':') }.orEmpty(), parts.map { it[0] }.toSet(), parts.map { it[3] }.toSet(),
             )
         }
     }
@@ -71,6 +73,7 @@ internal object DashboardReports {
     fun wanted(code: String?, place: ReportPlace): (String, ReportNode) -> Boolean = { name, node ->
         name != "Item" || when (code) {
             "VPWP50" -> node.text("Area", "Code") in place.parts
+            "VPTA50", "VPTA51", "VPTA52", "VPTA53", "VPTA54", "VPTA55" -> node.first("Area") == null || node.text("Area", "Code") in place.districts
             "VPCK70" -> node.text("Station", "Code") in place.weeks.map { it.second }
             else -> true
         }

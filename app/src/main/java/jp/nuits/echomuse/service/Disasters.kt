@@ -26,16 +26,31 @@ internal sealed interface DisasterView {
     data class Summary(
         val region: Region, val warnings: RegionWarnings?, val quake: Quake?, val tsunami: Tsunami?,
         val outlook: Outlook?, val bulletins: List<Bulletin>, val week: WeekForecast?, val volcanoes: Volcanoes?, val news: List<NewsFlash>,
+        val hazards: Hazards = Hazards(),
     ) : DisasterView
     data class Warnings(val region: Region, val report: RegionWarnings, val outlook: Outlook? = null) : DisasterView
     /** How the dangers change in the next hours. */
     data class Hours(val region: Region, val report: Outlook) : DisasterView
     data class Words(val region: Region, val report: Bulletin) : DisasterView
-    data class Earthquake(val region: Region, val report: Quake) : DisasterView
+    data class Earthquake(val region: Region, val report: Quake, val long: LongShaking? = null) : DisasterView
     data class Sea(val region: Region, val report: Tsunami) : DisasterView
-    data class Week(val region: Region, val report: WeekForecast) : DisasterView
+    data class Week(val region: Region, val report: WeekForecast, val heat: List<HeatAlert> = emptyList()) : DisasterView
     data class Mountains(val region: Region, val report: Volcanoes) : DisasterView
     data class News(val reports: List<NewsFlash>) : DisasterView
+    /** The first one is the most urgent. */
+    data class GreatQuakes(val region: Region, val reports: List<GreatQuake>) : DisasterView
+    /** The first one comes nearest to the user. */
+    data class Typhoons(val region: Region, val reports: List<Typhoon>, val chances: List<StormChance>) : DisasterView
+    /** The first one is the most dangerous for the user. */
+    data class Rivers(val region: Region, val reports: List<RiverFlood>) : DisasterView
+
+    /** What is in force of the things that come only now and then. */
+    data class Hazards(
+        val greatQuakes: List<GreatQuake> = emptyList(), val typhoons: List<Typhoon> = emptyList(), val chances: List<StormChance> = emptyList(),
+        val rivers: List<RiverFlood> = emptyList(), val heat: List<HeatAlert> = emptyList(),
+    ) {
+        val all: List<DisasterEvent> get() = greatQuakes + typhoons + chances + rivers + heat
+    }
 }
 
 /**
@@ -116,6 +131,8 @@ internal class Disasters(
             receive(samples.warnings(now, danger = false).copy(reported = now.minusSeconds(1), warnings = emptyList(), around = emptyMap()))
         }
         if (kind == Sample.TSUNAMI) receive(samples.tsunami(now, warning = false).copy(reported = now.minusSeconds(1), coasts = emptyList()))
+        if (kind == Sample.RIVER) receive(samples.river(now).copy(reported = now.minusSeconds(1), level = 0))
+        if (kind == Sample.GREAT_QUAKE) receive(samples.greatQuake(now).copy(reported = now.minusSeconds(1), stage = GreatQuake.Stage.OVER, near = false))
         when (kind) {
             Sample.TSUNAMI -> receive(samples.tsunami(now, warning = true))
             Sample.EARLY_QUAKE -> receive(samples.early(now))
@@ -134,6 +151,21 @@ internal class Disasters(
                 samples.news(now).forEach(store::save)
                 open(DisasterView.News(latestNews()))
             }
+            Sample.GREAT_QUAKE -> receive(samples.greatQuake(now))
+            Sample.RIVER -> receive(samples.river(now))
+            Sample.TYPHOON -> {
+                samples.stormChance(now).also(store::save)
+                samples.typhoon(now).also(store::save)
+                open(DisasterView.Typhoons(place, typhoons(place), chances()))
+            }
+            Sample.HEAT -> {
+                samples.heat(now).also(store::save)
+                samples.forecast(now).also(store::save).let { open(DisasterView.Week(place, it, heat())) }
+            }
+            Sample.LONG_SHAKING -> {
+                val quake = samples.quake(now, strong = true).also(store::save)
+                open(DisasterView.Earthquake(place, quake, samples.longShaking(quake).also(store::save)))
+            }
             Sample.SUMMARY -> open(summary(place))
         }
     }
@@ -143,8 +175,23 @@ internal class Disasters(
     private fun summary(region: Region) =
         DisasterView.Summary(
             region, latestWarnings(region), store.latestQuake(), latestTsunami(), latestOutlook(region), store.bulletins(clock()),
-            latestWeek(region), latestVolcanoes(), latestNews(),
+            latestWeek(region), latestVolcanoes(), latestNews(), DisasterView.Hazards(greatQuakes(), typhoons(region), chances(), rivers(), heat()),
         )
+
+    /** Explanations are left out, because they do not mean that something is in force. */
+    private fun greatQuakes() = store.each(GreatQuake::class.java).filter { it.urgent && it.until > clock() }.sortedWith(compareByDescending<GreatQuake> { it.near }.thenByDescending { it.stage })
+
+    private fun typhoons(region: Region) = store.each(Typhoon::class.java).filter { !it.over && it.reported.plus(Typhoon.LASTS) > clock() }
+        .sortedBy { it.nearest(region.latitude, region.longitude, clock()).second }
+
+    private fun chances() = store.each(StormChance::class.java).filter { it.reported.plus(Typhoon.LASTS) > clock() }
+
+    private fun rivers() = store.each(RiverFlood::class.java).filter { it.level >= 2 && it.reported.plus(RiverFlood.LASTS) > clock() }
+        .sortedWith(compareByDescending<RiverFlood> { it.near }.thenByDescending { it.level })
+
+    private fun heat() = store.each(HeatAlert::class.java).filter { !it.withdrawn && it.date >= clock().japaneseDate() }.sortedBy { it.date }
+
+    private fun long(quake: Quake) = store.latest(LongShaking.subject(quake.id)) as? LongShaking
 
     /** Null if all of it is over. */
     private fun latestOutlook(region: Region) = (store.latest("outlook:${city(region)}") as? Outlook)?.from(clock())?.takeIf { it.times.isNotEmpty() }
@@ -171,7 +218,7 @@ internal class Disasters(
         dismiss()
     }
 
-    enum class Sample { WARNING, DANGER, QUAKE, STRONG_QUAKE, EARLY_QUAKE, TSUNAMI, HISTORY, TORNADO, OUTLOOK, FORECAST, VOLCANO, NEWS, SUMMARY }
+    enum class Sample { WARNING, DANGER, QUAKE, STRONG_QUAKE, EARLY_QUAKE, TSUNAMI, HISTORY, TORNADO, OUTLOOK, FORECAST, VOLCANO, NEWS, GREAT_QUAKE, RIVER, TYPHOON, HEAT, LONG_SHAKING, SUMMARY }
 
     /**
      * The user pressed a part of a panel. [show] shows the next one during a call. Outside of a call it closes by itself.
@@ -197,16 +244,21 @@ internal class Disasters(
 
     fun dismiss() = state.update { it.copy(alertPanel = null) }
 
+    /** The additions are left out if the store is broken. */
     private fun view(event: DisasterEvent): DisasterView? = region?.let {
         when (event) {
-            is RegionWarnings -> DisasterView.Warnings(it, event, latestOutlook(it))
-            is Quake -> DisasterView.Earthquake(it, event)
+            is RegionWarnings -> DisasterView.Warnings(it, event, runCatching { latestOutlook(it) }.getOrNull())
+            is Quake -> DisasterView.Earthquake(it, event, runCatching { long(event) }.getOrNull())
             is Tsunami -> DisasterView.Sea(it, event)
             is Volcanoes -> DisasterView.Mountains(it, event)
             is Bulletin -> DisasterView.Words(it, event)
             is Outlook -> DisasterView.Hours(it, event)
             is WeekForecast -> DisasterView.Week(it, event)
             is NewsFlash -> DisasterView.News(listOf(event))
+            is GreatQuake -> DisasterView.GreatQuakes(it, listOf(event))
+            is RiverFlood -> DisasterView.Rivers(it, listOf(event) + runCatching { rivers() }.getOrDefault(emptyList()).filter { other -> other.id != event.id })
+            // These never open the screen by themselves.
+            is LongShaking, is Typhoon, is StormChance, is HeatAlert -> null
         }
     }
 
@@ -232,7 +284,7 @@ internal class Disasters(
         }
         // A newer report may have arrived meanwhile, or everything may have been lifted.
         val report = runCatching { store.latest(event.subject) }.getOrNull()?.takeIf { it.reported >= event.reported } ?: event
-        if (presented[report.subject] == report.key || report is RegionWarnings && report.level < 3 || report is Bulletin && report.until <= clock()) return
+        if (presented[report.subject] == report.key || report is RegionWarnings && report.level < 3 || report is Bulletin && report.until <= clock() || report is RiverFlood && report.level < 3) return
         presented[report.subject] = report.key
         val place = region ?: return
         val view = view(report) ?: return
@@ -282,11 +334,21 @@ internal class Disasters(
         val quake = if (asked("earthquake")) store.latestQuake() else null
         // An earthquake raises the question of a tsunami.
         val tsunami = if (asked("tsunami", "earthquake")) latestTsunami() else null
+        val greatQuakes = if (asked("great_quake", "earthquake")) greatQuakes() else emptyList()
+        // Without anything in force, the last explanation tells more than nothing.
+        val explained = if (name == "great_quake") greatQuakes.ifEmpty { store.each(GreatQuake::class.java).filter { it.until > clock() }.take(1) } else emptyList()
+        val typhoons = if (asked("typhoon")) typhoons(region) else emptyList()
+        val chances = if (asked("typhoon")) chances() else emptyList()
+        val rivers = if (asked("flood", "warnings")) rivers() else emptyList()
+        val long = quake?.let(::long)
         val view = when {
+            explained.isNotEmpty() -> DisasterView.GreatQuakes(region, explained)
+            name == "typhoon" && typhoons.isNotEmpty() -> DisasterView.Typhoons(region, typhoons, chances)
+            name == "flood" && rivers.isNotEmpty() -> DisasterView.Rivers(region, rivers)
             name == "warnings" && warnings != null -> DisasterView.Warnings(region, warnings, outlook)
             name == "outlook" && outlook != null -> DisasterView.Hours(region, outlook)
             name == "volcano" && volcanoes != null -> DisasterView.Mountains(region, volcanoes)
-            name == "earthquake" && quake != null -> DisasterView.Earthquake(region, quake)
+            name == "earthquake" && quake != null -> DisasterView.Earthquake(region, quake, long)
             name == "tsunami" && tsunami != null -> DisasterView.Sea(region, tsunami)
             else -> summary(region)
         }
@@ -296,6 +358,9 @@ internal class Disasters(
             "tsunami" -> tsunami != null
             "outlook" -> outlook != null
             "volcano" -> volcanoes != null
+            "great_quake" -> explained.isNotEmpty()
+            "typhoon" -> typhoons.isNotEmpty()
+            "flood" -> rivers.isNotEmpty()
             else -> true
         }
         val result = JSONObject().put("shown", received && show(panel(view)))
@@ -308,8 +373,19 @@ internal class Disasters(
         if (asked("volcano")) put("volcanoes", volcanoes)
         if (asked("earthquake")) put("earthquake", quake)
         if (asked("tsunami", "earthquake")) put("tsunami", tsunami)
+        fun list(key: String, events: List<DisasterEvent>, always: Boolean) {
+            if (events.isNotEmpty()) result.put(key, JSONArray(events.take(MAX_HAZARDS).map { DisasterFacts.of(it, region, japanese()) })) else if (always) result.put(key, NONE_RECEIVED)
+        }
+        if (long != null) put("long_period_ground_motion", long)
+        list("great_earthquake_information", explained.ifEmpty { greatQuakes }, name == "great_quake")
+        list("typhoons", typhoons, name == "typhoon")
+        // Several typhoons can be there at once.
+        for (chance in chances) typhoons.indexOfFirst { it.id == chance.typhoon }.takeIf { it in 0 until MAX_HAZARDS }
+            ?.let { result.getJSONArray("typhoons").getJSONObject(it).put("storm_probability", DisasterFacts.of(chance, region, japanese())) }
+        list("river_floods", rivers, name == "flood")
         if (name == "summary") {
             put("weather", latestWeek(region))
+            list("heat_alerts", heat(), always = false)
             result.put("news", latestNews().size)
         }
         return result.noted()
@@ -320,11 +396,13 @@ internal class Disasters(
     fun weather(show: (Drawable) -> Boolean): JSONObject {
         val region = chosenRegion()
         val week = latestWeek(region)
+        val heat = heat()
         val now = state.value.weather.forecast
-        return JSONObject().put("shown", week != null && show(panel(DisasterView.Week(region, week))))
+        return JSONObject().put("shown", week != null && show(panel(DisasterView.Week(region, week, heat))))
             .put("region", region.fullName(japanese()))
             .put("forecast", week?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
             .put("now", now?.let { JSONObject().put("sky", it.sky.name.lowercase()).put("temperature_c", it.temperature).put("source", "Open-Meteo") })
+            .put("heat_alerts", if (heat.isEmpty()) null else JSONArray(heat.map { DisasterFacts.of(it, region, japanese()) }))
             .noted()
     }
 
@@ -359,8 +437,11 @@ internal class Disasters(
         const val HISTORY = "echo_muse.disaster.history"
         const val WEATHER = "echo_muse.weather.show"
         const val NEWS = "echo_muse.news.show"
-        private val VIEWS = listOf("summary", "warnings", "outlook", "earthquake", "tsunami", "volcano")
+        private val VIEWS = listOf("summary", "warnings", "outlook", "earthquake", "tsunami", "volcano", "great_quake", "typhoon", "flood")
         const val NOT_RECEIVED = "not_received"
+        /** These reports come only when there is something, so that it is not known whether one is missing. */
+        const val NONE_RECEIVED = "This device has received none that is in force now. Say only that, and not that there is no danger."
+        private const val MAX_HAZARDS = 3
         private const val CHECK_MS = 200L
 
         /** Tells Muse that the facts can be out of date. */
@@ -379,19 +460,20 @@ internal class Disasters(
             Command(
                 SHOW,
                 "Show disaster information on this device's screen and return its facts: weather warnings and advisories (警報・注意報) for the user's region, " +
-                    "how they will change in the next hours, the last earthquake (地震), tsunami warnings (津波), and volcanoes (火山). " +
-                    "Always call it first when the user asks about 防災情報, まとめ, ダッシュボード, warnings, earthquakes, tsunami, volcanoes or disaster information, also in the middle of a call. " +
+                    "how they will change in the next hours, the last earthquake (地震), tsunami warnings (津波), volcanoes (火山), typhoons (台風), river floods (川の氾濫, 指定河川洪水予報), " +
+                    "and 南海トラフ地震臨時情報 or 後発地震注意情報. " +
+                    "Always call it first when the user asks about 防災情報, まとめ, ダッシュボード, warnings, earthquakes, tsunami, volcanoes, typhoons, floods or disaster information, also in the middle of a call. " +
                     "The device receives official reports live, so do not search the web instead. Search only if the result lacks what was asked or the user asks for the web. " +
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",
-                required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\" or \"volcano\"")),
+                required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\", \"volcano\", \"typhoon\", \"flood\" for rivers, or \"great_quake\" for 南海トラフ and 後発地震")),
             ) { args ->
                 allowed()
                 answer(SHOW) { disasters().show(args.optString("view"), show) }
             },
             Command(
                 WEATHER,
-                "Show the weather forecast (天気予報) for the user's region on this device's screen and return it: today, the coming week, possible warnings, and the trend for two weeks. " +
+                "Show the weather forecast (天気予報) for the user's region on this device's screen and return it: today, the coming week, possible warnings, heat stroke alerts (熱中症警戒アラート), and the trend for two weeks. " +
                     "Call it first when the user asks about the weather, for example \"天気を出して\", also in the middle of a call. Do not search the web instead, unless the user asks about another place or the result lacks what was asked. " +
                     "Then answer briefly in your own words. If forecast is not_received, say so.",
             ) {

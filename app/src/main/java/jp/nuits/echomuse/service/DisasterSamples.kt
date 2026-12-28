@@ -7,7 +7,7 @@ import java.util.UUID
 
 /** Made-up reports around the region of the user, to try the screens and the voice before real ones can be received. */
 internal class DisasterSamples(private val region: Region, private val areas: MapAreas, private val coasts: MapAreas, private val text: (Text) -> String) {
-    enum class Text { HEAVY_RAIN, HEAVY_RAIN_DANGER, THUNDER, STRONG_WIND, PERIOD, EPICENTER, NO_TSUNAMI, TORNADO, VOLCANO, VOLCANO_LABEL, NEWS_SOURCE, NEWS_HEADLINE, NEWS_TEXT }
+    enum class Text { HEAVY_RAIN, HEAVY_RAIN_DANGER, THUNDER, STRONG_WIND, PERIOD, EPICENTER, NO_TSUNAMI, TORNADO, VOLCANO, VOLCANO_LABEL, NEWS_SOURCE, NEWS_HEADLINE, NEWS_TEXT, GREAT_QUAKE, RIVER, RIVER_NAME, RIVER_TEXT, STATION, SEA, COURSE, HEAT }
 
     private val home = areas.at(region.latitude, region.longitude)
 
@@ -103,6 +103,44 @@ internal class DisasterSamples(private val region: Region, private val areas: Ma
     fun news(now: Instant): List<NewsFlash> = listOf(27L, 172, 377).mapIndexed { i, minutes ->
         NewsFlash(text(Text.NEWS_SOURCE), now.minus(Duration.ofMinutes(minutes)), listOf("${text(Text.NEWS_HEADLINE)} ${i + 1}", text(Text.NEWS_TEXT)), sample = true)
     }
+
+    fun greatQuake(now: Instant) = GreatQuake(GreatQuake.Sea.NANKAI, GreatQuake.Stage.CAUTION, now, text(Text.GREAT_QUAKE), near = true, sample = true)
+
+    /** Comes from the southwest and passes near the user after two days. */
+    fun typhoon(now: Instant): Typhoon {
+        val hour = now.truncatedTo(ChronoUnit.HOURS)
+        fun point(hours: Long, north: Double, east: Double, strength: String, pressure: Int, wind: Int, circle: Int?, storm: Int?, gale: Int? = null) = Typhoon.Point(
+            hour.plus(Duration.ofHours(hours)), region.latitude + north, region.longitude + east, if (gale == null) "" else "大型", strength, pressure, wind, wind * 7 / 5, circle, storm, gale,
+        )
+        return Typhoon(
+            "sample", now, 18, "SAMPLE", "サンプル", text(Text.SEA), text(Text.COURSE),
+            listOf(
+                point(0, -9.0, -6.0, "非常に強い", 940, 45, null, 150, 440), point(24, -5.0, -3.6, "強い", 955, 40, 80, 280), point(48, -0.6, -0.5, "強い", 970, 35, 150, 330),
+                point(72, 4.2, 4.0, "", 985, 25, 260, null), point(96, 7.5, 9.5, "", 996, 20, 390, null),
+            ),
+            sample = true,
+        )
+    }
+
+    fun stormChance(now: Instant) = now.truncatedTo(ChronoUnit.HOURS).let { StormChance("sample", now, listOf(3, 58, 67, 67, 67), it, it.plus(Duration.ofHours(45)), sample = true) }
+
+    fun river(now: Instant): RiverFlood {
+        val hour = now.truncatedTo(ChronoUnit.HOURS)
+        fun station(name: String, vararg waters: Pair<Double, Int>) =
+            RiverFlood.Station(name, region.city, waters.mapIndexed { i, (height, level) -> RiverFlood.Water(hour.plus(Duration.ofHours(i.toLong())), height, "m", level) })
+        return RiverFlood(
+            "sample", text(Text.RIVER), now, 4, text(Text.RIVER_NAME), text(Text.RIVER_TEXT), near = true,
+            listOf(
+                station(text(Text.STATION) + " 1", 4.6 to 3, 5.2 to 4, 5.4 to 4, 5.1 to 4, 4.5 to 3, 4.1 to 3, 3.6 to 2),
+                station(text(Text.STATION) + " 2", 3.1 to 2, 3.9 to 3, 4.4 to 3, 4.2 to 3, 3.8 to 3, 3.2 to 2, 2.7 to 1),
+            ),
+            sample = true,
+        )
+    }
+
+    fun heat(now: Instant) = HeatAlert(now.japaneseDate(), now, special = false, text(Text.HEAT), 34, sample = true)
+
+    fun longShaking(quake: Quake) = LongShaking(quake.id, quake.reported, 3, 2, sample = true)
 
     private fun distance(area: MapArea, latitude: Double, longitude: Double) =
         area.middle.let { (middleLatitude, middleLongitude) -> MapAreas.distanceKm(latitude, longitude, middleLatitude, middleLongitude) }

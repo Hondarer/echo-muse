@@ -154,7 +154,7 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 
 ## Disaster information
 
-Echo Muse can show weather warnings and how they will change in the next hours, earthquakes, tsunami, earthquake early warnings, the weather forecast for a week, volcanoes and news flashes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information", "show the weather" or "were there any earthquakes this week?". The summary has everything on one screen. Touch a field to open its screen, and touch that screen to return.
+Echo Muse can show weather warnings and how they will change in the next hours, earthquakes, tsunami, earthquake early warnings, the weather forecast for a week, heat stroke alerts, volcanoes, typhoons, river floods, the state of alert for a megaquake (南海トラフ地震臨時情報 and 北海道・三陸沖後発地震注意情報) and news flashes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information", "show the weather" or "were there any earthquakes this week?". The summary has everything on one screen. A megaquake alert, river floods and typhoons appear at the top only while there are any. Touch a field to open its screen, and touch that screen to return.
 
 The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for private use. **Do not rely on this device alone.** AXIS can stop or be late, so keep the alerts of your phone on. The report of an earthquake appears about two minutes after the shaking, first without the epicenter.
 
@@ -183,7 +183,7 @@ To try the screens, made-up reports can be sent over ADB, each marked as a sampl
 adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode disaster_warning
 ```
 
-Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_tornado`, `disaster_outlook`, `disaster_forecast`, `disaster_volcano`, `disaster_news`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-echo_musedisastershow-echo_musedisasterhistory-echo_museweathershow-echo_musenewsshow) describes when the screen opens and how reports are stored.
+Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_tornado`, `disaster_outlook`, `disaster_forecast`, `disaster_volcano`, `disaster_news`, `disaster_great_quake`, `disaster_river`, `disaster_typhoon`, `disaster_heat`, `disaster_long_shaking`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-echo_musedisastershow-echo_musedisasterhistory-echo_museweathershow-echo_musenewsshow) describes when the screen opens and how reports are stored.
 
 ## Bluetooth music on the standby screen
 

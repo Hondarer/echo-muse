@@ -323,7 +323,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - `echo_muse.health` gives `sdk_version`, uptime and memory.
 - Use `echo_muse.display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When read or declined, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- For 防災情報, 警報, 地震, 津波 or 火山, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
+- For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, a request such as "show me" or "見せて" means show it on this screen, even if the user does not name it.
 - In a call, link cards and image links that you post in the chat appear on this screen. For a picture from the web, just post it in the chat as a card. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
@@ -972,6 +972,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             "disaster_forecast" -> sampleDisaster(Disasters.Sample.FORECAST)
             "disaster_volcano" -> sampleDisaster(Disasters.Sample.VOLCANO)
             "disaster_news" -> sampleDisaster(Disasters.Sample.NEWS)
+            "disaster_great_quake" -> sampleDisaster(Disasters.Sample.GREAT_QUAKE)
+            "disaster_river" -> sampleDisaster(Disasters.Sample.RIVER)
+            "disaster_typhoon" -> sampleDisaster(Disasters.Sample.TYPHOON)
+            "disaster_heat" -> sampleDisaster(Disasters.Sample.HEAT)
+            "disaster_long_shaking" -> sampleDisaster(Disasters.Sample.LONG_SHAKING)
             "disaster_summary" -> sampleDisaster(Disasters.Sample.SUMMARY)
             "disaster_clear" -> scope.launch { disasters?.clearSamples() }
             "picture" -> _state.update {
@@ -1055,6 +1060,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     DisasterSamples.Text.NEWS_SOURCE -> R.string.sample_news_source
                     DisasterSamples.Text.NEWS_HEADLINE -> R.string.sample_news_headline
                     DisasterSamples.Text.NEWS_TEXT -> R.string.sample_news_text
+                    DisasterSamples.Text.GREAT_QUAKE -> R.string.sample_great_quake
+                    DisasterSamples.Text.RIVER -> R.string.sample_river
+                    DisasterSamples.Text.RIVER_NAME -> R.string.sample_river_name
+                    DisasterSamples.Text.RIVER_TEXT -> R.string.sample_river_text
+                    DisasterSamples.Text.STATION -> R.string.sample_station
+                    DisasterSamples.Text.SEA -> R.string.sample_sea
+                    DisasterSamples.Text.COURSE -> R.string.sample_course
+                    DisasterSamples.Text.HEAT -> R.string.sample_heat
                 }, "")
             }
         }
