@@ -196,6 +196,7 @@ To watch entries as you use the device, run `adb logcat -T 1 -s EchoMuseChat:I` 
 
 - `call wake` means a call started by the wake word, and `call manual` means one started by a tap or an admin command. `call idle_timeout` indicates the silence timer, and `call remote_stop` indicates a stop instruction from Muse.
 - `control registered` means that control connection registration is complete. For chat destination and volume operations, `received` means the request was received, `started` means execution began after argument validation, and `ok` means processing succeeded on the device. If `invalid_params` appears before `started`, the SDK rejected the arguments. `chat.create confirmation_required` means creation was not attempted because approval to send the first message was not specified.
+- Lines with `audio gap` appear when Muse's voice ran out during a call. In a video call, long `noAudio` and `noVideo` values together point to the network, and a long `decode` or `timer` value points to a busy device. `audio end` closes each call. These lines use local time.
 - These diagnostics do not record conversation content, local names, IDs, credentials, or operation arguments. Chat destination changes made from the Settings screen are not included in the voice operation entries.
 
 ### Specifying a chat for a single call (admin use)
