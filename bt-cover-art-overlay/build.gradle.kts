@@ -15,4 +15,9 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+
+    lint {
+        // The APK is for Android 11 only and is never published on Google Play.
+        disable += "ExpiredTargetSdkVersion"
+    }
 }
