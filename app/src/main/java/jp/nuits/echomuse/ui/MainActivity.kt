@@ -839,7 +839,7 @@ class MainActivity : Activity() {
         place(callHeaderText, 24, 386, 436, 46)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
-            setPadding(0, 6, 20, 6)
+            setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
             isVerticalScrollBarEnabled = true
             setOnTouchListener { _, ev ->
@@ -853,7 +853,8 @@ class MainActivity : Activity() {
             captionBubbles = CaptionBubbles(context)
             addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        place(captionScrollView, 404, 16, 540, MusePictures.HEIGHT)
+        // From the top edge of the screen down to just above the buttons.
+        place(captionScrollView, 404, 0, 540, 396)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
@@ -876,7 +877,7 @@ class MainActivity : Activity() {
                 captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        place(jumpLatestBtn, 739, 320, 176, 54)
+        place(jumpLatestBtn, 739, 334, 176, 54)
         bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
             setTextColor(ink)
             background = roundedBg(mint, 32f)
