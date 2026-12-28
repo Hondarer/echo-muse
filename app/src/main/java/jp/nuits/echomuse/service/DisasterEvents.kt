@@ -218,7 +218,13 @@ internal object DisasterRules {
         is RegionWarnings -> event.level >= 4
         is Quake -> !event.withdrawn && (event.home?.code ?: 0) >= Shaking.FIVE_LOW.code
         is Tsunami -> (event.home?.level ?: TsunamiLevel.FORECAST) >= TsunamiLevel.WARNING
+        is Volcanoes -> event.all.any { it.near && it.level >= 4 } || event.eruptions.any { urgent(it, event.reported) }
+        is Bulletin -> event.severe
+        is Outlook, is WeekForecast, is NewsFlash -> false
     }
+
+    private fun urgent(eruption: Volcanoes.Eruption, now: Instant) =
+        eruption.near && eruption.urgent && now.toEpochMilli() - eruption.reported.toEpochMilli() < FRESH_MS
 
     /** The sound for the early warning is not used here, because it means that shaking is about to come. */
     fun sound(event: DisasterEvent) = when (event) {
@@ -229,6 +235,8 @@ internal object DisasterRules {
             event.home?.level == TsunamiLevel.ADVISORY -> DisasterSound.WARNING
             else -> DisasterSound.INFO
         }
+        is Volcanoes, is Bulletin -> if (severe(event)) DisasterSound.DANGER else DisasterSound.WARNING
+        is Outlook, is WeekForecast, is NewsFlash -> DisasterSound.INFO
     }
 
     /**
@@ -259,6 +267,16 @@ internal object DisasterRules {
                 // Whoever fled needs to know that a warning was lifted, but not days later.
                 home > before || home < before && fresh && last?.near == event.near
             }
+            is Volcanoes -> {
+                val last = previous as? Volcanoes
+                val levels = last?.all.orEmpty().associate { it.code to it.level }
+                val known = last?.eruptions.orEmpty().filter { it.urgent }.map { it.volcano to it.at }
+                event.all.any { it.near && it.level > (levels[it.code] ?: 1) && now.toEpochMilli() - (it.reported?.toEpochMilli() ?: 0) < FRESH_MS } ||
+                    event.eruptions.any { urgent(it, now) && it.volcano to it.at !in known }
+            }
+            // Later reports on the same thing, about once an hour, only change the text.
+            is Bulletin -> event.until > now && ((previous as? Bulletin)?.until ?: Instant.MIN) < event.reported
+            is Outlook, is WeekForecast, is NewsFlash -> false
         }
         return when {
             !open -> DisasterReaction.NONE
@@ -287,7 +305,54 @@ internal object DisasterFacts {
             .put("intensity_in_region", event.home?.label(japanese) ?: if (event.early) "below 3 or not known yet" else "not felt")
             .put(if (event.early) "note" else "tsunami", event.tsunami.ifEmpty { null })
         is Tsunami -> tsunami(event, region, japanese)
+        is Outlook -> outlook(event)
+        is WeekForecast -> JSONObject().put("type", "weather_forecast").put("source", "Japan Meteorological Agency")
+            .put("days", JSONArray(event.days.map {
+                JSONObject().put("date", it.date.toString()).put("weather", it.weather).put("high_c", it.high).put("low_c", it.low).put("rain_percent", it.rain)
+            }))
+            .put("warnings_possible", JSONArray(event.risks.map {
+                JSONObject().put("date", it.date.toString()).put("of", it.danger).put("chance", if (it.high) "high" else "medium")
+            }))
+            .put("next_two_weeks", event.trend?.let {
+                "Around ${it.from} to ${it.to} the temperature will probably be " + when (it.step) {
+                    -3, -2 -> "much lower than usual"
+                    -1 -> "lower than usual"
+                    0 -> "about the same as usual"
+                    1 -> "higher than usual"
+                    else -> "much higher than usual"
+                }
+            })
+        is Volcanoes -> volcanoes(event, japanese)
+        is Bulletin -> JSONObject().put("type", "bulletin").put("about", event.name).put("text", event.text).put("counts_until", time(event.until))
+        is NewsFlash -> JSONObject().put("type", "news").put("source", event.source).put("text", event.lines.joinToString("\n"))
     }.put("reported", time(event.reported)).apply { if (event.sample) put("sample", SAMPLE) }
+
+    /** From when until when each danger has which level. */
+    private fun outlook(event: Outlook) = JSONObject().put("type", "outlook").put("dangers", JSONArray(event.rows.filter { it.strongest >= 2 }.map { row ->
+        val runs = mutableListOf<Pair<IntRange, Int>>()
+        row.levels.forEachIndexed { step, level ->
+            val last = runs.lastOrNull()
+            if (last?.second == level) runs[runs.lastIndex] = last.first.first..step to level else runs += step..step to level
+        }
+        JSONObject().put("danger", row.danger).put("expected", JSONArray(runs.filter { it.second >= 2 }.map { (steps, level) ->
+            JSONObject().put("from", time(event.times[steps.first])).put("until", time(event.times[steps.last].plus(Outlook.STEP)))
+                .put("as_strong_as", listOf("advisory", "warning", "danger warning", "emergency warning")[(level - 2).coerceAtMost(3)])
+        }))
+    })).put("covers_until", event.times.lastOrNull()?.let { time(it.plus(Outlook.STEP)) })
+
+    private fun volcanoes(event: Volcanoes, japanese: Boolean): JSONObject {
+        fun of(volcano: Volcanoes.Volcano) = JSONObject().put("name", if (japanese) volcano.name else volcano.english)
+            .put("level", if (volcano.numbered) volcano.level else null).put("asked", volcano.label.ifEmpty { null })
+            .put("since", volcano.reported?.let(::time))
+        val (near, far) = event.all.filter { it.level >= 2 }.sortedByDescending { it.level }.partition { it.near }
+        return JSONObject().put("type", "volcanoes").put("near_region", JSONArray(near.map(::of))).put("elsewhere", JSONArray(far.map(::of)))
+            .put("eruptions", JSONArray(event.eruptions.sortedByDescending { it.at }.map {
+                JSONObject().put("volcano", it.name).put("what", it.kind).put("at", time(it.at)).put("smoke", it.plume.ifEmpty { null }).put("near_region", it.near)
+            }))
+            .put("ash_in_region", JSONArray(event.ash.filter { it.falls.isNotEmpty() }.map {
+                JSONObject().put("volcano", it.name).put("what", it.falls).put("until", time(it.until)).put("note", "Only if it erupts, unless there was an eruption.")
+            }))
+    }
 
     private fun tsunami(event: Tsunami, region: Region, japanese: Boolean): JSONObject {
         fun of(coast: CoastTsunami) = JSONObject().put("coast", coast.name).put("level", coast.level.label(japanese))

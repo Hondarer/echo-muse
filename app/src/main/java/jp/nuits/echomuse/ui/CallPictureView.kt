@@ -1,20 +1,42 @@
 package jp.nuits.echomuse.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.widget.ImageView
+import jp.nuits.echomuse.service.DisasterPicture
 
 /** A picture with a soft shadow that falls to the lower right. The padding is the room for the shadow. */
 internal class CallPictureView(context: Context) : ImageView(context) {
+    /** Opens a view of the dashboard. */
+    var open: (String) -> Unit = {}
+    private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = part(e) != null
+        override fun onSingleTapUp(e: MotionEvent) = part(e)?.let(open) != null
+    })
     private val covered = RectF()
     private val shadow = shadowPaint()
 
     init {
         scaleType = ScaleType.FIT_CENTER
         setPadding(ROOM, ROOM, ROOM, ROOM)
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // The same views can be asked for by voice.
+    override fun onTouchEvent(event: MotionEvent) = taps.onTouchEvent(event) || super.onTouchEvent(event)
+
+    private fun part(event: MotionEvent): String? {
+        val picture = drawable as? DisasterPicture ?: return null
+        val point = floatArrayOf(event.x - paddingLeft, event.y - paddingTop)
+        val inverse = Matrix().also(imageMatrix::invert)
+        inverse.mapPoints(point)
+        return picture.at(point[0], point[1])
     }
 
     override fun onDraw(canvas: Canvas) {

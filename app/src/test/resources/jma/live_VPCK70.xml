@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?><Report xmlns="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx_add="http://xml.kishou.go.jp/jmaxml1/addition1/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <Control>
+        <Title>地方季節予報（２週間気温予報）</Title>
+        <DateTime>2026-12-28T05:02:37Z</DateTime>
+        <Status>通常</Status>
+        <EditorialOffice>気象庁本庁</EditorialOffice>
+        <PublishingOffice>気象庁</PublishingOffice>
+    </Control>
+    <Head xmlns="http://xml.kishou.go.jp/jmaxml1/informationBasis1/">
+        <Title>２週間気温予報</Title>
+        <ReportDateTime>2026-12-28T14:30:00+09:00</ReportDateTime>
+        <TargetDateTime>2027-01-05T00:00:00+09:00</TargetDateTime>
+        <TargetDuration>P5D</TargetDuration>
+        <EventID/>
+        <InfoType>発表</InfoType>
+        <Serial/>
+        <InfoKind>２週間気温予報</InfoKind>
+        <InfoKindVersion>1.0_0</InfoKindVersion>
+        <Headline>
+            <Text/>
+        </Headline>
+    </Head>
+    <Body xmlns="http://xml.kishou.go.jp/jmaxml1/body/meteorology1/" xmlns:jmx_eb="http://xml.kishou.go.jp/jmaxml1/elementBasis1/">
+        <MeteorologicalInfos type="区域予報">
+            <TimeSeriesInfo>
+                <TimeDefines>
+                    <TimeDefine timeId="1">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-05T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>３日-７日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="2">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-06T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>４日-８日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="3">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-07T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>５日-９日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="4">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-08T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>６日-１０日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="5">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-09T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>７日-１１日の５日間平均</Name>
+                    </TimeDefine>
+                </TimeDefines>
+            </TimeSeriesInfo>
+        </MeteorologicalInfos>
+        <MeteorologicalInfos type="地点予報">
+            <TimeSeriesInfo>
+                <TimeDefines>
+                    <TimeDefine timeId="1">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-05T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>３日-７日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="2">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-06T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>４日-８日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="3">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-07T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>５日-９日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="4">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-08T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>６日-１０日の５日間平均</Name>
+                    </TimeDefine>
+                    <TimeDefine timeId="5">
+                        <DateTime significant="yyyy-mm-dd" dubious="頃">2027-01-09T00:00:00+09:00</DateTime>
+                        <Duration>P5D</Duration>
+                        <Name>７日-１１日の５日間平均</Name>
+                    </TimeDefine>
+                </TimeDefines>
+                <Item>
+                    <Kind>
+                        <Property>
+                            <Type>最高気温</Type>
+                            <ClimateValuesPart type="最高気温">
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値" unit="度" refID="1" description="１１度">11</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値" unit="度" refID="2" description="１１度">11</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値" unit="度" refID="3" description="１１度">11</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値" unit="度" refID="4" description="１１度">11</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値" unit="度" refID="5" description="１１度">11</jmx_eb:Temperature>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最高気温予測範囲</Type>
+                            <ClimateValuesPart type="最高気温予測範囲（上端）">
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="1" description="１２度">12</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="2" description="１２度">12</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="3" description="１２度">12</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="4" description="１３度">13</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="5" description="１３度">13</jmx_eb:Temperature>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最高気温予測範囲</Type>
+                            <ClimateValuesPart type="最高気温予測範囲（下端）">
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="1" description="９度">9</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="2" description="９度">9</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="3" description="９度">9</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="4" description="９度">9</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最高気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="5" description="９度">9</jmx_eb:Temperature>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最高気温階級</Type>
+                            <ClimateValuesPart type="最高気温階級">
+                                <jmx_eb:Comparison type="最高気温の前後２日５日間平均値の階級" refID="1" description="なし">0</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最高気温の前後２日５日間平均値の階級" refID="2" description="なし">0</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最高気温の前後２日５日間平均値の階級" refID="3" description="なし">0</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最高気温の前後２日５日間平均値の階級" refID="4" description="高い確率５０％以上">1</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最高気温の前後２日５日間平均値の階級" refID="5" description="かなり高い確率３０％以上">2</jmx_eb:Comparison>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最低気温</Type>
+                            <ClimateValuesPart type="最低気温">
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値" unit="度" refID="1" description="２度">2</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値" unit="度" refID="2" description="２度">2</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値" unit="度" refID="3" description="２度">2</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値" unit="度" refID="4" description="２度">2</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値" unit="度" refID="5" description="２度">2</jmx_eb:Temperature>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最低気温予測範囲</Type>
+                            <ClimateValuesPart type="最低気温予測範囲（上端）">
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="1" description="３度">3</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="2" description="３度">3</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="3" description="３度">3</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="4" description="３度">3</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（上端）" unit="度" refID="5" description="４度">4</jmx_eb:Temperature>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最低気温予測範囲</Type>
+                            <ClimateValuesPart type="最低気温予測範囲（下端）">
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="1" description="１度">1</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="2" description="１度">1</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="3" description="１度">1</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="4" description="１度">1</jmx_eb:Temperature>
+                                <jmx_eb:Temperature type="最低気温の前後２日５日間平均値の予測範囲（下端）" unit="度" refID="5" description="１度">1</jmx_eb:Temperature>
+                            </ClimateValuesPart>
+                        </Property>
+                        <Property>
+                            <Type>最低気温階級</Type>
+                            <ClimateValuesPart type="最低気温階級">
+                                <jmx_eb:Comparison type="最低気温の前後２日５日間平均値の階級" refID="1" description="なし">0</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最低気温の前後２日５日間平均値の階級" refID="2" description="なし">0</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最低気温の前後２日５日間平均値の階級" refID="3" description="なし">0</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最低気温の前後２日５日間平均値の階級" refID="4" description="高い確率５０％以上">1</jmx_eb:Comparison>
+                                <jmx_eb:Comparison type="最低気温の前後２日５日間平均値の階級" refID="5" description="高い確率５０％以上">1</jmx_eb:Comparison>
+                            </ClimateValuesPart>
+                        </Property>
+                    </Kind>
+                    <Station>
+                        <Name>東京</Name>
+                        <Code>44132</Code>
+                    </Station>
+                </Item>
+            </TimeSeriesInfo>
+        </MeteorologicalInfos>
+    </Body>
+</Report>

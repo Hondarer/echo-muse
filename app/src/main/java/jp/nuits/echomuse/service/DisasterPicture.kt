@@ -1,0 +1,15 @@
+package jp.nuits.echomuse.service
+
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+
+/** A panel of the dashboard. Pressing one of its [parts] opens the view with that name. */
+internal class DisasterPicture(resources: Resources, bitmap: Bitmap, private val parts: List<Pair<RectF, String>>) : BitmapDrawable(resources, bitmap) {
+    /** The view to return to. Set only if the user came from there. */
+    var back: String? = null
+
+    /** The view to open for a point of the picture. */
+    fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second ?: back
+}

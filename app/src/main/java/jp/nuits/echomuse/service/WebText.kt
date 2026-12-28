@@ -16,7 +16,8 @@ import kotlin.coroutines.resumeWithException
 internal object WebText {
     class Reply(val status: Int, val body: String)
 
-    private const val MAX_BYTES = 512 * 1024
+    /** The largest reports of the weather agency have 1.3 megabytes. */
+    private const val MAX_BYTES = 2 * 1024 * 1024
 
     private val client by lazy {
         OkHttpClient.Builder()
