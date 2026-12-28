@@ -7,6 +7,8 @@
 # Sends the AXIS access token from the clipboard to Echo Muse. The token is never shown, saved on the PC, or put in a command line.
 
 $ErrorActionPreference = 'Stop'
+# The names of the reports are Japanese, and the device writes UTF-8.
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $adb = $AdbPath
 if (-not $adb) {
     $adb = @(
