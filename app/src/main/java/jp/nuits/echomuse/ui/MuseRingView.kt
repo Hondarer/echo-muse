@@ -107,7 +107,7 @@ internal class MuseRingView(context: Context, private val rim: Int) : View(conte
         private const val COUNTDOWN_MS = 5000f
 
         private const val CONNECTING = 0x38BDF8
-        private const val LISTENING = 0x00D4FF
+        const val LISTENING = 0x00D4FF
         private const val THINKING = 0xA78BFA
         const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
