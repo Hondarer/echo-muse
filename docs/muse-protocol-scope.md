@@ -104,7 +104,7 @@ Both commands take an integer from 0 to 100 in `percent`.
 
 Echo Muse checks the Android permission state each time it runs a command. `MODIFY_AUDIO_SETTINGS`, used to change the volume, is a normal permission and requires no additional user action. Brightness access is checked with [Settings.System.canWrite](https://developer.android.com/reference/android/provider/Settings.System#canWrite(android.content.Context)), and music app control with [NotificationManager.isNotificationListenerAccessGranted](https://developer.android.com/reference/android/app/NotificationManager#isNotificationListenerAccessGranted(android.content.ComponentName)).
 
-The `media.*` commands control a phone connected over Bluetooth without notification access, through the media browser service of the LineageOS Bluetooth app. Access is requested only when no phone is connected.
+The `media.*` commands control a phone connected over Bluetooth without notification access, through the media browser service of the LineageOS Bluetooth app. Access is requested only when no phone is connected and something plays on the device; otherwise the commands return `no_active_media_session`. `device.guide` asks Muse to prefer these commands over Spotify and other services, unless the user names the service or asks for a particular song, artist or playlist.
 
 1. Muse requests an action with `link.invoke`. If permission has already been granted, Echo Muse returns the execution result.
 2. If permission has not been granted and Echo Muse is in the foreground, it opens "Modify system settings" or "Notification access" for the target app. If the screen cannot be opened, or Echo Muse is in the background, the action is not held as pending and the reason is returned.

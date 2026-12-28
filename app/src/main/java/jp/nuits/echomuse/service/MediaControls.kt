@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -17,7 +18,7 @@ class MediaAccessService : NotificationListenerService()
 internal object MediaControls {
     val descriptions = mapOf(
         "media.play" to "Play or resume music on the phone connected over Bluetooth, or in the active Android player. " +
-            "It continues what was paused and cannot choose a song.",
+            "Use this before Spotify or other services. It continues what was paused and cannot choose a song.",
         "media.pause" to "Pause the music of the phone connected over Bluetooth, or of the active Android player.",
         "media.next" to "Skip to the next track on the phone connected over Bluetooth, or in the active Android player.",
         "media.previous" to "Go back to the previous track on the phone connected over Bluetooth, or in the active " +
@@ -34,7 +35,7 @@ internal object MediaControls {
     internal fun prefersPhone(phone: Int?, app: Int?): Boolean =
         BluetoothMusic.isConnected(phone) && (phone == PlaybackState.STATE_PLAYING || app != PlaybackState.STATE_PLAYING)
 
-    /** The phone needs no notification access, so that is only required when there is no phone to control. */
+    /** The phone needs no notification access, so that is only required for an app that plays on this device. */
     fun execute(context: Context, name: String): JSONObject {
         val phone = BluetoothMusic.phone()
         val app = if (hasAccess(context)) activeApp(context, phone) else null
@@ -42,8 +43,11 @@ internal object MediaControls {
             return control(phone, name, isPhone = true)
         }
         if (app != null) return control(app, name, isPhone = false)
-        if (!hasAccess(context)) throw CommandPermissions.missingAccess()
-        throw CommandFailure("no_active_media_session", "no active media session")
+        // Muse tries these commands before other music services, so settings only open when there is an app to control.
+        if (!hasAccess(context) && context.getSystemService(AudioManager::class.java)?.isMusicActive == true) {
+            throw CommandPermissions.missingAccess()
+        }
+        throw CommandFailure("no_active_media_session", "No phone is connected over Bluetooth and no player is active")
     }
 
     private fun activeApp(context: Context, phone: MediaController?): MediaController? {
