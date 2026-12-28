@@ -32,11 +32,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
-import android.text.SpannableString
-import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -342,8 +339,6 @@ class MainActivity : Activity() {
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private const val REQ_PERMISSIONS = 2001
-        /** Tells what the user said from the white replies of Muse. */
-        private const val USER_CAPTION = 0xFF8FD3FF.toInt()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -813,7 +808,6 @@ class MainActivity : Activity() {
             }
             captionTextView = TextView(context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-                setLineSpacing(dp(6).toFloat(), 1.15f)
                 setTextColor(0xFFFFFFFF.toInt())
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -1471,12 +1465,7 @@ class MainActivity : Activity() {
         if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts) {
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
-            captionTextView.text = SpannableString(transcript).apply {
-                for (part in st.transcriptUserParts) {
-                    val end = minOf(part.last + 1, length)
-                    if (part.first < end) setSpan(ForegroundColorSpan(USER_CAPTION), part.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            }
+            captionTextView.text = captionText(transcript, st.transcriptUserParts)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture)
