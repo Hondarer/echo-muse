@@ -81,4 +81,19 @@ class CommandPermissionsTest {
         assertTrue(failed.contains("Could not complete"))
         assertEquals(5, opened)
     }
+
+    @Test fun tellsMuseWhatToDoInTheResult() {
+        val result = requireNotNull(CommandPermissions.result(CommandPermissions.pendingError()))
+        assertFalse(result.getBoolean("done"))
+        assertEquals("permission_pending", result.getString("reason"))
+        assertEquals("no_active_media_session", CommandPermissions.result(CommandFailure("no_active_media_session", "none"))?.getString("reason"))
+        assertEquals(null, CommandPermissions.result(CommandFailure("invalid_params", "wrong")))
+    }
+
+    @Test fun mediaDescriptionsHoldTheRules() {
+        for ((name, text) in MediaControls.descriptions) {
+            assertTrue(name, text.contains("before Spotify or other services"))
+            assertTrue(name, text.contains("do not repeat the command"))
+        }
+    }
 }

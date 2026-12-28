@@ -16,15 +16,22 @@ import org.json.JSONObject
 class MediaAccessService : NotificationListenerService()
 
 internal object MediaControls {
+    /** Muse reads these when it looks up the commands. It does not read device.guide by itself. */
+    private const val FIRST = " On this device, use this before Spotify or other services, even if those are connected. " +
+        "Use them only if the user names one, asks for a particular song, artist or playlist, or this returns no_active_media_session. "
+
     val descriptions = mapOf(
         "echo_muse.media.play" to "Play or resume music on the phone connected over Bluetooth, or in the active Android player. " +
-            "Use this before Spotify or other services. It continues what was paused and cannot choose a song.",
-        "echo_muse.media.pause" to "Pause the music of the phone connected over Bluetooth, or of the active Android player.",
-        "echo_muse.media.next" to "Skip to the next track on the phone connected over Bluetooth, or in the active Android player.",
+            "\"Play music\" or \"音楽をかけて\" means this. It continues what was paused and cannot choose a song." +
+            FIRST + CommandPermissions.HINT,
+        "echo_muse.media.pause" to "Pause the music of the phone connected over Bluetooth, or of the active Android player. " +
+            "Use it also when the user asks to stop the music." + FIRST + CommandPermissions.HINT,
+        "echo_muse.media.next" to "Skip to the next track on the phone connected over Bluetooth, or in the active Android player." +
+            FIRST + CommandPermissions.HINT,
         "echo_muse.media.previous" to "Go back to the previous track on the phone connected over Bluetooth, or in the active " +
-            "Android player. Many players return to the start of the current track first.",
+            "Android player. Many players return to the start of the current track first." + FIRST + CommandPermissions.HINT,
         "echo_muse.media.now_playing" to "Get playback state, track title and artist from the phone connected over Bluetooth, " +
-            "or from the active Android player, when available.",
+            "or from the active Android player, when available." + FIRST + CommandPermissions.HINT,
     )
 
     fun hasAccess(context: Context): Boolean =
