@@ -81,7 +81,28 @@ class CallCoordinatorTest {
         video(1)
         assertEquals(CallPhase.THINKING, phase)
         events.onVideoWorking(false)
-        video(40)
+        video(2_999)
+        assertEquals(CallPhase.THINKING, phase)
+        video(1)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun videoCallsKeepSpeakingWhileTheReplyIsUnfinished() {
+        fun video(ms: Long, speaking: Boolean = false) {
+            now += ms
+            events.onVideo(VideoCallEvent.AudioLevel(0, speaking))
+        }
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideoReplyLine(ReplyLine("a", "x", done = false))
+        assertEquals(CallPhase.LISTENING, phase)
+        video(0, speaking = true)
+        video(2_999)
+        assertEquals(CallPhase.SPEAKING, phase)
+        video(1)
+        assertEquals(CallPhase.LISTENING, phase)
+        video(0, speaking = true)
+        events.onVideoReplyLine(ReplyLine("a", "xy", done = true))
+        video(1_000)
         assertEquals(CallPhase.LISTENING, phase)
     }
 
