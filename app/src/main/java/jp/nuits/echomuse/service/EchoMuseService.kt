@@ -1861,6 +1861,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
         ),
         onUserLine = if (video) events::onVideoUserLine else events::onUserLine,
+        onReplyLine = if (video) events::onVideoReplyLine else null,
     )
 
     /** Ties a picture to the call it was requested in. */

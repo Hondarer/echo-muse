@@ -104,11 +104,24 @@ internal class CallCoordinator(
         showTranscript()
     }
 
-    /** What the user said in a video call. It is not shown and only tells when the call can end. */
+    /** What the user said in a video call. It also tells when the call can end. */
     fun onVideoUserLine(line: UserLine) {
         // A new subscription could repeat messages from before the call.
         if (!active() || _state.value.callPhase !in talking) return
         if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
+        // Video calls do not report turns, so the captions keep the order of the chat.
+        transcript.turnStarted(clock())
+        CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
+        transcript.turnEnded()
+        showTranscript()
+    }
+
+    /** What Muse replied in a video call. The text can arrive at another time than the voice. */
+    fun onVideoReplyLine(line: ReplyLine) {
+        if (!active() || _state.value.callPhase !in talking) return
+        if (line.done) silenceTimer.reply(line.text)
+        transcript.update(line.id, line.text, final = true, clock())
+        showTranscript()
     }
 
     /** Removes only [seen], because a new picture can arrive on another connection meanwhile. */

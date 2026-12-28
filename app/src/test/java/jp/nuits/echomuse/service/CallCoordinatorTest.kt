@@ -194,7 +194,6 @@ class CallCoordinatorTest {
         events.onVideo(VideoCallEvent.AudioLevel(20, false))
         assertEquals(0, farewells)
         events.onVideoUserLine(UserLine("new", "バイバイ"))
-        assertEquals("", state.value.transcriptText)
         now += 1_000
         events.onVideo(VideoCallEvent.AudioLevel(0, true))
         now += CallFarewell.PAUSE_MS - 1
@@ -203,6 +202,18 @@ class CallCoordinatorTest {
         now += 1
         repeat(2) { events.onVideo(VideoCallEvent.AudioLevel(20, false)) }
         assertEquals(1, farewells)
+    }
+
+    @Test fun videoCallsShowTheCaptionsOfTheChat() {
+        events.onVideoReplyLine(ReplyLine("old", "またね", true))
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideoUserLine(UserLine("a", "天気は?"))
+        events.onVideoReplyLine(ReplyLine("b", "晴れ", false))
+        events.onVideoReplyLine(ReplyLine("b", "晴れです。", true))
+        events.onVideoUserLine(UserLine("c", "明日は?"))
+        events.onVideoReplyLine(ReplyLine("d", "雨です。", true))
+        assertEquals("天気は?\n\n晴れです。\n\n明日は?\n\n雨です。", state.value.transcriptText)
+        assertEquals(2, state.value.transcriptUserParts.size)
     }
 
     @Test fun closedAndReplacedCallsCannotUpdateTheScreenOrPlayReady() {
