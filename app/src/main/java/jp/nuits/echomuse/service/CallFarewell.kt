@@ -3,13 +3,16 @@ package jp.nuits.echomuse.service
 import java.text.Normalizer
 
 /**
- * Decides when a video call ends after the user said goodbye.
- * In voice calls Muse asks the device to end the call. Video calls have no such notice.
+ * Decides when a call ends after the user said goodbye.
+ * In voice calls Muse asks the device to end the call, but that can take long. Video calls have no such notice.
  */
 internal class CallFarewell {
     private var saidAt: Long? = null
     private var spokeAt = 0L
     private var micAt = 0L
+
+    /** The user said goodbye and the call is about to end. */
+    val pending @Synchronized get() = saidAt != null
 
     /** Call for each line of the user. Anything but a goodbye keeps the call open. */
     @Synchronized

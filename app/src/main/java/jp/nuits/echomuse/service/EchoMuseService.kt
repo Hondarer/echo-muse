@@ -104,6 +104,8 @@ object EchoMuseRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + runtimeExceptionHandler)
     private val _state = MutableStateFlow(EchoMuseUiState())
     val state: StateFlow<EchoMuseUiState> = _state.asStateFlow()
+    /** Not a part of [state], because it changes with every sound. */
+    internal val voiceLevel = VoiceLevel(SystemClock::uptimeMillis)
     private var autoNightDimJob: Job? = null
     private var weatherJob: Job? = null
     internal val commandPermissions = CommandPermissions()
@@ -253,8 +255,8 @@ object EchoMuseRuntime {
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
     private const val POST_HANGUP_GUARD_MS = 1_000L
-    /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. */
-    private const val MAX_CALL_SEC = 900.0
+    /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. [CallTimer] turns red before. */
+    const val MAX_CALL_MS = 900_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
@@ -330,7 +332,7 @@ object EchoMuseRuntime {
 A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, microphones, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
 - In calls on this device, and for anything on it (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over any other tool that does the same.
-- In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to. Never use `${MuseReactions.CHAT_TOOL}` in a call: it always fails.
+- In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to, but not to a goodbye. Never use `${MuseReactions.CHAT_TOOL}` in a call: it fails.
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never speak IDs.
 - When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
@@ -346,7 +348,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - For an image file you made on this VM, use `echo_muse.display.draw_file`.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
-- Use the `echo_muse.media.` commands for music, first for a phone connected over Bluetooth. Use pause for stop requests.
+- Use the `echo_muse.media.` commands for music, first for a phone connected over Bluetooth.
 - For music, prefer these commands over Spotify or other services. "Play music" or "音楽をかけて" means `echo_muse.media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
 
@@ -934,6 +936,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         wakeWordEnabled = true,
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
+                        callTalkSince = null,
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                     )
@@ -1029,6 +1032,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     it.copy(
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
+                        callTalkSince = null,
                         transcriptText = "",
                         transcriptUserParts = emptyList(),
                         transcriptReactions = emptyList(),
@@ -1158,11 +1162,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     workText = "",
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
+                    callTalkSince = null,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
                     transcriptReactions = emptyList(),
-                    // The user may call to ask about the panel on the screen.
-                    callPicture = briefing?.panel ?: s.alertPanel,
+                    // The user may call to ask about the panel on the screen, or have opened another one during the chime.
+                    callPicture = s.alertPanel ?: briefing?.panel,
                     // Stays with a briefing, in case that fails.
                     alertPanel = if (briefing != null) s.alertPanel else null,
                     liveVideoActive = false,
@@ -1391,7 +1396,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             threadId = destination,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
-                            overallTimeoutSec = MAX_CALL_SEC,
+                            overallTimeoutSec = MAX_CALL_MS / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVideo,
                         ).also { videoCall = it }
@@ -1403,7 +1408,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             screen = true,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
-                            overallTimeoutSec = MAX_CALL_SEC,
+                            overallTimeoutSec = MAX_CALL_MS / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVoice,
                         )
@@ -1427,7 +1432,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
-                        val speaker = audioLog.watch(CushionedSink(createdTrack))
+                        val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()
@@ -1627,6 +1632,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             it.copy(
                 callPhase = CallPhase.IDLE,
                 hangupSeconds = 0,
+                callTalkSince = null,
                 callPicture = null,
                 micRms = 0,
                 liveVideoActive = false,

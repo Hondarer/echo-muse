@@ -113,7 +113,7 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Captions
 
-During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for roughly half of what you say.
+During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. While Muse works, three moving dots stand where its reply will appear. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for roughly half of what you say.
 
 ## Transparent avatar background
 
@@ -155,7 +155,7 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 
 ## Disaster information
 
-Echo Muse can show weather warnings and how they will change in the next hours, earthquakes, tsunami, earthquake early warnings, the weather forecast for a week, heat stroke alerts, volcanoes, typhoons, river floods, the state of alert for a megaquake (南海トラフ地震臨時情報 and 北海道・三陸沖後発地震注意情報) and news flashes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information", "show the weather" or "were there any earthquakes this week?". The summary has everything on one screen. A megaquake alert, river floods and typhoons appear at the top only while there are any. Touch a field to open its screen, and touch that screen to return.
+Echo Muse can show weather warnings and how they will change in the next hours, earthquakes, tsunami, earthquake early warnings, the weather forecast for a week, heat stroke alerts, volcanoes, typhoons, river floods, the state of alert for a megaquake (南海トラフ地震臨時情報 and 北海道・三陸沖後発地震注意情報) and news flashes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information", "show the weather" or "were there any earthquakes this week?". The summary has everything on one screen. A megaquake alert, river floods and typhoons appear at the top only while there are any. Touch a field to open its screen. The arrow at the upper left of each screen leads to the summary, even if the screen opened by voice or by itself.
 
 The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for private use. **Do not rely on this device alone.** AXIS can stop or be late, so keep the alerts of your phone on. The report of an earthquake appears about two minutes after the shaking, first without the epicenter.
 
@@ -232,7 +232,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 ### If you cannot change the chat destination by voice
 
-"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation.
+"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation. The call screen shows how long you have been talking. The time turns orange at 13:30 and red at 14:15.
 
 In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 

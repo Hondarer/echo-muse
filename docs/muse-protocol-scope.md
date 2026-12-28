@@ -72,7 +72,7 @@ These commands belong to Echo Muse. The implementation is in [Disasters.kt](../a
 
 - `echo_muse.disaster.show` puts a panel (`summary`, `warnings`, `outlook`, `earthquake`, `tsunami`, `volcano`, `typhoon`, `flood` or `great_quake`) in the place of a picture and returns its facts, so that Muse can explain them. Outside a call it returns the facts with `shown: false`. Data that never arrived is `not_received`, which differs from an empty list of warnings. Typhoons, river floods and 南海トラフ地震臨時情報 come only when there is something, so without any the result says that the device has received none, and not that there is none. While AXIS is not connected, `receiver` says so. Without a region the result has `reason: no_region`, because Muse does not get the reason of a failed command.
 - `echo_muse.weather.show` does the same for the forecast, with 熱中症警戒アラート, and `echo_muse.news.show` for the news flashes of the last 24 hours.
-- A touch on a field of the summary opens its screen, and a touch on that screen returns. A touch on the warnings opens the coming hours. Outside a call the screen closes after a minute.
+- A touch on a field of the summary opens its screen. Every other screen has an arrow at the upper left that leads to the summary, however the screen was opened. If it was opened from the summary, a touch elsewhere returns as well, except on the warnings, where it opens the coming hours. Outside a call the screen closes after a minute.
 - `device.guide` and the command descriptions ask Muse to call these commands first and to search the web only if the result lacks what was asked or the user asks for the web.
 - `echo_muse.disaster.history` returns up to 20 earlier earthquakes or warnings from the device.
 - The screen opens by itself for a new or raised warning (also when its name changes with the level) of level 3 or more in the region, and for an earthquake that shook the region with intensity 3 or more and was reported within the last 10 minutes. It also opens for a tsunami advisory or warning for a coast near the region, and when that is raised, lowered or lifted. The same goes for 竜巻注意情報 and 気象防災速報 for the region, for a volcano near the region whose level is raised, and for a 噴火速報 there. It also opens for a river flood warning of level 3 or more that can flood the city of the region, and for 南海トラフ地震臨時情報 and 北海道・三陸沖後発地震注意情報 if the prefecture is among those called on to prepare (also after a power cut, as long as they count, which is 7 days, or 14 days for 巨大地震警戒). Advisories for the weather, weaker earthquakes, other eruptions, the forecast, typhoons, 熱中症警戒アラート, long-period ground motion and news are only stored.
@@ -132,13 +132,14 @@ If there are unread notices when a call starts, Muse asks whether the user wants
 - `dumpsys activity service` lists what happened to a notice as `chat.notice`, the loading of its pictures as `notice.picture`, and the arrival of all messages as `chat.watch`. `user=` is the time since the last message of the user, `parent=` tells whether Muse's message names the one it answers, and `device=` whether it has a device ID.
 - `shape` lines list the field names and value types of each new kind of event. For a few fields that may say who started a message, such as `source`, a single lowercase word is recorded, too. Message text, IDs and addresses are never recorded. The last 400 lines are kept in the app's private storage.
 
-## Ending a video call with a goodbye
+## Ending a call with a goodbye
 
-In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. Echo Muse therefore reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
+In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. In voice calls, the stop can come late when Muse works on something after its goodbye, as with a reaction. Echo Muse therefore also reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
 
 - The call ends when the user's last line is or ends with a goodbye, such as "バイバイ", "またね", "おやすみ" or "Goodbye". Questions do not count.
 - The device waits until Muse has been silent for 1.5 seconds after its reply. If Muse does not reply, the call ends after 8 seconds.
 - Speech after Muse's reply delays the end by up to 10 seconds. If its text is not a goodbye, the call goes on.
+- After a goodbye, `echo_muse.display.react` shows nothing and tells Muse to end the call. The 📞 of `activity_emoji` can still appear.
 - `dumpsys activity service` lists `call farewell_heard` and `call farewell`, never the text.
 
 ## Media playback

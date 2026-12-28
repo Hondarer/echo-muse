@@ -16,7 +16,7 @@ internal class CallCoordinator(
     private val pictureRemoved: () -> Unit = {},
     /** Whether a picture that will take the place of the shown one is loading. */
     private val pictureLoading: () -> Boolean = { false },
-    /** The user said goodbye in a video call and Muse has answered. */
+    /** The user said goodbye and Muse has answered. */
     private val farewell: () -> Unit = {},
     /** An emoji appeared after what the user said. */
     private val reactionShown: () -> Unit = {},
@@ -64,7 +64,11 @@ internal class CallCoordinator(
 
     /** The chat reports the end of the work before the reply is heard, so the text stays as long as the work is shown. */
     private fun EchoMuseUiState.inPhase(phase: CallPhase) =
-        copy(callPhase = phase, workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "")
+        copy(
+            callPhase = phase,
+            workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "",
+            callTalkSince = callTalkSince ?: if (phase in talking) clock() else null,
+        )
 
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
@@ -157,15 +161,21 @@ internal class CallCoordinator(
     /** What the user said in a voice call. It arrives from the chat, not from the call. */
     fun onUserLine(line: UserLine) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
+        // A line from before the connection can belong to an earlier call.
+        if (connected) hearGoodbye(line)
         CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
         showTranscript()
     }
 
-    /** What the user said in a video call. It also tells when the call can end. */
+    private fun hearGoodbye(line: UserLine) {
+        if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
+    }
+
+    /** What the user said in a video call. */
     fun onVideoUserLine(line: UserLine) {
         // A new subscription could repeat messages from before the call.
         if (!active() || !connected) return
-        if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
+        hearGoodbye(line)
         // Video calls do not report turns, so the captions keep the order of the chat.
         transcript.turnStarted(clock())
         CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
@@ -199,6 +209,8 @@ internal class CallCoordinator(
     /** Muse chose an emoji for what the user said, see [MuseReactions]. */
     fun onChosenReaction(emoji: String) {
         if (!active() || !connected) throw MuseReactions.noCall()
+        // The emoji of ending the call comes by itself, and nothing should hold the end.
+        if (goodbye.pending) throw MuseReactions.goodbye()
         transcript.choose(emoji, latest = video, clock())
         showTranscript()
     }
@@ -324,6 +336,11 @@ internal class CallCoordinator(
                 // Levels keep arriving during the whole call, so they also notice when the sound ends.
                 speaking = ev.speaking
                 rms = ev.micRms
+                // Muse usually ends the call itself. This is for when it still works on something after its goodbye.
+                if (goodbye.ended(ev.micRms, ev.speaking || announcing || speech.audible, clock())) {
+                    farewell()
+                    return
+                }
             }
             is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) stopped = false
             is VoiceCallEvent.PlaybackFlushed -> {

@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.CallSilenceTimer
+import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.VoiceCallEvent
 import jp.nuits.muse.protocol.VoicePcmSink
 import jp.nuits.muse.rtc.VideoCallEvent
@@ -46,6 +47,19 @@ class CallCoordinatorTest {
         assertEquals(0, chimes)
         events.preparing(false)
         assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun callTimeStartsWhenTheUserCanTalk() {
+        now = 5_000L
+        val (call, cue) = connectWithoutCue()
+        assertNull(state.value.callTalkSince)
+        now = 6_000L
+        assertTrue(cue())
+        assertEquals(6_000L, state.value.callTalkSince)
+        now = 60_000L
+        call.onVoice(VoiceCallEvent.AudioLevel(200, false))
+        call.announcing(true)
+        assertEquals(6_000L, state.value.callTalkSince)
     }
 
     /** Connects a call that does not ask the user to talk before the returned function is called. */
@@ -388,6 +402,31 @@ class CallCoordinatorTest {
         now += 1
         repeat(2) { events.onVideo(VideoCallEvent.AudioLevel(20, false)) }
         assertEquals(1, farewells)
+    }
+
+    @Test fun aGoodbyeEndsAVoiceCallAlsoWhileMuseStillWorks() {
+        events.onUserLine(UserLine("old", "バイバイ"))
+        send(VoiceCallEvent.Ready)
+        quiet(20_000)
+        assertEquals(0, farewells)
+        send(VoiceCallEvent.WorkingChanged(true))
+        events.onUserLine(UserLine("new", "じゃあね、バイバイ。"))
+        assertEquals("goodbye", assertThrows(CommandFailure::class.java) { events.onChosenReaction("👋") }.code)
+        now += 1_000
+        level(speaking = true)
+        quiet(CallFarewell.PAUSE_MS - 1)
+        assertEquals(0, farewells)
+        repeat(2) { quiet(1) }
+        assertEquals(1, farewells)
+    }
+
+    @Test fun moreWordsAfterAGoodbyeKeepAVoiceCallOpen() {
+        send(VoiceCallEvent.Ready)
+        events.onUserLine(UserLine("a", "またね"))
+        events.onUserLine(UserLine("b", "あ、待って"))
+        events.onChosenReaction("😊")
+        quiet(20_000)
+        assertEquals(0, farewells)
     }
 
     @Test fun videoCallsShowTheCaptionsOfTheChat() {
