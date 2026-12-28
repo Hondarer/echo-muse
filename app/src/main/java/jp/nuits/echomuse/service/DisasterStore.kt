@@ -103,11 +103,16 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
             val row = ContentValues().apply {
                 put("key", event.key)
                 put("subject", event.subject)
-                put("kind", if (event is Quake) QUAKE else WARNINGS)
+                put("kind", when (event) {
+                    is Quake -> QUAKE
+                    is RegionWarnings -> WARNINGS
+                    is Tsunami -> TSUNAMI
+                })
                 put("reported", event.reported.toEpochMilli())
                 put("strength", when (event) {
                     is Quake -> event.strongest.code
                     is RegionWarnings -> event.level
+                    is Tsunami -> event.coasts.maxOfOrNull { it.level.code } ?: 0
                 })
                 put("sample", if (event.sample) 1 else 0)
                 put("body", event.toJson().toString())
@@ -123,14 +128,13 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
     override fun latest(subject: String): DisasterEvent? =
         read("subject = ?", arrayOf(subject), limit = 1).firstOrNull()
 
-    override fun latestQuake(): Quake? = read("kind = '$QUAKE'", emptyArray(), limit = 1).firstOrNull() as? Quake
+    override fun latestQuake(): Quake? = read("kind = '$QUAKE' AND $LAST", emptyArray(), limit = 9).filterIsInstance<Quake>().firstOrNull { !it.withdrawn }
 
     // Uses only the last report on each quake, because an early one can give another intensity.
     override fun quakes(since: Instant, atLeast: Shaking): List<Quake> = read(
-        "kind = '$QUAKE' AND reported >= CAST(? AS INTEGER) AND strength >= CAST(? AS INTEGER) AND NOT EXISTS " +
-            "(SELECT 1 FROM reports later WHERE later.subject = reports.subject AND (later.reported, later.id) > (reports.reported, reports.id))",
+        "kind = '$QUAKE' AND reported >= CAST(? AS INTEGER) AND strength >= CAST(? AS INTEGER) AND $LAST",
         arrayOf(since.toEpochMilli().toString(), atLeast.code.toString()),
-    ).filterIsInstance<Quake>()
+    ).filterIsInstance<Quake>().filter { !it.withdrawn }
 
     override fun warnings(area: String, since: Instant): List<RegionWarnings> =
         read("subject = ? AND reported >= CAST(? AS INTEGER)", arrayOf("warnings:$area", since.toEpochMilli().toString())).filterIsInstance<RegionWarnings>()
@@ -141,7 +145,13 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
     private fun read(where: String, args: Array<String>, limit: Int = MAX_ROWS): List<DisasterEvent> = use { db ->
         db.rawQuery("SELECT kind, body FROM reports WHERE $where ORDER BY reported DESC, id DESC LIMIT $limit", args).use { rows ->
             generateSequence { if (rows.moveToNext()) rows.getString(0) to JSONObject(rows.getString(1)) else null }
-                .map { (kind, body) -> if (kind == QUAKE) Quake.fromJson(body) else RegionWarnings.fromJson(body) }
+                .map { (kind, body) -> 
+                    when (kind) {
+                        QUAKE -> Quake.fromJson(body)
+                        TSUNAMI -> Tsunami.fromJson(body)
+                        else -> RegionWarnings.fromJson(body)
+                    }
+                }
                 .toList()
         }
     }
@@ -157,6 +167,10 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
         private const val VERSION = 1
         private const val QUAKE = "quake"
         private const val WARNINGS = "warnings"
+        private const val TSUNAMI = "tsunami"
+        /** Leaves only the last report on each subject. */
+        private const val LAST = "NOT EXISTS (SELECT 1 FROM reports later WHERE later.subject = reports.subject AND " +
+            "(later.reported, later.id) > (reports.reported, reports.id))"
         private const val MAX_ROWS = 2_000
         private val KEPT = Duration.ofDays(365)
     }

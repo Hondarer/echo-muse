@@ -63,6 +63,8 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import jp.nuits.echomuse.service.AxisStatus
+import jp.nuits.echomuse.service.EarlyWarnings
 import jp.nuits.echomuse.service.ChatAction
 import jp.nuits.echomuse.service.ChatTargets
 import jp.nuits.muse.protocol.CommandFailure
@@ -275,6 +277,11 @@ class MainActivity : Activity() {
     private lateinit var avatarColorButtons: List<TextView>
     private lateinit var bubbleColorButtons: List<View>
     private lateinit var weatherSwitch: android.widget.Switch
+    private lateinit var axisValue: TextView
+    private lateinit var earlyWarningView: EarlyWarningView
+    private lateinit var earlyFromBar: SeekBar
+    private lateinit var earlyFromValue: TextView
+    private lateinit var earlySoundSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
@@ -303,6 +310,7 @@ class MainActivity : Activity() {
         private const val REQ_PICTURES = 2002
         private const val REQ_CAMERA = 2003
         private const val SCENERY_WIDTH = 1094
+        private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
@@ -563,6 +571,11 @@ class MainActivity : Activity() {
         rootFrame.addView(noticePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        earlyWarningView = EarlyWarningView(this).apply {
+            visibility = View.GONE
+            setOnClickListener { EchoMuseRuntime.dismissEarlyWarning() }
+        }
+        rootFrame.addView(earlyWarningView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         setContentView(rootFrame)
         updateClockText()
@@ -570,6 +583,11 @@ class MainActivity : Activity() {
 
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
+
+    private fun noteLines(note: String): String {
+        val lines = note.lines().filter { it.isNotBlank() }
+        return lines.joinToString(if (lines.size > NOTE_LINES) "  " else "\n")
+    }
 
     private fun label(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
@@ -683,12 +701,28 @@ class MainActivity : Activity() {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }
             place(clockTextView, 0, 0, 440, 170)
-            dateTextView = label("", 26).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
-            place(dateTextView, 9, 170, 410, 38)
-            pinnedNoticeView = label("", 17).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
-            place(pinnedNoticeView, 9, 212, 426, 40)
+            dateTextView = label("", 26).apply {
+                maxLines = 1
+                isFallbackLineSpacing = false
+            }
+            // Three lines fit between the clock and the cards. A longer note gets smaller and then ends with "…".
+            pinnedNoticeView = label("", 17).apply {
+                gravity = Gravity.START or Gravity.TOP
+                maxLines = NOTE_LINES
+                ellipsize = TextUtils.TruncateAt.END
+                isFallbackLineSpacing = false
+                setLineSpacing(2f, 1f)
+                setAutoSizeTextTypeUniformWithConfiguration(15, 17, 1, TypedValue.COMPLEX_UNIT_PX)
+            }
+            // The first line starts at the top of the date, so that the date stays in place with any number of lines.
+            val dateAndNote = LinearLayout(context).apply {
+                addView(dateTextView, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addView(pinnedNoticeView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = 20 })
+            }
+            place(dateAndNote, 9, 174, 451, 68)
         }
-        panel.place(clock, 35, 92, 440, 256)
+        // The clock moves 442 px to the right when Muse goes left, so a wider one would leave the screen.
+        panel.place(clock, 35, 92, 460, 256)
         clock.pivotY = 105f
         clock.pivotX = 172f
         // The avatar and the button below it move together.
@@ -1174,7 +1208,7 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud)
+        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 5)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
         val regionRow = weather.row(R.string.settings_row_region, 1)
@@ -1193,10 +1227,34 @@ class MainActivity : Activity() {
             compoundDrawablePadding = 12
             setCompoundDrawables(null, null, chevron, null)
         }
+        axisValue = label("", 18).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        weather.row(R.string.settings_row_axis, 2).addView(axisValue)
+        weather.row(R.string.settings_row_early_from, 3).slider(R.string.settings_row_early_from, EarlyWarnings.CHOICES.lastIndex, 1) {
+            EchoMuseRuntime.setEarlyWarningFrom(EarlyWarnings.CHOICES[it])
+        }.let { (bar, value) ->
+            earlyFromBar = bar
+            earlyFromValue = value
+        }
+        earlySoundSwitch = settingSwitch(R.string.settings_row_early_sound, EchoMuseRuntime::setEarlyWarningSound)
+        weather.row(R.string.settings_row_early_sound, 4).addView(earlySoundSwitch, 80, SETTINGS_ROW)
         content.addView(label(getString(R.string.settings_weather_source), 15).apply {
             setTextColor(0xFF9FB0D0.toInt())
             gravity = Gravity.END
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
+    }
+
+    private fun showAxis(st: EchoMuseUiState) {
+        val phase = st.axis.phase
+        val stopped = phase == AxisStatus.Phase.EXPIRED || phase == AxisStatus.Phase.REJECTED
+        axisValue.setTextColor(if (stopped) 0xFFFFB74D.toInt() else 0xFFDFE9FF.toInt())
+        axisValue.text = getString(when {
+            phase == AxisStatus.Phase.OFF -> R.string.settings_axis_off
+            phase == AxisStatus.Phase.EXPIRED -> R.string.settings_axis_expired
+            phase == AxisStatus.Phase.REJECTED -> R.string.settings_axis_rejected
+            st.weather.region == null -> R.string.settings_axis_no_region
+            phase == AxisStatus.Phase.CONNECTED -> R.string.settings_axis_connected
+            else -> R.string.settings_axis_connecting
+        })
     }
 
     private fun openSettings() {
@@ -1804,8 +1862,9 @@ class MainActivity : Activity() {
                 lastLiveVideoH = 0
             }
         }
+        earlyWarningView.show(st.earlyWarning)
         // Disaster information without a call must not light up a dark room.
-        val applyLowBrightness = st.nightDimEnabled && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -1882,7 +1941,7 @@ class MainActivity : Activity() {
         weatherCard.show(st.weather, wide = st.music == null)
         musicCard.show(st.music, wide = !st.weather.enabled)
         showNotice(st)
-        pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
+        pinnedNoticeView.text = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
@@ -2164,6 +2223,10 @@ class MainActivity : Activity() {
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
         regionValue.text = region?.fullName(isJapanese()) ?: getString(R.string.settings_region_unset)
+        showAxis(st)
+        earlyFromBar.progress = EarlyWarnings.CHOICES.indexOf(st.earlyWarningFrom)
+        earlyFromValue.text = st.earlyWarningFrom.label(isJapanese())
+        earlySoundSwitch.isChecked = st.earlyWarningSound
         wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f

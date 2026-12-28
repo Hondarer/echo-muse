@@ -42,6 +42,14 @@ class BluetoothMusicTest {
         assertEquals(listOf("0:00", "1:23", "59:59", "1:00:05"), listOf(999L, 83_900, 3_599_000, 3_605_000).map(TrackProgress::text))
     }
 
+    @Test fun leavesOutATrackFromBeforeTheStartUntilSomethingPlays() {
+        for (state in listOf(null, PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_PAUSED)) {
+            assertTrue(BluetoothMusic.isLeftover(state, hasPlayed = false))
+            assertFalse(BluetoothMusic.isLeftover(state, hasPlayed = true))
+        }
+        assertFalse(BluetoothMusic.isLeftover(PlaybackState.STATE_PLAYING, hasPlayed = false))
+    }
+
     @Test fun voiceCommandsGoToThePhoneUnlessOnlyAnAppPlays() {
         val playing = PlaybackState.STATE_PLAYING
         val paused = PlaybackState.STATE_PAUSED

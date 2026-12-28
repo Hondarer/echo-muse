@@ -91,6 +91,16 @@ class DeviceControlsTest {
         assertTrue("${guide.toByteArray().size} bytes", guide.toByteArray().size <= 3_900)
     }
 
+    @Test fun guideKeepsWeatherOutOfNotes() {
+        val description = EchoMuseRuntime.buildDeviceDescription("test")
+        assertTrue(requireNotNull(description.guide).contains("Leave out weather, which is already shown there"))
+    }
+
+    @Test fun guidePrefersDisasterReportsOverTheWeb() {
+        val description = EchoMuseRuntime.buildDeviceDescription("test")
+        assertTrue(requireNotNull(description.guide).contains("always call `disaster.show` first"))
+    }
+
     @Test fun guideExplainsVoiceDestinationsAndCreationConsent() {
         val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
         assertTrue(guide.contains("voice and video calls in side chats"))

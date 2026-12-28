@@ -14,7 +14,7 @@ class PictureSlidesTest {
 
     private fun start(reply: ReplyProgress = ReplyProgress()) {
         slides.start(pictures[0], reply)
-        pictures.drop(1).forEach(slides::add)
+        slides.arrange(pictures)
     }
 
     /** Lets a reply of [lengthMs] play and returns when each picture appeared, in seconds of the reply. */
@@ -50,6 +50,18 @@ class PictureSlidesTest {
         now += 4_000
         assertNull(slides.next(ReplyProgress(1, true, 15_900, 8_100)))
         assertSame(pictures[1], slides.next(ReplyProgress(1, true, 16_000, 8_000)))
+    }
+
+    @Test fun picturesThatComeInBeforeTheShownOneAreCaughtUpWith() {
+        for ((spokenMs, expected) in listOf(2_000L to 0, 10_000L to 1, 20_000L to null)) {
+            slides.start(pictures[2], ReplyProgress(1, true, 0))
+            slides.arrange(pictures)
+            assertSame(pictures[2], slides.current)
+            assertSame(expected?.let(pictures::get), slides.next(ReplyProgress(1, true, spokenMs)))
+        }
+        slides.start(pictures[2], ReplyProgress(1, true, 0))
+        slides.arrange(pictures)
+        assertSame("Muse is silent", pictures[0], slides.next(ReplyProgress(1, false, 20_000)))
     }
 
     @Test fun workHoldsThePictureAndTheReplyAfterItStartsOver() {

@@ -1,6 +1,8 @@
 package jp.nuits.echomuse.service
 
 import android.content.Context
+import jp.nuits.echomuse.audio.DisasterSound
+import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -63,16 +65,18 @@ internal class NoticeAnnouncer(
         guard.cancel()
     }
 
-    /** Plays the chime of a notice for something else. */
-    suspend fun chime() = play()
+    /** Announces a report on a disaster. */
+    suspend fun chime(sound: DisasterSound) = play { DisasterSoundPlayer.play(it, sound).await() }
 
-    private suspend fun play() {
+    private suspend fun play(sound: suspend (Context) -> Unit = {
+        EarconPlayer.playNoticeChime()
+        delay(CHIME_MS)
+    }) {
         val ctx = context() ?: return
         // The music becomes quieter, as in a call.
         CallVolume.begin(ctx)
         try {
-            EarconPlayer.playNoticeChime()
-            delay(CHIME_MS)
+            sound(ctx)
         } finally {
             // A call that has begun keeps the music low.
             if (!inCall()) CallVolume.end(ctx)

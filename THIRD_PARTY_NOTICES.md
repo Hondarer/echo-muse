@@ -235,8 +235,8 @@ SOFTWARE.
 ## 12. Areas of the Japan Meteorological Agency
 
 - **Website**: <https://www.jma.go.jp/>
-- **Used in**: `app/src/main/assets/disaster/areas.tsv`
-- **Source**: 気象庁ホームページ, [class10s.json](https://www.jma.go.jp/bosai/common/const/geojson/class10s.json) (areas for forecasts), under the [terms of use](https://www.jma.go.jp/jma/kishou/info/coment.html) (公共データ利用規約 1.0). Changed: the outlines were simplified and rounded, and small islands were left out. The map names the source.
+- **Used in**: `areas.tsv`, `cities.tsv`, `offices.tsv`, `coasts.tsv` and `quake-areas.tsv` in `app/src/main/assets/disaster`, and the reports in `app/src/test/resources/jma`
+- **Source**: 気象庁ホームページ, [class10s.json](https://www.jma.go.jp/bosai/common/const/geojson/class10s.json) (areas for forecasts), under the [terms of use](https://www.jma.go.jp/jma/kishou/info/coment.html) (公共データ利用規約 1.0). Changed: the outlines were simplified and rounded, and small islands were left out. The map names the source. `cities.tsv` and `offices.tsv` are taken from [area.json](https://www.jma.go.jp/bosai/common/const/area.json). `coasts.tsv` (津波予報区) and `quake-areas.tsv` (地震情報／細分区域) come from the [GIS data](https://www.data.jma.go.jp/developer/gis.html) of 2024-05-20, simplified in the same way. The test reports are shortened, partly from the [samples](https://xml.kishou.go.jp/tec_material.html) of the agency, with the status changed. While the app runs, it also reads the [public feeds](https://xml.kishou.go.jp/) of the agency.
 
 ---
 
@@ -340,3 +340,11 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+---
+
+## 14. Android Open Source Project (CellBroadcastReceiver)
+
+- **Repository**: <https://android.googlesource.com/platform/packages/apps/CellBroadcastReceiver/> (branch `android11-release`, `res/raw`)
+- **Used in**: `etws_default.ogg`, `etws_earthquake.ogg`, `etws_other_disaster.ogg`, `etws_tsunami.ogg` and `info.ogg` in `app/src/main/res/raw` (the sounds of disaster reports), unchanged
+- **License**: Apache License 2.0 (<http://www.apache.org/licenses/LICENSE-2.0>), Copyright (c) 2005-2008, The Android Open Source Project

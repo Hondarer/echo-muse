@@ -89,7 +89,8 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
             val done = reply?.takeIf { it.done }
             val begins = reply != null || event.opt("event") == "delta.message_start"
             if (done != null) writingSince = null else if (begins && unasked[key] == true) writingSince = clock()
-            val pictures = ChatPicture.inEvent(event) + done?.let { ChatPicture.inText(it.messageId, it.text) }.orEmpty()
+            val inText = done?.let { ChatPicture.inText(it.messageId, it.text) }.orEmpty()
+            val pictures = ChatPicture.inEvent(event)
             if (done == null && pictures.isEmpty()) return null
             val draft = drafts.getOrPut(key) { Draft() }
             if (drafts.size > 32) drafts.remove(drafts.keys.first())
@@ -98,7 +99,10 @@ internal class MuseNotices(private val clock: () -> LocalDateTime = LocalDateTim
                 draft.done = true
                 draft.text = plain(done.text)
             }
-            add(draft, pictures)
+            // The chat shows the cards of a message below its text, even if they arrive first.
+            val cards = draft.pictures.values + pictures
+            draft.pictures.clear()
+            add(draft, inText + cards)
             // Muse sends some cards without telling whom they answer.
             val follows = unasked[key] == null || draft.text.isEmpty()
             val before = latest?.takeIf { follows && !isWriting() && it !== draft && draft.reported == null && isRecent(it) }

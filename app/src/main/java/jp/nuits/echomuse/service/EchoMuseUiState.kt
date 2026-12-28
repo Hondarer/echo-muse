@@ -71,6 +71,11 @@ data class EchoMuseUiState(
     val callPictureFromChat: Boolean = false,
     /** Disaster information that opened the call screen by itself. A call and its pictures cover it. */
     val alertPanel: Drawable? = null,
+    /** An earthquake early warning. It covers everything. */
+    val earlyWarning: EarlyWarningScreen? = null,
+    /** The least shaking to warn of. */
+    val earlyWarningFrom: Shaking = EarlyWarnings.DEFAULT,
+    val earlyWarningSound: Boolean = true,
     /** Set while the camera is on for the user. */
     val callCamera: CameraShot? = null,
     val hangupSeconds: Int = 0,
@@ -99,6 +104,8 @@ data class EchoMuseUiState(
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
     val weather: WeatherState = WeatherState(),
+    /** The connection that brings disaster information. */
+    val axis: AxisStatus = AxisStatus(),
     /** Music of a phone that plays through this device over Bluetooth. */
     val music: NowPlaying? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),

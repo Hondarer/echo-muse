@@ -140,6 +140,21 @@ object EarconPlayer {
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
 
+    /** Two harsh tones in turn, three times. Made for this app, so it is not the sound of television or phones. */
+    private val alarmPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 2_700,
+            tones = (0 until 3).flatMap { round ->
+                listOf(988.0, 1319.0, 988.0, 1319.0).mapIndexed { i, tone ->
+                    ToneSpec(freqHz = tone, durationMs = 170, startOffsetMs = round * 900 + i * 170, amplitude = 0.90, decayRate = 1.0)
+                }
+            },
+        )
+    }
+
+    /** Returns when it has ended. [DisasterSoundPlayer] prepares the volume. */
+    internal fun playAlarm() = playPcm(alarmPcm, AudioAttributes.USAGE_ALARM)
+
     private fun synthesize(totalDurationMs: Int, tones: List<ToneSpec>): ByteArray {
         val totalSamples = (SAMPLE_RATE * totalDurationMs) / 1000
         val mix = DoubleArray(totalSamples)
@@ -178,42 +193,42 @@ object EarconPlayer {
         return bytes
     }
 
-    private fun playPcmAsync(pcm: ByteArray) {
-        executor.execute {
-            var track: AudioTrack? = null
+    private fun playPcmAsync(pcm: ByteArray) = executor.execute { playPcm(pcm, CallVolume.VOICE_USAGE) }
+
+    private fun playPcm(pcm: ByteArray, usage: Int) {
+        var track: AudioTrack? = null
+        try {
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(usage)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(pcm.size)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.setVolume(if (usage == CallVolume.VOICE_USAGE) CallVolume.voiceGain else 1f)
+            track.play()
+            val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
+            Thread.sleep(durationMs + 90L)
+        } catch (_: Exception) {
+        } finally {
             try {
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(CallVolume.VOICE_USAGE)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(pcm.size)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-                track.write(pcm, 0, pcm.size)
-                track.setVolume(CallVolume.voiceGain)
-                track.play()
-                val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
-                Thread.sleep(durationMs + 90L)
+                track?.stop()
             } catch (_: Exception) {
-            } finally {
-                try {
-                    track?.stop()
-                } catch (_: Exception) {
-                }
-                try {
-                    track?.release()
-                } catch (_: Exception) {
-                }
+            }
+            try {
+                track?.release()
+            } catch (_: Exception) {
             }
         }
     }

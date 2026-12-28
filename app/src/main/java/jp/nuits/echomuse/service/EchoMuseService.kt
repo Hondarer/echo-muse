@@ -49,6 +49,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.audio.DisasterSound
+import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.ui.DisasterPanel
@@ -250,6 +252,8 @@ object EchoMuseRuntime {
     @Volatile
     private var disasters: Disasters? = null
     private var disasterJob: Job? = null
+    private var axis: AxisLink? = null
+    private var earlyWarnings: EarlyWarnings? = null
     private var avatarSyncJob: Job? = null
     private var avatarSyncLoopJob: Job? = null
     private val h264Decoder = AndroidH264SurfaceDecoder(
@@ -309,23 +313,22 @@ object EchoMuseRuntime {
 
 A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
-- Hands-free realtime voice conversations with live captions on screen.
-- Echo Muse can start realtime voice and video calls in side chats. The first text message creates the chat. Echo Muse then targets it by thread ID when starting a call. Users do not need to supply IDs. Never speak IDs.
-- When asked to use a side chat for calls, check `chat.list` for local names. For an existing name use `chat.switch`. To return to main, switch to Main. Use `chat.current` to distinguish the active call from the next one.
+- Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never ask for or speak IDs.
+- When asked to use a side chat for calls, check `chat.list` for local names. For an existing name, or Main, use `chat.switch`. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
-- Example request "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, follow the creation steps above. Report success only from the result. Never retry a failed creation automatically.
+- Example: "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, create it as above. Report success only from the result. Never retry a failed creation automatically.
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
-- `echomuse.health` returns `sdk_version`, uptime, memory, and wake-word status.
-- `display.card` pins or clears a short reminder or status note on the clock screen.
+- `echomuse.health` gives `sdk_version`, uptime, memory and wake word.
+- Use `display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- Use `disaster.*` for 警報 and 地震.
-- `sound.play` plays an MP3 file stored on this VM.
+- For 防災情報, 警報, 注意報, 地震 or 津波, always call `disaster.show` first (`disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks.
+- `sound.play` plays an MP3 on this VM.
 - During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
 - For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
 - In a call, react to roughly half of what the user says with `${MuseReactions.COMMAND}` while you reply. Never mention it.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
-- Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness, in percent.
+- `audio.set_volume` (media) and `display.set_brightness` take 0-100 (percent).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for music, first for a phone connected over Bluetooth. Use pause for stop requests.
 - For music, prefer these commands over Spotify or other services, even if those are connected. "Play music" or "音楽をかけて" means `media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
@@ -414,6 +417,20 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (_state.value.callMusicPercent == value) return
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("music_percent", value)?.apply()
         _state.update { it.copy(callMusicPercent = value) }
+    }
+
+    fun setEarlyWarningFrom(shaking: Shaking) {
+        appContext?.getSharedPreferences("disaster", Context.MODE_PRIVATE)?.edit()?.putInt("early_from", shaking.code)?.apply()
+        _state.update { it.copy(earlyWarningFrom = shaking) }
+    }
+
+    fun setEarlyWarningSound(enabled: Boolean) {
+        appContext?.getSharedPreferences("disaster", Context.MODE_PRIVATE)?.edit()?.putBoolean("early_sound", enabled)?.apply()
+        _state.update { it.copy(earlyWarningSound = enabled) }
+    }
+
+    fun dismissEarlyWarning() {
+        earlyWarnings?.dismiss()
     }
 
     fun setVoiceBoost(db: Int) {
@@ -942,6 +959,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             "disaster_quake" -> sampleDisaster(Disasters.Sample.QUAKE)
             "disaster_strong_quake" -> sampleDisaster(Disasters.Sample.STRONG_QUAKE)
             "disaster_history" -> sampleDisaster(Disasters.Sample.HISTORY)
+            "disaster_early_quake" -> sampleDisaster(Disasters.Sample.EARLY_QUAKE)
+            // Needs a region.
+            "disaster_early_warning" -> _state.value.weather.region?.let { region ->
+                scope.launch { earlyWarnings?.sample(region, s(R.string.sample_epicenter, "")) }
+            }
+            "disaster_tsunami" -> sampleDisaster(Disasters.Sample.TSUNAMI)
             // Stays until it is closed.
             "disaster_summary" -> sampleDisaster(Disasters.Sample.SUMMARY)
             "disaster_clear" -> scope.launch { disasters?.clearSamples() }
@@ -1622,19 +1645,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     private fun startDisasters(ctx: Context) {
-        val areas by lazy { ctx.assets.open(MapAreas.ASSET).bufferedReader().useLines(::MapAreas) }
+        fun map(name: String) = lazy { ctx.assets.open(name).bufferedReader().useLines(::MapAreas) }
+        val areas by map(MapAreas.ASSET)
+        val coasts by map(MapAreas.COASTS)
+        val quakeAreas by map(MapAreas.QUAKE_AREAS)
         val center = Disasters(
-            _state, SqliteDisasterStore(ctx), { areas },
-            panel = { DisasterPanel(ctx, areas).draw(it) },
+            _state, SqliteDisasterStore(ctx), { areas }, { coasts },
+            panel = { DisasterPanel(ctx, areas) { coasts }.draw(it) },
             inCall = { isCallActive },
             actions = object : Disasters.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
-                override suspend fun chime() = announcer.chime()
+                override suspend fun chime(sound: DisasterSound) = announcer.chime(sound)
                 override suspend fun prepare(briefing: DisasterBriefing) = prepareBriefing(briefing)
                 override fun call(briefing: DisasterBriefing) = _state.value.isPaired && startVoiceCall(briefing = briefing)
-                override fun showInCall(panel: Drawable) {
-                    showPicture(activeCallGen, panel, fromChat = false)
-                }
                 override fun request(facts: String, sample: Boolean) =
                     (if (sample) s(R.string.disaster_request_sample, " a test with made-up data, not a real disaster. Begin with the words \"This is a sample\".") else "") +
                         sf(R.string.disaster_request, " (not something the user said). Facts:\n%1\$s\nThis screen shows them already. Explain them to the user in at most three short sentences.", facts)
@@ -1642,7 +1665,56 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             japanese = { java.util.Locale.getDefault().language == "ja" },
         )
         disasters = center
+        val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
+        _state.update {
+            it.copy(
+                earlyWarningFrom = Shaking.of(saved.getInt("early_from", 0))?.takeIf(EarlyWarnings.CHOICES::contains) ?: EarlyWarnings.DEFAULT,
+                earlyWarningSound = saved.getBoolean("early_sound", true),
+            )
+        }
+        val early = EarlyWarnings(
+            _state, { _state.value.weather.region }, { quakeAreas },
+            draw = { warning, region, home -> DisasterPanel(ctx, areas) { coasts }.early(warning, region, home, quakeAreas) },
+            actions = object : EarlyWarnings.Actions {
+                override fun wakeScreen() = wakeDisplayAndBringToFront()
+                override fun alarm() {
+                    DisasterSoundPlayer.play(ctx, DisasterSound.EARLY_WARNING)
+                }
+            },
+        )
+        earlyWarnings = early
+        scope.launch { early.run() }
+        scope.launch { state.map { it.weather.region }.distinctUntilChanged().collect { early.prepare() } }
         disasterJob = scope.launch { center.run() }
+        startAxis(ctx, center, early, { areas }, { quakeAreas }, { coasts })
+    }
+
+    private fun startAxis(ctx: Context, center: Disasters, early: EarlyWarnings, areas: () -> MapAreas, quakeAreas: () -> MapAreas, coasts: () -> MapAreas) {
+        val lines = { name: String -> ctx.assets.open(name).bufferedReader().readLines().asSequence() }
+        val region = MutableStateFlow(_state.value.weather.region)
+        val saved = AxisLink.Preferences(ctx)
+        val feed = DisasterFeed(
+            areas, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, quakeAreas, coasts, { region.value }, center::receive, center::withdraw, early::receive, saved,
+        )
+        val link = AxisLink(saved, feed, region, ::isNetworkOnline)
+        axis = link
+        scope.launch { state.collect { region.value = it.weather.region } }
+        scope.launch { link.status.collect { status -> _state.update { it.copy(axis = status) } } }
+        scope.launch { link.run() }
+    }
+
+    /** Returns when the token expires, or null if it cannot be used. */
+    internal fun setAxisToken(text: String): java.time.Instant? = axis?.setToken(text)
+
+    internal fun clearAxisToken() {
+        axis?.clearToken()
+    }
+
+    /** For the PC over ADB. It never has the token. */
+    internal fun axisStatus(): String = _state.value.axis.run {
+        "phase=$phase expires=${expires ?: "-"} last_message=${lastMessage ?: "-"} feeds_read=${refilled ?: "-"} " +
+            "region=${if (_state.value.weather.region == null) "unset" else "set"} received=" +
+            counts.entries.joinToString("; ") { "${it.key}: ${it.value}" }.ifEmpty { "-" }
     }
 
     private fun ensureChatWatch() {
@@ -2442,9 +2514,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             ) { params -> invokeGuarded("echomuse.health", params) },
             Command(
                 name = "display.card",
-                description = "Show or clear a short text note on the Echo Show 5 ambient standby display.",
+                description = "Show or clear a short text note on the Echo Show 5 ambient standby display. Leave out weather, which the display already shows.",
                 required = mapOf(
-                    "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear."),
+                    "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
             ) { params -> invokeGuarded("display.card", params) },
             Command(
@@ -2593,6 +2665,8 @@ class EchoMuseService : Service() {
 class AdminCommandReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_SET_TOKEN = "jp.nuits.echomuse.ACTION_SET_TOKEN"
+        const val ACTION_SET_AXIS_TOKEN = "jp.nuits.echomuse.ACTION_SET_AXIS_TOKEN"
+        const val ACTION_AXIS_STATUS = "jp.nuits.echomuse.ACTION_AXIS_STATUS"
         const val ACTION_START_PAIRING = "jp.nuits.echomuse.ACTION_START_PAIRING"
         const val ACTION_STOP_PAIRING = "jp.nuits.echomuse.ACTION_STOP_PAIRING"
         const val ACTION_START_CALL = "jp.nuits.echomuse.ACTION_START_CALL"
@@ -2619,6 +2693,21 @@ class AdminCommandReceiver : BroadcastReceiver() {
                 } else {
                     "ERROR: ${res.exceptionOrNull()?.message}"
                 }
+            }
+            ACTION_SET_AXIS_TOKEN -> {
+                if (intent.getBooleanExtra("clear", false)) {
+                    EchoMuseRuntime.clearAxisToken()
+                    resultCode = 0
+                    resultData = "OK: cleared"
+                } else {
+                    val expires = EchoMuseRuntime.setAxisToken(intent.getStringExtra("token").orEmpty())
+                    resultCode = if (expires != null) 0 else 1
+                    resultData = if (expires != null) "OK: expires $expires" else "ERROR: not a token, or it has expired"
+                }
+            }
+            ACTION_AXIS_STATUS -> {
+                resultCode = 0
+                resultData = EchoMuseRuntime.axisStatus()
             }
             ACTION_START_PAIRING -> {
                 EchoMuseRuntime.openSetupStep(2)

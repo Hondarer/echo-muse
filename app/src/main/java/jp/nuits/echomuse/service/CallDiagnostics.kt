@@ -15,7 +15,7 @@ internal object CallDiagnostics {
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ,
         StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, MuseReactions.COMMAND,
-        Disasters.OPERATION, Disasters.SHOW, Disasters.HISTORY, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION,
+        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(
         "registered", "wake", "manual", "briefing", "voice_ready", "video_ready", "no_speech", "idle_timeout",
@@ -25,7 +25,7 @@ internal object CallDiagnostics {
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
         "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
-        "blocked_address", "no_image", "skipped",
+        "blocked_address", "no_image", "skipped", "reordered",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
         "white", "black", "neither", "approval", "damaged", "no_region",

@@ -59,11 +59,16 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
             player.setOnCompletionListener { ended.complete(true) }
             player.setOnErrorListener { _, _, _ -> ended.complete(false); true }
             player.prepare()
-            player.setVolume(CallVolume.voiceGain, CallVolume.voiceGain)
+            var gain = CallVolume.voiceGain
+            player.setVolume(gain, gain)
             player.start()
             val ok = withTimeoutOrNull(MAX_SPEECH_MS) {
                 if (clip.audibleMs == null) return@withTimeoutOrNull ended.await()
-                while (!ended.isCompleted && player.currentPosition < clip.audibleMs) delay(20)
+                while (!ended.isCompleted && player.currentPosition < clip.audibleMs) {
+                    delay(20)
+                    // An alarm makes Muse quieter.
+                    if (gain != CallVolume.voiceGain) gain = CallVolume.voiceGain.also { player.setVolume(it, it) }
+                }
                 if (ended.isCompleted) ended.await() else true
             }
             record(if (ok == false) "failed" else "completed")

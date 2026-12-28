@@ -17,6 +17,7 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 | `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
 | `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, pictures during calls (`display.draw_file` and `display.draw_url` in `MusePictures`, pictures of the chat in `ChatPictures`), device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
 | `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal rings around Muse, a two-column layout, burn-in prevention motion, and night dimming mode) |
+| `scripts/set-axis-token.ps1` | Helper script that sends an AXIS access token from the clipboard to the device over ADB |
 | `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
 | `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |
 
@@ -151,21 +152,42 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 - The forecast is refreshed every 30 minutes. Without music, the card also shows the coming hours in 3-hour steps.
 - The postal code is sent once to [jp-postal-code-api](https://github.com/ttskch/jp-postal-code-api) to find the city. After that, only the position of the city is sent to [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use.
 
-## Disaster information (trial with sample data)
+## Disaster information
 
-Echo Muse can show weather warnings and earthquakes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information" or "were there any earthquakes this week?".
+Echo Muse can show weather warnings, earthquakes, tsunami and earthquake early warnings for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information" or "were there any earthquakes this week?".
 
-**This is a trial. It does not receive real reports yet, so it never warns you of a real disaster.** Only made-up reports can be tried over ADB, each marked as a sample:
+The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for private use. **Do not rely on this device alone.** AXIS can stop or be late, so keep the alerts of your phone on. The report of an earthquake appears about two minutes after the shaking, first without the epicenter. Volcanoes and news are not shown.
+
+An earthquake early warning fills the screen with an alarm sound, also during a call. Nothing else interrupts a call: other reports wait for its end, unless you ask for them. **Settings → Weather** has the lowest intensity for the early warning (2 to 6弱, 4 by default) and a switch for its sound. The early warnings of AXIS are experimental and can come after the shaking. AXIS names areas only from intensity 4, so for 2 and 3 the device judges by the strongest intensity and a rough distance from the epicenter.
+
+The sounds come from the emergency alerts of Android. Early warnings, tsunami warnings, and weather warnings of level 4 or more use the volume of alarms. Weaker warnings and reports have a shorter chime. To use another sound for the early warning, copy it to the device as `alarm.ogg`, `alarm.mp3` or `alarm.wav` (at most 10 seconds are played), and delete the file to return:
+
+```powershell
+adb push alarm.ogg /sdcard/Android/data/jp.nuits.echomuse/files/alarm.ogg
+```
+
+1. [Sign up for AXIS](https://axis.prioris.jp/accounts/signup/) with GitHub. Each user needs an account of their own.
+2. Choose at least the channels `jmx-meteorology`, `jmx-seismology` and `eew`. Others are ignored. After a change of the channels, a new token is needed.
+3. Issue an access token and copy it. It is as secret as a password.
+4. Connect the device over ADB and run the script. It reads the token from the clipboard:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-axis-token.ps1
+```
+
+`-Status` shows the state of the connection, and so does **Settings → Weather → Disaster information (AXIS)**. The device renews the token in the last week of each month. If it is off all that week, the token expires, and you have to issue a new one. [docs/axis.md](docs/axis.md) has the details.
+
+To try the screens, made-up reports can be sent over ADB, each marked as a sample:
 
 ```powershell
 adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode disaster_warning
 ```
 
-Other values of `mode` are `disaster_danger`, `disaster_quake`, `disaster_strong_quake`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-disastershow-disasterhistory) describes when the screen opens and how reports are stored.
+Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-disastershow-disasterhistory) describes when the screen opens and how reports are stored.
 
 ## Bluetooth music on the standby screen
 
-While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. A bar shows how far the track has played if the phone sends the position and the length; it cannot be dragged. The card disappears 2 minutes after the music is paused. Muse is asked to prefer this music over Spotify, unless you name Spotify or a particular song. You can also ask Muse to pause, resume, skip, go back, or name the song, even after the card has disappeared. Choosing a particular song is not possible. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
+While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. A bar shows how far the track has played if the phone sends the position and the length; it cannot be dragged. The card disappears 2 minutes after the music is paused. If the music is not playing when the app starts, the card appears only once something plays, because the phone may still name a very old track. Muse is asked to prefer this music over Spotify, unless you name Spotify or a particular song. You can also ask Muse to pause, resume, skip, go back, or name the song, even after the card has disappeared. Choosing a particular song is not possible. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
 
 The album cover appears to the left of the title when the phone sends one. LineageOS does not receive covers by default. [docs/bluetooth-cover-art.md](docs/bluetooth-cover-art.md) (Japanese) explains how to turn on receiving with a small overlay APK, which needs root. Without it, the card shows the title and artist only.
 
