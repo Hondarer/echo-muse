@@ -1668,7 +1668,12 @@ class MainActivity : Activity() {
         }
         callRing.showCall(st.callPhase, st.hangupSeconds)
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
-        callHeaderText.setTextColor(if (countdown) 0xFFFFD38A.toInt() else mint)
+        callHeaderText.setTextColor(when {
+            countdown -> 0xFFFFD38A.toInt()
+            // The brighter of the two ring colors is easier to read.
+            st.callPhase == CallPhase.THINKING -> 0xFF000000.toInt() or MuseRingView.THINKING_SWEEP
+            else -> mint
+        })
         callHeaderText.text = when (st.callPhase) {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
