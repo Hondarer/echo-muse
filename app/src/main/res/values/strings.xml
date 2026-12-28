@@ -123,7 +123,7 @@
     <string name="settings_row_background">Standby background</string>
     <string name="settings_row_motions">Let Muse make new standby clips</string>
     <string name="settings_motions_count">%1$d of %2$d</string>
-    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first, then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
+    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first (awake, asleep and enjoying music), then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
     <string name="dialog_motions_start">Start</string>
     <string name="settings_row_avatar_color">Avatar background</string>
     <string name="settings_avatar_white">White</string>
@@ -138,6 +138,7 @@
     <string name="dialog_avatar_color_change">Delete and change</string>
     <string name="motion_request_white">Plain white background (#FFFFFF) without shadows or a floor, fixed camera</string>
     <string name="motion_request_black">Plain black background (#000000) without a floor, glow or gradient, fixed camera. The black is removed later, so nothing black or very dark may touch the background</string>
+    <string name="motion_any_pose">your choice</string>
     <string name="motion_request_pose">- Pose and gesture: %1$s</string>
     <string name="motion_request_prop">- Prop: %1$s</string>
     <string name="motion_request_mood">- Mood: %1$s</string>

@@ -45,6 +45,8 @@ internal class StandbyMotions(
     private var set: MotionSet? = null
     private var knownClip: File? = null
     private var knownAvatar = ""
+    /** The request that came from adb. Its clip is shown as soon as it arrives. */
+    private var orderedId: String? = null
 
     private fun dir() = parentDir()?.let { File(it, "motions") }
 
@@ -105,17 +107,53 @@ internal class StandbyMotions(
         val link = session(st.pairedOwnerKey) ?: return
         val kind = current.nextKind
         val scene = scenes()?.roll(kind, current.clips.map { it.scene }.toSet()) ?: return
-        val id = UUID.randomUUID().toString()
+        if (!ask(link, dir, current, kind, scene, UUID.randomUUID().toString())) store(dir, current.failed(now()))
+    }
+
+    /** Returns false if the request could not be sent. */
+    private suspend fun ask(
+        link: LinkSession, dir: File, current: MotionSet, kind: Motion.Kind, scene: MotionScenes.Scene, id: String,
+    ): Boolean {
         // Saved first, so that a restart cannot ask twice.
-        current = store(dir, current.requested(id, now(), scene.key))
-        try {
+        store(dir, current.requested(id, now(), scene.key, kind))
+        return try {
             link.sendChat(message(id, current.black, kind, scene), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             CallDiagnostics.record(COMMAND, "not_sent")
-            store(dir, current.failed(now()))
+            false
+        }
+    }
+
+    /**
+     * Asks for a clip right now, for tests with adb. Without a [scene] the device rolls one. [replace] gives up a
+     * request that Muse is still working on. Returns null when it was sent, or else the reason why not.
+     */
+    suspend fun order(kind: Motion.Kind, scene: MotionScenes.Scene?, replace: Boolean): String? = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val st = state.value
+            if (!st.motionsEnabled) return@withContext "turn on new standby clips in the settings first"
+            if (!st.linkConnected) return@withContext "Muse is not connected"
+            if (st.callPhase != CallPhase.IDLE) return@withContext "a call is running"
+            val dir = dir() ?: return@withContext "the app is not ready"
+            val current = open(st, dir) ?: return@withContext "the avatar is not loaded yet"
+            if (current.pending != null && !current.overdue(now()) && !replace) {
+                return@withContext "Muse is still making a clip, wait for it or add --ez replace true"
+            }
+            if (dir.usableSpace < MIN_FREE_BYTES) return@withContext "storage is low"
+            val link = session(st.pairedOwnerKey) ?: return@withContext "Muse is not connected"
+            val rolled = scene ?: scenes()?.roll(kind, current.clips.map { it.scene }.toSet())
+                ?: return@withContext "the app is not ready"
+            val id = UUID.randomUUID().toString()
+            orderedId = id
+            if (ask(link, dir, current, kind, rolled, id)) null
+            else {
+                store(dir, current)
+                "the request could not be sent"
+            }
         }
     }
 
@@ -182,7 +220,9 @@ internal class StandbyMotions(
                     file.writeBytes(bytes)
                     val current = checkNotNull(set)
                     inspect(file, current.black)
-                    val next = store(dir, current.accepted(Motion(file, now(), current.pending?.kind ?: Motion.Kind.AWAKE, current.pending?.scene.orEmpty())))
+                    val clip = Motion(file, now(), current.pending?.kind ?: Motion.Kind.AWAKE, current.pending?.scene.orEmpty())
+                    val next = store(dir, current.accepted(clip))
+                    if (id == orderedId) state.update { it.copy(orderedMotion = clip) }
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {

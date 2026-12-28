@@ -22,6 +22,15 @@ internal class MotionScenes(
     /** [key] stands for the main idea of the scene and is saved with the clip. */
     data class Scene(val key: String, val pose: String, val prop: String? = null, val mood: String? = null)
 
+    companion object {
+        /** An idea in the words of the user. Null if there are none. Muse chooses a pose that is not named. */
+        fun custom(pose: String?, prop: String?, mood: String?, anyPose: String): Scene? {
+            val (first, second, third) = listOf(pose, prop, mood).map { it?.trim()?.ifEmpty { null } }
+            if (first == null && second == null && third == null) return null
+            return Scene("", first ?: anyPose, second, third)
+        }
+    }
+
     /** Avoids the main ideas in [used] as long as there are others. */
     fun roll(kind: Motion.Kind, used: Set<String>, random: Random = Random): Scene {
         fun pick(name: String, list: List<String>): Pair<String, String> {

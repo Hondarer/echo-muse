@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -344,7 +345,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, a request such as "show me" or "見せて" means show it on this screen, even if the user does not name it.
-- In a call, link cards and image links that you post in the chat appear on this screen. For a picture from the web, just post it in the chat as a card. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
+- In a call, link cards and image links that you post in the chat appear on this screen. For a web picture, post a card of the full original image. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
 - For an image file you made on this VM, use `echo_muse.display.draw_file`.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
@@ -689,6 +690,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             ?.edit()?.putBoolean("motions", enabled)?.apply()
         motions.setEnabled(enabled)
     }
+
+    /** For tests with adb. Returns null when the request was sent, or else the reason why not. */
+    internal suspend fun orderMotion(kind: Motion.Kind, pose: String?, prop: String?, mood: String?, replace: Boolean): String? =
+        motions.order(kind, MotionScenes.custom(pose, prop, mood, s(R.string.motion_any_pose, "your choice")), replace)
+
+    internal val background: CoroutineScope get() = scope
 
     fun setBubbleColor(color: BubbleColor) {
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
@@ -2765,6 +2772,9 @@ class AdminCommandReceiver : BroadcastReceiver() {
         const val ACTION_START_CALL = "jp.nuits.echomuse.ACTION_START_CALL"
         const val ACTION_HANGUP = "jp.nuits.echomuse.ACTION_HANGUP"
         const val ACTION_TOGGLE_WAKEWORD = "jp.nuits.echomuse.ACTION_TOGGLE_WAKEWORD"
+        const val ACTION_MAKE_MOTION = "jp.nuits.echomuse.ACTION_MAKE_MOTION"
+        /** Android waits 10 seconds for a receiver. */
+        private const val REPLY_MS = 8_000L
 
         internal fun startCall(intent: Intent, start: (String?) -> Boolean): Boolean {
             if (!intent.hasExtra("thread_id")) return start(null)
@@ -2830,11 +2840,43 @@ class AdminCommandReceiver : BroadcastReceiver() {
                 resultCode = 0
                 resultData = "OK: wakeWordEnabled=$next"
             }
+            ACTION_MAKE_MOTION -> makeMotion(intent)
             "jp.nuits.echomuse.ACTION_PREVIEW_UI" -> {
                 val mode = intent.getStringExtra("mode") ?: "reset"
                 EchoMuseRuntime.applyUiPreview(mode)
                 resultCode = 0
                 resultData = "OK: preview=$mode"
+            }
+        }
+    }
+
+    private fun makeMotion(intent: Intent) {
+        val name = intent.getStringExtra("kind") ?: "awake"
+        val kind = Motion.Kind.entries.find { it.name.equals(name, ignoreCase = true) }
+        if (kind == null) {
+            resultCode = 1
+            resultData = "ERROR: kind must be awake, asleep or music"
+            return
+        }
+        val reply = goAsync()
+        val order = EchoMuseRuntime.background.async {
+            try {
+                EchoMuseRuntime.orderMotion(kind, intent.getStringExtra("pose"), intent.getStringExtra("prop"),
+                    intent.getStringExtra("mood"), intent.getBooleanExtra("replace", false))
+                    ?.let { "ERROR: $it" } ?: "OK: requested"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "ERROR: ${e.javaClass.simpleName}"
+            }
+        }
+        EchoMuseRuntime.background.launch {
+            try {
+                val text = withTimeoutOrNull(REPLY_MS) { order.await() } ?: "OK: still sending, see dumpsys"
+                reply.setResultCode(if (text.startsWith("OK")) 0 else 1)
+                reply.setResultData(text)
+            } finally {
+                reply.finish()
             }
         }
     }
