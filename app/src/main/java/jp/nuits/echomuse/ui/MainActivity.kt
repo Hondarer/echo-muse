@@ -93,6 +93,7 @@ import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
 import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
+import jp.nuits.echomuse.service.MusicLevel
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
 import jp.nuits.echomuse.service.WakeLevels
@@ -293,6 +294,7 @@ class MainActivity : Activity() {
     private lateinit var noticeCard: NoticeCard
     private lateinit var noticePage: NoticePage
     private lateinit var noticeRing: MuseRingView
+    private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
@@ -492,12 +494,14 @@ class MainActivity : Activity() {
         if (EchoMuseRuntime.state.value.wakeTuning) EchoMuseRuntime.endWakeTuning()
         EchoMuseRuntime.commandPermissions.openSettings = null
         resumed = false
+        musicLevel.listen(false)
         super.onPause()
         walk.stop()
         releaseClip()
     }
 
     override fun onDestroy() {
+        musicLevel.end()
         releaseClip()
         releaseLiveVideo()
         clockJob?.cancel()
@@ -742,7 +746,7 @@ class MainActivity : Activity() {
         muse.place(portrait, 26, 0, 248, 248)
         val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
         portrait.place(rim, 5, 5, 238, 238)
-        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
+        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN).apply { level = musicLevel::now }
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         // As thick as in a call, around the same circle.
         noticeRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { visibility = View.GONE }
@@ -840,7 +844,7 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
-        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { voiceLevel = EchoMuseRuntime.voiceLevel::now }
+        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { level = EchoMuseRuntime.voiceLevel::now }
         addView(callRing)
         place(callBodyFrame, 30, 30, CALL_AVATAR, CALL_AVATAR)
         callLiveVideoView = TextureView(context).apply {
@@ -1903,6 +1907,7 @@ class MainActivity : Activity() {
             ScreenStage.CALL -> renderCall(st)
             ScreenStage.SETUP -> renderSetup(st)
         }
+        musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
     }
 
@@ -2008,6 +2013,7 @@ class MainActivity : Activity() {
         val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
         noticeRing.showNotice(ring)
+        standbyRing.showMusic(notice == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
 

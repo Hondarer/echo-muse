@@ -2,7 +2,6 @@ package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.VoicePcmSink
-import kotlin.math.log10
 
 /** How loud Muse's voice is at the moment it is heard. The audio is written to the speaker some time before that. */
 internal class VoiceLevel(private val clock: () -> Long) {
@@ -10,7 +9,8 @@ internal class VoiceLevel(private val clock: () -> Long) {
 
     private val steps = ArrayDeque<Step>()
     private var heardUntil: Long? = null
-    private var loudest = QUIETEST_PEAK
+    /** Halves the loudest sound in about 3 s. */
+    private val scale = LoudnessScale(quietestPeak = 1000f, forget = 0.995f, rangeDb = 24f)
 
     /** From 0 for silence to 1 for the loudest sound of the last seconds, or null if no voice was written lately. */
     @Synchronized
@@ -45,9 +45,7 @@ internal class VoiceLevel(private val clock: () -> Long) {
         while (steps.size >= MOST_STEPS) steps.removeFirst()
         for (start in pcm.indices step STEP_BYTES) {
             val stop = minOf(start + STEP_BYTES, pcm.size)
-            val rms = RealtimeVoiceCall.pcmRms(pcm.copyOfRange(start, stop)).toFloat()
-            loudest = maxOf(rms, loudest * FORGET, QUIETEST_PEAK)
-            val level = if (rms < 1f) 0f else (1f + 20f * log10(rms / loudest) / RANGE_DB).coerceIn(0f, 1f)
+            val level = scale.of(RealtimeVoiceCall.pcmRms(pcm.copyOfRange(start, stop)).toFloat())
             steps += Step(end - (pcm.size - start) / BYTES_PER_MS, end - (pcm.size - stop) / BYTES_PER_MS, level)
         }
         heardUntil = end
@@ -57,11 +55,6 @@ internal class VoiceLevel(private val clock: () -> Long) {
         const val BYTES_PER_MS = RealtimeVoiceCall.SAMPLE_RATE * 2 / 1000
         const val STEP_BYTES = RealtimeVoiceCall.FRAME_BYTES / 2 // 20 ms
         const val MOST_STEPS = 100
-        /** Halves the loudest sound in about 3 s, so that a quiet voice also uses the whole range. */
-        const val FORGET = 0.995f
-        /** Noise below this never counts as a loud voice. */
-        const val QUIETEST_PEAK = 1000f
-        const val RANGE_DB = 24f
         const val PAUSE_MS = 1_500L
     }
 }

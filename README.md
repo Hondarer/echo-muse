@@ -190,6 +190,8 @@ Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaste
 
 While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. A bar shows how far the track has played if the phone sends the position and the length; it cannot be dragged. The card disappears 2 minutes after the music is paused. If the music is not playing when the app starts, the card appears only once something plays, because the phone may still name a very old track. Muse is asked to prefer this music over Spotify, unless you name Spotify or a particular song. You can also ask Muse to pause, resume, skip, go back, or name the song, even after the card has disappeared. Choosing a particular song is not possible. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
 
+While the music plays, the thin ring around the avatar lights up with the loudness of the music. In silence, it looks the same as without music. The app measures the sound of the whole device for this, only while the standby screen shows the ring, and with the microphone permission that it already has. It does not store the sound. A notice or a connection problem takes the place of this effect.
+
 The album cover appears to the left of the title when the phone sends one. LineageOS does not receive covers by default. [docs/bluetooth-cover-art.md](docs/bluetooth-cover-art.md) (Japanese) explains how to turn on receiving with a small overlay APK, which needs root. Without it, the card shows the title and artist only.
 
 ## Choosing and adding wake words
