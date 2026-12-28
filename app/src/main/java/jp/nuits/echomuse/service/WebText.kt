@@ -26,20 +26,26 @@ internal object WebText {
             .build()
     }
 
-    suspend fun get(url: HttpUrl) = get(url, MAX_BYTES)
+    suspend fun get(url: HttpUrl): Reply = read(url) {
+        val (body, cut) = WebPictures.readUpTo(it.body?.byteStream() ?: ByteArray(0).inputStream(), MAX_BYTES)
+        if (cut) throw IOException("The reply is too long")
+        Reply(it.code, body.decodeToString())
+    }
 
-    suspend fun get(url: HttpUrl, maxBytes: Int): Reply = suspendCancellableCoroutine { waiting ->
+    /** Hands over a long text line by line, because all of it at once can take more memory than the device has. */
+    suspend fun lines(url: HttpUrl, line: (String) -> Unit): Unit = read(url) {
+        if (it.code != 200) throw IOException("HTTP ${it.code}")
+        it.body?.charStream()?.buffered()?.forEachLine(line)
+    }
+
+    private suspend fun <T> read(url: HttpUrl, use: (Response) -> T): T = suspendCancellableCoroutine { waiting ->
         val call = client.newCall(Request.Builder().url(url).header("User-Agent", "EchoMuse").build())
         waiting.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = waiting.resumeWithException(e)
             override fun onResponse(call: Call, response: Response) {
                 val reply = try {
-                    response.use {
-                        val (body, cut) = WebPictures.readUpTo(it.body?.byteStream() ?: ByteArray(0).inputStream(), maxBytes)
-                        if (cut) throw IOException("The reply is too long")
-                        Reply(it.code, body.decodeToString())
-                    }
+                    response.use(use)
                 } catch (e: IOException) {
                     return waiting.resumeWithException(e)
                 }

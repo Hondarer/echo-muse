@@ -22,7 +22,8 @@ internal class DisasterFeed(
     private val receive: (DisasterEvent) -> Unit,
     /** The time of the last earthquake report that a refill has read. It outlives the app. */
     private val quakesRead: Mark,
-    private val get: suspend (HttpUrl) -> WebText.Reply = { WebText.get(it, MAX_FEED) },
+    private val get: suspend (HttpUrl) -> WebText.Reply = WebText::get,
+    private val lines: suspend (HttpUrl, (String) -> Unit) -> Unit = WebText::lines,
     private val clock: () -> Instant = Instant::now,
 ) {
     interface Mark { var value: String }
@@ -101,7 +102,8 @@ internal class DisasterFeed(
         try {
             val officeOf = offices().filter { it.isNotBlank() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
             val near = near(place, NEAR_KM).mapNotNull(officeOf::get).distinct().take(MAX_OFFICES)
-            WARNING_FILE.findAll(text(WARNINGS_FEED)).filter { it.groupValues[3] in near }
+            // The last report on each kind of danger from each office.
+            files(WARNINGS_FEED, WARNING_FILE) { it.groupValues[3] in near }
                 .groupBy { it.groupValues[2] to it.groupValues[3] }.values.map { files -> files.maxBy { it.groupValues[1] }.value }
                 .forEach { apply(ReportNode.ofXml(text(it))) }
             complete = true
@@ -114,11 +116,17 @@ internal class DisasterFeed(
             }
         }
         val since = quakesRead.value
-        for (file in QUAKE_FILE.findAll(text(QUAKES_FEED)).distinctBy { it.value }.sortedBy { it.groupValues[1] }) {
-            if (file.groupValues[1] <= since) continue
+        for (file in files(QUAKES_FEED, QUAKE_FILE) { it.groupValues[1] > since }.distinctBy { it.value }.sortedBy { it.groupValues[1] }) {
             apply(ReportNode.ofXml(text(file.value)))
             quakesRead.value = file.groupValues[1]
         }
+    }
+
+    /** The files that a feed lists. It has several megabytes and one address in a line. */
+    private suspend fun files(feed: String, form: Regex, wanted: (MatchResult) -> Boolean): List<MatchResult> {
+        val found = mutableListOf<MatchResult>()
+        lines(feed.toHttpUrl()) { line -> if ("<id>" in line) form.find(line)?.takeIf(wanted)?.let(found::add) }
+        return found
     }
 
     private suspend fun text(address: String): String {
@@ -136,7 +144,6 @@ internal class DisasterFeed(
         private const val FILE = """https://www\.data\.jma\.go\.jp/developer/xml/data/(\d{14})_\d+_"""
         private val WARNING_FILE = Regex(FILE + """(VPWW(?:5[5-9]|6\d))_(\d{6})\.xml""")
         private val QUAKE_FILE = Regex(FILE + """VXSE53_\d{6}\.xml""")
-        private const val MAX_FEED = 12 * 1024 * 1024
         private const val MAX_OFFICES = 6
         private const val NEAR_KM = 120.0
         private const val AROUND_KM = 250.0

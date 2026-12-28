@@ -44,7 +44,12 @@ class AxisLinkTest {
         return part("""{"alg":"HS256"}""") + "." + part("""{"exp":${expires.epochSecond}}""") + "." + mark
     }
 
-    private class Memory(override var token: String? = null, override var renewAfter: Instant = Instant.EPOCH) : AxisLink.Storage
+    private class Memory(override var token: String? = null, override var renewAfter: Instant = Instant.EPOCH, override var failures: Int = 0, override var connectAfter: Instant = Instant.EPOCH) : AxisLink.Storage
+
+    private fun feed() = DisasterFeed(
+        { MapAreas(File("src/main/assets/${MapAreas.ASSET}").readLines().asSequence()) }, { emptySequence() }, { emptySequence() }, { null }, {},
+        object : DisasterFeed.Mark { override var value = "" },
+    )
 
     private fun start(storage: Memory, test: suspend (AxisLink) -> Unit) = runBlocking {
         server.dispatcher = object : Dispatcher() {
@@ -67,11 +72,7 @@ class AxisLinkTest {
             }
         }
         server.start()
-        val feed = DisasterFeed(
-            { MapAreas(File("src/main/assets/${MapAreas.ASSET}").readLines().asSequence()) }, { emptySequence() }, { emptySequence() }, { null }, {},
-            object : DisasterFeed.Mark { override var value = "" },
-        )
-        val link = AxisLink(storage, feed, MutableStateFlow(null), { true }, { now }, server.url("/").toString().trimEnd('/'))
+        val link = AxisLink(storage, feed(), MutableStateFlow(null), { true }, { now }, server.url("/").toString().trimEnd('/'))
         val job: Job = CoroutineScope(Dispatchers.IO).launch { link.run() }
         try {
             withTimeout(20_000) { test(link) }
@@ -122,6 +123,23 @@ class AxisLinkTest {
         greeting = "error: Connection limit exceeded. max=2"
         start(Memory(token(now.plus(Duration.ofDays(30))))) { link -> link.status.first { it.phase == AxisStatus.Phase.WAITING } }
         assertEquals(1, asked.count { it.path == "/socket" })
+    }
+
+    @Test
+    fun keepsWaitingAfterARestart() {
+        val storage = Memory(token(now.plus(Duration.ofDays(30))))
+        start(storage) { link -> link.status.first { it.phase == AxisStatus.Phase.CONNECTED } }
+        // The app ended before the connection counted as good.
+        assertEquals(1, storage.failures)
+        assertTrue(storage.connectAfter > now)
+        storage.connectAfter = now.plusSeconds(3600)
+        val link = AxisLink(storage, feed(), MutableStateFlow(null), { true }, { now }, "https://localhost")
+        runBlocking {
+            val job = launch(Dispatchers.IO) { link.run() }
+            link.status.first { it.phase == AxisStatus.Phase.WAITING }
+            job.cancelAndJoin()
+        }
+        assertEquals(1, storage.failures)
     }
 
     @Test

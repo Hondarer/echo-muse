@@ -40,13 +40,16 @@ class DisasterFeedTest {
         val feed = DisasterFeed({ areas }, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { place }, events::add, saved, { url: HttpUrl ->
             asked += url.toString()
             pages[url.toString()]?.let { WebText.Reply(200, it) } ?: WebText.Reply(404, "")
+        }, { url, line ->
+            asked += url.toString()
+            (pages[url.toString()] ?: throw IOException("HTTP 404")).lineSequence().forEach(line)
         }, { Instant.parse("2026-12-28T12:00:00Z") })
 
         fun publish(vararg names: String) = apply {
             val address = "https://www.data.jma.go.jp/developer/xml/data/"
             val (quakes, warnings) = names.partition { "VXSE" in it }
-            pages[DisasterFeed.WARNINGS_FEED] = warnings.joinToString("") { "<entry><id>$address$it.xml</id></entry>" }
-            pages[DisasterFeed.QUAKES_FEED] = quakes.joinToString("") { "<entry><id>$address$it.xml</id></entry>" }
+            pages[DisasterFeed.WARNINGS_FEED] = warnings.joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
+            pages[DisasterFeed.QUAKES_FEED] = quakes.joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
             names.forEach { pages["$address$it.xml"] = file(it) }
         }
     }

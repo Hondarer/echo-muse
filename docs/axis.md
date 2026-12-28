@@ -22,7 +22,7 @@ Read on 2026-12-28 from the pages on [subscribing](https://axis.prioris.jp/docs/
 ## What the device does
 
 - It asks for the renewal at most once a day, and only when less than 7 days (minus 1 hour) are left. The time is kept over a restart. A renewed token does not interrupt the connection.
-- After a lost connection it waits 5 seconds, then twice as long after each failure, up to 30 minutes, plus a random part. The waits begin anew only after a connection that lasted 10 minutes. After `Connection limit exceeded` it waits at least 10 minutes, and after a refusal (401, 402, 403) 6 hours or until a new token is set.
+- After a lost connection it waits 5 seconds, then twice as long after each failure, up to 30 minutes, plus a random part. The waits begin anew only after a connection that lasted 10 minutes, and are kept over a restart, so that a crash of the app cannot cause a series of connections. After `Connection limit exceeded` it waits at least 10 minutes, and after a refusal (401, 402, 403) 6 hours or until a new token is set.
 - A WebSocket ping every 60 seconds keeps the connection open.
 - The token is stored in the private files of the app and sent only to `axis.prioris.jp` and the servers it names, over TLS. It is set with `scripts/set-axis-token.ps1`.
 - The state is shown in the settings. `scripts/set-axis-token.ps1 -Status` also gives the number of messages by kind.
@@ -33,4 +33,4 @@ Read on 2026-12-28 from the pages on [subscribing](https://axis.prioris.jp/docs/
 - `jmx-seismology`: `震源・震度に関する情報` (VXSE53). The intensity of the region is the strongest in the area that the warnings use, not only in the city. The quick report (震度速報, VXSE51) has no epicenter and is not used. If a report is withdrawn (取消), what was shown before stays.
 - Reports with a status other than `通常` are drills or tests and are dropped.
 - `eew`, `breaking-news`, `quake-one` and `jmx-volcanology` are counted and dropped.
-- AXIS does not send what is in force already. So after connecting, and when the region changes, the device reads the public [feeds of JMA](https://xml.kishou.go.jp/) (about a week) for the region and up to 5 offices around, at most every 10 minutes. Until then it shows no warnings, because it does not know all of them.
+- AXIS does not send what is in force already. So after connecting, and when the region changes, the device reads the public [feeds of JMA](https://xml.kishou.go.jp/) (about a week) for the region and up to 5 offices around, at most every 10 minutes. The feed of warnings has several megabytes, so it is read line by line. Until then it shows no warnings, because it does not know all of them.

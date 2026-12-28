@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -93,6 +94,9 @@ internal class AxisLink(
         var token: String?
         /** No renewal before this time, also after a restart. */
         var renewAfter: Instant
+        /** The attempts since the last good connection, and no new one before [connectAfter]. A crash must not make the app reconnect again and again. */
+        var failures: Int
+        var connectAfter: Instant
     }
 
     private enum class End { LOST, REJECTED, LIMIT }
@@ -122,6 +126,8 @@ internal class AxisLink(
         val new = AxisToken.of(text)?.takeIf { it.expires > clock() } ?: return null
         if (new.value != token?.value) storage.renewAfter = Instant.EPOCH
         save(new)
+        storage.failures = 0
+        storage.connectAfter = Instant.EPOCH
         chosen.update { it + 1 }
         return new.expires
     }
@@ -148,7 +154,7 @@ internal class AxisLink(
             if (token == null) return@collectLatest
             coroutineScope {
                 launch { renew() }
-                launch { region.collect { refills.trySend(Unit) } }
+                launch { region.drop(1).collect { refills.trySend(Unit) } }
                 connect()
             }
         }
@@ -218,9 +224,14 @@ internal class AxisLink(
     }
 
     private suspend fun connect() {
-        var failures = 0
         while (true) {
             val current = token ?: return
+            // The clock can have been wrong when the time was saved.
+            val early = Duration.between(clock(), storage.connectAfter).toMillis()
+            if (early in 1..AxisTiming.REJECTED_MS) {
+                if (_status.value.phase != AxisStatus.Phase.REJECTED) phase(AxisStatus.Phase.WAITING)
+                delay(early)
+            }
             if (current.expires <= clock()) {
                 // Only the user can get a new one now.
                 phase(AxisStatus.Phase.EXPIRED)
@@ -233,9 +244,18 @@ internal class AxisLink(
                 continue
             }
             phase(AxisStatus.Phase.CONNECTING)
-            val began = System.nanoTime()
+            val failures = storage.failures
+            val wait = AxisTiming.wait(failures, Random.nextDouble())
+            storage.failures = failures + 1
+            storage.connectAfter = clock().plusMillis(wait)
             val end = try {
-                session(current)
+                coroutineScope {
+                    val good = launch {
+                        delay(AxisTiming.STABLE.toMillis())
+                        storage.failures = 0
+                    }
+                    session(current).also { good.cancel() }
+                }
             } catch (e: Denied) {
                 End.REJECTED
             } catch (_: IOException) {
@@ -243,17 +263,14 @@ internal class AxisLink(
             } catch (_: org.json.JSONException) {
                 End.LOST
             }
-            val good = System.nanoTime() - began >= AxisTiming.STABLE.toNanos()
-            if (good) failures = 0
             CallDiagnostics.record(OPERATION, if (end == End.REJECTED) "rejected" else "disconnected")
             phase(if (end == End.REJECTED) AxisStatus.Phase.REJECTED else AxisStatus.Phase.WAITING)
-            val wait = AxisTiming.wait(failures, Random.nextDouble())
-            delay(when (end) {
+            val again = if (storage.failures == 0) AxisTiming.wait(0, Random.nextDouble()) else wait
+            storage.connectAfter = clock().plusMillis(when (end) {
                 End.REJECTED -> AxisTiming.REJECTED_MS
-                End.LIMIT -> maxOf(wait, AxisTiming.LIMIT_MS)
-                End.LOST -> wait
+                End.LIMIT -> maxOf(again, AxisTiming.LIMIT_MS)
+                End.LOST -> again
             })
-            failures++
         }
     }
 
@@ -321,6 +338,12 @@ internal class AxisLink(
         override var renewAfter: Instant
             get() = Instant.ofEpochMilli(saved.getLong("renew_after", 0))
             set(value) = saved.edit().putLong("renew_after", value.toEpochMilli()).apply()
+        override var failures: Int
+            get() = saved.getInt("failures", 0)
+            set(value) = saved.edit().putInt("failures", value).commit().let {}
+        override var connectAfter: Instant
+            get() = Instant.ofEpochMilli(saved.getLong("connect_after", 0))
+            set(value) = saved.edit().putLong("connect_after", value.toEpochMilli()).commit().let {}
         /** The time of the last earthquake report that was read from the feed. */
         override var value: String
             get() = saved.getString("quakes_read", null).orEmpty()
