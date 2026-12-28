@@ -106,13 +106,24 @@ internal class MuseRingView(context: Context, private val rim: Int) : View(conte
         private const val FRAME_MS = 33L
         private const val COUNTDOWN_MS = 5000f
 
-        const val CONNECTING = 0x38BDF8
-        const val LISTENING = 0x00D4FF
+        private const val CONNECTING = 0x38BDF8
+        private const val LISTENING = 0x00D4FF
         private const val THINKING = 0xA78BFA
-        const val THINKING_SWEEP = 0xC4B5FD
+        private const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
         private const val COUNTDOWN = 0xFFD38A
         private const val WARNING = 0xF59E0B
         private const val ERROR = 0xEF4444
+
+        /** The color for text that names the call phase, matching the ring. */
+        fun textColor(phase: CallPhase, countdown: Boolean): Int {
+            val color = when (phase) {
+                CallPhase.IDLE, CallPhase.CONNECTING, CallPhase.WAKING_VM -> CONNECTING
+                CallPhase.LISTENING -> if (countdown) COUNTDOWN else LISTENING
+                CallPhase.THINKING -> THINKING_SWEEP // Easier to read than the darker THINKING.
+                CallPhase.SPEAKING -> SPEAKING
+            }
+            return 0xFF000000.toInt() or color
+        }
     }
 }
