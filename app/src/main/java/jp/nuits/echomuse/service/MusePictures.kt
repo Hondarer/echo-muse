@@ -60,6 +60,7 @@ internal object MusePictures {
             "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
             "even without naming a device, and whenever you offer such a picture. " +
             "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
+            "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
             "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is shown.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
@@ -99,10 +100,11 @@ internal object MusePictures {
     private suspend fun picture(bytes: ByteArray) = withContext(Dispatchers.IO) { decode(bytes) }
 
     /** Loads a picture of the chat. */
-    suspend fun load(session: LinkSession, web: WebPictures, picture: ChatPicture): Drawable = picture(
-        if (picture.web) web.load(picture.address)
-        else download(session, rawPath(picture.address) ?: throw CommandFailure("bad_params", "Invalid image path")),
-    )
+    suspend fun load(session: LinkSession, web: WebPictures, picture: ChatPicture): ChatPictures.Loaded {
+        val bytes = if (picture.web) web.load(picture.address)
+        else download(session, rawPath(picture.address) ?: throw CommandFailure("bad_params", "Invalid image path"))
+        return ChatPictures.Loaded(picture(bytes), bytes.contentHashCode())
+    }
 
     fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")
     private fun callEnded() = CommandFailure("call_ended", "The call ended before the image could be shown")
@@ -169,6 +171,7 @@ internal object MusePictures {
  */
 internal class PictureTurns {
     private var picture: Drawable? = null
+    private var following: Drawable? = null
     private var explained = false
     private var working = false
     private var arrivedWorking = false
@@ -188,11 +191,21 @@ internal class PictureTurns {
     fun notice(current: Drawable?, fromChat: Boolean) {
         if (current === picture) return
         picture = current
+        if (current != null && current === following) return
         explained = false
         newTurn = false
         // A picture of the chat can load until after the reply it belongs to. The next reply removes it.
         arrivedWorking = working || fromChat && replied
     }
+
+    /** Call before [next] takes the place of a picture of the same reply. */
+    @Synchronized
+    fun follow(next: Drawable) {
+        following = next
+    }
+
+    @Synchronized
+    fun follows(shown: Drawable) = shown === following
 
     /** Voice calls report when Muse starts and finishes working on a turn. */
     @Synchronized
