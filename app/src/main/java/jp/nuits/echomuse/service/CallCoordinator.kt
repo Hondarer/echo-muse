@@ -23,6 +23,10 @@ internal class CallCoordinator(
     private val transcript = CallTranscript()
     private val pictureTurns = PictureTurns()
     val turn get() = pictureTurns.turnAt(clock())
+    @Volatile private var noticed: Drawable? = null
+    /** The turn in which the shown picture appeared. */
+    @Volatile var pictureTurn = 0
+        private set
     @Volatile private var videoSpokeMs = 0L
     /** Since when Muse works in a video call, or null. */
     @Volatile private var videoWorkMs: Long? = null
@@ -30,6 +34,8 @@ internal class CallCoordinator(
     /** The text of a reply in a video call grows until its voice is almost over. */
     @Volatile private var videoReplyOpen = false
     private val goodbye = CallFarewell()
+    private val replyClock = ReplyClock()
+    @Volatile private var video = false
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
     /** The device itself plays something that Muse says. */
@@ -81,6 +87,7 @@ internal class CallCoordinator(
     private fun showVoicePhase(rms: Int? = null) {
         val queued = speech.audible
         val audible = announcing || speech.sounding || wasAudible && queued
+        if (audible) replyClock.sound(clock())
         if (audible != wasAudible) {
             wasAudible = audible
             if (!audible) changedAt = clock()
@@ -142,7 +149,10 @@ internal class CallCoordinator(
     fun onVideoReplyLine(line: ReplyLine) {
         if (!active() || _state.value.callPhase !in talking) return
         videoReplyOpen = !line.done
-        if (line.done) silenceTimer.reply(line.text)
+        if (line.done) {
+            silenceTimer.reply(line.text)
+            replyClock.ending(clock())
+        }
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
     }
@@ -169,7 +179,7 @@ internal class CallCoordinator(
         }
         var removed = false
         updateCall {
-            removed = it.callPicture != null && it.callPicture === seen
+            removed = it.callPicture != null && (it.callPicture === seen || pictureTurns.follows(it.callPicture))
             if (removed) it.copy(callPicture = null) else it
         }
         if (!removed) return
@@ -177,8 +187,30 @@ internal class CallCoordinator(
         pictureRemoved()
     }
 
+    /** How far Muse is with its reply. A video call tells nothing about the sound to come. */
+    fun progress(): ReplyProgress {
+        val left = if (video || responseOpen) null else speech.leftMs
+        return replyClock.progress(clock(), left, _state.value.callPhase == CallPhase.THINKING)
+    }
+
+    /** Changes to another picture of the same reply. The reply that removes the first one also removes this one. */
+    fun nextPicture(shown: Drawable, next: Drawable): Boolean {
+        if (_state.value.callPicture !== shown) return false
+        pictureTurns.follow(next)
+        var changed = false
+        updateCall {
+            changed = it.callPicture === shown
+            if (changed) it.copy(callPicture = next, callPictureFromChat = true) else it
+        }
+        return changed
+    }
+
     private fun noticePicture(): Drawable? {
         val current = _state.value
+        if (current.callPicture !== noticed) {
+            noticed = current.callPicture
+            pictureTurn = turn.number
+        }
         pictureTurns.notice(current.callPicture, current.callPictureFromChat)
         return current.callPicture
     }
@@ -251,7 +283,10 @@ internal class CallCoordinator(
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
         val picture = noticePicture()
         when (ev) {
-            is VideoCallEvent.Connected -> ready(ev.transport)
+            is VideoCallEvent.Connected -> {
+                video = true
+                ready(ev.transport)
+            }
             is VideoCallEvent.VideoFrame -> updateCall {
                 if (it.liveVideoWidth == ev.width && it.liveVideoHeight == ev.height) it
                 else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
@@ -264,6 +299,7 @@ internal class CallCoordinator(
                     farewell()
                     return
                 }
+                if (ev.speaking) replyClock.sound(now)
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
                 if (ev.speaking || announcing) videoSpokeMs = now
