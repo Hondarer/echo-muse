@@ -16,7 +16,7 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.MuseNotice
 import java.time.format.DateTimeFormatter
 
-private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+private val TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
 /** The color of the ring while a notice waits. */
 private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
 private const val NOTICE_FILL = 0xFF0F1B45.toInt()
@@ -108,9 +108,9 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         ellipsize = null
         setLineSpacing(0f, 1.3f)
     }
-    private val scroll = ScrollView(context).apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
+    private val scroll = scrollView().apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
     private val images = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val imageScroll = ScrollView(context).apply { addView(images, MATCH_PARENT, WRAP_CONTENT) }
+    private val imageScroll = scrollView().apply { addView(images, MATCH_PARENT, WRAP_CONTENT) }
     private var shown: MuseNotice? = null
 
     /** The notice on the screen, or null while the page is closed. */
@@ -123,11 +123,17 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         addView(context.roundIcon(R.drawable.ic_back, R.string.cd_back) { hide() }, at(40, 28, 54, 54))
         addView(title, at(112, 28, 730, 54))
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), at(866, 28, 54, 54))
-        addView(scroll, at(40, 104, 880, 352))
-        addView(imageScroll, at(920 - IMAGE_WIDTH, 104, IMAGE_WIDTH, 352))
+        addView(scroll, at(40, 104, 880 + BAR_ROOM, 352))
+        addView(imageScroll, at(920 - IMAGE_WIDTH, 104, IMAGE_WIDTH + BAR_ROOM, 352))
     }
 
     private fun at(x: Int, y: Int, w: Int, h: Int) = LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+
+    /** Its scrollbar is in the right padding, clear of the content. */
+    private fun scrollView() = ScrollView(context).apply {
+        setPadding(0, 0, BAR_ROOM, 0)
+        scrollBarStyle = SCROLLBARS_OUTSIDE_OVERLAY
+    }
 
     fun hide() {
         visibility = View.GONE
@@ -153,7 +159,7 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
             maxHeight = IMAGE_HEIGHT
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 12 })
         imageScroll.visibility = if (drawables.isEmpty()) GONE else VISIBLE
-        scroll.layoutParams = at(40, 104, if (drawables.isEmpty()) 880 else 880 - IMAGE_WIDTH - 24, 352)
+        scroll.layoutParams = at(40, 104, (if (drawables.isEmpty()) 880 else 880 - IMAGE_WIDTH - 24) + BAR_ROOM, 352)
     }
 
     /** Goes on to the next notice when the shown one is gone, or closes the page after the last. Keeps the number of the others right. */
@@ -171,6 +177,7 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
     }
 
     private companion object {
+        const val BAR_ROOM = 16
         const val IMAGE_WIDTH = 400
         /** A square picture fits on the page as a whole. */
         const val IMAGE_HEIGHT = 340
