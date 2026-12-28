@@ -111,14 +111,14 @@ internal class ClipWriter(
         val clock = clock ?: return
         var at = clock.skip(pcm.size, arrivedNs)
         while (at < pcm.size) {
+            // A gap is better than a stalled picture.
+            if (System.nanoTime() - arrivedNs > MAX_LAG_NS) {
+                clock.take(pcm.size - at)
+                return
+            }
             val index = codec.dequeueInputBuffer(10_000)
             if (index < 0) {
                 drain(waitUs = 0)
-                // A gap is better than a stalled picture.
-                if (System.nanoTime() - arrivedNs > MAX_LAG_NS) {
-                    clock.take(pcm.size - at)
-                    return
-                }
                 continue
             }
             val buffer = checkNotNull(codec.getInputBuffer(index))
