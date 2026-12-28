@@ -32,5 +32,6 @@ Read on 2026-12-28 from the pages on [subscribing](https://axis.prioris.jp/docs/
 - `jmx-meteorology`: the warnings in the format of May 2026, titled `気象警報・注意報（Ｒ０６）（...）` (VPWW55 and later). There is one report for each kind of danger, and the device combines the last ones for the area of the region (一次細分区域). If AXIS has only the old format, the device reads the new reports from the feeds of JMA instead.
 - `jmx-seismology`: `震源・震度に関する情報` (VXSE53). The intensity of the region is the strongest in the area that the warnings use, not only in the city. The quick report (震度速報, VXSE51) has no epicenter and is not used. If a report is withdrawn (取消), what was shown before stays.
 - Reports with a status other than `通常` are drills or tests and are dropped.
+- Reports of other kinds are dropped by their code in `uuid_`, before the JSON is read. One of them (VPWP50) has more than 1 MB.
 - `eew`, `breaking-news`, `quake-one` and `jmx-volcanology` are counted and dropped.
 - AXIS does not send what is in force already. So after connecting, and when the region changes, the device reads the public [feeds of JMA](https://xml.kishou.go.jp/) (about a week) for the region and up to 5 offices around, at most every 10 minutes. The feed of warnings has several megabytes, so it is read line by line. Until then it shows no warnings, because it does not know all of them.

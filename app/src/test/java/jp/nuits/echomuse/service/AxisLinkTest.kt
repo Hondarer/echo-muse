@@ -85,7 +85,7 @@ class AxisLinkTest {
     fun connectsAndCounts() = start(Memory()) { link ->
         val secret = token(now.plus(Duration.ofDays(30)))
         assertEquals(now.plus(Duration.ofDays(30)), link.setToken(" $secret\r\n"))
-        val status = link.status.first { it.counts.isNotEmpty() }
+        val status = link.status.first { it.counts.isNotEmpty() && it.phase == AxisStatus.Phase.CONNECTED }
         assertEquals(AxisStatus.Phase.CONNECTED, status.phase)
         assertEquals(mapOf("eew (unused)" to 1), status.counts)
         assertEquals(listOf("/api/server/list/", "/socket"), asked.map { it.path })

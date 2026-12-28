@@ -122,7 +122,7 @@ class DisasterFeedTest {
         val test = Feed(nemuro).publish(storm)
         val wind = "気象警報・注意報（Ｒ０６）（暴風）"
         // Nothing is shown until it is known what else is in force.
-        assertEquals(wind to false, test.feed.message(axis(wind, Triple("暴風警報", "発表", "014010"), "2026-12-28T20:00:00+09:00")))
+        assertEquals(DisasterFeed.Received(wind, used = true), test.feed.message(axis(wind, Triple("暴風警報", "発表", "014010"), "2026-12-28T20:00:00+09:00")))
         assertTrue(test.events.isEmpty())
         test.feed.refill()
         assertEquals(listOf("レベル４高潮危険警報", "暴風警報"), (test.events.single() as RegionWarnings).warnings.map { it.name })
@@ -160,23 +160,31 @@ class DisasterFeedTest {
         test.feed.refill()
         test.events.clear()
         for (channel in listOf("eew", "breaking-news", "quake-one", "jmx-volcanology")) {
-            assertNull(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", channel = channel)))
+            assertFalse(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", channel = channel)).used)
         }
-        assertNull(test.feed.message("""{"channel": "eew", "message": "text"}"""))
-        assertNull(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", status = "訓練")))
+        assertFalse(test.feed.message("""{"channel": "eew", "message": "text"}""").used)
+        assertFalse(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", status = "訓練")).used)
         assertTrue(test.events.isEmpty())
+    }
+
+    @Test
+    fun dropsLargeReportsUnread() = runBlocking {
+        val test = Feed(nemuro)
+        // Not even JSON, so reading them would throw.
+        assertEquals(DisasterFeed.Received("VPWP50"), test.feed.message("""{ "message": {"uuid_": "20261228080818_0_VPWP50_130000", """))
+        assertEquals(DisasterFeed.Received("large"), test.feed.message("{" + "x".repeat(600_000)))
     }
 
     @Test
     fun oldFormatAsksForTheFeed() = runBlocking {
         val old = "気象警報・注意報（Ｈ２７）"
         val test = Feed(nemuro)
-        assertEquals(old to true, test.feed.message(axis(old, null, "2026-12-28T21:00:00+09:00")))
+        assertEquals(DisasterFeed.Received(old, used = true, refill = true), test.feed.message(axis(old, null, "2026-12-28T21:00:00+09:00")))
         test.place = akita
-        assertNull(test.feed.message(axis(old, null, "2026-12-28T21:00:00+09:00")))
+        assertFalse(test.feed.message(axis(old, null, "2026-12-28T21:00:00+09:00")).used)
         test.place = nemuro
         test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", null, "2026-12-28T21:00:00+09:00"))
-        assertNull(test.feed.message(axis(old, null, "2026-12-28T21:00:00+09:00")))
+        assertFalse(test.feed.message(axis(old, null, "2026-12-28T21:00:00+09:00")).used)
     }
 
     @Test

@@ -171,9 +171,8 @@ internal class AxisLink(
             count("unreadable")
             return false
         }
-        if (used == null) count(runCatching { JSONObject(text).optString("channel") }.getOrNull().orEmpty().take(40).ifEmpty { "other" } + " (unused)")
-        else count(used.first)
-        return used?.second == true
+        count(if (used.used) used.kind else used.kind + " (unused)")
+        return used.refill
     }
 
     private fun count(kind: String) = _status.update {

@@ -42,20 +42,32 @@ internal class DisasterFeed(
     /** AXIS sends the present format. If it does not, each old report tells when to look at the feeds. */
     @Volatile private var presentFormat = false
 
-    /** Returns what the message was, or null for one that the device does not use. True means that a refill is needed. */
-    suspend fun message(text: String): Pair<String, Boolean>? {
+    /** What a message was. If [refill] is set, the feeds have something that the message lacks. */
+    data class Received(val kind: String, val used: Boolean = false, val refill: Boolean = false)
+
+    suspend fun message(text: String): Received {
+        // Some reports have megabytes. Reading them only to drop them would take most of the memory of the device.
+        val code = code(text)
+        if (if (code == null) text.length > MAX_UNNAMED else !USED.matches(code) || code == OLD_WARNINGS && presentFormat) return Received(code ?: "large")
         val json = JSONObject(text)
         val channel = json.optString("channel")
         // Other channels have formats of their own. An early warning or news must not pass for an observed event.
-        if (channel != "jmx-meteorology" && channel != "jmx-seismology") return null
-        val report = ReportNode.ofJson(json.optJSONObject("message") ?: return null)
+        if (channel != "jmx-meteorology" && channel != "jmx-seismology") return Received(channel.take(40).ifEmpty { "other" })
+        val report = ReportNode.ofJson(json.optJSONObject("message") ?: return Received(channel))
         val title = JmaReports.title(report)
         if (apply(report)) {
             if (channel == "jmx-meteorology") presentFormat = true
-            return title to false
+            return Received(title, used = true)
         }
-        val home = region()?.let(::area) ?: return null
-        return if (!presentFormat && home in JmaReports.oldWarningAreas(report)) title to true else null
+        val home = region()?.let(::area)
+        val refill = !presentFormat && home != null && home in JmaReports.oldWarningAreas(report)
+        return Received(title, used = refill, refill = refill)
+    }
+
+    /** The kind of a report of the agency, such as VXSE53. AXIS puts it into the name of the report. */
+    private fun code(text: String): String? {
+        val name = text.lastIndexOf("\"uuid_\"")
+        return if (name < 0) null else CODE.find(text.substring(name, minOf(text.length, name + 80)))?.groupValues?.get(1)
     }
 
     /** Returns false if the report is of a kind that is not used. */
@@ -144,6 +156,10 @@ internal class DisasterFeed(
         private const val FILE = """https://www\.data\.jma\.go\.jp/developer/xml/data/(\d{14})_\d+_"""
         private val WARNING_FILE = Regex(FILE + """(VPWW(?:5[5-9]|6\d))_(\d{6})\.xml""")
         private val QUAKE_FILE = Regex(FILE + """VXSE53_\d{6}\.xml""")
+        private val CODE = Regex("""_([A-Z]{4}\d\d)_""")
+        private val USED = Regex("""VPWW(5[4-9]|6\d)|VXSE53""")
+        private const val OLD_WARNINGS = "VPWW54"
+        private const val MAX_UNNAMED = 500_000
         private const val MAX_OFFICES = 6
         private const val NEAR_KM = 120.0
         private const val AROUND_KM = 250.0
