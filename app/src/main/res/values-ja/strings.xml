@@ -127,6 +127,12 @@
     <string name="settings_row_avatar_color">キャラクターの背景色</string>
     <string name="settings_avatar_white">白</string>
     <string name="settings_avatar_black">黒</string>
+    <string name="settings_row_bubble_color">吹き出しの色</string>
+    <string name="bubble_color_brown">茶</string>
+    <string name="bubble_color_blue">青</string>
+    <string name="bubble_color_green">緑</string>
+    <string name="bubble_color_purple">紫</string>
+    <string name="bubble_color_pink">ピンク</string>
     <string name="dialog_avatar_color_body">背景色を「%1$s」に変えます。公式の画像と動画も、この色の素材があれば切り替わります。\n\nこれまでに Muse が作った動画はすべて消えます。新しい動きを作る設定がオンなら、%2$d 本から作り直し、その分の利用枠を使います。</string>
     <string name="dialog_avatar_color_change">消して変える</string>
     <string name="motion_request_white">背景は影も床もない純白 (#FFFFFF)、カメラは固定</string>

@@ -22,6 +22,9 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
@@ -73,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import jp.nuits.echomuse.service.BubbleColor
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.CallVolume
@@ -210,7 +214,7 @@ class MainActivity : Activity() {
     private lateinit var callAvatarImage: ImageView
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
-    private lateinit var captionTextView: TextView
+    private lateinit var captionBubbles: CaptionBubbles
     private lateinit var callPictureView: CallPictureView
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
@@ -265,6 +269,7 @@ class MainActivity : Activity() {
     private lateinit var motionsSwitch: android.widget.Switch
     private lateinit var motionsValue: TextView
     private lateinit var avatarColorButtons: List<TextView>
+    private lateinit var bubbleColorButtons: List<View>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
@@ -286,6 +291,7 @@ class MainActivity : Activity() {
     private var lastRenderedTranscript = ""
     private var lastRenderedUserParts = emptyList<IntRange>()
     private var lastRenderedReactions = emptyList<IntRange>()
+    private var lastRenderedBubbleColor: BubbleColor? = null
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
@@ -844,11 +850,8 @@ class MainActivity : Activity() {
                 }
                 false
             }
-            captionTextView = TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
-                setTextColor(0xFFFFFFFF.toInt())
-            }
-            addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            captionBubbles = CaptionBubbles(context)
+            addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         place(captionScrollView, 404, 16, 540, MusePictures.HEIGHT)
         callPictureView = CallPictureView(context).apply {
@@ -1098,7 +1101,7 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
-        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 5)
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
@@ -1110,20 +1113,35 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.avatarBlack != (index == 1)) confirmAvatarColor(index == 1)
             }
         }
-        backgroundValue = display.row(R.string.settings_row_background, 2).option("") { backgroundPicker.open() }.apply {
+        val bubbleColors = display.row(R.string.settings_row_bubble_color, 2)
+        bubbleColorButtons = BubbleColor.entries.map { color ->
+            View(context).apply {
+                contentDescription = getString(bubbleColorName(color))
+                // The ring shows only around the selected color.
+                background = LayerDrawable(arrayOf<Drawable>(
+                    StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_selected), roundedBg(Color.TRANSPARENT, 22f, mint, 3))
+                    },
+                    InsetDrawable(roundedBg(color.argb, 16f), 6),
+                ))
+                setOnClickListener { EchoMuseRuntime.setBubbleColor(color) }
+                bubbleColors.addView(this, LinearLayout.LayoutParams(44, 44).apply { marginStart = 14 })
+            }
+        }
+        backgroundValue = display.row(R.string.settings_row_background, 3).option("") { backgroundPicker.open() }.apply {
             minWidth = 128
             maxWidth = 416
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        val motions = display.row(R.string.settings_row_motions, 3)
+        val motions = display.row(R.string.settings_row_motions, 4)
         motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         motions.addView(motionsValue)
         motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
-        val autoNight = display.row(R.string.settings_row_auto_night, 4)
+        val autoNight = display.row(R.string.settings_row_auto_night, 5)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
         if (lightSensor() == null) {
@@ -1569,6 +1587,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun bubbleColorName(color: BubbleColor) = when (color) {
+        BubbleColor.BROWN -> R.string.bubble_color_brown
+        BubbleColor.BLUE -> R.string.bubble_color_blue
+        BubbleColor.GREEN -> R.string.bubble_color_green
+        BubbleColor.PURPLE -> R.string.bubble_color_purple
+        BubbleColor.PINK -> R.string.bubble_color_pink
+    }
+
     private fun confirmAvatarColor(black: Boolean) {
         val color = getString(if (black) R.string.settings_avatar_black else R.string.settings_avatar_white)
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -1970,12 +1996,14 @@ class MainActivity : Activity() {
             if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
         if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
-            st.transcriptReactions != lastRenderedReactions) {
+            st.transcriptReactions != lastRenderedReactions || st.bubbleColor != lastRenderedBubbleColor) {
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
             lastRenderedReactions = st.transcriptReactions
-            val width = captionScrollView.run { layoutParams.width - paddingLeft - paddingRight }
-            captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions, captionTextView, width)
+            lastRenderedBubbleColor = st.bubbleColor
+            val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions)
+                else if (transcript.isEmpty()) emptyList() else listOf(CaptionMessage(transcript, user = false, plain = true))
+            captionBubbles.show(messages, st.bubbleColor.argb)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture)
@@ -2097,6 +2125,7 @@ class MainActivity : Activity() {
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
+        bubbleColorButtons.forEachIndexed { i, button -> button.isSelected = i == st.bubbleColor.ordinal }
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()

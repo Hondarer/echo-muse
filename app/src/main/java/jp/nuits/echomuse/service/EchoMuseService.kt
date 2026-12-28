@@ -340,6 +340,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         avatarTransparency = transparency, standbyBackground = background,
                         motionsEnabled = display.getBoolean("motions", false),
                         avatarBlack = display.getBoolean("avatar_black", false),
+                        bubbleColor = BubbleColor.of(display.getString("bubble_color", null)),
                     )
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
@@ -633,6 +634,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putBoolean("motions", enabled)?.apply()
         motions.setEnabled(enabled)
+    }
+
+    fun setBubbleColor(color: BubbleColor) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putString("bubble_color", color.key)?.apply()
+        _state.update { it.copy(bubbleColor = color) }
     }
 
     /** Fetches the official media on this background. Standby clips on the other one are deleted and made anew. */
