@@ -42,6 +42,8 @@ import java.time.format.DateTimeFormatter
 /** What the camera is doing, shown in the place of the pictures of a call. */
 data class CameraShot(
     val video: Boolean,
+    /** Seconds until it starts, once the countdown runs. 0 while a photo is being taken. */
+    val countdown: Int? = null,
     /** Set while a clip is being recorded. */
     val secondsLeft: Int? = null,
 )
@@ -109,7 +111,8 @@ internal class MuseCamera(
             val files = try {
                 val screen = awaitScreen(call)
                 Lens.open(screen.texture).use { lens ->
-                    waitForCue(call, if (seconds == null) PHOTO_LEAD_MS else VIDEO_LEAD_MS)
+                    waitForCue(call)
+                    countDown(call, video = seconds != null)
                     if (seconds == null) photo(call, screen, lens) else clip(ctx, call, screen, lens, seconds)
                 }
             } finally {
@@ -143,14 +146,27 @@ internal class MuseCamera(
         }
     }
 
-    private suspend fun waitForCue(call: Long, leadMs: Long) {
-        val cue = ShutterCue(SystemClock.elapsedRealtime(), leadMs)
+    private suspend fun waitForCue(call: Long) {
+        val cue = ShutterCue(SystemClock.elapsedRealtime())
         while (true) {
             check(call)
             val now = state.value
             if (cue.due(now.callPhase == CallPhase.SPEAKING || now.replyQueued, SystemClock.elapsedRealtime())) return
             delay(TICK_MS)
         }
+    }
+
+    /** The user gets ready meanwhile. The exposure settles, too. */
+    private suspend fun countDown(call: Long, video: Boolean) {
+        val end = SystemClock.elapsedRealtime() + COUNTDOWN_SECONDS * 1_000L
+        while (true) {
+            check(call)
+            val left = end - SystemClock.elapsedRealtime()
+            if (left <= 0) break
+            state.update { it.copy(callCamera = CameraShot(video, countdown = secondsLeft(left))) }
+            delay(TICK_MS)
+        }
+        if (!video) state.update { it.copy(callCamera = CameraShot(video = false, countdown = 0)) }
     }
 
     private suspend fun photo(call: Long, screen: CameraScreen, lens: Lens): Files {
@@ -187,8 +203,7 @@ internal class MuseCamera(
                 check(call)
                 val at = SystemClock.elapsedRealtime() - start
                 if (at >= lengthMs) break
-                val left = ((lengthMs - at + 999) / 1_000).toInt()
-                state.update { it.copy(callCamera = CameraShot(video = true, secondsLeft = left)) }
+                state.update { it.copy(callCamera = CameraShot(video = true, secondsLeft = secondsLeft(lengthMs - at))) }
                 val frame = screen.frame(Lens.WIDTH, Lens.HEIGHT)
                     ?: throw CommandFailure("not_visible", "The live picture left the screen")
                 last = frame
@@ -265,17 +280,16 @@ internal class MuseCamera(
         const val MAX_SECONDS = 10
         const val DEFAULT_SECONDS = 5
         const val SHEET_FRAMES = 6
+        const val COUNTDOWN_SECONDS = 5
         private const val TAG = "EchoMuse"
         private const val DIR = "workspace/devices/camera/echo-show-"
         private const val TIMING =
-            "First say in a few words that you are about to, such as \"撮るよ、はいチーズ\" or \"うん、見せて\", and call this at once. " +
-                "The device shows the live picture and starts by itself when you stop speaking, so do not ask the user to press anything. "
-        private const val TIMEOUT_MS = 110_000L
+            "First say in a few words that you are about to, such as \"撮るよ\" or \"うん、見せて\", and call this at once. " +
+                "When you stop speaking, the device shows a countdown of $COUNTDOWN_SECONDS seconds beside the live picture and then starts by itself. " +
+                "So do not count down yourself, and do not ask the user to press anything. "
+        private const val TIMEOUT_MS = 120_000L
         private const val TICK_MS = 50L
         private const val SCREEN_MS = 4_000L
-        /** The exposure settles meanwhile, and the user can see what the camera sees. */
-        private const val PHOTO_LEAD_MS = 2_000L
-        private const val VIDEO_LEAD_MS = 1_000L
         private const val FRAMES_PER_SECOND = 10
         private const val SHEET_COLUMNS = 3
         private const val SHEET_WIDTH = 480
@@ -287,6 +301,9 @@ internal class MuseCamera(
 
         fun allowed(context: Context) =
             context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+        /** The number to show when [ms] are left. It reaches 1, not 0, in the last second. */
+        fun secondsLeft(ms: Long) = ((ms + 999) / 1_000).toInt()
 
         fun noCall() = CommandFailure("no_call", "The camera is used only during a call. Ask the user to start one.")
 
@@ -338,10 +355,10 @@ internal class MuseCamera(
 }
 
 /**
- * Decides when to take the picture. Muse says that it is about to, so that moment is when it stops speaking.
+ * Decides when to start the countdown. Muse says that it is about to, so that moment is when it stops speaking.
  * If it says nothing, or said it before the camera was ready, a short wait takes its place.
  */
-internal class ShutterCue(private val startMs: Long, private val leadMs: Long) {
+internal class ShutterCue(private val startMs: Long) {
     private var spoke = false
     private var quietMs: Long? = null
 
@@ -351,9 +368,7 @@ internal class ShutterCue(private val startMs: Long, private val leadMs: Long) {
             spoke = true
             quietMs = null
         } else if (quietMs == null) quietMs = nowMs
-        val waited = nowMs - startMs
-        if (waited < leadMs) return false
-        if (waited >= MAX_MS) return true
+        if (nowMs - startMs >= MAX_MS) return true
         val quiet = quietMs ?: return false
         return nowMs - quiet >= if (spoke) PAUSE_MS else SILENT_MS
     }

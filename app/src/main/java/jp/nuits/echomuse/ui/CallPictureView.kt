@@ -10,10 +10,7 @@ import android.widget.ImageView
 /** A picture with a soft shadow that falls to the lower right. The padding is the room for the shadow. */
 internal class CallPictureView(context: Context) : ImageView(context) {
     private val covered = RectF()
-    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF000000.toInt()
-        setShadowLayer(RADIUS, OFFSET, OFFSET, 0xB0000000.toInt())
-    }
+    private val shadow = shadowPaint()
 
     init {
         scaleType = ScaleType.FIT_CENTER
@@ -38,5 +35,11 @@ internal class CallPictureView(context: Context) : ImageView(context) {
         const val ROOM = 36
         private const val RADIUS = 14f
         private const val OFFSET = 8f
+
+        /** Draws a black area with the shadow around it. */
+        fun shadowPaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF000000.toInt()
+            setShadowLayer(RADIUS, OFFSET, OFFSET, 0xB0000000.toInt())
+        }
     }
 }

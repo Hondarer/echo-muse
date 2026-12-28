@@ -866,9 +866,12 @@ class MainActivity : Activity() {
         }
         val room = CallPictureView.ROOM
         place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
-        callCameraView = CallCameraView(context, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
+        callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
         val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
-        place(callCameraView, 206 + (MusePictures.WIDTH - cameraWidth) / 2, 16, cameraWidth, MusePictures.HEIGHT)
+        place(
+            callCameraView, 206 + (MusePictures.WIDTH - cameraWidth) / 2 - room, 16 - room,
+            CallCameraView.fullWidthFor(MusePictures.HEIGHT), MusePictures.HEIGHT + 2 * room,
+        )
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

@@ -9,34 +9,34 @@ import org.junit.Test
 
 class MuseCameraTest {
     /** When the cue comes, in ms after the camera has started. Muse speaks during [speech]. */
-    private fun cueMs(leadMs: Long, vararg speech: LongRange): Long {
-        val cue = ShutterCue(startMs = 5_000L, leadMs = leadMs)
+    private fun cueMs(vararg speech: LongRange): Long {
+        val cue = ShutterCue(startMs = 5_000L)
         for (ms in 0L..60_000L step 50) if (cue.due(speech.any { ms in it }, 5_000L + ms)) return ms
         error("no cue")
     }
 
-    @Test fun thePictureIsTakenWhenMuseStopsSpeaking() {
-        assertEquals(3_000L + ShutterCue.PAUSE_MS + 50, cueMs(2_000L, 500L..3_000L))
+    @Test fun theCountdownStartsWhenMuseStopsSpeaking() {
+        assertEquals(3_000L + ShutterCue.PAUSE_MS + 50, cueMs(500L..3_000L))
     }
 
     @Test fun aPauseBetweenTwoSentencesIsNotTheEnd() {
-        assertEquals(4_000L + ShutterCue.PAUSE_MS + 50, cueMs(1_000L, 0L..2_000L, 2_400L..4_000L))
-    }
-
-    @Test fun theCameraGetsTimeToSettleAfterShortWords() {
-        assertEquals(2_000L, cueMs(2_000L, 0L..400L))
+        assertEquals(4_000L + ShutterCue.PAUSE_MS + 50, cueMs(0L..2_000L, 2_400L..4_000L))
     }
 
     @Test fun withoutAnyWordsAShortWaitIsEnough() {
-        assertEquals(ShutterCue.SILENT_MS, cueMs(2_000L))
+        assertEquals(ShutterCue.SILENT_MS, cueMs())
     }
 
     @Test fun wordsThatStartLateAreWaitedFor() {
-        assertEquals(5_000L + ShutterCue.PAUSE_MS + 50, cueMs(2_000L, 2_500L..5_000L))
+        assertEquals(5_000L + ShutterCue.PAUSE_MS + 50, cueMs(2_500L..5_000L))
     }
 
     @Test fun aLongTalkDoesNotKeepTheCameraWaiting() {
-        assertEquals(ShutterCue.MAX_MS, cueMs(2_000L, 0L..60_000L))
+        assertEquals(ShutterCue.MAX_MS, cueMs(0L..60_000L))
+    }
+
+    @Test fun theCountdownEndsWithOne() {
+        assertEquals(listOf(5, 5, 4, 1, 1), listOf(5_000L, 4_001L, 4_000L, 1_000L, 1L).map(MuseCamera::secondsLeft))
     }
 
     @Test fun theLengthOfAClipIsLimited() {
