@@ -48,7 +48,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(NOTICE_FILL, 22f, ORANGE, 2)
+        background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, ORANGE, 2)
         setPadding(26, 0, 18, 0)
         visibility = GONE
         setOnClickListener { open() }
