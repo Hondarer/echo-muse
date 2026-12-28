@@ -53,6 +53,15 @@ The implementation is in [StandbyMotions.kt](../app/src/main/java/jp/nuits/echom
 - The clips belong to the pairing and to the present official standby clip. When either changes, they are deleted.
 - `dumpsys activity service` lists the results as `standby.add_motion`.
 
+## Listening to the chat without a call (trial)
+
+This trial finds out whether messages that Muse starts, such as reminders, reach the device while nobody is calling. Nothing is shown or played. The implementation is in [ChatWatch.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatWatch.kt) and [ChatWatchLog.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatWatchLog.kt).
+
+- While the device is paired, it keeps a connection of its own with a subscription to the main chat, and to the side chat selected for calls.
+- `dumpsys activity service` lists the results as `chat.watch`: when the connection opened and ended, and when messages of the user and of Muse arrived. `user=` is the time since the last message of the user, and `parent=` tells whether Muse's message names the one it answers.
+- `shape` lines list the field names and value types of each new kind of event. For a few fields that may say who started a message, such as `source`, a single lowercase word is recorded, too. Message text, IDs and addresses are never recorded.
+- The last 400 lines are kept in the app's private storage.
+
 ## Ending a video call with a goodbye
 
 In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. Echo Muse therefore reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).

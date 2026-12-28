@@ -208,6 +208,10 @@ object EchoMuseRuntime {
         parentDir = { storeDir },
         message = { id -> sf(R.string.motion_request, "Make a standby clip. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id) },
     )
+    internal val chatWatchLog = ChatWatchLog(
+        { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
+    )
+    private var chatWatchJob: Job? = null
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
@@ -1443,9 +1447,36 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         ensureLinkLoop()
         ensureTokenRotationLoop()
         ensureAvatarSyncLoop()
+        ensureChatWatch()
         if (_state.value.hasMicPermission) {
             capture.ensureAudioLoop()
         }
+    }
+
+    private fun ensureChatWatch() {
+        if (appContext == null || chatWatchJob?.isActive == true) return
+        val watch = ChatWatch(
+            chatWatchLog,
+            owner = state.map { if (it.isPaired) it.pairedOwnerKey else "" },
+            selectedThread = state.map { it.chats?.threadId },
+            newSession = ::newWatchSession,
+        )
+        chatWatchJob = scope.launch { watch.run() }
+    }
+
+    /** A further connection to the Muse of the control connection. */
+    private suspend fun newWatchSession(ownerKey: String): LinkSession? {
+        val st = store ?: return null
+        val vmId = activeControlLink.get()?.takeIf { it.ownerKey == ownerKey && it.session.isReadyAndOpen }?.session?.vmId
+            ?: return null
+        val pairing = st.loadPairing()?.takeIf { it.pairingId == ownerKey } ?: return null
+        val target = links.cachedTarget(ownerKey, vmId) ?: run {
+            val (vms, _) = MuseApi.fetchVmsWithStatus(pairing.accessToken, ServerHosts.apiRoot(pairing.apiUrlV2))
+            if (vms.isEmpty()) return null
+            val vm = MuseApi.requireVm(vms, vmId)
+            links.cacheVmTarget(ownerKey, vmId, vm.vmAuthToken, ServerHosts.noiseHost(pairing.noiseHost))
+        }
+        return links.callSession(target, pairing.nodeId, st)
     }
 
     private fun ensureAvatarSyncLoop() {
@@ -2040,6 +2071,7 @@ class EchoMuseService : Service() {
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
         CallTimeline.snapshot().forEach { writer.println(it) }
+        EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
     }
 
     companion object {
