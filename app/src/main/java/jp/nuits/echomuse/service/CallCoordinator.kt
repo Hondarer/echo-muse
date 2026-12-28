@@ -18,6 +18,8 @@ internal class CallCoordinator(
     private val pictureLoading: () -> Boolean = { false },
     /** The user said goodbye in a video call and Muse has answered. */
     private val farewell: () -> Unit = {},
+    /** An emoji appeared after what the user said. */
+    private val reactionShown: () -> Unit = {},
     /** Told what Muse has said so far in a reply. */
     private val museWords: (String) -> Unit = {},
     private val playReady: () -> Unit,
@@ -121,9 +123,12 @@ internal class CallCoordinator(
     }
 
     /** Reads the captions inside the update, so that the two connections cannot bring back older ones. */
-    private fun showTranscript(change: (EchoMuseUiState) -> EchoMuseUiState = { it }) = updateCall {
-        val shown = transcript.snapshot()
-        change(it).copy(transcriptText = shown.text, transcriptUserParts = shown.userParts, transcriptReactions = shown.reactions)
+    private fun showTranscript(change: (EchoMuseUiState) -> EchoMuseUiState = { it }) {
+        updateCall {
+            val shown = transcript.snapshot()
+            change(it).copy(transcriptText = shown.text, transcriptUserParts = shown.userParts, transcriptReactions = shown.reactions)
+        }
+        if (transcript.takeNewReaction()) reactionShown()
     }
 
     /** What the user said in a voice call. It arrives from the chat, not from the call. */
@@ -372,6 +377,7 @@ internal class CallTranscript {
     private var held: Pair<UserLine, Long>? = null
     /** A reaction that arrived before the line it belongs to, with the time. */
     private var early: Pair<String, Long>? = null
+    private var newReaction = false
 
     /** Call when Muse starts to work on what the user said. */
     @Synchronized
@@ -438,7 +444,7 @@ internal class CallTranscript {
         // The text of the user can also arrive after the reply to it has begun.
         val late = if (!turnOpen || turnHasUser) -1 else entries.indexOf(turnReply)
         val entry = Entry(key, user = true, text = line.text)
-        early?.let { (emoji, atMs) -> if (nowMs - atMs <= HOLD_MS) entry.reaction = emoji }
+        early?.let { (emoji, atMs) -> if (nowMs - atMs <= HOLD_MS) entry.give(emoji) }
         early = null
         if (late >= 0) entries.add(late, entry) else entries.add(entry)
         turnHasUser = true
@@ -451,8 +457,17 @@ internal class CallTranscript {
     fun react(emoji: String, latest: Boolean, nowMs: Long) {
         val known = latest || turnOpen && turnHasUser || entries.lastOrNull()?.user == true
         val entry = if (known) entries.lastOrNull { it.user } else null
-        if (entry != null) entry.reaction = emoji else early = emoji to nowMs
+        if (entry != null) entry.give(emoji) else early = emoji to nowMs
     }
+
+    private fun Entry.give(emoji: String) {
+        if (reaction == null) newReaction = true
+        reaction = emoji
+    }
+
+    /** Whether a line got its first emoji since the last call. Another emoji for the same line does not count. */
+    @Synchronized
+    fun takeNewReaction() = newReaction.also { newReaction = false }
 
     private fun trim() {
         while (entries.size > 1 && entries.drop(1).sumOf { it.shown.length + SEPARATOR.length } >= MAX_CHARS) entries.removeAt(0)

@@ -13,8 +13,10 @@ class CallCoordinatorTest {
     private var active = true
     private var chimes = 0
     private var farewells = 0
+    private var reactions = 0
     private var now = 0L
-    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, farewell = { farewells++ }) { chimes++ }
+    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, farewell = { farewells++ },
+        reactionShown = { reactions++ }) { chimes++ }
 
     private val speaker = object : VoicePcmSink {
         override val queueCapacityBytes = 1920 * 8
@@ -124,6 +126,13 @@ class CallCoordinatorTest {
         assertEquals("hi\u00a0👀\n\nwait", state.value.transcriptText)
         assertEquals(listOf(0..1), state.value.transcriptUserParts)
         assertEquals(listOf(3..4), state.value.transcriptReactions)
+        // Another emoji for the same line makes no sound.
+        events.onReaction("🔍")
+        assertEquals(1, reactions)
+        events.onVideoUserLine(UserLine("2", "ho"))
+        assertEquals(1, reactions)
+        events.onReaction("👀")
+        assertEquals(2, reactions)
     }
 
     @Test fun videoCallsKeepSpeakingWhileTheReplyIsUnfinished() {

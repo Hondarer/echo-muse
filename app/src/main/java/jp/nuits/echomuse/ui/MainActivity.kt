@@ -1921,7 +1921,7 @@ class MainActivity : Activity() {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
             CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
-            CallPhase.THINKING -> workLine(st.workText, st.museName) ?: getString(R.string.call_phase_thinking)
+            CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
         }

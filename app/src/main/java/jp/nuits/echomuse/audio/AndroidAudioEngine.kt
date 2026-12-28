@@ -79,6 +79,16 @@ object EarconPlayer {
         )
     }
 
+    /** One short, soft tone, the quietest of all, because it marks something small. */
+    internal val reactionPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 120,
+            tones = listOf(
+                ToneSpec(freqHz = 1318.51, durationMs = 115, startOffsetMs = 0, amplitude = 0.06, decayRate = 18.0),
+            ),
+        )
+    }
+
     /** Three rising bell tones that ring out, unlike the shorter call chimes. */
     private val noticeChimePcm: ByteArray by lazy {
         synthesize(
@@ -97,6 +107,7 @@ object EarconPlayer {
     fun playEndChime() = playPcmAsync(endChimePcm)
     fun playPictureShown() = playPcmAsync(pictureShownPcm)
     fun playPictureHidden() = playPcmAsync(pictureHiddenPcm)
+    fun playReaction() = playPcmAsync(reactionPcm)
 
     private fun synthesize(totalDurationMs: Int, tones: List<ToneSpec>): ByteArray {
         val totalSamples = (SAMPLE_RATE * totalDurationMs) / 1000

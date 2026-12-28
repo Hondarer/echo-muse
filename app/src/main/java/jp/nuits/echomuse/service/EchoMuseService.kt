@@ -923,8 +923,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     callPicture = null,
                     callPhase = CallPhase.THINKING,
                     replyQueued = false,
-                    workText = if (mode == "working") s(R.string.preview_work, "is responding")
-                    else s(R.string.preview_work_long, "is searching the web for places to walk nearby"),
+                    workText = if (mode == "working") s(R.string.preview_work, "Responding")
+                    else s(R.string.preview_work_long, "Creating illustration"),
                 )
             }
             "listening" -> _state.update {
@@ -1211,6 +1211,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     // A picture of the chat does not replace one from a command.
                     pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
+                    reactionShown = EarconPlayer::playReaction,
                     museWords = { reading?.words(it) },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
