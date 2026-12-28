@@ -89,6 +89,17 @@ class MuseNoticesTest {
         assertEquals(0, checkNotNull(chat.reminder("next")).pictures.size)
     }
 
+    @Test fun picturesHaveTheOrderOfTheChat() {
+        for (id in listOf("r", "c")) {
+            val chat = MuseNotices { now }.Subscription(null)
+            assertNull(chat.send("delta.message_start", """{"message_id":"r",$nobody}"""))
+            assertNull(chat.send("delta.presentation", card(id, "last.png", ",$nobody")))
+            val notice = checkNotNull(chat.send("delta.message_done",
+                """{"message_id":"r",$nobody,"display_text":"[1](https://example.com/1.jpg) ![2](2.png)"}"""))
+            assertEquals(id, listOf("https://example.com/1.jpg", "2.png", "last.png"), notice.pictures.map { it.address })
+        }
+    }
+
     @Test fun picturesInOtherFormsAreFound() {
         chat.reminder("t")
         assertEquals("a.png", checkNotNull(chat.send("delta.presentation", card("", "a.png"))).pictures.single().address)

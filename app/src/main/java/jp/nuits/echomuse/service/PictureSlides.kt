@@ -63,6 +63,8 @@ internal class PictureSlides(private val clock: () -> Long) {
     /** How much of the reply was over when the first picture appeared. */
     private var skippedMs = 0L
     private var worked = false
+    /** Where pictures have come in before the shown one, or null. */
+    private var missed: Int? = null
 
     val size get() = pictures.size
     val current: Drawable? get() = pictures.getOrNull(index)
@@ -75,10 +77,17 @@ internal class PictureSlides(private val clock: () -> Long) {
         number = reply.number
         skippedMs = reply.spokenMs
         worked = false
+        missed = null
     }
 
-    fun add(next: Drawable) {
-        pictures.add(next)
+    /** Takes the pictures in a new order, perhaps with more of them. The shown one stays until [next]. */
+    fun arrange(ordered: List<Drawable>) {
+        val shown = current
+        val passed = pictures.take(index)
+        pictures.clear()
+        pictures.addAll(ordered)
+        index = ordered.indexOf(shown).coerceAtLeast(0)
+        missed = ordered.take(index).indexOfFirst { it !in passed }.takeIf { it >= 0 }
     }
 
     /** Returns the picture to change to, or null. */
@@ -93,21 +102,31 @@ internal class PictureSlides(private val clock: () -> Long) {
             // What Muse said before it went on working was not about the pictures yet.
             if (restart) return change(0)
         }
+        missed?.let { first ->
+            missed = null
+            // Muse speaks about the pictures in their order, so the time tells which one it has reached.
+            val reached = if (reply.speaking) (0 until index).firstOrNull { reply.spokenMs < endMs(it, reply) } ?: index else first
+            if (reached < index) return change(reached)
+        }
         val shownMs = clock() - changedMs
         if (index == pictures.lastIndex || shownMs < MIN_MS) return null
         val due = when {
-            reply.speaking -> {
-                val total = reply.leftMs?.let { reply.spokenMs + it }
-                    ?: maxOf(reply.spokenMs, skippedMs + pictures.size * USUAL_MS)
-                reply.spokenMs >= skippedMs + (total - skippedMs) * (index + 1) / pictures.size
-            }
+            reply.speaking -> reply.spokenMs >= endMs(index, reply)
             reply.working -> false
             else -> shownMs >= AFTER_MS
         }
         return if (due) change(index + 1) else null
     }
 
+    /** When the share of a picture is over, in the time of the reply. */
+    private fun endMs(picture: Int, reply: ReplyProgress): Long {
+        val total = reply.leftMs?.let { reply.spokenMs + it }
+            ?: maxOf(reply.spokenMs, skippedMs + pictures.size * USUAL_MS)
+        return skippedMs + (total - skippedMs) * (picture + 1) / pictures.size
+    }
+
     private fun change(to: Int): Drawable {
+        missed = null
         index = to
         changedMs = clock()
         return pictures[to]
