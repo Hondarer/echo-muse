@@ -11,6 +11,7 @@ internal object CallDiagnostics {
         "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND, MusePictures.URL_COMMAND,
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
+        NoticeAnnouncer.OPERATION,
         StandbyMotions.COMMAND,
     )
     private val events = setOf(
@@ -22,7 +23,7 @@ internal object CallDiagnostics {
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
         "bad_params", "no_call", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
         "blocked_address", "no_image", "skipped",
-        "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
+        "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
     )
 

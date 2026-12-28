@@ -112,12 +112,22 @@ internal class ChatWatchLog(
         private const val MAX_LINE = 1_200
         private const val MAX_SHAPES = 40
         /** Fields that may say who started a message. Only plain words of these are recorded. */
-        private val markers = listOf("source", "origin", "trigger", "kind", "type", "reason", "initiator", "category", "output_modality")
+        private val nested = listOf("chat_context", "metadata")
+        private val markers = listOf("source", "origin", "trigger", "kind", "type", "reason", "initiator", "category", "output_modality",
+            "event_kind", "chat_kind", "originating_channel", "message_kind")
         private val word = Regex("[a-z][a-z0-9_.-]{0,31}")
         private val fieldName = Regex("[A-Za-z_][A-Za-z0-9_]{0,39}")
 
-        private fun marks(payload: JSONObject) = markers.mapNotNull { key ->
-            payload.text(key)?.takeIf(word::matches)?.let { " $key=$it" }
+        private fun marks(payload: JSONObject): String {
+            val context = payload.optJSONObject("chat_context")
+            val device = if (context == null) "" else if (context.text("device_id") == null) " device=no" else " device=yes"
+            return device + words(payload, "") + nested.joinToString("") { key ->
+                payload.optJSONObject(key)?.let { words(it, "$key.") }.orEmpty()
+            }
+        }
+
+        private fun words(fields: JSONObject, prefix: String) = markers.mapNotNull { key ->
+            fields.text(key)?.takeIf(word::matches)?.let { " $prefix$key=$it" }
         }.joinToString("")
 
         /** Field names and value types only. */

@@ -212,6 +212,11 @@ object EchoMuseRuntime {
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
     )
     private var chatWatchJob: Job? = null
+    private val announcer = NoticeAnnouncer(
+        { appContext }, state, { isCallActive },
+        session = { activeControlLink.get()?.session?.takeIf { it.isReadyAndOpen } },
+        wakeScreen = ::wakeDisplayAndBringToFront,
+    )
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
@@ -482,6 +487,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     prev.avatarAssets
                 },
                 pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
+                notices = if (sameOwner) prev.notices else emptyList(),
                 transcriptText = if (sameOwner) prev.transcriptText else "",
                 transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                 linkStatusText = if (pairing == null) {
@@ -851,6 +857,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 it.copy(music = NowPlaying(s(R.string.preview_music_title, "When the Snow Melts"),
                     s(R.string.preview_music_artist, "Birch Orchestra"), true))
             }
+            "notice", "notice_long" -> {
+                val text = s(R.string.preview_notice, "Time for tea. Enjoy it while it is warm.")
+                showNotice(MuseNotice(java.util.UUID.randomUUID().toString(),
+                    if (mode == "notice") text else List(12) { text }.joinToString("\n"), java.time.LocalDateTime.now()))
+            }
             "weather" -> {
                 weatherJob?.cancel()
                 val now = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS)
@@ -880,6 +891,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         transcriptText = "",
                         transcriptUserParts = emptyList(),
                         callPicture = null,
+                        notices = emptyList(),
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                         errorMessage = "",
@@ -1460,8 +1472,23 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             owner = state.map { if (it.isPaired) it.pairedOwnerKey else "" },
             selectedThread = state.map { it.chats?.threadId },
             newSession = ::newWatchSession,
+            onNotice = ::showNotice,
         )
-        chatWatchJob = scope.launch { watch.run() }
+        chatWatchJob = scope.launch {
+            launch { announcer.run() }
+            watch.run()
+        }
+    }
+
+    private fun showNotice(notice: MuseNotice) {
+        CallDiagnostics.record(NoticeAnnouncer.OPERATION, "received")
+        _state.update { it.copy(notices = (listOf(notice) + it.notices).take(MuseNotices.MAX_KEPT)) }
+        announcer.announce(notice)
+    }
+
+    fun closeNotice(id: String) {
+        CallDiagnostics.record(NoticeAnnouncer.OPERATION, "closed")
+        _state.update { it.copy(notices = it.notices.filter { notice -> notice.id != id }) }
     }
 
     /** A further connection to the Muse of the control connection. */
@@ -1610,6 +1637,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         diskAvatar
                     },
                     pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
+                    notices = if (sameOwner) prev.notices else emptyList(),
                     transcriptText = if (sameOwner) prev.transcriptText else "",
                     transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                     errorSeverity = ErrorSeverity.NONE,
@@ -1830,6 +1858,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 avatarAssets = AvatarAssets(),
                 museName = "Muse",
                 pinnedNotice = "",
+                notices = emptyList(),
                 transcriptText = "",
                 transcriptUserParts = emptyList(),
                 setupOverrideStep = if (s.hasSdkToken) 2 else 1,

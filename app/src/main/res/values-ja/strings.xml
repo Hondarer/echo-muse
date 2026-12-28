@@ -255,4 +255,7 @@
     <string name="settings_row_voice_boost">Muse の声を大きくする</string>
     <string name="settings_voice_boost_db">+%1$d dB</string>
     <string name="call_volume">音量 %1$d%%</string>
+    <string name="notice_title">Muse からのお知らせ　%1$s</string>
+    <string name="notice_more">　ほか %1$d 件</string>
+    <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
 </resources>

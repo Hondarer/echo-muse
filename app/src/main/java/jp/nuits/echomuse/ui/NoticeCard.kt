@@ -1,0 +1,120 @@
+package jp.nuits.echomuse.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.MuseNotice
+import java.time.format.DateTimeFormatter
+
+private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+private const val NOTICE_FILL = 0xFF0F1B45.toInt()
+
+private fun Context.noticeTitle(notice: MuseNotice, more: Int): String {
+    val title = getString(R.string.notice_title, TIME.format(notice.time))
+    return if (more > 0) title + getString(R.string.notice_more, more) else title
+}
+
+private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = ImageView(this).apply {
+    setImageResource(image)
+    contentDescription = context.getString(name)
+    background = fill(0x24FFFFFF, 27f)
+    setPadding(14, 14, 14, 14)
+    setOnClickListener { action() }
+}
+
+/** Covers the weather and the music while a notice of Muse waits. Opaque, because they stay behind it. */
+@SuppressLint("ViewConstructor")
+internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit) : LinearLayout(context) {
+    private val title = context.text(19, true, MINT)
+    private val body = context.text(LARGE, true)
+
+    init {
+        gravity = Gravity.CENTER_VERTICAL
+        background = fill(NOTICE_FILL, 22f, MINT, 2)
+        setPadding(26, 0, 18, 0)
+        visibility = GONE
+        setOnClickListener { open() }
+        val texts = LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(title)
+            addView(body, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 5 })
+        }
+        addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
+    }
+
+    fun show(notice: MuseNotice?, more: Int) {
+        visibility = if (notice == null) GONE else VISIBLE
+        val shown = notice?.let { it to more }
+        if (notice == null || tag == shown) return
+        tag = shown
+        title.text = context.noticeTitle(notice, more)
+        val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
+        body.setTextSize(TypedValue.COMPLEX_UNIT_PX, LARGE.toFloat())
+        val fits = body.paint.measureText(line) <= TEXT_WIDTH
+        if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, SMALL.toFloat())
+        body.maxLines = if (fits) 1 else 2
+        body.text = line
+    }
+
+    private companion object {
+        const val LARGE = 30
+        const val SMALL = 23
+        /** The card without its padding and the button. */
+        const val TEXT_WIDTH = 766
+    }
+}
+
+/** The whole text of a notice. Back keeps the notice, and close removes it. */
+@SuppressLint("ViewConstructor")
+internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(context) {
+    private val title = context.text(26, true, MINT).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val body = context.text(34, true).apply {
+        maxLines = Int.MAX_VALUE
+        ellipsize = null
+        setLineSpacing(0f, 1.3f)
+    }
+    private val scroll = ScrollView(context).apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
+    private var shown: MuseNotice? = null
+
+    /** The notice on the screen, or null while the page is closed. */
+    val current get() = shown?.takeIf { visibility == VISIBLE }
+
+    init {
+        setBackgroundColor(0xFF0A1230.toInt())
+        isClickable = true
+        visibility = GONE
+        addView(context.roundIcon(R.drawable.ic_back, R.string.cd_back) { hide() }, at(40, 28, 54, 54))
+        addView(title, at(112, 28, 730, 54))
+        addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), at(866, 28, 54, 54))
+        addView(scroll, at(40, 104, 880, 352))
+    }
+
+    private fun at(x: Int, y: Int, w: Int, h: Int) = LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+
+    fun hide() {
+        visibility = View.GONE
+    }
+
+    fun open(notice: MuseNotice) {
+        shown = notice
+        title.text = context.noticeTitle(notice, 0)
+        body.text = notice.text
+        scroll.scrollTo(0, 0)
+        visibility = VISIBLE
+    }
+
+    /** Closes the page when its notice is gone. */
+    fun keep(notices: List<MuseNotice>) {
+        if (visibility == VISIBLE && shown !in notices) hide()
+    }
+}

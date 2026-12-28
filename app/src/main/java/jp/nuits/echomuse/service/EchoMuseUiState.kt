@@ -67,6 +67,8 @@ data class EchoMuseUiState(
     val callPictureFromChat: Boolean = false,
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
+    /** What Muse said of its own accord and the user has not closed yet, newest first. */
+    val notices: List<MuseNotice> = emptyList(),
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,

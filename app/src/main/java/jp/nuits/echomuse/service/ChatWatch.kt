@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
- * Trial: listens to the chats all the time and records whether messages that Muse starts arrive without a call.
- * Nothing is shown or played. It uses a connection of its own, so the one for commands and calls stays as it is.
+ * Listens to the chats all the time, so that messages that Muse starts arrive without a call.
+ * It uses a connection of its own, so the one for commands and calls stays as it is.
  */
 internal class ChatWatch(
     private val log: ChatWatchLog,
@@ -25,7 +25,10 @@ internal class ChatWatch(
     private val selectedThread: Flow<String?>,
     /** Returns null while Muse cannot be reached. */
     private val newSession: suspend (String) -> LinkSession?,
+    private val onNotice: (MuseNotice) -> Unit,
 ) {
+    private val notices = MuseNotices()
+
     /** Runs until cancelled. */
     suspend fun run() = owner.distinctUntilChanged().collectLatest { key ->
         if (key.isEmpty()) return@collectLatest
@@ -71,7 +74,11 @@ internal class ChatWatch(
         while (session.isReadyAndOpen) {
             try {
                 val chat = log.Subscription(name, threadId)
-                session.subscribeChat(threadId, onOpen = { log.add("subscribed $name") }) { chat.feed(it) }
+                val found = notices.Subscription(threadId)
+                session.subscribeChat(threadId, onOpen = { log.add("subscribed $name") }) {
+                    chat.feed(it)
+                    found.feed(it)?.let(onNotice)
+                }
                 log.add("subscription ended $name")
             } catch (_: TimeoutCancellationException) {
                 log.add("subscription timeout $name")

@@ -53,14 +53,16 @@ The implementation is in [StandbyMotions.kt](../app/src/main/java/jp/nuits/echom
 - The clips belong to the pairing and to the present official standby clip. When either changes, they are deleted.
 - `dumpsys activity service` lists the results as `standby.add_motion`.
 
-## Listening to the chat without a call (trial)
+## Messages that Muse starts
 
-This trial finds out whether messages that Muse starts, such as reminders, reach the device while nobody is calling. Nothing is shown or played. The implementation is in [ChatWatch.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatWatch.kt) and [ChatWatchLog.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatWatchLog.kt).
+Reminders and other messages that Muse starts itself appear on the standby screen. The implementation is in [ChatWatch.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatWatch.kt), [MuseNotices.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseNotices.kt) and [NoticeAnnouncer.kt](../app/src/main/java/jp/nuits/echomuse/service/NoticeAnnouncer.kt).
 
-- While the device is paired, it keeps a connection of its own with a subscription to the main chat, and to the side chat selected for calls.
-- `dumpsys activity service` lists the results as `chat.watch`: when the connection opened and ended, and when messages of the user and of Muse arrived. `user=` is the time since the last message of the user, and `parent=` tells whether Muse's message names the one it answers.
-- `shape` lines list the field names and value types of each new kind of event. For a few fields that may say who started a message, such as `source`, a single lowercase word is recorded, too. Message text, IDs and addresses are never recorded.
-- The last 400 lines are kept in the app's private storage.
+- While the device is paired, it keeps a connection of its own with a subscription to the main chat, and to the side chat selected for calls. Messages sent while that connection is down are not delivered later.
+- The server does not mark these messages. In the events recorded so far, a reply has `chat_context.device_id` and a reminder has a `chat_context` without it, so that is the test. After a user message without a device ID, replies are not taken for reminders for 10 minutes.
+- A card replaces the weather and the music, and the ring around Muse fades slowly in and out in orange. Tapping the card shows the whole text. The notice stays until the user closes it or the app restarts. Up to 20 are kept, and the newest is shown first.
+- A chime plays once, and Muse reads the text once through the SDK's `streamTts`. Music becomes quieter meanwhile. In night mode there is no sound. During a call, the sound waits for the end of the call. Starting a call or closing the notice stops the sound.
+- `dumpsys activity service` lists what happened to a notice as `chat.notice`, and the arrival of all messages as `chat.watch`. `user=` is the time since the last message of the user, `parent=` tells whether Muse's message names the one it answers, and `device=` whether it has a device ID.
+- `shape` lines list the field names and value types of each new kind of event. For a few fields that may say who started a message, such as `source`, a single lowercase word is recorded, too. Message text, IDs and addresses are never recorded. The last 400 lines are kept in the app's private storage.
 
 ## Ending a video call with a goodbye
 

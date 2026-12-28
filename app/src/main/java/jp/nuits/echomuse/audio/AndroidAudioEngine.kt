@@ -79,6 +79,19 @@ object EarconPlayer {
         )
     }
 
+    /** Three rising bell tones that ring out, unlike the shorter call chimes. */
+    private val noticeChimePcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 900,
+            tones = listOf(
+                ToneSpec(freqHz = 659.25, durationMs = 420, startOffsetMs = 0, amplitude = 0.40, decayRate = 6.0),
+                ToneSpec(freqHz = 783.99, durationMs = 420, startOffsetMs = 160, amplitude = 0.40, decayRate = 6.0),
+                ToneSpec(freqHz = 1046.50, durationMs = 580, startOffsetMs = 320, amplitude = 0.44, decayRate = 5.0),
+            ),
+        )
+    }
+
+    fun playNoticeChime() = playPcmAsync(noticeChimePcm)
     fun playWakeChime() = playPcmAsync(wakeChimePcm)
     fun playReadyChime() = playPcmAsync(readyChimePcm)
     fun playEndChime() = playPcmAsync(endChimePcm)
