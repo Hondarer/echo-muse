@@ -53,4 +53,35 @@ class MuseNoticesTest {
     @Test fun marksAreRemovedFromTheText() {
         assertEquals("予定\n会議は 10 時です。資料", MuseNotices.plain("## 予定\n**会議**は `10 時`です。[資料](https://example.com)![](x.png)"))
     }
+
+    private fun card(id: String, path: String, context: String = "") =
+        """{"message_id":"$id"$context,"kind":"image","data":{"image":{"path":"$path"}}}"""
+
+    @Test fun picturesBelongToTheNotice() {
+        assertNull(chat.send("delta.presentation", card("p", "workspace/a.png", ",$nobody")))
+        val first = checkNotNull(chat.reminder("p"))
+        assertEquals(listOf("workspace/a.png"), first.pictures.map { it.address })
+        val more = checkNotNull(chat.send("delta.presentation", card("p", "workspace/b.png")))
+        assertEquals("p" to 2, more.id to more.pictures.size)
+        assertNull(chat.send("delta.presentation", card("p", "workspace/b.png")))
+    }
+
+    @Test fun aPictureInAMessageOfItsOwnJoinsTheTextBeforeIt() {
+        chat.reminder("t")
+        val joined = checkNotNull(chat.send("message.assistant",
+            """{"message_id":"q",$nobody,"content":"","presentations":[{"kind":"image","data":{"image":{"path":"a.png"}}}]}"""))
+        assertEquals("t" to "a.png", joined.id to joined.pictures.single().address)
+        now = now.plusMinutes(5)
+        val alone = checkNotNull(chat.send("message.assistant",
+            """{"message_id":"r",$nobody,"content":"![](sandbox:/workspace/b.png)"}"""))
+        assertEquals("r" to "", alone.id to alone.text)
+    }
+
+    @Test fun picturesOfAnswersAreNotNotices() {
+        chat.reminder("t")
+        chat.send("message.user", """{"message_id":"u",$phone,"display_text":"写真を見せて"}""")
+        assertNull(chat.send("delta.presentation", card("a", "a.png")))
+        assertNull(chat.send("message.assistant", """{"message_id":"a",$phone,"content":"どうぞ"}"""))
+        assertNull(chat.send("delta.presentation", card("b", "b.png", ",$phone")))
+    }
 }

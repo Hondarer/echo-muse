@@ -13,7 +13,7 @@ internal object CallDiagnostics {
         "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND, MusePictures.URL_COMMAND,
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
-        NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, UnreadNotices.LIST, UnreadNotices.MARK_READ,
+        NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ,
         StandbyMotions.COMMAND, BACKGROUND,
     )
     private val events = setOf(

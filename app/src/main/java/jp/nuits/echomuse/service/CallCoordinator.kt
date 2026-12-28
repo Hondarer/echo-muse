@@ -18,6 +18,8 @@ internal class CallCoordinator(
     private val pictureLoading: () -> Boolean = { false },
     /** The user said goodbye in a video call and Muse has answered. */
     private val farewell: () -> Unit = {},
+    /** Told what Muse has said so far in a reply. */
+    private val museWords: (String) -> Unit = {},
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
@@ -155,6 +157,7 @@ internal class CallCoordinator(
         }
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
+        museWords(line.text)
     }
 
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
@@ -243,6 +246,7 @@ internal class CallCoordinator(
                 if (!replyStarted) CallDiagnostics.record("call", "reply_started")
                 replyStarted = true
                 showTranscript()
+                museWords(text)
             }
             is VoiceCallEvent.TranscriptDone -> {
                 val cleaned = sanitizeDisplayText(ev.text)
@@ -250,6 +254,7 @@ internal class CallCoordinator(
                     silenceTimer.reply(cleaned)
                     transcript.update(ev.responseId, cleaned, final = true, clock())
                     showTranscript()
+                    museWords(cleaned)
                 }
             }
             is VoiceCallEvent.AudioLevel -> {

@@ -20,7 +20,7 @@ internal class ChatWorkMonitor(
     private val session: () -> LinkSession?,
     private val silenceTimer: CallSilenceTimer,
     private val quiet: () -> Boolean,
-    private val pictures: ChatPictures,
+    val pictures: ChatPictures,
     private val onUserLine: (UserLine) -> Unit = {},
     /** Only for calls that do not carry the text of the replies. */
     private val onReplyLine: ((ReplyLine) -> Unit)? = null,

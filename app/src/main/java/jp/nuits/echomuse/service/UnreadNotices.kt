@@ -13,10 +13,30 @@ import java.time.format.DateTimeFormatter
 /** The notices that the user has neither closed nor dealt with in a call, oldest first. */
 internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState>) {
     /** What Muse was last told. Its numbers stay valid while notices come and go. */
-    private var told = emptyList<String>()
+    @Volatile var told = emptyList<MuseNotice>()
+        private set
+    private val seen = linkedSetOf<String>()
 
-    fun add(notice: MuseNotice) =
+    /** Returns true if the notice is new. One that is known only gets its new content, unless it has been read. */
+    @Synchronized
+    fun put(notice: MuseNotice): Boolean {
+        if (!seen.add(notice.id)) {
+            change(notice.id) { notice.copy(images = it.images) }
+            return false
+        }
+        if (seen.size > 256) seen.remove(seen.first())
         state.update { it.copy(notices = (it.notices + notice).takeLast(MuseNotices.MAX_KEPT)) }
+        return true
+    }
+
+    fun change(id: String, change: (MuseNotice) -> MuseNotice) =
+        state.update { it.copy(notices = it.notices.map { notice -> if (notice.id == id) change(notice) else notice }) }
+
+    /** Call when a call starts. Numbers from an earlier call no longer count. */
+    @Synchronized
+    fun forgetTold() {
+        told = emptyList()
+    }
 
     fun remove(ids: Collection<String>) =
         state.update { it.copy(notices = it.notices.filter { notice -> notice.id !in ids }) }
@@ -31,7 +51,7 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
                 i == 0 || chars <= MAX_CHARS
             }
         }
-        told = list.map { it.id }
+        told = list
         return list
     }
 
@@ -41,7 +61,7 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
         if (count !in 1..told.size) {
             throw CommandFailure("bad_params", "count must be from 1 to ${told.size}. Call $LIST for the unread messages.")
         }
-        remove(told.take(count))
+        remove(told.take(count).map { it.id })
         return JSONObject().put("unread", state.value.notices.size)
     }
 
@@ -50,12 +70,13 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
             LIST,
             "List the messages you sent on your own, such as reminders, that the user has not read on this device yet. Oldest first. " +
                 "This device asks about them at the start of a call. If the user then says something short such as \"yes\", \"はい\" or \"確認して\", " +
-                "it is about these messages (お知らせ) and not about an earlier topic: call this and read them aloud.",
+                "it is about these messages (お知らせ) and not about an earlier topic: call this and read them aloud. " +
+                "Read the text of those with pictures word for word: this screen shows the pictures by itself then.",
         ) {
             allowed()
             val list = tell()
             JSONObject().put("unread", state.value.notices.size).put("messages", JSONArray(list.mapIndexed { i, notice ->
-                JSONObject().put("number", i + 1).put("time", TIME.format(notice.time)).put("text", notice.text)
+                JSONObject().put("number", i + 1).put("time", TIME.format(notice.time)).put("text", notice.text).put("pictures", notice.pictures.size)
             })).also { CallDiagnostics.record(LIST, "ok") }
         },
         Command(
@@ -80,7 +101,10 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
         private const val MAX_CHARS = 4_000
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-        fun lines(notices: List<MuseNotice>) =
-            notices.withIndex().joinToString("\n") { (i, notice) -> "${i + 1}. (${TIME.format(notice.time)}) ${notice.text}" }
+        /** [note] follows the text of those with pictures. */
+        fun lines(notices: List<MuseNotice>, note: (Int) -> String = { "" }) = notices.withIndex().joinToString("\n") { (i, notice) ->
+            "${i + 1}. (${TIME.format(notice.time)}) ${notice.text}" +
+                notice.pictures.size.takeIf { it > 0 }?.let { " " + note(it) }.orEmpty()
+        }
     }
 }

@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -104,6 +105,8 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         setLineSpacing(0f, 1.3f)
     }
     private val scroll = ScrollView(context).apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
+    private val images = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val imageScroll = ScrollView(context).apply { addView(images, MATCH_PARENT, WRAP_CONTENT) }
     private var shown: MuseNotice? = null
 
     /** The notice on the screen, or null while the page is closed. */
@@ -117,6 +120,7 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         addView(title, at(112, 28, 730, 54))
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), at(866, 28, 54, 54))
         addView(scroll, at(40, 104, 880, 352))
+        addView(imageScroll, at(920 - IMAGE_WIDTH, 104, IMAGE_WIDTH, 352))
     }
 
     private fun at(x: Int, y: Int, w: Int, h: Int) = LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
@@ -129,15 +133,38 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         shown = notice
         title.text = context.noticeTitle(name, notice, more)
         body.text = notice.text
+        showImages(notice.images)
         scroll.scrollTo(0, 0)
+        imageScroll.scrollTo(0, 0)
         visibility = VISIBLE
+    }
+
+    /** The pictures stand beside the text, one below the other. */
+    private fun showImages(drawables: List<Drawable>) {
+        images.removeAllViews()
+        for (drawable in drawables) images.addView(ImageView(context).apply {
+            setImageDrawable(drawable)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            maxHeight = IMAGE_HEIGHT
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 12 })
+        imageScroll.visibility = if (drawables.isEmpty()) GONE else VISIBLE
+        scroll.layoutParams = at(40, 104, if (drawables.isEmpty()) 880 else 880 - IMAGE_WIDTH - 24, 352)
     }
 
     /** Closes the page when its notice is gone, and keeps the number of the others right. */
     fun keep(name: String, notices: List<MuseNotice>) {
-        val notice = current ?: return
-        if (notice !in notices) return hide()
+        val before = current ?: return
+        val notice = notices.firstOrNull { it.id == before.id } ?: return hide()
+        if (notice.images != before.images) showImages(notice.images)
+        shown = notice
         val text = context.noticeTitle(name, notice, notices.size - 1)
         if (title.text.toString() != text) title.text = text
+    }
+
+    private companion object {
+        const val IMAGE_WIDTH = 400
+        /** A square picture fits on the page as a whole. */
+        const val IMAGE_HEIGHT = 340
     }
 }

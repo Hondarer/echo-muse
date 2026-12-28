@@ -72,7 +72,7 @@ internal class NoticeOffer(
         if (reply == null || voice == null) return@coroutineScope
         // The call may read the reply aloud itself.
         val quiet = withTimeoutOrNull(TALK_MS) { waitFor(moment, SHORT_QUIET_MS) }
-        if (quiet == null || moment.museSpokeUnasked || state.value.notices.none { it in notices }) {
+        if (quiet == null || moment.museSpokeUnasked || state.value.notices.none { left -> notices.any { it.id == left.id } }) {
             CallDiagnostics.record(OPERATION, "skipped")
             return@coroutineScope
         }
