@@ -85,7 +85,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     private var wide = true
 
     /** Open-Meteo asks for its name wherever its data is shown. The screen places it below the card. */
-    val credit = context.text(13, color = SECONDARY).apply {
+    val credit = context.text(13, color = 0xFFA9B6D3.toInt()).apply {
         setText(R.string.weather_credit)
         gravity = Gravity.END
         setPadding(0, 0, 16, 0)
