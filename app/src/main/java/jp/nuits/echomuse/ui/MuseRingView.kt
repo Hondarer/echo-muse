@@ -59,7 +59,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         val now = SystemClock.uptimeMillis()
         val t = (now - phaseStart) / 1000.0
         if (notice) {
-            drawRings(canvas, COUNTDOWN, wave(t, NOTICE_SECONDS, 0.25))
+            drawRings(canvas, COUNTDOWN, wave(t, NOTICE_SECONDS, 0.35))
             postInvalidateDelayed(FRAME_MS)
             return
         }

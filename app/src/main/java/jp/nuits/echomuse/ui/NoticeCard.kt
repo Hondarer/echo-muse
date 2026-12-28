@@ -20,7 +20,7 @@ private const val NOTICE_FILL = 0xFF0F1B45.toInt()
 
 private fun Context.noticeTitle(notice: MuseNotice, more: Int): String {
     val title = getString(R.string.notice_title, TIME.format(notice.time))
-    return if (more > 0) title + getString(R.string.notice_more, more) else title
+    return if (more > 0) "$title  ·  " + getString(R.string.notice_more, more) else title
 }
 
 private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = ImageView(this).apply {
@@ -46,7 +46,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(title)
-            addView(body, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 5 })
+            addView(body, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 3 })
         }
         addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
@@ -62,13 +62,14 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         body.setTextSize(TypedValue.COMPLEX_UNIT_PX, LARGE.toFloat())
         val fits = body.paint.measureText(line) <= TEXT_WIDTH
         if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, SMALL.toFloat())
+        body.setLineSpacing(0f, if (fits) 1f else 0.9f)
         body.maxLines = if (fits) 1 else 2
         body.text = line
     }
 
     private companion object {
         const val LARGE = 30
-        const val SMALL = 23
+        const val SMALL = 22
         /** The card without its padding and the button. */
         const val TEXT_WIDTH = 766
     }

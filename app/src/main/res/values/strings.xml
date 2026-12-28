@@ -256,7 +256,7 @@
     <string name="settings_row_voice_boost">Muse louder than music</string>
     <string name="settings_voice_boost_db">+%1$d dB</string>
     <string name="call_volume">Volume %1$d%%</string>
-    <string name="notice_title">Message from Muse  %1$s</string>
-    <string name="notice_more">  (%1$d more)</string>
+    <string name="notice_title">Message from Muse %1$s</string>
+    <string name="notice_more">%1$d more</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
 </resources>
