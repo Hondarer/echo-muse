@@ -1,5 +1,8 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.echomuse.service.Motion.Kind.ASLEEP
+import jp.nuits.echomuse.service.Motion.Kind.AWAKE
+import jp.nuits.echomuse.service.Motion.Kind.MUSIC
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -32,33 +35,59 @@ class StandbyMotionsTest {
         assertFalse("A clock that was set back", two.due(noon - 24 * hour, zone))
     }
 
-    @Test fun oneClipInFourIsAsleep() {
+    @Test fun oneClipInFourIsAsleepAndOneHasMusic() {
         var set = empty
         repeat(MotionSet.MAX + 7) {
             set = set.requested("a", noon)
-            set = set.accepted(clip(noon + it).copy(asleep = set.pending!!.asleep))
-            if (it == 7) assertEquals(listOf(1, 5), set.clips.indices.filter { i -> set.clips[i].asleep })
+            set = set.accepted(clip(noon + it).copy(kind = set.pending!!.kind))
+            if (it == 7) assertEquals(listOf(AWAKE, ASLEEP, MUSIC, AWAKE, AWAKE, ASLEEP, MUSIC, AWAKE), set.clips.map { clip -> clip.kind })
         }
-        assertEquals(5, set.clips.count { it.asleep })
+        assertEquals(MotionSet.MAX / 4, set.clips.count { it.kind == ASLEEP })
+        assertEquals(MotionSet.MAX / 4, set.clips.count { it.kind == MUSIC })
         val old = empty.accepted(clip(noon)).accepted(clip(noon + 1))
-        assertTrue("Clips from before count as awake", old.requested("a", noon).pending!!.asleep)
-        assertTrue("A failed one is asked for again", old.requested("a", noon).failed(noon).sleepIsNext)
+        assertEquals("A failed one is asked for again", ASLEEP, old.requested("a", noon).failed(noon).nextKind)
+        assertEquals(MUSIC, old.accepted(clip(noon + 2).copy(kind = ASLEEP)).nextKind)
     }
 
-    @Test fun sleepingClipsAreShownOnlyWhileAsleep() {
+    @Test fun musicComesBeforeSleep() {
         val awake = clip(noon)
-        val sleeping = List(2) { clip(noon + 1 + it).copy(asleep = true) }
-        val all = sleeping + awake
+        val sleeping = clip(noon + 1).copy(kind = ASLEEP)
+        val music = clip(noon + 2).copy(kind = MUSIC)
+        val all = listOf(awake, sleeping, music)
+        assertEquals(AWAKE, Motion.wanted(all, playing = false, paused = false, rested = false))
+        assertEquals(ASLEEP, Motion.wanted(all, playing = false, paused = false, rested = true))
+        assertEquals(MUSIC, Motion.wanted(all, playing = true, paused = false, rested = false))
+        assertEquals(MUSIC, Motion.wanted(all, playing = true, paused = false, rested = true))
+        assertEquals("Paused, but still on the screen", AWAKE, Motion.wanted(all, playing = false, paused = true, rested = true))
+        assertEquals("No sleep while music plays", AWAKE, Motion.wanted(all - music, playing = true, paused = false, rested = true))
+        assertEquals(AWAKE, Motion.wanted(listOf(awake, music), playing = false, paused = false, rested = true))
+    }
+
+    @Test fun onlyClipsOfOneKindTakeTurns() {
+        val awake = clip(noon)
+        val sleeping = List(2) { clip(noon + 1 + it).copy(kind = ASLEEP) }
+        val music = clip(noon + 3).copy(kind = MUSIC)
+        val all = sleeping + awake + music
         repeat(50) {
-            assertEquals(awake, Motion.next(all, null, false))
-            assertNull(Motion.next(all, awake, false))
-            assertFalse(Motion.next(all, sleeping[0], false)?.asleep == true)
-            assertEquals(sleeping[1], Motion.next(all, sleeping[0], true))
-            assertTrue(Motion.next(all, awake, true)!!.asleep)
+            assertEquals(awake, Motion.next(all, null, AWAKE))
+            assertNull(Motion.next(all, awake, AWAKE))
+            assertTrue(Motion.next(all, sleeping[0], AWAKE) in listOf(null, awake))
+            assertEquals(sleeping[1], Motion.next(all, sleeping[0], ASLEEP))
+            assertEquals(ASLEEP, Motion.next(all, awake, ASLEEP)!!.kind)
+            assertEquals("The only one stays", music, Motion.next(all, music, MUSIC))
         }
-        assertEquals("The only one stays", sleeping[0], Motion.next(sleeping.take(1), sleeping[0], true))
-        assertEquals("None yet", awake, Motion.next(listOf(awake), null, true))
-        assertNull(Motion.next(emptyList(), null, false))
+        assertNull(Motion.next(emptyList(), null, AWAKE))
+    }
+
+    @Test fun clipsSavedBeforeThereWasMusicKeepTheirKind() {
+        val clips = listOf(clip(noon), clip(noon + 1))
+        empty.copy(clips = clips).save(folder.root)
+        val file = File(folder.root, "motions.json")
+        val data = org.json.JSONObject(file.readText())
+        data.getJSONArray("clips").getJSONObject(0).remove("kind")
+        data.getJSONArray("clips").getJSONObject(1).apply { remove("kind") }.put("asleep", true)
+        file.writeText(data.toString())
+        assertEquals(listOf(AWAKE, ASLEEP), MotionSet.load(folder.root, "owner", look, false)!!.clips.map { it.kind })
     }
 
     /** The lists as they are in the app. */
@@ -67,26 +96,28 @@ class StandbyMotionsTest {
         .let { Regex("<item>(.*)</item>").findAll(it).map { row -> row.groupValues[1] }.toList() }
 
     private fun scenes(folder: String) = MotionScenes(ideas(folder, "gestures"), ideas(folder, "postures"),
-        ideas(folder, "props"), ideas(folder, "moods"), ideas(folder, "sleeping"), ideas(folder, "bedding"))
+        ideas(folder, "props"), ideas(folder, "moods"), ideas(folder, "sleeping"), ideas(folder, "bedding"),
+        ideas(folder, "music_gestures"), ideas(folder, "music_props"))
 
     @Test fun keptClipsDoNotRepeatAnIdea() {
         val scenes = scenes("values-ja")
         repeat(20) {
             var set = empty
             repeat(2 * MotionSet.MAX) {
-                val scene = scenes.roll(set.sleepIsNext, set.clips.map { clip -> clip.scene }.toSet())
-                assertEquals(set.sleepIsNext, scene.key.startsWith("sleep:"))
+                val scene = scenes.roll(set.nextKind, set.clips.map { clip -> clip.scene }.toSet())
+                assertEquals(set.nextKind == ASLEEP, scene.key.startsWith("sleep:"))
+                assertEquals(set.nextKind == MUSIC, scene.key.startsWith("music"))
                 set = set.requested("a", noon, scene.key)
-                set = set.accepted(clip(noon + it).copy(asleep = set.pending!!.asleep, scene = set.pending!!.scene))
+                set = set.accepted(clip(noon + it).copy(kind = set.pending!!.kind, scene = set.pending!!.scene))
                 assertEquals(set.clips.size, set.clips.map { clip -> clip.scene }.toSet().size)
             }
         }
         val used = ideas("values-ja", "sleeping").indices.map { "sleep:$it" }.toSet()
-        assertTrue("All are taken", scenes.roll(true, used).key in used)
+        assertTrue("All are taken", scenes.roll(ASLEEP, used).key in used)
     }
 
     @Test fun ideasAreTheSameInBothLanguagesAndNameNoCharacter() {
-        for (name in listOf("gestures", "postures", "props", "moods", "sleeping", "bedding")) {
+        for (name in listOf("gestures", "postures", "props", "moods", "sleeping", "bedding", "music_gestures", "music_props")) {
             assertTrue(ideas("values", name).isNotEmpty())
             assertEquals(name, ideas("values", name).size, ideas("values-ja", name).size)
             assertTrue((ideas("values-ja", name) + ideas("values", name)).none { "もふこ" in it || "mofuko" in it.lowercase() })
@@ -94,8 +125,8 @@ class StandbyMotionsTest {
     }
 
     @Test fun theMarkForSleepIsSaved() {
-        val set = empty.accepted(clip(noon)).accepted(clip(noon + 1).copy(asleep = true, scene = "sleep:3"))
-            .copy(pending = MotionSet.Request("a", noon, 0, true, "sleep:4"))
+        val set = empty.accepted(clip(noon)).accepted(clip(noon + 1).copy(kind = ASLEEP, scene = "sleep:3"))
+            .copy(pending = MotionSet.Request("a", noon, 0, MUSIC, "music:4"))
         set.save(folder.root)
         assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
     }

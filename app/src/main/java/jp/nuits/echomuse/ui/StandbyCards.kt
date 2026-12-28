@@ -286,7 +286,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         background = fill(WeatherCard.CARD, WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
         setPadding(PADDING, 0, END, 0)
         visibility = GONE
-        addView(cover, LayoutParams(80, 80).apply { marginEnd = 14 })
+        addView(cover, LayoutParams(COVER_HEIGHT, COVER_HEIGHT).apply { marginEnd = 14 })
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(title)
@@ -333,6 +333,11 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         if (cover.tag !== music.cover) {
             cover.tag = music.cover
             cover.setImageBitmap(music.cover)
+            // While the next cover is on its way, its place keeps the width of the last one.
+            music.cover?.let { image ->
+                val width = (COVER_HEIGHT * image.width / image.height).coerceIn(COVER_MIN_WIDTH, COVER_MAX_WIDTH)
+                if (cover.layoutParams.width != width) cover.layoutParams = cover.layoutParams.apply { this.width = width }
+            }
         }
         val showCover = music.cover != null || music.awaitingCover
         if (showCover != (cover.visibility == VISIBLE)) {
@@ -350,6 +355,11 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
     companion object {
         private const val PADDING = 20
         private const val END = 8
+
+        // From 9:16 to 16:9. A longer picture is cut at its ends, so that the title keeps its room.
+        private const val COVER_HEIGHT = 80
+        private const val COVER_MIN_WIDTH = 45
+        private const val COVER_MAX_WIDTH = 142
         private const val RIGHT = WeatherCard.LEFT + WeatherCard.WIDE
         const val BESIDE_WEATHER = WeatherCard.LEFT + WeatherCard.NARROW + WeatherCard.GAP
         const val WIDTH = RIGHT - BESIDE_WEATHER

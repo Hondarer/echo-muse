@@ -15,26 +15,30 @@ internal class MotionScenes(
     private val moods: List<String>,
     private val sleeping: List<String>,
     private val bedding: List<String>,
+    /** Ways to enjoy music, without and with something to hold. */
+    private val musicGestures: List<String>,
+    private val musicProps: List<String>,
 ) {
     /** [key] stands for the main idea of the scene and is saved with the clip. */
     data class Scene(val key: String, val pose: String, val prop: String? = null, val mood: String? = null)
 
     /** Avoids the main ideas in [used] as long as there are others. */
-    fun roll(asleep: Boolean, used: Set<String>, random: Random = Random): Scene {
-        fun pick(kind: String, list: List<String>): Pair<String, String> {
-            val all = list.mapIndexed { i, text -> "$kind:$i" to text }
+    fun roll(kind: Motion.Kind, used: Set<String>, random: Random = Random): Scene {
+        fun pick(name: String, list: List<String>): Pair<String, String> {
+            val all = list.mapIndexed { i, text -> "$name:$i" to text }
             return all.filter { it.first !in used }.ifEmpty { all }.random(random)
         }
-        if (asleep) {
+        if (kind == Motion.Kind.ASLEEP) {
             val (key, pose) = pick("sleep", sleeping)
             return Scene(key, pose, if (random.nextBoolean()) bedding.random(random) else null)
         }
+        val music = kind == Motion.Kind.MUSIC
         val mood = moods.random(random)
         if (random.nextBoolean()) {
-            val (key, prop) = pick("prop", props)
+            val (key, prop) = if (music) pick("music-prop", musicProps) else pick("prop", props)
             return Scene(key, postures.random(random), prop, mood)
         }
-        val (key, pose) = pick("gesture", gestures)
+        val (key, pose) = if (music) pick("music", musicGestures) else pick("gesture", gestures)
         return Scene(key, pose, mood = mood)
     }
 }

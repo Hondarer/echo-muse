@@ -37,8 +37,8 @@ internal class StandbyMotions(
     private val parentDir: () -> File?,
     /** Null while the app is not ready. */
     private val scenes: () -> MotionScenes?,
-    /** The text for Muse with the request ID, for a black or a white background, and for a sleeping avatar or not. */
-    private val message: (id: String, black: Boolean, asleep: Boolean, scene: MotionScenes.Scene) -> String,
+    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. */
+    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -103,13 +103,13 @@ internal class StandbyMotions(
             return
         }
         val link = session(st.pairedOwnerKey) ?: return
-        val asleep = current.sleepIsNext
-        val scene = scenes()?.roll(asleep, current.clips.map { it.scene }.toSet()) ?: return
+        val kind = current.nextKind
+        val scene = scenes()?.roll(kind, current.clips.map { it.scene }.toSet()) ?: return
         val id = UUID.randomUUID().toString()
         // Saved first, so that a restart cannot ask twice.
         current = store(dir, current.requested(id, now(), scene.key))
         try {
-            link.sendChat(message(id, current.black, asleep, scene), sessionId = current.thread)
+            link.sendChat(message(id, current.black, kind, scene), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
         } catch (e: CancellationException) {
             throw e
@@ -182,7 +182,7 @@ internal class StandbyMotions(
                     file.writeBytes(bytes)
                     val current = checkNotNull(set)
                     inspect(file, current.black)
-                    val next = store(dir, current.accepted(Motion(file, now(), current.pending?.asleep == true, current.pending?.scene.orEmpty())))
+                    val next = store(dir, current.accepted(Motion(file, now(), current.pending?.kind ?: Motion.Kind.AWAKE, current.pending?.scene.orEmpty())))
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {
@@ -225,7 +225,7 @@ internal class StandbyMotions(
         private const val TAG = "EchoMuse"
         private const val CHECK_MS = 60_000L
         private const val MAX_BYTES = 4 * 1024 * 1024
-        /** The clips take at most 80 MiB. Below this, the device keeps the space for itself. */
+        /** The clips take at most 160 MiB. Below this, the device keeps the space for itself. */
         private const val MIN_FREE_BYTES = 200L * 1024 * 1024
     }
 }
