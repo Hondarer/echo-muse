@@ -23,6 +23,28 @@ class CallVolumeTest {
         assertNull(CallVolume.levelAfterCall(2, Ducked(1, 1)))
     }
 
+    @Test fun lowersMusicThatStartsDuringTheCall() {
+        val ducked = Ducked(8, 2)
+        fun again(current: Int, previous: Int = 2, justStarted: Boolean = false) =
+            CallVolume.levelToLowerAgain(current, previous, ducked, justStarted)
+
+        // The phone returns to the volume before the call, with or without a notice that it plays.
+        assertEquals(8, again(8))
+        assertEquals(8, again(7))
+        // A phone with a volume of its own.
+        assertEquals(12, again(12, justStarted = true))
+        // Already low, also after rounding.
+        assertNull(again(2, justStarted = true))
+        assertNull(again(3, justStarted = true))
+    }
+
+    @Test fun leavesMusicThatTheUserTurnsUpOnThePhone() {
+        val ducked = Ducked(8, 2)
+        for (current in 3..12) {
+            assertNull(CallVolume.levelToLowerAgain(current, current - 1, ducked, justStarted = false))
+        }
+    }
+
     @Test fun matchesTheVoiceToTheMusic() {
         val db = mapOf(1 to -24f, 2 to -16f, 3 to -8f, 4 to 0f)
         fun match(target: Float) = CallVolume.voiceLevel(target, 1..4) { db.getValue(it) }

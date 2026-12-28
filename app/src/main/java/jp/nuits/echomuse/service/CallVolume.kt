@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.SystemClock
 import android.util.Log
 import kotlin.math.abs
 import kotlin.math.pow
@@ -23,12 +24,21 @@ internal object CallVolume {
     private const val MUSIC = AudioManager.STREAM_MUSIC
     const val DEFAULT_PERCENT = 25
     private const val HUSH = 0.15f
+    private const val START_MS = 5_000L
+    private const val MAX_REPEATS = 3
     private const val TAG = "EchoMuse"
 
     /** [level] is the volume the user chose, and [lowered] the one that the call set. */
     internal data class Ducked(val level: Int, val lowered: Int)
 
     private var ducked: Ducked? = null
+    private var musicStartedAt: Long? = null
+
+    /** The music volume at the last change during a call. */
+    private var lastMusic = 0
+
+    /** Lowerings left before giving up on a phone that keeps raising the volume. */
+    private var repeats = 0
 
     /** How much of its volume the music keeps during a call. 100 leaves it alone, and 0 silences it. */
     @Volatile var musicPercent = DEFAULT_PERCENT
@@ -55,6 +65,23 @@ internal object CallVolume {
     internal fun levelAfterCall(current: Int, ducked: Ducked): Int? =
         ducked.level.takeIf { ducked.level != ducked.lowered && abs(current - ducked.lowered) <= 1 }
 
+    /**
+     * A phone that starts to play sends its own volume, which undoes the lowering. Returns the volume to go back to
+     * after the call if the music has to be lowered again, or null to leave [current] alone, because someone may
+     * have turned up the music on the phone. That goes in steps, while a phone that starts to play jumps from
+     * [previous] to the volume that it had before the call. Either may be off by one from rounding.
+     */
+    internal fun levelToLowerAgain(current: Int, previous: Int, ducked: Ducked, justStarted: Boolean): Int? {
+        val quiet = ducked.lowered + 1
+        val sameAsBefore = abs(current - ducked.level) <= 1
+        return when {
+            current <= quiet -> null
+            sameAsBefore && (justStarted || previous <= quiet) -> ducked.level
+            justStarted -> current
+            else -> null
+        }
+    }
+
     /** The quietest index that reaches [target] dB, and the gain that takes away the excess. */
     internal fun voiceLevel(target: Float, indices: IntRange, db: (Int) -> Float): Pair<Int, Float> {
         val index = indices.firstOrNull { db(it) >= target } ?: indices.last
@@ -75,6 +102,7 @@ internal object CallVolume {
     fun begin(ctx: Context) {
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
         if (ducked != null || audio.isVolumeFixed) return
+        repeats = MAX_REPEATS
         lower(ctx, audio, audio.getStreamVolume(MUSIC))
     }
 
@@ -85,6 +113,30 @@ internal object CallVolume {
         prefs(ctx).edit().clear().apply()
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
         levelAfterCall(audio.getStreamVolume(MUSIC), last)?.let { set(audio, MUSIC, it) }
+    }
+
+    /** The volume may change shortly before or after this. */
+    @Synchronized
+    fun musicStarted(ctx: Context) {
+        musicStartedAt = SystemClock.elapsedRealtime()
+        repeats = MAX_REPEATS
+        volumeChanged(ctx)
+    }
+
+    /** Lowers music that started during a call. */
+    @Synchronized
+    fun volumeChanged(ctx: Context) {
+        val last = ducked ?: return
+        val audio = ctx.getSystemService(AudioManager::class.java) ?: return
+        val justStarted = musicStartedAt?.let { SystemClock.elapsedRealtime() - it < START_MS } == true
+        val current = audio.getStreamVolume(MUSIC)
+        val previous = lastMusic
+        lastMusic = current
+        val level = levelToLowerAgain(current, previous, last, justStarted) ?: return
+        if (repeats == 0) return
+        repeats--
+        // Muse keeps the volume that the call began with.
+        lower(ctx, audio, level, withVoice = false)
     }
 
     /** The music volume that the user chose, even while a call lowers it. */
@@ -131,12 +183,13 @@ internal object CallVolume {
         matchedGain = gain
     }
 
-    private fun lower(ctx: Context, audio: AudioManager, level: Int) {
+    private fun lower(ctx: Context, audio: AudioManager, level: Int, withVoice: Boolean = true) {
         val next = Ducked(level, lowered(level, musicPercent))
         // Saved before the change, so that an app that stops in between still restores the music.
         prefs(ctx).edit().putInt("level", next.level).putInt("lowered", next.lowered).apply()
         ducked = next
-        matchVoice(ctx)
+        if (withVoice) matchVoice(ctx)
+        lastMusic = next.lowered
         set(audio, MUSIC, next.lowered)
     }
 
