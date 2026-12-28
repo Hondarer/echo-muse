@@ -10,9 +10,9 @@ internal class StandbyMotion(
     private val lake: View,
     private val shade: View,
     private val pictureShade: View,
-    private val portrait: View,
+    /** The avatar with the button below it. */
+    private val muse: View,
     private val clock: View,
-    private val talk: View,
     private val icons: List<View>,
 ) {
     private var left = false
@@ -70,9 +70,9 @@ internal class StandbyMotion(
             lake.translationX = 55 - 110 * x
             shade.alpha = x
             pictureShade.alpha = 1f - x
-            portrait.move(-480 * x, 48 * lift + 12 * hop, 1 - .49f * lift, 3 * hop)
-            clock.move(442 * x, -104 * lift, 1 - .48f * lift, -3 * hop)
-            talk.move(442 * x, 35 * lift, 1 - .4f * lift, 0f)
+            // Midway, Muse passes between the clock and the cards.
+            muse.move(-580 * x, 73 * lift + 10 * hop, 1 - .5f * lift, 3 * hop)
+            clock.move(442 * x, -98 * lift, 1 - .48f * lift, -3 * hop)
             order.forEachIndexed { i, icon ->
                 val u = ((t - .045f * i) / .91f).coerceIn(0f, 1f)
                 icon.move(442 * (if (left) u else 1 - u), -14 * lift + 5 * hop,
