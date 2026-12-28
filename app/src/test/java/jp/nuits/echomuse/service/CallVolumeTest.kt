@@ -7,7 +7,7 @@ import org.junit.Test
 
 class CallVolumeTest {
     @Test fun lowersTheMusicByTheSetting() {
-        assertEquals(listOf(0, 1, 1, 1, 4, 5), listOf(0, 1, 2, 3, 10, 15).map { CallVolume.lowered(it, 35) })
+        assertEquals(listOf(0, 1, 1, 1, 3, 4), listOf(0, 1, 2, 3, 10, 15).map { CallVolume.lowered(it, 25) })
         assertEquals(12, CallVolume.lowered(12, 100))
         assertEquals(0, CallVolume.lowered(12, 0))
     }
