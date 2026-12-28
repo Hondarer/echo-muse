@@ -123,7 +123,7 @@
     <string name="settings_row_background">Standby background</string>
     <string name="settings_row_motions">Let Muse make new standby clips</string>
     <string name="settings_motions_count">%1$d of %2$d</string>
-    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first, then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
+    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first, then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
     <string name="dialog_motions_start">Start</string>
     <string name="settings_row_avatar_color">Avatar background</string>
     <string name="settings_avatar_white">White</string>
@@ -141,6 +141,7 @@
     <string name="motion_request_pose">- Pose and gesture: %1$s</string>
     <string name="motion_request_prop">- Prop: %1$s</string>
     <string name="motion_request_mood">- Mood: %1$s</string>
+    <string name="motion_request_music">- Show the avatar enjoying music, listening or playing. It moves to a steady, relaxed beat. Even with closed eyes, it must not look asleep</string>
     <string name="motion_request_awake">- Choose all other details yourself. If the combination does not work, keep the pose and adapt the rest\n- Choose the framing yourself, too: a close-up of the face, the upper body or the whole body. Keep the face visible, and the prop if there is one\n- Props must differ in color from the background. Nothing may float apart from the body, such as hearts, music notes, steam or confetti</string>
     <string name="motion_request_asleep">- Show the avatar fast asleep. Its eyes stay closed from start to end, and its body moves slowly with its breath\n- Choose all other details yourself. If the combination does not work, keep the pose and adapt the rest\n- Show the whole body, or at least the upper body. If the pose is wide, show it at an angle from the front or smaller, so that it does not touch the sides. Keep the sleeping face visible\n- Props must differ in color from the background. Nothing may float apart from the body, such as the letter Z or a moon</string>
     <!-- Ideas for the clips. A clip is saved with the index of its idea, so add new ones at the end, in both languages. -->
@@ -336,6 +337,58 @@
         <item>Leaning on a fluffy toy sheep</item>
         <item>On a cloud-shaped cushion</item>
         <item>A crescent-shaped cushion in its arms</item>
+    </string-array>
+    <string-array name="motion_music_gestures">
+        <item>Eyes closed, slowly tilting its head from side to side</item>
+        <item>Swaying from side to side to the rhythm</item>
+        <item>Tapping its foot to the beat</item>
+        <item>Clapping along</item>
+        <item>Nodding its head, really into it</item>
+        <item>Waving both raised hands like someone at a concert</item>
+        <item>Bouncing lightly at the knees</item>
+        <item>Stepping from side to side</item>
+        <item>Hands on its hips, wiggling its bottom</item>
+        <item>Dancing with its arms moving like waves</item>
+        <item>One hand on its chest, lost in the music</item>
+        <item>Conducting with both hands</item>
+        <item>Playing air guitar</item>
+        <item>Playing air drums</item>
+        <item>Playing an air piano</item>
+        <item>Humming along quietly</item>
+        <item>Hands at its ears, listening closely</item>
+        <item>Sitting, moving its shoulders up and down in turn</item>
+        <item>Lying down, swinging its feet to the beat</item>
+        <item>Moving its hands calmly, as in a Bon dance</item>
+        <item>Swaying gently as in a waltz</item>
+        <item>Chin in both hands, listening with a smile</item>
+    </string-array>
+    <string-array name="motion_music_props">
+        <item>Big headphones, with its hands on the ear cups</item>
+        <item>Small earphones, listening with its eyes closed</item>
+        <item>A smartphone that plays its song</item>
+        <item>A small speaker held close to its ear</item>
+        <item>A retro radio beside it, swaying along</item>
+        <item>A boom box on its shoulder, moving to the beat</item>
+        <item>A record player beside it, listening closely</item>
+        <item>A record sleeve, held with care</item>
+        <item>A cassette player, humming along</item>
+        <item>A glow stick, waved from side to side</item>
+        <item>A microphone, singing happily</item>
+        <item>An acoustic guitar, played softly</item>
+        <item>An electric guitar, played like a star</item>
+        <item>A ukulele, strummed lightly</item>
+        <item>A violin, played calmly</item>
+        <item>A toy piano to play</item>
+        <item>A melodica to play</item>
+        <item>A small drum and sticks</item>
+        <item>Castanets to click</item>
+        <item>Maracas to shake</item>
+        <item>A triangle, struck gently</item>
+        <item>A xylophone and mallets</item>
+        <item>A saxophone, played with style</item>
+        <item>A trumpet, played brightly</item>
+        <item>A baton, conducting an orchestra</item>
+        <item>A warm drink in one hand while enjoying the song</item>
     </string-array>
     <string name="motion_request">Make one standby clip, using the picture of your present avatar as the reference.\n- Take over the look of your present avatar as it is: the face, fur, colors, body shape, texture and anything it wears\n- The pose, mood and prop below are only ideas for the motion. Do not turn it into another character or another art style\n%4$s\n- Start and end in the same pose, so that the clip repeats smoothly\n- %3$s\n- The clip is shown in a circle, so keep what matters in the middle. The body and the props may be cut off only at the bottom, not at the top or the sides\n- 1:1, about 10 seconds, MP4 (H.264), up to 4 MB, no text\n\nThis is an automatic request from Echo Muse. Do not ask questions, and make only one clip. When it is ready, save it on your VM and call the command %1$s of this device with request_id=%2$s and path (where you saved it).</string>
     <string name="settings_row_auto_night">Night mode when the room is dark</string>

@@ -209,6 +209,8 @@ class MainActivity : Activity() {
     private var nextMotionAt = 0L
     /** When the standby screen appeared or was last touched. 0 while it is not shown. */
     private var restingSince = 0L
+    /** When music was last heard on the standby screen. */
+    private var musicAt = -MUSIC_GAP_MS
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
@@ -319,6 +321,8 @@ class MainActivity : Activity() {
         private const val CALL_AVATAR = 420
         private const val MOTION_INTERVAL_MS = 2 * 60_000L
         private const val SLEEP_AFTER_MS = 20 * 60_000L
+        /** Between two tracks, some phones stop for a moment. */
+        private const val MUSIC_GAP_MS = 5_000L
         private const val FADE_MS = 300L
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
         private const val HIDDEN = 0.01f
@@ -2007,20 +2011,28 @@ class MainActivity : Activity() {
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
-    /** Picks another standby clip at random. After a while without a call or a touch, the avatar falls asleep. */
+    /**
+     * Picks another standby clip at random. Music has clips of its own. After a while
+     * without a call or a touch, the avatar falls asleep. Listening counts as rest, so it may sleep
+     * as soon as the music has left the screen.
+     */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
         if (!resumed || !standbyContainer.isShown) {
             restingSince = 0L
-            if (motion?.asleep == true) motion = null
+            if (motion?.kind != Motion.Kind.AWAKE) motion = null
             return
         }
         if (restingSince == 0L) restingSince = now
-        val asleep = now - restingSince >= SLEEP_AFTER_MS && st.standbyMotions.any { it.asleep }
-        // Falling asleep and waking up do not wait for the next turn.
-        if (now < nextMotionAt && asleep == (motion?.asleep == true)) return
+        if (st.music?.playing == true) musicAt = now
+        val kind = Motion.wanted(
+            st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
+            rested = now - restingSince >= SLEEP_AFTER_MS,
+        )
+        // A change of the kind does not wait for the next turn.
+        if (now < nextMotionAt && kind == (motion?.kind ?: Motion.Kind.AWAKE)) return
         nextMotionAt = now + MOTION_INTERVAL_MS
-        val next = Motion.next(st.standbyMotions, motion, asleep)
+        val next = Motion.next(st.standbyMotions, motion, kind)
         if (next == motion) return
         motion = next
         renderState(st)
