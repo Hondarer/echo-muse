@@ -26,6 +26,7 @@ import java.time.Instant
 
 class DisastersTest {
     private val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
+    private val coasts = File("src/main/assets/${MapAreas.COASTS}").useLines { MapAreas(it) }
     private val tokyo = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
     private val now = Instant.parse("2026-12-28T10:00:00Z")
     private val rain = Warning("レベル3大雨警報", 3)
@@ -34,6 +35,12 @@ class DisastersTest {
     private fun warnings(vararg list: Warning, at: Instant = now) = RegionWarnings("130010", at, list.toList(), "夜まで", mapOf("130010" to 3))
     private fun quake(home: Shaking?, id: String = "q", at: Instant = now, strongest: Shaking = Shaking.FOUR) = Quake(
         id, at, at, "沖", 35.5, 141.0, 5.2, 40, strongest, home, listOf(ShakenPlace("千葉県", 35.7, 140.8, Shaking.FOUR)), "心配なし",
+    )
+
+    private fun early(home: Shaking?, id: String = "q", at: Instant = now) =
+        quake(home, id, at).copy(place = "", latitude = null, longitude = null, magnitude = null, depthKm = null)
+    private fun tsunami(level: TsunamiLevel?, at: Instant = now, near: List<String> = listOf("312")) = Tsunami(
+        at, listOfNotNull(level?.let { CoastTsunami("312", "東京湾内湾", it, at.plusSeconds(1200), height = "1m") }, CoastTsunami("300", "茨城県", TsunamiLevel.WARNING, height = "3m")), near,
     )
 
     private class Picture(val view: DisasterView) : Drawable() {
@@ -46,16 +53,16 @@ class DisastersTest {
 
     private class MemoryStore(private val broken: Boolean = false) : DisasterStore {
         val events = mutableListOf<DisasterEvent>()
-        private val newest get() = events.sortedByDescending { it.reported }
+        private val newest get() = events.asReversed().sortedByDescending { it.reported }
 
         override fun save(event: DisasterEvent): Boolean {
             check(!broken)
             return (events.none { it.key == event.key }).also { if (it) events += event }
         }
         override fun latest(subject: String) = check(!broken).let { newest.firstOrNull { it.subject == subject } }
-        override fun latestQuake() = newest.filterIsInstance<Quake>().firstOrNull()
+        override fun latestQuake() = newest.filterIsInstance<Quake>().distinctBy { it.id }.firstOrNull { !it.withdrawn }
         override fun quakes(since: Instant, atLeast: Shaking) =
-            newest.filterIsInstance<Quake>().distinctBy { it.id }.filter { it.reported >= since && it.strongest >= atLeast }
+            newest.filterIsInstance<Quake>().distinctBy { it.id }.filter { it.reported >= since && it.strongest >= atLeast && !it.withdrawn }
         override fun warnings(area: String, since: Instant) = newest.filterIsInstance<RegionWarnings>().filter { it.area == area && it.reported >= since }
         override fun clearSamples() { events.removeAll { it.sample } }
     }
@@ -67,7 +74,7 @@ class DisastersTest {
     private var calling = false
 
     private fun center(store: DisasterStore = MemoryStore()) = Disasters(
-        state, store, { areas }, ::Picture, { calling },
+        state, store, { areas }, { coasts }, ::Picture, { calling },
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
             override suspend fun chime() { log += "chime" }
@@ -78,7 +85,6 @@ class DisastersTest {
                 briefing.heard = heard && callStarts
                 return callStarts
             }
-            override fun showInCall(panel: Drawable) { log += "panel in call" }
             override fun request(facts: String, sample: Boolean) = facts
         },
         { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0),
@@ -103,7 +109,7 @@ class DisastersTest {
     }
 
     @Test fun keepsReportsAsJson() {
-        for (event in listOf(warnings(rain, thunder), quake(Shaking.FIVE_LOW), quake(null).copy(magnitude = null, depthKm = null))) {
+        for (event in listOf(warnings(rain, thunder), quake(Shaking.FIVE_LOW), quake(null).copy(magnitude = null, depthKm = null), early(Shaking.FOUR).copy(withdrawn = true))) {
             val json = org.json.JSONObject(event.toJson().toString())
             assertEquals(event, if (event is Quake) Quake.fromJson(json) else RegionWarnings.fromJson(json))
         }
@@ -126,6 +132,58 @@ class DisastersTest {
         assertEquals(DisasterReaction.SCREEN, react(quake(Shaking.FOUR), night = true))
         assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain.copy(level = 4)), night = true))
         assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.FIVE_LOW), night = true))
+    }
+
+    @Test fun opensForATsunamiNearTheUser() {
+        fun react(event: Tsunami, previous: Tsunami? = null, night: Boolean = false) = DisasterRules.react(event, previous, now, night)
+        assertEquals(DisasterReaction.NONE, react(tsunami(null)))
+        assertEquals(DisasterReaction.NONE, react(tsunami(TsunamiLevel.FORECAST)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(tsunami(TsunamiLevel.ADVISORY)))
+        assertEquals(DisasterReaction.SCREEN, react(tsunami(TsunamiLevel.ADVISORY), night = true))
+        assertEquals(DisasterReaction.ANNOUNCE, react(tsunami(TsunamiLevel.WARNING), tsunami(TsunamiLevel.ADVISORY), night = true))
+        assertEquals(DisasterReaction.NONE, react(tsunami(TsunamiLevel.WARNING), tsunami(TsunamiLevel.WARNING)))
+        // Lifted, but not when that was hours ago or the user has moved.
+        assertEquals(DisasterReaction.ANNOUNCE, react(tsunami(null), tsunami(TsunamiLevel.WARNING)))
+        assertEquals(DisasterReaction.NONE, react(tsunami(null, now.minusSeconds(3600)), tsunami(TsunamiLevel.WARNING)))
+        assertEquals(DisasterReaction.NONE, react(tsunami(null, near = listOf("320")), tsunami(TsunamiLevel.WARNING)))
+    }
+
+    @Test fun showsTheEpicenterWithoutAVoice() {
+        val store = MemoryStore()
+        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FOUR), store = store))
+        log.clear()
+        assertEquals(listOf("wake"), present(quake(Shaking.FOUR, at = now.plusSeconds(120)), store = store))
+        log.clear()
+        // Stronger than first reported.
+        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FIVE_LOW, at = now.plusSeconds(180)), store = store))
+    }
+
+    @Test fun tellsThatAReportWasWithdrawn() {
+        val store = MemoryStore()
+        present(early(Shaking.FOUR), store = store)
+        log.clear()
+        val center = center(store)
+        center.withdraw(JmaReports.Withdrawal("other", now, early = true))
+        center.withdraw(JmaReports.Withdrawal("q", now, early = true))
+        assertNull(store.latestQuake())
+        assertTrue((store.latest("quake:q") as Quake).withdrawn)
+        // The full report outlives the withdrawal of the first one.
+        store.save(quake(Shaking.FOUR, "full"))
+        center.withdraw(JmaReports.Withdrawal("full", now, early = true))
+        assertEquals("full", store.latestQuake()!!.id)
+        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FOUR, "new"), early(Shaking.FOUR, "new").copy(withdrawn = true), store = store))
+    }
+
+    @Test fun answersAboutATsunami() {
+        val store = MemoryStore()
+        val center = center(store)
+        assertEquals(Disasters.NOT_RECEIVED, center.show("tsunami") { true }.getString("tsunami"))
+        store.save(tsunami(TsunamiLevel.WARNING))
+        val facts = center.show("tsunami") { true }.getJSONObject("tsunami")
+        assertEquals("津波警報", facts.getJSONArray("near_region").getJSONObject(0).getString("level"))
+        assertEquals("茨城県", facts.getJSONObject("elsewhere").getJSONArray("津波警報").getString(0))
+        assertTrue(facts.getString("advice").startsWith("Leave the shore"))
+        assertTrue(center.show("earthquake") { true }.has("tsunami"))
     }
 
     @Test fun announcesOnceAndCloses() {
@@ -156,10 +214,10 @@ class DisastersTest {
         })
     }
 
-    @Test fun showsASevereReportInACallAtOnce() {
+    @Test fun neverInterruptsACall() {
         calling = true
         center().receive(quake(Shaking.SIX_LOW))
-        assertEquals(listOf("panel in call"), log)
+        assertEquals(emptyList<String>(), log)
     }
 
     @Test fun showsTheNewestOfWaitingReportsOnce() {
@@ -216,12 +274,12 @@ class DisastersTest {
     }
 
     @Test fun marksSamples() {
-        val samples = DisasterSamples(tokyo, areas) { it.name }
+        val samples = DisasterSamples(tokyo, areas, coasts) { it.name }
         val weak = samples.quake(now, strong = false)
         val strong = samples.quake(now, strong = true)
         assertEquals(Shaking.THREE to Shaking.FIVE_LOW, weak.home to strong.home)
         assertEquals("130010", samples.warnings(now, danger = false).area)
-        for (event in listOf(weak, strong, samples.warnings(now, danger = true))) {
+        for (event in listOf(weak, strong, samples.warnings(now, danger = true), samples.early(now), samples.tsunami(now, warning = true))) {
             assertTrue(event.sample)
             assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
         }

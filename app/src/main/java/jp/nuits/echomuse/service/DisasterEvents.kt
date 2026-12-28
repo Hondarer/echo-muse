@@ -81,13 +81,15 @@ data class RegionWarnings(
 
 data class ShakenPlace(val name: String, val latitude: Double, val longitude: Double, val shaking: Shaking)
 
+/** The first report on an earthquake has no epicenter, and gives intensities only from 3. */
 data class Quake(
     val id: String,
     val occurred: Instant,
     override val reported: Instant,
+    /** Empty while the epicenter is not known. */
     val place: String,
-    val latitude: Double,
-    val longitude: Double,
+    val latitude: Double?,
+    val longitude: Double?,
     /** Null when not known. */
     val magnitude: Double?,
     val depthKm: Int?,
@@ -98,15 +100,20 @@ data class Quake(
     /** What the source says about a tsunami, in words. */
     val tsunami: String = "",
     override val sample: Boolean = false,
+    /** The source took the report back. */
+    val withdrawn: Boolean = false,
 ) : DisasterEvent {
     override val subject get() = "quake:$id"
-    override val key get() = "$subject:${reported.toEpochMilli()}"
+    /** True for the first report. */
+    val early get() = latitude == null || longitude == null
+    // The first report and the full one can have the same minute.
+    override val key get() = "$subject:${reported.toEpochMilli()}" + (if (early) ":early" else "") + if (withdrawn) ":withdrawn" else ""
 
     override fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("occurred", occurred.toEpochMilli()).put("reported", reported.toEpochMilli())
         .put("place", place).put("latitude", latitude).put("longitude", longitude)
         .put("magnitude", magnitude).put("depth", depthKm)
-        .put("strongest", strongest.code).put("home", home?.code).put("tsunami", tsunami).put("sample", sample)
+        .put("strongest", strongest.code).put("home", home?.code).put("tsunami", tsunami).put("sample", sample).put("withdrawn", withdrawn)
         .put("places", JSONArray(places.map {
             JSONObject().put("name", it.name).put("latitude", it.latitude).put("longitude", it.longitude).put("shaking", it.shaking.code)
         }))
@@ -114,7 +121,8 @@ data class Quake(
     companion object {
         fun fromJson(json: JSONObject) = Quake(
             json.getString("id"), Instant.ofEpochMilli(json.getLong("occurred")), Instant.ofEpochMilli(json.getLong("reported")),
-            json.getString("place"), json.getDouble("latitude"), json.getDouble("longitude"),
+            json.getString("place"),
+            if (json.has("latitude")) json.getDouble("latitude") else null, if (json.has("longitude")) json.getDouble("longitude") else null,
             if (json.has("magnitude")) json.getDouble("magnitude") else null,
             if (json.has("depth")) json.getInt("depth") else null,
             requireNotNull(Shaking.of(json.getInt("strongest"))), Shaking.of(json.optInt("home")),
@@ -123,7 +131,74 @@ data class Quake(
                     ShakenPlace(place.getString("name"), place.getDouble("latitude"), place.getDouble("longitude"), it)
                 }
             },
-            json.optString("tsunami"), json.optBoolean("sample"),
+            json.optString("tsunami"), json.optBoolean("sample"), json.optBoolean("withdrawn"),
+        )
+    }
+}
+
+/** [code] sorts by danger and is what the store keeps. */
+enum class TsunamiLevel(val code: Int, val japanese: String, val english: String) {
+    /** Small changes of the sea level without danger. */
+    FORECAST(1, "津波予報", "Tsunami forecast"),
+    ADVISORY(2, "津波注意報", "Tsunami advisory"),
+    WARNING(3, "津波警報", "Tsunami warning"),
+    MAJOR(4, "大津波警報", "Major tsunami warning");
+
+    fun label(inJapanese: Boolean) = if (inJapanese) japanese else english
+}
+
+/** What is in force on one coast. */
+data class CoastTsunami(
+    val code: String,
+    val name: String,
+    val level: TsunamiLevel,
+    /** When the first wave is expected. Null if it is not known, or has come. Then [state] can say more. */
+    val arrival: Instant? = null,
+    val state: String = "",
+    /** The expected height in words, such as "3m" or "巨大". */
+    val height: String = "",
+    /** The highest wave measured so far, with the place, such as "大洗 4.0m". */
+    val measured: String = "",
+)
+
+/** All tsunami warnings of the country. Each report replaces the last one, and an empty list means that nothing is in force. */
+data class Tsunami(
+    override val reported: Instant,
+    val coasts: List<CoastTsunami>,
+    /** The codes of the coasts near the user, nearest first. */
+    val near: List<String>,
+    override val sample: Boolean = false,
+    /** The source took the warnings back as a mistake. */
+    val withdrawn: Boolean = false,
+) : DisasterEvent {
+    override val subject get() = SUBJECT
+    // Two formats of the same report can arrive, and they have the same content.
+    override val key get() = "$subject:${reported.toEpochMilli()}:${listOf(coasts, near, withdrawn).hashCode()}"
+
+    /** Near the user. Null if nothing is in force there. */
+    val home: CoastTsunami? get() = near.mapNotNull { code -> coasts.firstOrNull { it.code == code } }.maxByOrNull { it.level }
+
+    override fun toJson(): JSONObject = JSONObject()
+        .put("reported", reported.toEpochMilli()).put("near", JSONArray(near)).put("sample", sample).put("withdrawn", withdrawn)
+        .put("coasts", JSONArray(coasts.map {
+            JSONObject().put("code", it.code).put("name", it.name).put("level", it.level.code).put("arrival", it.arrival?.toEpochMilli())
+                .put("state", it.state).put("height", it.height).put("measured", it.measured)
+        }))
+
+    companion object {
+        const val SUBJECT = "tsunami"
+
+        fun fromJson(json: JSONObject) = Tsunami(
+            Instant.ofEpochMilli(json.getLong("reported")),
+            json.getJSONArray("coasts").objects().map { coast ->
+                CoastTsunami(
+                    coast.getString("code"), coast.getString("name"), TsunamiLevel.entries.first { it.code == coast.getInt("level") },
+                    if (coast.has("arrival")) Instant.ofEpochMilli(coast.getLong("arrival")) else null,
+                    coast.optString("state"), coast.optString("height"), coast.optString("measured"),
+                )
+            },
+            json.getJSONArray("near").let { near -> (0 until near.length()).map(near::getString) },
+            json.optBoolean("sample"), json.optBoolean("withdrawn"),
         )
     }
 }
@@ -137,10 +212,11 @@ internal object DisasterRules {
     /** A report older than this comes from filling a gap, for example after a power cut. */
     const val FRESH_MS = 10 * 60_000L
 
-    /** Important enough to disturb the user in night mode and in a call. */
+    /** Important enough to disturb the user in night mode. */
     fun severe(event: DisasterEvent) = when (event) {
         is RegionWarnings -> event.level >= 4
-        is Quake -> (event.home?.code ?: 0) >= Shaking.FIVE_LOW.code
+        is Quake -> !event.withdrawn && (event.home?.code ?: 0) >= Shaking.FIVE_LOW.code
+        is Tsunami -> (event.home?.level ?: TsunamiLevel.FORECAST) >= TsunamiLevel.WARNING
     }
 
     /**
@@ -148,20 +224,33 @@ internal object DisasterRules {
      * again only when it has become worse. Old quakes stay silent, but warnings that are still in force do not.
      */
     fun react(event: DisasterEvent, previous: DisasterEvent?, now: Instant, night: Boolean): DisasterReaction {
+        val fresh = now.toEpochMilli() - event.reported.toEpochMilli() < FRESH_MS
+        // Not worth disturbing the user again.
+        var silent = false
         val open = when (event) {
             is RegionWarnings -> {
                 val before = (previous as? RegionWarnings)?.warnings.orEmpty().groupBy({ it.danger }, { it.level }).mapValues { it.value.max() }
                 event.warnings.any { it.level >= 3 && it.level > (before[it.danger] ?: 0) }
             }
             is Quake -> {
-                val before = (previous as? Quake)?.home?.code ?: 0
+                val last = previous as? Quake
+                val before = last?.home?.code ?: 0
                 val home = event.home?.code ?: 0
-                now.toEpochMilli() - event.reported.toEpochMilli() < FRESH_MS && home >= Shaking.THREE.code && home > before
+                // The epicenter follows some minutes after the first report.
+                silent = !event.withdrawn && home <= before
+                fresh && home >= Shaking.THREE.code && (home > before || event.withdrawn || last?.early == true && !event.early)
+            }
+            is Tsunami -> {
+                val last = previous as? Tsunami
+                val before = last?.home?.level ?: TsunamiLevel.FORECAST
+                val home = event.home?.level ?: TsunamiLevel.FORECAST
+                // Whoever fled needs to know that a warning was lifted, but not days later.
+                home > before || home < before && fresh && last?.near == event.near
             }
         }
         return when {
             !open -> DisasterReaction.NONE
-            night && !severe(event) -> DisasterReaction.SCREEN
+            silent || night && !severe(event) -> DisasterReaction.SCREEN
             else -> DisasterReaction.ANNOUNCE
         }
     }
@@ -179,12 +268,33 @@ internal object DisasterFacts {
             .put("in_force", JSONArray(event.warnings.sortedByDescending { it.level }.map { it.name }))
             .put("careful_period", event.period.ifEmpty { null })
         is Quake -> JSONObject().put("type", "earthquake").put("occurred", time(event.occurred))
-            .put("epicenter", event.place).put("magnitude", event.magnitude).put("depth_km", event.depthKm)
+            .put("withdrawn", if (event.withdrawn) "The agency took this report back. Say so." else null)
+            .put("epicenter", event.place.ifEmpty { "not known yet" }).put("magnitude", event.magnitude).put("depth_km", event.depthKm)
             .put("max_intensity", event.strongest.label(japanese))
             .put("region", region.fullName(japanese))
-            .put("intensity_in_region", event.home?.label(japanese) ?: "not felt")
-            .put("tsunami", event.tsunami.ifEmpty { null })
+            .put("intensity_in_region", event.home?.label(japanese) ?: if (event.early) "below 3 or not known yet" else "not felt")
+            .put(if (event.early) "note" else "tsunami", event.tsunami.ifEmpty { null })
+        is Tsunami -> tsunami(event, region, japanese)
     }.put("reported", time(event.reported)).apply { if (event.sample) put("sample", SAMPLE) }
+
+    private fun tsunami(event: Tsunami, region: Region, japanese: Boolean): JSONObject {
+        fun of(coast: CoastTsunami) = JSONObject().put("coast", coast.name).put("level", coast.level.label(japanese))
+            .put("first_wave", coast.arrival?.let(::time)).put("state", coast.state.ifEmpty { null })
+            .put("expected_height", coast.height.ifEmpty { null }).put("measured", coast.measured.ifEmpty { null })
+        val (near, others) = event.coasts.sortedByDescending { it.level }.partition { it.code in event.near }
+        return JSONObject().put("type", "tsunami").put("region", region.fullName(japanese))
+            .put("withdrawn", if (event.withdrawn) "The agency took the warnings back as a mistake. Say so." else null)
+            .put("near_region", JSONArray(near.map(::of)))
+            .put("region_at_the_sea", event.near.isNotEmpty())
+            .put("advice", when {
+                near.isEmpty() || near.first().level == TsunamiLevel.FORECAST -> null
+                near.first().level == TsunamiLevel.ADVISORY -> "Get out of the sea and leave the shore at once, until it is lifted."
+                else -> "Leave the shore and rivers at once for high ground or an evacuation building, and stay there until it is lifted."
+            })
+            .put("elsewhere", JSONObject().apply {
+                for ((level, coasts) in others.groupBy { it.level }) put(level.label(japanese), JSONArray(coasts.map { it.name }))
+            })
+    }
 
     const val SAMPLE = "Made-up data for a test. Say first that this is a sample and not a real disaster."
 }
