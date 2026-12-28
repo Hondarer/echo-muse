@@ -23,16 +23,18 @@ class StandbyMotionsTest {
     private fun clip(at: Long) = Motion(
         MotionSet.newFile(folder.root, UUID.randomUUID().toString()).apply { writeText("x") }, at)
 
-    @Test fun twoClipsAreMadeAtFirstAndThenOneADay() {
-        assertTrue(empty.due(noon, zone))
-        val asked = empty.requested("a", noon)
-        assertFalse("One at a time", asked.due(noon, zone))
-        val one = asked.accepted(clip(noon))
-        assertTrue(one.due(noon, zone))
-        val two = one.requested("b", noon).accepted(clip(noon + 1))
-        assertFalse(two.due(noon + 11 * hour, zone))
-        assertTrue("The next day starts at midnight", two.due(noon + 12 * hour, zone))
-        assertFalse("A clock that was set back", two.due(noon - 24 * hour, zone))
+    @Test fun oneClipOfEachKindIsMadeAtFirstAndThenOneADay() {
+        var set = empty
+        repeat(MotionSet.INITIAL) {
+            assertTrue(set.due(noon + it, zone))
+            set = set.requested("a", noon + it)
+            assertFalse("One at a time", set.due(noon + it, zone))
+            set = set.accepted(clip(noon + it).copy(kind = set.pending!!.kind))
+        }
+        assertEquals(Motion.Kind.entries.toSet(), set.clips.map { it.kind }.toSet())
+        assertFalse(set.due(noon + 11 * hour, zone))
+        assertTrue("The next day starts at midnight", set.due(noon + 12 * hour, zone))
+        assertFalse("A clock that was set back", set.due(noon - 24 * hour, zone))
     }
 
     @Test fun oneClipInFourIsAsleepAndOneHasMusic() {

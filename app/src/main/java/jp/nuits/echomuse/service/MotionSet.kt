@@ -37,7 +37,7 @@ data class Motion(val file: File, val addedMs: Long, val kind: Kind = Kind.AWAKE
 
 /**
  * The standby clips of one avatar, and what has been asked of Muse.
- * Two clips are made at first. After that one is added each day, and from [MAX] on it replaces the oldest.
+ * Three clips are made at first, one of each [Motion.Kind]. After that one is added each day, and from [MAX] on it replaces the oldest.
  * One in [CYCLE] shows the avatar asleep, and one in [CYCLE] shows it listening to music.
  */
 internal data class MotionSet(
@@ -74,7 +74,7 @@ internal data class MotionSet(
         return day(clips.maxOf { it.addedMs }, zone) < day(nowMs, zone)
     }
 
-    /** The second clip is the first one asleep and the third the first one with music, so that there is one of each early on. */
+    /** The first [INITIAL] clips are one of each kind. */
     val nextKind: Motion.Kind get() {
         val last = clips.takeLast(CYCLE - 1).map { it.kind }
         return when {
@@ -135,7 +135,7 @@ internal data class MotionSet(
     }
 
     companion object {
-        const val INITIAL = 2
+        const val INITIAL = 3
         const val MAX = 40
         const val CYCLE = 4
         private const val HOUR_MS = 3_600_000L
