@@ -22,6 +22,7 @@ import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.LinkSession
 import jp.nuits.muse.protocol.Parameter
+import jp.nuits.muse.protocol.RealtimeVoiceCall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /** What the camera is doing, shown in the place of the pictures of a call. */
 data class CameraShot(
@@ -72,6 +74,20 @@ internal class MuseCamera(
     val busy get() = using.isLocked
     @Volatile private var stopped = false
 
+    /** What the microphone hears while a clip is being recorded, each with its [System.nanoTime]. */
+    private val heard = ConcurrentLinkedQueue<Pair<ByteArray, Long>>()
+    @Volatile private var listening = false
+    @Volatile private var museSpokeNs = 0L
+
+    /** Takes the sound of a call. Muse's own voice comes from the speaker, so the clip is silent meanwhile. */
+    fun hear(pcm: ByteArray) {
+        if (!listening) return
+        val now = System.nanoTime()
+        val speaking = state.value.callPhase == CallPhase.SPEAKING
+        if (speaking) museSpokeNs = now
+        heard.add((if (speaking || now - museSpokeNs < ECHO_NS) ByteArray(pcm.size) else pcm) to now)
+    }
+
     /** The user does not want this shot. */
     fun stop() {
         stopped = true
@@ -89,11 +105,11 @@ internal class MuseCamera(
         ) { shoot(session, begin(), seconds = null) },
         Command(
             name = RECORD,
-            description = "Watch through this device's front camera during a call: records a short clip without sound. " +
+            description = "Watch through this device's front camera during a call: records a short clip with sound. " +
                 "Use it only when the user asks you to look or watch, such as \"look at this\", \"watch me\" or \"見て\". " +
                 TIMING + "Two files are saved: `frames_path` is one JPEG with $SHEET_FRAMES moments of the clip in reading order, each with its time, " +
-                "and `path` is the clip as an MP4. Open `frames_path` first. Open `path` too if you can watch videos and need more. " +
-                "Then talk about what happened. The clip was on the device's screen, so do not show or post it again.",
+                "and `path` is the clip as an MP4 with sound. Open `frames_path` first. Open `path` too if you can watch or hear videos. " +
+                "What the user says meanwhile also reaches you through the call: wait for the result, and answer it once, together with what you saw. The clip was on the device's screen, so do not show or post it again.",
             optional = mapOf(
                 "seconds" to Parameter(JsonType.INTEGER, "Length from $MIN_SECONDS to $MAX_SECONDS seconds, $DEFAULT_SECONDS if omitted."),
             ),
@@ -126,7 +142,7 @@ internal class MuseCamera(
     }
 
     private class Shot(val type: String, val extension: String, val bytes: ByteArray, val width: Int, val height: Int)
-    private class Files(val shot: Shot?, val sheet: Shot?, val seconds: Int?, val brightness: Int?)
+    private class Files(val shot: Shot?, val sheet: Shot?, val seconds: Int?, val brightness: Int?, val sound: Boolean = false)
 
     /** Leaves the camera when the call has ended or the user has stopped it. */
     private fun check(call: Long) {
@@ -188,13 +204,17 @@ internal class MuseCamera(
     private suspend fun clip(ctx: Context, call: Long, screen: CameraScreen, lens: Lens, seconds: Int): Files {
         val file = File.createTempFile("clip", ".mp4", ctx.cacheDir)
         var writer = try {
-            ClipWriter(file, Lens.WIDTH, Lens.HEIGHT, FRAMES_PER_SECOND)
+            ClipWriter(file, Lens.WIDTH, Lens.HEIGHT, FRAMES_PER_SECOND, RealtimeVoiceCall.SAMPLE_RATE)
         } catch (e: Exception) {
             Log.w(TAG, "No clip: the encoder did not start", e)
             null
         }
         try {
             EarconPlayer.playRecordStart()
+            heard.clear()
+            museSpokeNs = System.nanoTime() - ECHO_NS
+            listening = true
+            var sound = false
             val moments = mutableListOf<Pair<Bitmap, Long>>()
             val start = SystemClock.elapsedRealtime()
             val lengthMs = seconds * 1_000L
@@ -210,6 +230,7 @@ internal class MuseCamera(
                 if (moments.size < SHEET_FRAMES && at >= moments.size * lengthMs / SHEET_FRAMES) moments.add(frame to at)
                 try {
                     writer?.add(frame, lens.unmirror)
+                    if (addSound(writer)) sound = true
                 } catch (e: Exception) {
                     Log.w(TAG, "No clip: the encoder failed", e)
                     writer?.close()
@@ -217,12 +238,14 @@ internal class MuseCamera(
                 }
                 delay((at + 1_000L / FRAMES_PER_SECOND - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(1L))
             }
+            listening = false
             EarconPlayer.playRecordEnd()
             val final = checkNotNull(last)
             show(call, BitmapDrawable(ctx.resources, lens.upright(final)))
             val clip = writer?.let {
                 try {
                     withContext(Dispatchers.IO) {
+                        if (addSound(it)) sound = true
                         it.finish()
                         Shot("video/mp4", "mp4", file.readBytes(), Lens.WIDTH, Lens.HEIGHT)
                     }
@@ -234,10 +257,22 @@ internal class MuseCamera(
                 }
             }
             val sheet = withContext(Dispatchers.Default) { jpeg(sheet(moments, lens.unmirror)) }
-            return Files(clip, sheet, seconds, brightness(final))
+            return Files(clip, sheet, seconds, brightness(final), sound)
         } finally {
+            listening = false
+            heard.clear()
             writer?.close()
             file.delete()
+        }
+    }
+
+    /** Returns whether there was anything to hear. The microphone only gives zeros while it is turned off. */
+    private fun addSound(writer: ClipWriter?): Boolean {
+        var any = false
+        while (true) {
+            val (pcm, arrivedNs) = heard.poll() ?: return any
+            writer?.addSound(pcm, arrivedNs)
+            if (pcm.any { it != 0.toByte() }) any = true
         }
     }
 
@@ -259,7 +294,7 @@ internal class MuseCamera(
             }
         }
         if (!result.has("path")) result.put("note", "The clip itself could not be saved. Use frames_path.")
-        files.seconds?.let { result.put("seconds", it) }
+        files.seconds?.let { result.put("seconds", it).put("sound", files.sound && result.has("path")) }
         files.brightness?.let {
             result.put("brightness", it)
             if (it < DARK) result.put("hint", "The picture is almost black. The slider on top of the device may cover the lens, or the room is dark. Tell the user.")
@@ -290,6 +325,8 @@ internal class MuseCamera(
         private const val TIMEOUT_MS = 120_000L
         private const val TICK_MS = 50L
         private const val SCREEN_MS = 4_000L
+        /** Muse's voice is still in the room for a moment after it ends. */
+        private const val ECHO_NS = 400_000_000L
         private const val FRAMES_PER_SECOND = 10
         private const val SHEET_COLUMNS = 3
         private const val SHEET_WIDTH = 480
