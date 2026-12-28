@@ -47,6 +47,10 @@ During a call, "写真撮って" makes Muse take a photo, and "見て" makes it 
 - The photo, or the last moment of the clip, then stays on the screen like a picture that Muse shows.
 - `dumpsys activity service` lists the results as `camera.capture` and `camera.record`.
 
+## What the identity of Muse contains
+
+The SDK reads the avatar from `/api/gadget/identity`. Once per start of the app, `dumpsys activity service` gets a `chat.watch` line with the field names and value types of that answer, and with values that are colors (`#rrggbb`). It shows whether Muse sends the colors of its app. No other value is recorded. The implementation is in [MuseIdentity.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseIdentity.kt).
+
 ## Showing what the user said during a call
 
 The SDK does not pass the transcript of the user's speech to the app. During a call, Echo Muse reads it from the call's chat instead, through the subscription that also delivers the pictures. The implementation is in [ChatUserLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatUserLines.kt).
