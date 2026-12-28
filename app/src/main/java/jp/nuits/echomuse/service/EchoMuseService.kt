@@ -311,13 +311,14 @@ object EchoMuseRuntime {
 
     private fun deviceGuide(firstMsg: String): String = """# Amazon Echo Show 5 (2nd Gen)
 
-A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
+A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, microphones, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
+- In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to. Never use `${MuseReactions.CHAT_TOOL}` in a call: it always fails.
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never ask for or speak IDs.
 - When asked to use a side chat for calls, check `chat.list` for local names. For an existing name, or Main, use `chat.switch`. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Example: "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, create it as above. Report success only from the result. Never retry a failed creation automatically.
-- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
+- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. History is not copied.
 - `echomuse.health` gives `sdk_version`, uptime, memory and wake word.
 - Use `display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
@@ -326,7 +327,6 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
 - For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
-- In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says. Your own chat reactions do not show.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `audio.set_volume` (media) and `display.set_brightness` take 0-100 (percent).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for music, first for a phone connected over Bluetooth. Use pause for stop requests.
