@@ -122,7 +122,7 @@
     <string name="settings_row_background">待機画面の背景</string>
     <string name="settings_row_motions">Muse に新しい動きを作ってもらう</string>
     <string name="settings_motions_count">%1$d / %2$d 本</string>
-    <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、待機画面が 20 分続くと表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
+    <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、待機画面が 20 分続くと表示します。別の 1 本は音楽を楽しむ姿で、Bluetooth で曲を再生している間に表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
     <string name="dialog_motions_start">始める</string>
     <string name="settings_row_avatar_color">キャラクターの背景色</string>
     <string name="settings_avatar_white">白</string>
@@ -140,6 +140,7 @@
     <string name="motion_request_pose">- 姿勢としぐさ: %1$s</string>
     <string name="motion_request_prop">- 持ち物: %1$s</string>
     <string name="motion_request_mood">- 表情: %1$s</string>
+    <string name="motion_request_music">- 曲を聞いて、または演奏して、音楽を楽しんでいる姿にする。一定のゆったりした拍子で体を動かし、目を閉じる場合も眠っているようには見せない</string>
     <string name="motion_request_awake">- 上に書いていない細かい所はおまかせ。組み合わせに無理があれば、姿勢を優先して自然に直す\n- 寄り引きもおまかせ。顔のアップ、上半身、全身のどれでもよい。顔はいつも見えるようにし、持ち物があればそれも見せる\n- 持ち物は背景と同じ色を避ける。ハート、音符、湯気、紙吹雪など、体から離れて浮かぶ物は入れない</string>
     <string name="motion_request_asleep">- すやすや眠っている姿にする。目は最初から最後まで閉じ、寝息に合わせて体がゆっくり動く\n- 上に書いていない細かい所はおまかせ。組み合わせに無理があれば、姿勢を優先して自然に直す\n- 全身か、少なくとも上半身が入るようにする。横に長い姿勢なら、斜め前から見るか小さめにして、左右の端に触れさせない。眠っている顔はいつも見えるようにする\n- 持ち物は背景と同じ色を避ける。Z の文字や月など、体から離れて浮かぶ物は入れない</string>
     <!-- Ideas for the clips. A clip is saved with the index of its idea, so add new ones at the end, in both languages. -->
@@ -335,6 +336,58 @@
         <item>もこもこのひつじのぬいぐるみによりかかる</item>
         <item>雲の形のクッションにのる</item>
         <item>三日月の形のクッションを抱く</item>
+    </string-array>
+    <string-array name="motion_music_gestures">
+        <item>目を閉じて、首をゆっくり左右にふる</item>
+        <item>リズムに合わせて、体を左右にゆらす</item>
+        <item>足先で、とんとん拍子を取る</item>
+        <item>両手で、ぱちぱち手拍子をする</item>
+        <item>頭をこくこく動かして、ノリノリになる</item>
+        <item>両手を上げて、ライブの客のようにゆらす</item>
+        <item>ひざを曲げのばしして、軽くはずむ</item>
+        <item>左右に一歩ずつ、ステップをふむ</item>
+        <item>腰に手を当てて、おしりをふりふりする</item>
+        <item>両腕を波のように動かして踊る</item>
+        <item>片手を胸に当てて、曲にうっとり聞き入る</item>
+        <item>指揮者のように、両手をふる</item>
+        <item>ギターをひくまねをする</item>
+        <item>ドラムをたたくまねをする</item>
+        <item>ピアノをひくまねをする</item>
+        <item>曲に合わせて、小さく口ずさむ</item>
+        <item>両手を耳に当てて、音に集中する</item>
+        <item>座ったまま、肩を交互に上げ下げする</item>
+        <item>寝そべって、足をゆらして拍子を取る</item>
+        <item>盆おどりのように、ゆったり手を動かす</item>
+        <item>ワルツのように、ゆったり体をゆらす</item>
+        <item>あごを両手にのせて、にこにこ聞く</item>
+    </string-array>
+    <string-array name="motion_music_props">
+        <item>大きなヘッドホンを着けて、耳当てに手をそえる</item>
+        <item>小さなイヤホンを着けて、目を閉じて聞く</item>
+        <item>スマートフォンを持って、流れる曲を楽しむ</item>
+        <item>小さなスピーカーを抱えて、耳を寄せる</item>
+        <item>レトロなラジオの横で、体をゆらす</item>
+        <item>ラジカセを肩にのせて、リズムに乗る</item>
+        <item>レコードプレーヤーのそばで、じっと聞き入る</item>
+        <item>レコードのジャケットを、大事そうに抱える</item>
+        <item>カセットプレーヤーを持って、口ずさむ</item>
+        <item>サイリウムを左右にふって、応援する</item>
+        <item>マイクを持って、気持ちよさそうに歌う</item>
+        <item>アコースティックギターを、やさしくひく</item>
+        <item>エレキギターを、かっこよくかき鳴らす</item>
+        <item>ウクレレを、ぽろんぽろんとひく</item>
+        <item>バイオリンを、ゆったりひく</item>
+        <item>おもちゃのピアノをひく</item>
+        <item>けんばんハーモニカを、両手で持ってふく</item>
+        <item>小さな太鼓を、ばちでとんとんたたく</item>
+        <item>カスタネットを、かちかち鳴らす</item>
+        <item>マラカスを、しゃかしゃかふる</item>
+        <item>トライアングルを、そっと鳴らす</item>
+        <item>木琴を、ばちでたたく</item>
+        <item>サックスを、しぶく吹く</item>
+        <item>トランペットを、元気に吹く</item>
+        <item>指揮棒をふって、オーケストラの指揮をする</item>
+        <item>温かい飲み物を片手に、曲をゆっくり味わう</item>
     </string-array>
     <string name="motion_request">今のあなたのアバターの画像を参照して、待ち受け用の動画を 1 本作ってください。\n- 見た目は今のアバターをそのまま受け継ぐ。顔立ち、毛並み、色、体形、質感、身に着けている物を変えない\n- 下の姿勢、表情、持ち物は動きの参考。別のキャラクターや別の絵柄にはしない\n%4$s\n- 最初と最後を同じ姿勢にして、繰り返しても自然につながるようにする\n- %3$s\n- 円の中に表示するので、大事なものは中央に置く。体や持ち物が切れてよいのは下の端だけで、上と左右の端には触れさせない\n- 1:1、約 10 秒、MP4 (H.264)、4 MB 以下、文字なし\n\nこれは Echo Muse からの自動の依頼です。質問や確認はせず、作るのは 1 本だけにしてください。できたら動画をあなたの VM に保存し、この端末のコマンド %1$s を request_id=%2$s と path (保存した場所) を付けて呼んでください。</string>
     <string name="settings_row_auto_night">部屋が暗いとき夜間モードにする</string>
