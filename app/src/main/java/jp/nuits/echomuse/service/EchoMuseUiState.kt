@@ -92,6 +92,8 @@ data class EchoMuseUiState(
     val motionsEnabled: Boolean = false,
     /** The avatar uses media on black instead of white: the official ones and the standby clips. */
     val avatarBlack: Boolean = false,
+    /** The bubbles with what the user said in a call. */
+    val bubbleColor: BubbleColor = BubbleColor.BROWN,
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
     val weather: WeatherState = WeatherState(),
