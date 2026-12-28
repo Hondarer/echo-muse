@@ -2038,7 +2038,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
-            commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
+            commandLoading = { MusePictures.loading },
+            shownCommand = {
+                _state.value.let { state -> state.callPicture?.takeIf { !state.callPictureFromChat } }
+                    ?.let { ChatPictures.Shown(it, MusePictures.content(it), events.pictureTurn) }
+            },
             show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
             isShown = { it === _state.value.callPicture },
             swap = events::nextPicture,
@@ -2124,8 +2128,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         return { picture ->
             var shown = false
             _state.update {
-                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE &&
-                    !(fromChat && it.callPicture != null && !it.callPictureFromChat)
+                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
                 if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
             }
             if (shown) EarconPlayer.playPictureShown()

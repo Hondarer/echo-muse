@@ -84,13 +84,19 @@ internal object MusePictures {
     private val running = AtomicInteger()
     /** Whether a command is loading a picture now. */
     val loading get() = running.get() > 0
+    /** The latest picture of a command with the hash of its file. */
+    @Volatile private var latest: Pair<Drawable, Int>? = null
+
+    fun content(shown: Drawable): Int? = latest?.takeIf { it.first === shown }?.second
 
     private suspend fun run(beginShow: () -> (Drawable) -> Boolean, load: suspend () -> ByteArray): JSONObject {
         val show = beginShow()
         running.incrementAndGet()
         try {
             val bytes = load()
-            if (!show(picture(bytes))) throw callEnded()
+            val picture = picture(bytes)
+            latest = picture to bytes.contentHashCode()
+            if (!show(picture)) throw callEnded()
             return JSONObject().put("shown", true).put("bytes", bytes.size)
         } finally {
             running.decrementAndGet()

@@ -115,8 +115,8 @@ internal class PictureSlides(private val clock: () -> Long) {
 
     private companion object {
         const val MIN_MS = 3_000L
-        /** For each picture, while the length of the reply is unknown. */
-        const val USUAL_MS = 6_000L
+        /** For each picture, while the length of the reply is unknown. Muse took 25 s to talk about three. */
+        const val USUAL_MS = 8_000L
         const val AFTER_MS = 4_000L
     }
 }
