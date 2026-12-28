@@ -25,8 +25,9 @@ class MusePicturesTest {
     private val picture = Picture()
     private var now = 10_000L
     private var removals = 0
+    private var loading = false
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.LISTENING))
-    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }, { removals++ }) {}
+    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }, { removals++ }, { loading }) {}
 
     private fun show(next: Drawable = picture) {
         state.value = state.value.copy(callPicture = next)
@@ -125,6 +126,35 @@ class MusePicturesTest {
         assertNull(state.value.callPicture)
     }
 
+    @Test fun aPictureStaysWhileTheNextOneLoads() {
+        videoReply(0)
+        state.value = state.value.copy(callPicture = picture)
+        videoReply(0)
+        loading = true
+        videoReply(5_000)
+        assertSame(picture, state.value.callPicture)
+        assertEquals(0, removals)
+        loading = false
+        val next = Picture()
+        state.value = state.value.copy(callPicture = next)
+        videoReply(0)
+        assertSame(next, state.value.callPicture)
+        videoReply(5_000)
+        assertNull(state.value.callPicture)
+    }
+
+    @Test fun videoTurnsChangeWithEachReply() {
+        videoReply(0)
+        val first = events.turn
+        now += 1_000
+        assertEquals(first, events.turn)
+        now += 5_000
+        val upcoming = events.turn
+        assertEquals("what arrives in the silence belongs to the next reply", first.number + 1, upcoming.number)
+        videoReply(0)
+        assertEquals(upcoming, events.turn)
+    }
+
     @Test fun diagnosticsShowWhetherMuseUsedTheCommand() {
         assertEquals("display.draw_file received", CallDiagnostics.message("display.draw_file", "received"))
         assertEquals("display.draw_file no_call", CallDiagnostics.message("display.draw_file", "no_call"))
@@ -145,9 +175,9 @@ class MusePicturesTest {
     }
 
     @Test fun picturesFitTheCaptionArea() {
-        assertEquals(436 to 218, MusePictures.fit(2000, 1000))
-        assertEquals(110 to 220, MusePictures.fit(1000, 2000))
+        assertEquals(698 to 349, MusePictures.fit(2000, 1000))
+        assertEquals(174 to 349, MusePictures.fit(1000, 2000))
         assertEquals(100 to 50, MusePictures.fit(100, 50))
-        assertEquals(436 to 1, MusePictures.fit(5000, 1))
+        assertEquals(740 to 1, MusePictures.fit(5000, 1))
     }
 }

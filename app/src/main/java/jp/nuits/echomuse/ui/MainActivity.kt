@@ -200,6 +200,8 @@ class MainActivity : Activity() {
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionTextView: TextView
     private lateinit var callPictureView: CallPictureView
+    private lateinit var callBodyFrame: FrameLayout
+    private lateinit var callPictureShade: View
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
     private lateinit var callName: TextView
@@ -264,6 +266,8 @@ class MainActivity : Activity() {
         private const val SCENERY_HEIGHT = 548
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
+        /** Diameter of the avatar on the call screen. */
+        private const val CALL_AVATAR = 420
         private const val FADE_MS = 300L
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
         private const val HIDDEN = 0.01f
@@ -672,19 +676,26 @@ class MainActivity : Activity() {
             }
         }
         place(captionShade, 240, 0, 720, 480)
+        // While a picture is shown, the name and the state are at the bottom left, outside the caption shade.
+        callPictureShade = View(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
+            visibility = View.GONE
+        }
+        place(callPictureShade, 0, 300, 960, 180)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             icon(R.drawable.ic_wave, 34, mint)
         }
-        place(callName, 484, 28, 236, 54)
+        addView(callName)
         callMode = label("", 18).apply {
             setTextColor(0xFFB4C1DF.toInt())
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callMode, 724, 28, 196, 54)
+        addView(callMode)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -692,14 +703,13 @@ class MainActivity : Activity() {
             setGradientCenter(.65f, .28f)
             colors = intArrayOf(0xFFD3FFF7.toInt(), 0xFF47C9D6.toInt(), 0xFF6158C7.toInt(), 0xFFFFABAF.toInt())
         }
-        val callBodyFrame = FrameLayout(context).apply {
+        callBodyFrame = FrameLayout(context).apply {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
         callRing = MuseRingView(context, MuseRingView.CALL_RIM)
-        val ringSize = 420 + 2 * MuseRingView.MARGIN
-        place(callRing, 30 - MuseRingView.MARGIN, 30 - MuseRingView.MARGIN, ringSize, ringSize)
-        place(callBodyFrame, 30, 30, 420, 420)
+        addView(callRing)
+        place(callBodyFrame, 30, 30, CALL_AVATAR, CALL_AVATAR)
         callLiveVideoView = TextureView(context).apply {
             visibility = View.GONE
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -742,7 +752,7 @@ class MainActivity : Activity() {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(mint)
         }
-        place(callHeaderText, 484, 88, 436, 58)
+        addView(callHeaderText)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
             setPadding(0, 6, 20, 6)
@@ -762,13 +772,13 @@ class MainActivity : Activity() {
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        place(captionScrollView, 484, 146, 456, 220)
+        place(captionScrollView, 484, 146, 456, 232)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
         }
         val room = CallPictureView.ROOM
-        place(callPictureView, 484 - room, 146 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(callPictureView, 206 - room, 17 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -785,7 +795,7 @@ class MainActivity : Activity() {
                 captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        place(jumpLatestBtn, 739, 308, 176, 54)
+        place(jumpLatestBtn, 739, 320, 176, 54)
         bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
             setTextColor(ink)
             background = roundedBg(mint, 32f)
@@ -793,7 +803,7 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
             }
         }
-        place(bargeInBtn, 484, 382, 190, 64)
+        place(bargeInBtn, 484, 394, 190, 64)
         val hangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
@@ -801,7 +811,35 @@ class MainActivity : Activity() {
             setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
-        place(hangup, 766, 382, 154, 64)
+        place(hangup, 766, 394, 154, 64)
+        arrangeCall(picture = false)
+    }
+
+    /** A picture takes most of the screen. The avatar shrinks beside it, and the texts move below. */
+    private fun arrangeCall(picture: Boolean) {
+        fun View.at(x: Int, y: Int, w: Int, h: Int) {
+            layoutParams = FrameLayout.LayoutParams(w, h).apply { setMargins(x, y, 0, 0) }
+        }
+        if (picture) {
+            callName.at(24, 380, 256, 46)
+            callMode.at(284, 380, 176, 46)
+            callHeaderText.at(24, 426, 436, 46)
+        } else {
+            callName.at(484, 28, 236, 54)
+            callMode.at(724, 28, 196, 54)
+            callHeaderText.at(484, 88, 436, 58)
+        }
+        val size = if (picture) 150 else CALL_AVATAR
+        val centerX = if (picture) 107 else 240
+        val centerY = if (picture) 277 else 240
+        // Scaling keeps the parts of the avatar, including live video, in step. The ring is resized to keep its width.
+        callBodyFrame.scaleX = size / CALL_AVATAR.toFloat()
+        callBodyFrame.scaleY = callBodyFrame.scaleX
+        callBodyFrame.translationX = centerX - 240f
+        callBodyFrame.translationY = centerY - 240f
+        val ring = size + 2 * MuseRingView.MARGIN
+        callRing.at(centerX - ring / 2, centerY - ring / 2, ring, ring)
+        callPictureShade.visibility = if (picture) View.VISIBLE else View.GONE
     }
 
     private fun buildSetupLayout() = FrameLayout(this).apply {
@@ -1729,6 +1767,7 @@ class MainActivity : Activity() {
 
     private fun showCallPicture(picture: Drawable?) {
         if (callPictureView.drawable === picture) return
+        arrangeCall(picture != null)
         callPictureView.setImageDrawable(picture)
         (picture as? Animatable)?.start()
         callPictureView.visibility = if (picture != null) View.VISIBLE else View.GONE

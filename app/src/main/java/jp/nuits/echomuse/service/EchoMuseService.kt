@@ -1023,6 +1023,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     { isCallGenActive(callGen) },
                     silenceTimer,
                     pictureRemoved = EarconPlayer::playPictureHidden,
+                    // A picture of the chat does not replace one from a command.
+                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureLoading },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
                     EarconPlayer.playReadyChime()
@@ -1781,6 +1783,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     private val webPictures = WebPictures()
+    @Volatile private var chatPictureLoading = false
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -1810,7 +1813,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             threadId = threadId,
             load = { picture ->
                 val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
-                MusePictures.load(link, webPictures, picture)
+                chatPictureLoading = true
+                try {
+                    MusePictures.load(link, webPictures, picture)
+                } finally {
+                    chatPictureLoading = false
+                }
             },
             isNew = ::isNewPicture,
             turn = { events.turn },

@@ -17,13 +17,13 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Pictures Muse shows during a call, in the place of the captions. */
+/** Pictures Muse shows during a call. The captions are hidden meanwhile. */
 internal object MusePictures {
     const val COMMAND = "display.draw_file"
     const val URL_COMMAND = "display.draw_url"
-    /** Caption area of the call screen in pixels. */
-    const val WIDTH = 436
-    const val HEIGHT = 220
+    /** Picture area of the call screen in pixels. */
+    const val WIDTH = 740
+    const val HEIGHT = 349
     const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_PIXELS = 50_000_000L
     private const val PART_BYTES = 256 * 1024
@@ -44,7 +44,7 @@ internal object MusePictures {
         }
     }
 
-    /** Largest size within the caption area that keeps the shape. Small pictures are not enlarged here. */
+    /** Largest size within the picture area that keeps the shape. Small pictures are not enlarged here. */
     fun fit(width: Int, height: Int): Pair<Int, Int> {
         val scale = minOf(1.0, WIDTH.toDouble() / width, HEIGHT.toDouble() / height)
         return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
@@ -56,7 +56,7 @@ internal object MusePictures {
      */
     fun command(session: LinkSession, beginShow: () -> (Drawable) -> Boolean) = Command(
         name = COMMAND,
-        description = "Show an image file from this VM on the screen during a voice or video call, in place of the captions. " +
+        description = "Show an image file from this VM on the screen during a voice or video call. " +
             "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
             "even without naming a device, and whenever you offer such a picture. " +
             "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
@@ -71,7 +71,7 @@ internal object MusePictures {
 
     fun urlCommand(web: WebPictures, beginShow: () -> (Drawable) -> Boolean) = Command(
         name = URL_COMMAND,
-        description = "Show a picture from the web on the screen during a voice or video call, in place of the captions. " +
+        description = "Show a picture from the web on the screen during a voice or video call. " +
             "This is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically, " +
             "so do not send the same picture again. " +
             "The device reads the address itself: https only, public servers only, JPEG, PNG, WebP or GIF up to 4 MiB. " +
@@ -176,8 +176,12 @@ internal class PictureTurns {
     private var videoSpokeMs: Long? = null
     private var replied = false
     private var number = 0
-    /** Counts the turns of a voice call. */
-    val turn @Synchronized get() = ChatPictures.Turn(number, working)
+
+    /** The turn that something arriving now belongs to. After a long silence in a video call, that is the next reply. */
+    @Synchronized
+    fun turnAt(nowMs: Long) = ChatPictures.Turn(if (videoSilent(nowMs)) number + 1 else number, working)
+
+    private fun videoSilent(nowMs: Long) = videoSpokeMs?.let { nowMs - it >= VIDEO_REPLY_GAP_MS } ?: false
 
     /** Call before handling each event, so that a picture is tied to the turn it arrived in. */
     @Synchronized
@@ -215,7 +219,8 @@ internal class PictureTurns {
     /** Video calls only report sound, so a long silence separates replies. */
     @Synchronized
     fun videoReply(nowMs: Long): Boolean {
-        val newReply = videoSpokeMs?.let { nowMs - it >= VIDEO_REPLY_GAP_MS } ?: true
+        val newReply = videoSpokeMs == null || videoSilent(nowMs)
+        if (newReply) number++
         videoSpokeMs = nowMs
         val remove = picture != null && explained && newReply
         explained = true
