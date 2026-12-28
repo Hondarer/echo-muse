@@ -276,4 +276,10 @@
     <string name="notice_pictures">画像が %1$d 枚届いています。</string>
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
+    <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
+    <string name="cd_camera">カメラの映像。タップで中止します</string>
+    <string name="camera_before_photo">写真を撮ります　タップで中止</string>
+    <string name="camera_before_video">動画を撮ります　タップで中止</string>
+    <string name="camera_recording">●  録画中　あと%1$d秒</string>
+    <string name="camera_permission_denied">Android の設定で、Echo Muse にカメラを許可してください</string>
 </resources>

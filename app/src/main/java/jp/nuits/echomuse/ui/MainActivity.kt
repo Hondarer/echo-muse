@@ -76,6 +76,7 @@ import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.CallVolume
+import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
 import jp.nuits.echomuse.service.EchoMuseRuntime
 import jp.nuits.echomuse.service.EchoMuseService
@@ -84,6 +85,7 @@ import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
+import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
@@ -210,6 +212,8 @@ class MainActivity : Activity() {
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionTextView: TextView
     private lateinit var callPictureView: CallPictureView
+    private lateinit var callCameraView: CallCameraView
+    private lateinit var cameraSwitch: android.widget.Switch
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
@@ -289,6 +293,7 @@ class MainActivity : Activity() {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
         private const val REQ_PERMISSIONS = 2001
         private const val REQ_PICTURES = 2002
+        private const val REQ_CAMERA = 2003
         private const val SCENERY_WIDTH = 1094
         private const val SCENERY_HEIGHT = 548
         private const val SETTINGS_ROW = 52
@@ -507,6 +512,10 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_PICTURES) backgroundPicker.refresh()
+        if (requestCode == REQ_CAMERA) {
+            if (MuseCamera.allowed(this)) EchoMuseRuntime.setCameraEnabled(true)
+            else showCommandResult(getString(R.string.camera_permission_denied))
+        }
         EchoMuseRuntime.refreshPermissions()
     }
 
@@ -851,6 +860,9 @@ class MainActivity : Activity() {
         }
         val room = CallPictureView.ROOM
         place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        callCameraView = CallCameraView(context, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
+        val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
+        place(callCameraView, 206 + (MusePictures.WIDTH - cameraWidth) / 2, 16, cameraWidth, MusePictures.HEIGHT)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -1009,7 +1021,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 4)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 5)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1092,6 +1104,13 @@ class MainActivity : Activity() {
             settingsOverlay.visibility = View.GONE
             showTokenInputDialog()
         }.minWidth = 166
+        cameraSwitch = settingSwitch(R.string.settings_row_camera) { on ->
+            if (on && !MuseCamera.allowed(this@MainActivity)) {
+                cameraSwitch.isChecked = false
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            } else EchoMuseRuntime.setCameraEnabled(on)
+        }
+        conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 5)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -1963,20 +1982,25 @@ class MainActivity : Activity() {
             captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
-        showCallPicture(st.callPicture)
+        showCallPicture(st.callPicture, st.callCamera.takeIf { resumed })
         bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
     }
 
-    private fun showCallPicture(picture: Drawable?) {
-        if (callPictureView.drawable === picture) return
-        arrangeCall(picture != null)
-        callPictureView.setImageDrawable(picture)
-        (picture as? Animatable)?.start()
-        callPictureView.visibility = if (picture != null) View.VISIBLE else View.GONE
-        captionScrollView.visibility = if (picture != null) View.INVISIBLE else View.VISIBLE
+    /** The live picture of the camera takes the same place, and comes before any other picture. */
+    private fun showCallPicture(picture: Drawable?, shot: CameraShot?) {
+        callCameraView.show(shot)
+        callPictureView.visibility = if (picture != null && shot == null) View.VISIBLE else View.GONE
+        if (callPictureView.drawable !== picture) {
+            callPictureView.setImageDrawable(picture)
+            (picture as? Animatable)?.start()
+        }
+        val covered = picture != null || shot != null
+        if (covered == (captionScrollView.visibility != View.VISIBLE)) return
+        arrangeCall(covered)
+        captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
         userScrolledUp = false
         jumpLatestBtn.visibility = View.GONE
-        if (picture == null) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
+        if (!covered) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun renderSetup(st: EchoMuseUiState) {
@@ -2078,6 +2102,7 @@ class MainActivity : Activity() {
         }
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
+        cameraSwitch.isChecked = st.cameraEnabled
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""

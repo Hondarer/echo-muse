@@ -69,6 +69,8 @@ data class EchoMuseUiState(
     val callPicture: Drawable? = null,
     /** The picture comes from the chat, not from a command. */
     val callPictureFromChat: Boolean = false,
+    /** Set while the camera is on for the user. */
+    val callCamera: CameraShot? = null,
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
     /** What Muse said of its own accord and the user has not read yet, oldest first. */
@@ -76,6 +78,8 @@ data class EchoMuseUiState(
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
+    /** Muse may use the camera during a call when the user asks for it. */
+    val cameraEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
     /** How much louder than the music Muse's voice and the chimes are, in dB. */

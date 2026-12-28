@@ -277,4 +277,10 @@
     <string name="notice_pictures">Pictures have arrived for you: %1$d.</string>
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
+    <string name="settings_row_camera">Camera (take photos, look)</string>
+    <string name="cd_camera">Live picture of the camera. Tap to stop.</string>
+    <string name="camera_before_photo">Taking a photo  •  Tap to cancel</string>
+    <string name="camera_before_video">Watching soon  •  Tap to cancel</string>
+    <string name="camera_recording">●  Recording  %1$d s</string>
+    <string name="camera_permission_denied">Allow the camera for Echo Muse in the Android settings</string>
 </resources>

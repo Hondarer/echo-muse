@@ -159,7 +159,7 @@ internal object MusePictures {
         throw CommandFailure("download_failed", "Could not download the $what")
     }
 
-    private fun decode(bytes: ByteArray): Drawable = try {
+    fun decode(bytes: ByteArray): Drawable = try {
         ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             val size = info.size
             if (size.width.toLong() * size.height > MAX_PIXELS) throw tooLarge()

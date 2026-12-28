@@ -29,6 +29,8 @@ internal class ChatWorkMonitor(
     /** An emoji that Muse gives to what the user said. */
     private val onReaction: (String) -> Unit = {},
     private val onEvent: (JSONObject) -> Unit = {},
+    /** Whether the device itself is doing something for Muse. */
+    private val deviceBusy: () -> Boolean = { false },
 ) {
     private val work = ChatWork()
     private val userLines = ChatUserLines()
@@ -76,7 +78,7 @@ internal class ChatWorkMonitor(
         while (true) {
             delay(ChatWork.TICK_MS)
             // A quiet call is the only one that can end by silence.
-            if (!quiet() || !work.hold(pictures.loading)) continue
+            if (!quiet() || !work.hold(pictures.loading || deviceBusy())) continue
             silenceTimer.speech()
             if (!held) CallDiagnostics.record("chat.work", "started")
             held = true
