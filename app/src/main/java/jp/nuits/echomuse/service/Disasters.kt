@@ -249,7 +249,8 @@ internal class Disasters(
             Command(
                 SHOW,
                 "Show disaster information on this device's screen and return its facts: weather warnings and advisories (警報・注意報) for the user's region, " +
-                    "and the last earthquake (地震). Call it when the user asks about warnings, earthquakes or disaster information, also in the middle of a call. " +
+                    "and the last earthquake (地震). Always call it first when the user asks about 防災情報, warnings, earthquakes or disaster information, also in the middle of a call. " +
+                    "The device receives official reports live, so do not search the web instead. Search only if the result lacks what was asked or the user asks for the web. " +
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",
                 required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" or \"earthquake\"")),
@@ -260,7 +261,7 @@ internal class Disasters(
             Command(
                 HISTORY,
                 "List earlier earthquakes or warnings that this device has received, newest first. " +
-                    "Use it for questions about the past, such as \"were there any earthquakes of intensity 3 or more this week?\". " +
+                    "Use it, and not the web, for questions about the past, such as \"were there any earthquakes of intensity 3 or more this week?\". " +
                     "The list can have gaps, so an empty list does not prove that nothing happened.",
                 required = mapOf("kind" to Parameter(JsonType.STRING, "\"earthquake\" or \"warnings\"")),
                 optional = mapOf(
