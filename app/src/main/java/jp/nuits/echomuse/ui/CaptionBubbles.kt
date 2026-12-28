@@ -70,6 +70,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
 
         init {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
+            outlineProvider = null
         }
 
         fun show(message: CaptionMessage, before: CaptionMessage?, after: CaptionMessage?) {
@@ -93,23 +94,35 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             setPadding(side, PADDING_Y, side, PADDING_Y + hang)
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = if (message.user) Gravity.END else Gravity.START
-                topMargin = when {
-                    before == null || before.reaction != null -> 0
-                    joined -> GAP_SAME
-                    else -> GAP_OTHER
-                }
+                // The badge of the bubble above hangs into the gap and does not widen it.
+                topMargin = if (before == null) 0
+                    else (if (joined) GAP_SAME else GAP_OTHER) - if (before.reaction != null) BADGE_HANG else 0
                 if (message.user) leftMargin = INDENT else rightMargin = INDENT
             }
+            // Keeps the badge in front of the next bubble.
+            translationZ = if (message.reaction != null) 1f else 0f
             invalidate()
         }
 
-        /** A text of several lines would take all the width, even if its longest line is shorter. */
+        /**
+         * A text of several lines would take all the width, even if its longest line is shorter.
+         * The badge reaches up to the last line, so that line ends before it.
+         */
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            val lines = layout ?: return
-            if (lines.lineCount < 2) return
-            val width = ceil((0 until lines.lineCount).maxOf { lines.getLineMax(it) }).toInt() + paddingLeft + paddingRight
-            if (width < measuredWidth) super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
+            val limit = MeasureSpec.getSize(widthMeasureSpec)
+            fun lineWidth(line: Int) = ceil(layout.getLineMax(line)).toInt()
+            fun longest() = paddingLeft + (0 until layout.lineCount).maxOf(::lineWidth) + paddingRight
+            fun withBadge() = if (reaction == null) 0 else paddingLeft + lineWidth(layout.lineCount - 1) + BADGE_ROOM
+            if (layout == null) return
+            if (withBadge() > limit) {
+                // The text breaks earlier, and the badge gets what is left on the right.
+                super.onMeasure(MeasureSpec.makeMeasureSpec(limit - BADGE_ROOM + paddingRight, MeasureSpec.AT_MOST), heightMeasureSpec)
+                setMeasuredDimension(maxOf(longest(), withBadge()), measuredHeight)
+                return
+            }
+            val width = maxOf(longest(), withBadge())
+            if (width != measuredWidth) super.onMeasure(MeasureSpec.makeMeasureSpec(minOf(width, limit), MeasureSpec.EXACTLY), heightMeasureSpec)
         }
 
         /** The emoji in a round badge on the lower right edge of the bubble, with a dark ring that sets it apart. */
@@ -134,12 +147,14 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val GAP_OTHER = 10
         const val LARGE = 20f
         const val SMALL = 5f
-        const val BADGE_SIZE = 30f
-        const val BADGE_EMOJI = 16f
+        const val BADGE_SIZE = 28f
+        const val BADGE_EMOJI = 15f
         const val BADGE_RIGHT = 6f
         const val BADGE_RING_WIDTH = 2f
         /** How much of the badge is below the edge of the bubble. */
-        const val BADGE_HANG = 18
+        const val BADGE_HANG = 8
+        /** From the end of the last line to the right edge of a bubble with a badge. */
+        const val BADGE_ROOM = 32
         const val BADGE_RING = 0xFF050505.toInt()
         const val BADGE_FILL = 0xFF3A3A3A.toInt()
         const val USER_TEXT = 0xFF14110E.toInt()
