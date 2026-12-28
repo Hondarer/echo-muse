@@ -250,8 +250,9 @@ internal class CallCoordinator(
                     return
                 }
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
+                val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
                 if (ev.speaking) videoSpokeMs = now
-                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < (if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS)) return
+                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < pause) return
                 // Muse also counts as working just before a quick reply.
                 // The work ends before the reply to it is heard, so work on the screen stays for a moment.
                 val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS }
