@@ -19,7 +19,9 @@ internal object MuseReactions {
         description = "React with an emoji to what the user just said in a voice or video call, like a reaction in a chat app. " +
             "The emoji appears on the user's words on this device's screen. " +
             "Do this by yourself for about every second thing the user says, without being asked, also in small talk. " +
-            "Choose an emoji that fits the words and the mood, and vary it. " +
+            "Choose any emoji that fits the words, the mood or what you do about them, and vary it. " +
+            "For example, 🔍 when you search for information (検索する), 🔦 when you look for something (探す), " +
+            "and 👀 when you have checked or seen something (確認した). " +
             "Call it once, together with your spoken reply: never delay, shorten or replace the reply for it. " +
             "It is silent decoration, so never mention the reaction, the emoji or this command, and do not say anything about the result.",
         required = mapOf("emoji" to Parameter(JsonType.STRING, "One emoji, such as 😊. No text.")),
