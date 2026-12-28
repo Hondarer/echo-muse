@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `camera.capture`, `camera.record`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `camera.capture`, `camera.record`, `chat.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -32,6 +32,14 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 - `dumpsys activity service` lists the results as `chat.picture`, and the field names and value types of cards as `chat.shape`. It never contains message text, file names or addresses.
 - While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. `needs_approval` does not count as work, because Muse then waits for the user, possibly for a request from before the call. This adds at most 2 minutes per call, and the 5-minute limit still applies. Video calls carry no notice of work, so `agent.status` also shows there that Muse is working, once it lasts 2 seconds.
 - While Muse works, the call screen shows `activity_text` of `agent.status`, or its own words without one. The text arrived only in English, always with the code `working`, and the SDK offers no choice of language. It seems to be worded to fit the task ("Creating illustration"), so it is shown as it is. Only "Responding" is translated. An emoji in `activity_emoji` appears as a round badge on the lower right edge of the bubble with what the user said, with a soft sound. The SDK does not document these fields. `dumpsys activity service` lists only the activity code, whether the text has Japanese letters, its length, and whether there was an emoji.
+
+## Emoji reactions chosen by Muse (`chat.react`)
+
+`activity_emoji` arrives only while Muse works, so a quick reply has none. `chat.react` is a command of Echo Muse that lets Muse react to what the user said at any time in a call. The implementation is in [MuseReactions.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseReactions.kt).
+
+- `device.guide` and the description of the command ask Muse to use it for about every second thing the user says, along with the reply, and never to mention it. Each result asks it to leave out the next one. How often it reacts is still up to Muse.
+- The command returns at once. If the text of the user has not arrived yet, the emoji waits for it for up to 5 seconds. An emoji that Muse chose replaces that of its work on the same words, not the other way round.
+- Outside a call it returns `no_call`, and `bad_params` for anything but an emoji. `dumpsys activity service` lists the results as `chat.react`, without the emoji.
 
 ## Taking photos and looking through the camera (`camera.capture`, `camera.record`)
 

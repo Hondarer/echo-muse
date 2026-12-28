@@ -14,7 +14,7 @@ internal object CallDiagnostics {
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ,
-        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD,
+        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, MuseReactions.COMMAND,
         Disasters.OPERATION, Disasters.SHOW, Disasters.HISTORY, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(

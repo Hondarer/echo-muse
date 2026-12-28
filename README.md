@@ -112,7 +112,7 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Captions
 
-During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble.
+During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for about every second thing you say.
 
 ## Transparent avatar background
 

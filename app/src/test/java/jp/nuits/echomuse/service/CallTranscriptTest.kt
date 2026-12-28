@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallTranscriptTest {
@@ -116,6 +117,34 @@ class CallTranscriptTest {
         transcript.turnEnded()
         transcript.user(UserLine("2", "q2"), 6_000)
         assertEquals("q1\u00a0👀\n\na1\n\nq2", transcript.snapshot().text)
+    }
+
+    @Test fun aChosenReactionStaysAndFindsItsLine() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        // Before the text of the user, and together with the emoji of the work.
+        transcript.choose("😊", latest = false, 0)
+        transcript.react("👀", latest = false, 0)
+        transcript.user(UserLine("1", "q1"), 1_000)
+        transcript.react("🔍", latest = false, 1_000)
+        assertEquals("q1\u00a0😊", transcript.snapshot().text)
+        assertTrue(transcript.takeNewReaction())
+        transcript.update("a", "a1", true)
+        transcript.turnEnded()
+        // The next turn, with the emoji only after the reply.
+        transcript.turnStarted(20_000)
+        transcript.user(UserLine("2", "q2"), 20_000)
+        transcript.react("🔍", latest = false, 20_000)
+        transcript.update("b", "b1", true)
+        transcript.turnEnded()
+        transcript.choose("🎉", latest = false, 25_000)
+        assertEquals("q1\u00a0😊\n\na1\n\nq2\u00a0🎉\n\nb1", transcript.snapshot().text)
+        // A turn whose text has not arrived does not change the line before it.
+        transcript.turnStarted(40_000)
+        transcript.choose("👍", latest = false, 40_000)
+        assertEquals(listOf("😊", "🎉"), transcript.reactions())
+        transcript.user(UserLine("3", "q3"), 41_000)
+        assertEquals(listOf("😊", "🎉", "👍"), transcript.reactions())
     }
 
     @Test fun userPartsMatchATextThatWasCut() {
