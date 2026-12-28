@@ -24,6 +24,8 @@ internal class ChatWorkMonitor(
     private val onUserLine: (UserLine) -> Unit = {},
     /** Only for calls that do not carry the text of the replies. */
     private val onReplyLine: ((ReplyLine) -> Unit)? = null,
+    /** Whether Muse is working. Often called without a change. */
+    private val onWorking: (Boolean) -> Unit = {},
 ) {
     private val work = ChatWork()
     private val userLines = ChatUserLines()
@@ -41,6 +43,7 @@ internal class ChatWorkMonitor(
                 link.subscribeChat(threadId, onOpen = { CallDiagnostics.record("chat.events", "started") }) { event ->
                     if (!ofThisChat(event)) return@subscribeChat
                     work.feed(event)
+                    onWorking(work.working)
                     userLines.feed(event)?.let(onUserLine)
                     if (onReplyLine != null) replyLines.feed(event)?.let(onReplyLine)
                     try {
@@ -58,6 +61,7 @@ internal class ChatWorkMonitor(
             }
             // Without a subscription there is no notice of the end of the work.
             work.reset()
+            onWorking(false)
             delay(RETRY_MS)
         }
     }
@@ -71,7 +75,10 @@ internal class ChatWorkMonitor(
             silenceTimer.speech()
             if (!held) CallDiagnostics.record("chat.work", "started")
             held = true
-            if (work.exhausted) CallDiagnostics.record("chat.work", "limit")
+            if (work.exhausted) {
+                CallDiagnostics.record("chat.work", "limit")
+                onWorking(false)
+            }
         }
     }
 
@@ -93,6 +100,8 @@ internal class ChatWork {
     private var active = false
     private var leftMs = MAX_HOLD_MS
     val exhausted @Synchronized get() = leftMs <= 0
+    /** Tasks can go on in the background after Muse has answered, so they do not count here. */
+    val working @Synchronized get() = active && leftMs > 0
 
     @Synchronized
     fun feed(event: JSONObject) {
@@ -105,7 +114,9 @@ internal class ChatWork {
             }
             "agent.status" -> {
                 val activity = payload.opt("activity_code") as? String ?: status ?: return
-                active = activity.lowercase() !in quiet && activity.lowercase() !in finished
+                val code = activity.lowercase()
+                active = code !in quiet && code !in finished
+                CallTimeline.record("agent " + code.filter { it in 'a'..'z' || it == '_' }.take(32))
             }
         }
     }
@@ -128,7 +139,7 @@ internal class ChatWork {
         const val TICK_MS = 1_000L
         /** Total for one call. */
         const val MAX_HOLD_MS = 120_000L
-        private val quiet = setOf("", "idle", "online", "listening", "speaking", "responding")
+        private val quiet = setOf("", "idle", "online", "listening", "speaking")
         private val finished = setOf("completed", "failed", "errored", "cancelled", "canceled")
     }
 }

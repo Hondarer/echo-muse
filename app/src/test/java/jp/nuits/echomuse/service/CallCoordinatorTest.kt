@@ -62,6 +62,48 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.LISTENING, state.value.callPhase)
     }
 
+    @Test fun videoCallsShowWorkOfTheChatThatLasts() {
+        fun video(ms: Long, speaking: Boolean = false) {
+            now += ms
+            events.onVideo(VideoCallEvent.AudioLevel(0, speaking))
+        }
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideoWorking(true)
+        video(1_999)
+        assertEquals(CallPhase.LISTENING, phase)
+        events.onVideoWorking(true)
+        video(1)
+        assertEquals(CallPhase.THINKING, phase)
+        video(0, speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        video(999)
+        assertEquals(CallPhase.SPEAKING, phase)
+        video(1)
+        assertEquals(CallPhase.THINKING, phase)
+        events.onVideoWorking(false)
+        video(40)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun videoCallsNeverShowWorkBeforeAQuickReply() {
+        events.onVideo(VideoCallEvent.AudioLevel(0, false))
+        events.onVideoWorking(true)
+        now += 5_000
+        events.onVideo(VideoCallEvent.AudioLevel(0, false))
+        assertEquals(CallPhase.CONNECTING, phase)
+        events.onVideoWorking(false)
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideoWorking(true)
+        now += 1_500
+        events.onVideo(VideoCallEvent.AudioLevel(0, false))
+        assertEquals(CallPhase.LISTENING, phase)
+        events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        events.onVideoWorking(false)
+        now += 1_000
+        events.onVideo(VideoCallEvent.AudioLevel(0, false))
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
     /** Muse says something in the open response, and [ms] pass after the sound. */
     private fun say(id: String, ms: Long) {
         send(VoiceCallEvent.AudioChunk(id, 0, sound))
