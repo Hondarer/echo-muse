@@ -55,4 +55,5 @@ dependencies {
     // Runs the bundled wake-word models on the PC during unit tests.
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
     testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

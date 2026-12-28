@@ -17,6 +17,7 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 | `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
 | `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, pictures during calls (`display.draw_file` and `display.draw_url` in `MusePictures`, pictures of the chat in `ChatPictures`), device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
 | `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal rings around Muse, a two-column layout, burn-in prevention motion, and night dimming mode) |
+| `scripts/set-axis-token.ps1` | Helper script that sends an AXIS access token from the clipboard to the device over ADB |
 | `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
 | `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |
 
@@ -151,11 +152,24 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 - The forecast is refreshed every 30 minutes. Without music, the card also shows the coming hours in 3-hour steps.
 - The postal code is sent once to [jp-postal-code-api](https://github.com/ttskch/jp-postal-code-api) to find the city. After that, only the position of the city is sent to [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use.
 
-## Disaster information (trial with sample data)
+## Disaster information
 
 Echo Muse can show weather warnings and earthquakes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information" or "were there any earthquakes this week?".
 
-**This is a trial. It does not receive real reports yet, so it never warns you of a real disaster.** Only made-up reports can be tried over ADB, each marked as a sample:
+The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for private use. **Do not rely on this device alone.** AXIS can stop or be late, so keep the alerts of your phone on. Earthquakes appear when the epicenter and the intensities are published, some minutes after the shaking. Early warnings, tsunami, volcanoes and news are not shown.
+
+1. [Sign up for AXIS](https://axis.prioris.jp/accounts/signup/) with GitHub. Each user needs an account of their own.
+2. Choose at least the channels `jmx-meteorology` and `jmx-seismology`. Others are ignored. After a change of the channels, a new token is needed.
+3. Issue an access token and copy it. It is as secret as a password.
+4. Connect the device over ADB and run the script. It reads the token from the clipboard:
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-axis-token.ps1
+```
+
+`-Status` shows the state of the connection, and so does **Settings → Weather → Disaster information (AXIS)**. The device renews the token in the last week of each month. If it is off all that week, the token expires, and you have to issue a new one. [docs/axis.md](docs/axis.md) has the details.
+
+To try the screens, made-up reports can be sent over ADB, each marked as a sample:
 
 ```powershell
 adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode disaster_warning
