@@ -22,6 +22,8 @@ internal class CallCoordinator(
     private val reactionShown: () -> Unit = {},
     /** Told what Muse has said so far in a reply. */
     private val museWords: (String) -> Unit = {},
+    /** Waits until Muse reliably hears the user, then calls the function it gets. That returns whether the user was asked to talk. */
+    private val awaitCue: (() -> Boolean) -> Unit = { it() },
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
@@ -44,6 +46,8 @@ internal class CallCoordinator(
     @Volatile private var announcing = false
     /** The device gets something ready that Muse will say first. The user is not asked to talk before. */
     @Volatile private var preparing = false
+    /** Connected, but the user is not asked to talk yet. The screen still shows the dialing. */
+    @Volatile private var awaitingCue = false
     private var replyStarted = false
     @Volatile private var speaking = false
     /** The user stopped the reply, so listen until Muse starts something new. */
@@ -64,16 +68,36 @@ internal class CallCoordinator(
 
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
-        if (!preparing) playReady()
-        updateCall { it.inPhase(resting).copy(videoTransport = transport ?: it.videoTransport) }
+        awaitingCue = !preparing
+        updateCall {
+            it.inPhase(if (preparing) resting else CallPhase.CONNECTING).copy(videoTransport = transport ?: it.videoTransport)
+        }
+        if (awaitingCue) awaitCue(::listen)
     }
+
+    /** Shows on the screen and by a sound that the user can talk, unless Muse already answers someone who did not wait. */
+    private fun listen(): Boolean {
+        var asked = false
+        updateCall {
+            asked = it.callPhase == CallPhase.CONNECTING
+            if (asked) it.inPhase(resting) else it
+        }
+        awaitingCue = false
+        if (asked) playReady()
+        recordPhase()
+        return asked
+    }
+
+    /** Whether Muse can take part in the call that the screen shows. */
+    private val connected get() = awaitingCue || _state.value.callPhase in talking
 
     private fun showVideoPhase(rms: Int, speaking: Boolean, working: Boolean) {
         updateCall { state ->
             val phase = when {
                 speaking -> CallPhase.SPEAKING
-                state.callPhase !in talking -> state.callPhase
+                state.callPhase !in talking && !awaitingCue -> state.callPhase
                 working -> CallPhase.THINKING
+                state.callPhase !in talking -> state.callPhase
                 else -> resting
             }
             if (state.micRms == rms && state.callPhase == phase) state
@@ -107,9 +131,10 @@ internal class CallCoordinator(
         val lasting = !queued && clock() - changedAt >= wait
         updateCall { state ->
             val phase = when {
-                state.callPhase == CallPhase.CONNECTING || state.callPhase == CallPhase.WAKING_VM -> state.callPhase
+                state.callPhase !in talking && !awaitingCue -> state.callPhase
                 audible -> CallPhase.SPEAKING
                 working && !stopped -> if (lasting) CallPhase.THINKING else state.callPhase
+                state.callPhase !in talking -> state.callPhase
                 speaking && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
                 else -> resting
             }
@@ -139,7 +164,7 @@ internal class CallCoordinator(
     /** What the user said in a video call. It also tells when the call can end. */
     fun onVideoUserLine(line: UserLine) {
         // A new subscription could repeat messages from before the call.
-        if (!active() || _state.value.callPhase !in talking) return
+        if (!active() || !connected) return
         if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
         // Video calls do not report turns, so the captions keep the order of the chat.
         transcript.turnStarted(clock())
@@ -165,7 +190,7 @@ internal class CallCoordinator(
 
     /** Muse gave an emoji to what the user said. */
     fun onReaction(emoji: String) {
-        if (!active() || _state.value.callPhase !in talking) return
+        if (!active() || !connected) return
         // In a video call, everything comes in the order of the chat.
         transcript.react(emoji, latest = video, clock())
         showTranscript()
@@ -173,14 +198,14 @@ internal class CallCoordinator(
 
     /** Muse chose an emoji for what the user said, see [MuseReactions]. */
     fun onChosenReaction(emoji: String) {
-        if (!active() || _state.value.callPhase !in talking) throw MuseReactions.noCall()
+        if (!active() || !connected) throw MuseReactions.noCall()
         transcript.choose(emoji, latest = video, clock())
         showTranscript()
     }
 
     /** What Muse replied in a video call. The text can arrive at another time than the voice. */
     fun onVideoReplyLine(line: ReplyLine) {
-        if (!active() || _state.value.callPhase !in talking) return
+        if (!active() || !connected) return
         videoReplyOpen = !line.done
         if (line.done) {
             silenceTimer.reply(line.text)
@@ -196,19 +221,21 @@ internal class CallCoordinator(
     fun preparing(on: Boolean) {
         if (preparing == on) return
         preparing = on
-        // Before the connection, only [ready] may end the dialing.
-        updateCall { if (it.callPhase in talking) it.inPhase(resting).copy(micRms = 0) else it }
+        // Before the connection, only [ready] may end the dialing. Muse may be speaking already when this ends.
+        updateCall { if (if (on) it.callPhase in talking else it.callPhase == CallPhase.THINKING) it.inPhase(resting).copy(micRms = 0) else it }
     }
 
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
     fun announcing(on: Boolean) {
         announcing = on
+        // What was prepared is heard now. The screen goes straight to it.
+        if (on) preparing = false
         updateCall { it.inPhase(if (on) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
     }
 
     /** What Muse says outside the sound of the call. */
     fun onAnnouncement(line: ReplyLine) {
-        if (!active() || _state.value.callPhase !in talking) return
+        if (!active() || !connected) return
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
     }
