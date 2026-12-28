@@ -37,7 +37,7 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 
 `activity_emoji` arrives only while Muse works, so a quick reply has none. `chat.react` is a command of Echo Muse that lets Muse react to what the user said at any time in a call. The implementation is in [MuseReactions.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseReactions.kt).
 
-- `device.guide` and the description of the command ask Muse to use it for about every second thing the user says, along with the reply, and never to mention it. Each result asks it to leave out the next one. How often it reacts is still up to Muse. The description also gives examples: 🔍 for searching, 🔦 for looking for something, 👀 for having checked something.
+- `device.guide` and the description of the command ask Muse to use it for roughly half of what the user says, along with the reply, and never to mention it. How often it reacts is still up to Muse. The description also gives examples: 🔍 for searching, 🔦 for looking for something, 👀 for having checked something, 🐇 or 🐰 for boasting or thanks.
 - The command returns at once. If the text of the user has not arrived yet, the emoji waits for it for up to 5 seconds. An emoji that Muse chose replaces that of its work on the same words, not the other way round.
 - Outside a call it returns `no_call`, and `bad_params` for anything but an emoji. `dumpsys activity service` lists the results as `chat.react`, without the emoji.
 

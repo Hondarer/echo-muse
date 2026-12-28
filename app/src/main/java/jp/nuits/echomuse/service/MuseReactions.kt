@@ -18,10 +18,10 @@ internal object MuseReactions {
         name = COMMAND,
         description = "React with an emoji to what the user just said in a voice or video call, like a reaction in a chat app. " +
             "The emoji appears on the user's words on this device's screen. " +
-            "Do this by yourself for about every second thing the user says, without being asked, also in small talk. " +
+            "Do this by yourself for roughly half of what the user says, without being asked, also in small talk. No need to count: react when it feels natural. " +
             "Choose any emoji that fits the words, the mood or what you do about them, and vary it. " +
             "For example, 🔍 when you search for information (検索する), 🔦 when you look for something (探す), " +
-            "and 👀 when you have checked or seen something (確認した). " +
+            "👀 when you have checked or seen something (確認した), and 🐇 or 🐰 for boasting (自慢) or thanks (お礼). " +
             "Call it once, together with your spoken reply: never delay, shorten or replace the reply for it. " +
             "It is silent decoration, so never mention the reaction, the emoji or this command, and do not say anything about the result.",
         required = mapOf("emoji" to Parameter(JsonType.STRING, "One emoji, such as 😊. No text.")),
@@ -35,9 +35,7 @@ internal object MuseReactions {
             throw e
         }
         CallDiagnostics.record(COMMAND, "ok")
-        // Models are bad at "every second time", so each answer tells Muse to leave out the next one.
         return JSONObject().put("result", "ok")
-            .put("next", "Reply to the user's next words without a reaction, then react again to the words after them.")
     }
 
     fun noCall() = CommandFailure("no_call", "Reactions are shown only during a call. Do not mention this.")
