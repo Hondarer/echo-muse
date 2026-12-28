@@ -61,6 +61,8 @@ internal object MusePictures {
             "even without naming a device, and whenever you offer such a picture " +
             "or read out a message that you sent with one. " +
             "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
+            "Link the original image file itself when you can. For a link to a page, this screen shows the preview image of the website, " +
+            "which often cuts off the top and bottom of an upright photo. " +
             "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
             "The area is ${WIDTH}x$HEIGHT pixels. The device fits the whole image into it, so send a photo as it is, also an upright one: never crop, stretch or pad it. " +
@@ -79,7 +81,7 @@ internal object MusePictures {
             "This is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically, " +
             "so do not send the same picture again. " +
             "The device reads the address itself: https only, public servers only, JPEG, PNG, WebP or GIF up to 4 MiB. " +
-            "Prefer the address of the image itself. For a web page, its preview image is shown.",
+            "Prefer the address of the original image itself. For a web page, its preview image is shown, which is often cropped.",
         required = mapOf("url" to Parameter(JsonType.STRING, "https:// address of the image, or of a web page with a preview image.")),
         timeoutMs = 35_000,
     ) { args -> run(beginShow) { web.load(args.getString("url")) } }
