@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">Echo Muse</string>
     <string name="notif_channel_name">Echo Muse Resident Service</string>
-    <string name="notif_channel_desc">Maintains Hey Muse wake-word listening and Muse connection</string>
+    <string name="notif_channel_desc">Maintains wake-word listening and Muse connection</string>
     <string name="notif_content_text">Muse smart display standing by</string>
 
     <string name="chat_side_label">Side chat</string>
@@ -63,6 +63,7 @@
     <string name="error_remote_unpaired">Unpaired from Muse</string>
     <string name="error_device_token_rejected">Device token rejected. Please pair again.</string>
     <string name="error_input_overflow">Recording buffer limit exceeded while waiting for call connection</string>
+    <string name="preview_user_line">What\'s on for today?</string>
     <string name="preview_transcript">Good morning. It\'s sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you\'d like to prepare?</string>
 
     <string name="standby_date_pattern">EEE, MMM d</string>
@@ -72,7 +73,8 @@
     <string name="cd_talk_with_muse">Talk with Muse</string>
     <string name="cd_back_to_standby">Back to standby</string>
     <string name="cd_close">Close</string>
-    <string name="cd_wake_listening">Hey Muse voice standby</string>
+    <string name="cd_call_picture">Picture shown by Muse</string>
+    <string name="cd_wake_listening">Wake-word voice standby</string>
     <string name="cd_mic_off">Mic OFF</string>
     <string name="cd_mic_on">Mic ON</string>
 
@@ -110,14 +112,27 @@
     <string name="settings_row_wake">Wake by voice</string>
     <string name="settings_row_sensitivity">Adjust sensitivity</string>
     <string name="settings_group_chat">Conversation</string>
-    <string name="settings_group_wake">Hey Muse</string>
+    <string name="settings_group_wake">Wake word</string>
     <string name="settings_group_link">Connection</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_row_transparency">Background transparency</string>
+    <string name="settings_transparency_percent">%1$d%%</string>
+    <string name="settings_row_background">Standby background</string>
+    <string name="settings_row_auto_night">Night mode when the room is dark</string>
+    <string name="background_title">Choose a background</string>
+    <string name="background_back">Back</string>
+    <string name="background_default">Default</string>
+    <string name="background_all">Rotate all (%1$d)</string>
+    <string name="background_folder">%1$s (%2$d)</string>
+    <string name="background_rotating">Rotating %1$s</string>
+    <string name="background_empty">Pictures you put in the device\'s Pictures folder appear here.</string>
+    <string name="background_permission">Allow storage access to show your pictures.</string>
     <string name="settings_sensitivity_custom">Custom %1$s</string>
-    <string name="tune_title">Hey Muse sensitivity</string>
+    <string name="tune_title">%1$s sensitivity</string>
     <string name="tune_back">Return to settings without saving</string>
     <string name="tune_save">Save</string>
     <string name="tune_ready">Try your voice</string>
-    <string name="tune_speak">Say \"Hey Muse\"</string>
+    <string name="tune_speak">Say \"%1$s\"</string>
     <string name="tune_hit">Detected</string>
     <string name="tune_miss">Not detected</string>
     <string name="tune_failed">Test interrupted</string>
@@ -132,6 +147,7 @@
     <string name="tune_threshold">Threshold</string>
     <string name="tune_previous">Last threshold</string>
     <string name="tune_mean">Highest 5-sample average</string>
+    <string name="tune_step">Highest 80 ms score</string>
     <string name="tune_raw">Peak %1$s</string>
     <string name="tune_sensitivity">Sensitivity</string>
     <string name="tune_decrease">Lower threshold to increase sensitivity</string>
@@ -191,7 +207,7 @@
     <string name="setup_step3_status">Node ID: %1$s\nStatus: %2$s</string>
     <string name="setup_step3_start">Start Smart Display ▶</string>
     <string name="setup_step3_help_title">How to use</string>
-    <string name="setup_step3_help_body">• Say \"Hey Muse\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
+    <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 
     <string name="settings_row_call_music">Music volume during calls</string>
     <string name="call_volume">Volume %1$d%%</string>

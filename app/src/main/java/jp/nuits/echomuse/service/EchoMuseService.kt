@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -92,6 +93,7 @@ object EchoMuseRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + runtimeExceptionHandler)
     private val _state = MutableStateFlow(EchoMuseUiState())
     val state: StateFlow<EchoMuseUiState> = _state.asStateFlow()
+    private var autoNightDimJob: Job? = null
     internal val commandPermissions = CommandPermissions()
 
     private var appContext: Context? = null
@@ -200,7 +202,6 @@ object EchoMuseRuntime {
     )
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
-    private const val READY_CHIME_MUTE_MS = 190L
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
     private const val CALL_AVATAR_SYNC_INTERVAL_MS = 2_000L
 
@@ -228,8 +229,20 @@ object EchoMuseRuntime {
     private val preRollBuffer = PreRollFrameBuffer()
     private val wakeCalls = WakeCallGuard()
 
+    // Hey Muse keeps the key it has always used. Scores of different models cannot share a threshold.
+    private fun wakeThresholdKey(word: WakeWord) = if (word.model == null) "threshold" else "threshold:${word.id}"
+
+    private fun wakeThreshold(ctx: Context?, word: WakeWord): Int =
+        ctx?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.getInt(wakeThresholdKey(word), word.threshold)
+            ?: word.threshold
+
     private val capture = AudioCaptureLoop(
-        scope, _state, preRollBuffer, wakeCalls, { isCallActive },
+        scope, _state, preRollBuffer, wakeCalls,
+        { word ->
+            if (word.model == null) HeyMuseEngine()
+            else CustomWakeWordDetector(checkNotNull(appContext).assets.open(word.model).use { it.readBytes() })
+        },
+        { isCallActive },
         { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
         { generation -> startVoiceCall(wakeGeneration = generation) },
     ) {
@@ -250,17 +263,20 @@ object EchoMuseRuntime {
 
     private fun deviceGuide(firstMsg: String): String = """# Amazon Echo Show 5 (2nd Gen)
 
-A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local Hey Muse wake-word detection.
+A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
 - Supports hands-free realtime voice conversations and live captions on screen.
 - Echo Muse can start realtime voice and video calls in side chats. The first text message creates the chat. Echo Muse then targets it by thread ID when starting a call. Users do not need to supply IDs. Never speak IDs.
 - When asked to use a side chat for calls, check `chat.list` for local names. For an existing name use `chat.switch`. To return to main, switch to Main. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Example request "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, follow the creation steps above. Report success only from the result. Never retry a failed creation automatically.
-- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "Hey Muse" or tap to start the next one. The selection persists. History is not copied.
+- Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
+- During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
+- During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
+- For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
 - Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
@@ -270,9 +286,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         synchronized(this) {
             if (appContext == null) {
                 appContext = ctx
-                val threshold = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE)
-                    .getInt("threshold", WakeTest.DEFAULT)
-                _state.update { it.copy(wakeThreshold = threshold) }
+                val words = WakeWords.load(ctx.assets)
+                val savedWord = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getString("word", null)
+                val word = WakeWords.choose(words, savedWord)
+                val display = ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
+                val transparency = display.getInt("avatar_transparency", _state.value.avatarTransparency)
+                val background = display.getString("standby_background", null).orEmpty()
+                _state.update {
+                    it.copy(
+                        wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word),
+                        avatarTransparency = transparency, standbyBackground = background,
+                    )
+                }
+                setAutoNightDim(display.getBoolean("auto_night_dim", false))
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -422,6 +448,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 },
                 pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
                 transcriptText = if (sameOwner) prev.transcriptText else "",
+                transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                 linkStatusText = if (pairing == null) {
                     s(R.string.status_unpaired, "Unpaired")
                 } else if (effectiveConnected) {
@@ -474,6 +501,18 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (stop != null) hangupCall(expectedCall = stop)
     }
 
+    fun selectWakeWord(id: String) {
+        synchronized(callLock) {
+            val word = _state.value.wakeWords.find { it.id == id } ?: return
+            if (word == _state.value.wakeWord) return
+            appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.edit()?.putString("word", id)?.apply()
+            _state.update {
+                it.copy(wakeWord = word, wakeThreshold = wakeThreshold(appContext, word), wakeTuning = false, wakeTest = null)
+            }
+            wakeCalls.reset()
+        }
+    }
+
     fun beginWakeTuning(): Boolean = synchronized(callLock) {
         val state = _state.value
         if (isCallActive || !state.wakeWordEnabled || state.effectiveStage != ScreenStage.STANDBY) {
@@ -502,7 +541,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             if (!_state.value.wakeTuning) return
             if (threshold != null) {
                 appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)
-                    ?.edit()?.putInt("threshold", threshold)?.apply()
+                    ?.edit()?.putInt(wakeThresholdKey(_state.value.wakeWord), threshold)?.apply()
             }
             _state.update {
                 it.copy(wakeTuning = false, wakeTest = null, wakeThreshold = threshold ?: it.wakeThreshold)
@@ -511,8 +550,37 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
     }
 
+    fun setAvatarTransparency(percent: Int) {
+        val value = percent.coerceIn(0, 100)
+        if (_state.value.avatarTransparency == value) return
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putInt("avatar_transparency", value)?.apply()
+        _state.update { it.copy(avatarTransparency = value) }
+    }
+
+    fun setStandbyBackground(path: String) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putString("standby_background", path)?.apply()
+        _state.update { it.copy(standbyBackground = path) }
+    }
+
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
+    }
+
+    fun setAutoNightDim(enabled: Boolean) {
+        val ctx = appContext ?: return
+        synchronized(this) {
+            ctx.getSharedPreferences("display", Context.MODE_PRIVATE)
+                .edit().putBoolean("auto_night_dim", enabled).apply()
+            autoNightDimJob?.cancel()
+            autoNightDimJob = if (!enabled) null else scope.launch {
+                ctx.ambientLux().nightDimChanges().collect { dark ->
+                    _state.update { if (it.autoNightDim) it.copy(nightDimEnabled = dark) else it }
+                }
+            }
+            _state.update { it.copy(autoNightDim = enabled) }
+        }
     }
 
     fun startBlePairing(timeoutSec: Int = 600, force: Boolean = false) {
@@ -691,15 +759,23 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 }
             }
             "speaking" -> _state.update {
+                val question = s(R.string.preview_user_line, "What's on for today?")
                 it.copy(
+                    callPicture = null,
                     callPhase = CallPhase.SPEAKING,
-                    transcriptText = s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
+                    transcriptText = question + "\n\n" + s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
+                    transcriptUserParts = listOf(question.indices),
                 )
+            }
+            "picture" -> _state.update {
+                it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
             }
             "listening" -> _state.update {
                 it.copy(
+                    callPicture = null,
                     callPhase = CallPhase.LISTENING,
                     transcriptText = "",
+                    transcriptUserParts = emptyList(),
                     micRms = 1100,
                 )
             }
@@ -710,6 +786,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         callPhase = CallPhase.IDLE,
                         hangupSeconds = 0,
                         transcriptText = "",
+                        transcriptUserParts = emptyList(),
+                        callPicture = null,
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                         errorMessage = "",
@@ -787,6 +865,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     transcriptText = "",
+                    transcriptUserParts = emptyList(),
+                    callPicture = null,
                     liveVideoActive = false,
                     videoTransport = "",
                     errorSeverity = ErrorSeverity.NONE,
@@ -956,8 +1036,15 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         Log.i(TAG, "Silence countdown: $seconds")
                     }
                 }
-                val events = CallCoordinator(_state, { isCallGenActive(callGen) }, silenceTimer) {
-                    preRollBuffer.muteUntil(SystemClock.elapsedRealtime() + READY_CHIME_MUTE_MS)
+                val events = CallCoordinator(
+                    _state,
+                    { isCallGenActive(callGen) },
+                    silenceTimer,
+                    pictureRemoved = EarconPlayer::playPictureHidden,
+                    // A picture of the chat does not replace one from a command.
+                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureLoading },
+                ) {
+                    // Keep the microphone open: people start talking on this chime, and muted frames are lost.
                     EarconPlayer.playReadyChime()
                 }
                 fun cleanupFailure(session: LinkSession): (String, ByteArray) -> Unit = { id, body ->
@@ -1006,9 +1093,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
+                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, userLines = !useVideoCall).run() }
                     val reason = try {
-                        call.run(pcmSource, createdTrack)
+                        val speaker = CushionedSink(createdTrack)
+                        call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
+                        chatWork.cancel()
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
@@ -1137,6 +1227,10 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         scope.launch {
             try {
                 call.bargeIn()
+                // The user stopped the reply, so do not wait for the pause allowed in video calls.
+                if (call is RealtimeVideoCall) _state.update {
+                    if (currentCall === call && it.callPhase == CallPhase.SPEAKING) it.copy(callPhase = CallPhase.LISTENING) else it
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1180,6 +1274,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             it.copy(
                 callPhase = CallPhase.IDLE,
                 hangupSeconds = 0,
+                callPicture = null,
                 micRms = 0,
                 liveVideoActive = false,
                 videoTransport = "",
@@ -1395,6 +1490,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     },
                     pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
                     transcriptText = if (sameOwner) prev.transcriptText else "",
+                    transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                     errorSeverity = ErrorSeverity.NONE,
                     errorMessage = "",
                 )
@@ -1614,6 +1710,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 museName = "Muse",
                 pinnedNotice = "",
                 transcriptText = "",
+                transcriptUserParts = emptyList(),
                 setupOverrideStep = if (s.hasSdkToken) 2 else 1,
                 errorSeverity = ErrorSeverity.AUTH_REQUIRED,
                 pairingStatusText = message,
@@ -1703,6 +1800,69 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
     }
 
+    private val webPictures = WebPictures()
+    @Volatile private var chatPictureLoading = false
+    /** Pictures already noticed, so that events repeated on the next call do not show them again. */
+    private val seenPictures = LinkedHashSet<String>()
+
+    private fun isNewPicture(key: String): Boolean = synchronized(seenPictures) {
+        if (!seenPictures.add(key)) return false
+        if (seenPictures.size > 200) seenPictures.remove(seenPictures.first())
+        true
+    }
+
+    private fun controlSession(ownerKey: String, vmId: String): LinkSession? = activeControlLink.get()
+        ?.takeIf { it.ownerKey == ownerKey && it.session.vmId == vmId && it.session.isReadyAndOpen }?.session
+
+    /** Uses the control connection, so that downloads do not delay the audio of the call. */
+    private fun chatWorkMonitor(
+        ownerKey: String,
+        vmId: String,
+        threadId: String?,
+        silenceTimer: CallSilenceTimer,
+        events: CallCoordinator,
+        userLines: Boolean,
+    ) = ChatWorkMonitor(
+        threadId = threadId,
+        session = { controlSession(ownerKey, vmId) },
+        silenceTimer = silenceTimer,
+        quiet = { _state.value.callPhase == CallPhase.LISTENING },
+        pictures = ChatPictures(
+            threadId = threadId,
+            load = { picture ->
+                val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
+                chatPictureLoading = true
+                try {
+                    MusePictures.load(link, webPictures, picture)
+                } finally {
+                    chatPictureLoading = false
+                }
+            },
+            isNew = ::isNewPicture,
+            turn = { events.turn },
+            commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
+            show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
+        ),
+        onUserLine = { if (userLines) events.onUserLine(it) },
+    )
+
+    /** Ties a picture to the call it was requested in. */
+    private fun beginPicture(ownerKey: String, fromChat: Boolean = false): (Drawable) -> Boolean {
+        val callGen = activeCallGen
+        if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
+        return { picture ->
+            var shown = false
+            _state.update {
+                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE &&
+                    !(fromChat && it.callPicture != null && !it.callPictureFromChat)
+                if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
+            }
+            if (shown) EarconPlayer.playPictureShown()
+            shown
+        }
+    }
+
     internal fun buildDeviceCommands(
         session: LinkSession,
         ownerKey: String,
@@ -1719,9 +1879,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
         return listOf(
             session.soundPlayCommand(player),
+            MusePictures.command(session) { beginPicture(ownerKey) },
+            MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
             Command(
                 name = "echomuse.health",
-                description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and Hey Muse wake-word status on Echo Show 5.",
+                description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",
             ) { params -> invokeGuarded("echomuse.health", params) },
             Command(
                 name = "display.card",
@@ -1785,6 +1947,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 class EchoMuseService : Service() {
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
+        CallTimeline.snapshot().forEach { writer.println(it) }
     }
 
     companion object {

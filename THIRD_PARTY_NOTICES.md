@@ -158,10 +158,19 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **Gson** (`com.google.code.gson:gson`, transitive via `muse-gadget-android:core`) — Apache License 2.0
 - **OkHttp** (`com.squareup.okhttp3:okhttp`, transitive via `muse-gadget-android:core`) — Apache License 2.0
 - **Bouncy Castle Provider** (`org.bouncycastle:bcprov-jdk18on`, transitive via `muse-gadget-android:core`) — MIT License
+- **ONNX Runtime** (`com.microsoft.onnxruntime:onnxruntime-android`) — MIT License
 
 ---
 
-## 7. `muserooms/android`
+## 7. LiveKit WakeWord
+
+- **Repository**: <https://github.com/livekit/livekit-wakeword> (Copyright 2026 LiveKit, Inc.)
+- **Used in**: `app/src/main/assets/wakewords/moshimoshi-mofuko/model.onnx` (trained from its pretrained encoder) and `CustomWakeWord.kt` (Kotlin port of its streaming client and resampler)
+- **License**: Apache License 2.0 (<http://www.apache.org/licenses/LICENSE-2.0>)
+
+---
+
+## 8. `muserooms/android`
 
 - **Repository**: <https://github.com/muserooms/android>
 - **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream)

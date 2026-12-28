@@ -1,0 +1,18 @@
+# livekit-wakeword 2.2.0 (standard)
+wakeword: もしもし、もふこ
+language: ja
+hard_negatives:
+- もしもし
+- もふこ
+- もしもし、もこ
+- もしもし、ふみこ
+- もしもし、ともこ
+- もしもし、もふもふ
+output_dir: .
+plan: build
+n_positive: 500
+n_confusable: 500
+n_sentence: 150
+steps: 5000
+micro_steps: 5000
+target_fpph: 0.5

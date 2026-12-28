@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echomuse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `display.card`, `display.draw_file`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echomuse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -15,6 +15,32 @@ The `sound.play` command is exposed through `AndroidSoundPlayer` and `LinkSessio
 
 - It fetches an MP3 file from the Muse VM via `/fs/raw/` and plays it (up to 512 KiB and 30 seconds).
 - Only one sound can play at a time; overlapping requests during playback return `busy`. When a voice call starts, the control connection ends, the device is unpaired, or the service stops, `AndroidSoundPlayer.close()` stops playback and releases resources.
+
+## Showing pictures during a call (`display.draw_file`, `display.draw_url`)
+
+The command name and its `path` argument follow the ESP32 version of Meta's `muse-gadget-sdk`. The implementation is in [MusePictures.kt](../app/src/main/java/jp/nuits/echomuse/service/MusePictures.kt).
+
+- It fetches an image file from the Muse VM via `/fs/raw/` (up to 4 MiB and 50 megapixels) and shows it during a voice or video call. Meanwhile the captions are hidden, and the avatar, the name and the state make room for the picture. Outside a call it returns `no_call`.
+- The picture stays while Muse goes on talking about it. It is removed when Muse starts its reply in the next turn, when another picture arrives, or when the call ends. In voice calls the turns come from the working notices. Video calls have no such notice, so the first speech after the picture keeps it, and speech after at least 3 seconds of silence removes it. If the next picture is already loading, the shown one stays until it is replaced.
+- A short sound is played when a picture appears and another one when Muse's next reply removes it. The end of a call has its own sound only.
+- `display.draw_url` shows a picture from the web in the same way. The device reads it directly. If the address leads to a web page, the preview image that the page names (`og:image` and similar) is shown. The implementation is in [WebPictures.kt](../app/src/main/java/jp/nuits/echomuse/service/WebPictures.kt).
+- During a call, Echo Muse also subscribes to the call's chat and shows the pictures posted there, without a command from Muse: images and link cards in `delta.presentation`, and in the text of a finished reply Markdown images, addresses of image files, and links that stand alone on a line. The SDK does not document this format. [ChatPictures.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatPictures.kt) follows [Issue #186](https://github.com/meta/muse-gadget-sdk/issues/186) and events recorded by [notch-muse](https://github.com/konaito/notch-muse) and [muse-cli](https://github.com/nikships/muse-cli/blob/main/docs/PROTOCOL.md).
+- `device.guide` and the command descriptions ask Muse to post web pictures as cards in the chat, to use `display.draw_file` for pictures it made on the VM, and to use `display.draw_url` only when it cannot post a card.
+- A picture shown with a command has priority over pictures from the chat. Of several cards that arrive within 5 seconds, the first one with a picture is shown.
+- Web access is limited to https on port 443, 3 redirects, 4 MiB per image, 1 MiB per page and 25 seconds. No cookies are sent. Addresses on the home network and other non-public addresses are refused, also after a redirect. The web server sees the public IP address of the home.
+- `dumpsys activity service` lists the results as `chat.picture`, and the field names and value types of cards as `chat.shape`. It never contains message text, file names or addresses.
+- While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies.
+
+## Showing what the user said during a voice call
+
+The SDK does not pass the transcript of the user's speech to the app. During a voice call, Echo Muse reads it from the call's chat instead, through the subscription that also delivers the pictures. The implementation is in [ChatUserLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatUserLines.kt).
+
+- It shows the text of `message.user` events in light blue among the captions. The placeholder `[Voice note]` and attachment lines (`[file:...]`) are left out. If the text of a message changes, the caption changes, too.
+- If the text arrives after Muse has started its reply, it is put before that reply. A message that arrives before the first turn waits for that turn, and is dropped if the turn starts more than 5 seconds later.
+- Messages typed into the same chat from another device during the call look the same and are shown, too.
+- Pictures stay on the screen when the user speaks. The caption is visible again when the picture is removed.
+- Video calls do not show what the user said.
+- `dumpsys activity service` lists the arrival as `chat.user`, never the text. `received` means a new text, `updated` a changed one, and `no_text` a message without text. `shown`, `shown_late` (put before a reply already on the screen) and `held` tell what happened to it. `call turn_started` and `call reply_started` give the times to compare with.
 
 ## Media playback
 

@@ -1,18 +1,38 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.Drawable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.VoiceCallEvent
+import jp.nuits.muse.protocol.VoicePcmSink
 import jp.nuits.muse.rtc.VideoCallEvent
 
 internal class CallCoordinator(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val active: () -> Boolean,
     private val silenceTimer: CallSilenceTimer,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val pictureRemoved: () -> Unit = {},
+    /** Whether a picture that will take the place of the shown one is loading. */
+    private val pictureLoading: () -> Boolean = { false },
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
+    private val pictureTurns = PictureTurns()
+    val turn get() = pictureTurns.turnAt(clock())
+    @Volatile private var videoSpokeMs = 0L
+    private val speech = SpeechTrack(clock)
+    @Volatile private var working = false
+    private var replyStarted = false
+    @Volatile private var speaking = false
+    /** The user stopped the reply, so listen until Muse starts something new. */
+    @Volatile private var stopped = false
+    @Volatile private var wasAudible = false
+    @Volatile private var responseOpen = false
+    /** When the sound, the work or a response last changed. */
+    @Volatile private var changedAt = 0L
+    @Volatile private var shownPhase: CallPhase? = null
 
     private inline fun updateCall(change: (EchoMuseUiState) -> EchoMuseUiState) {
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
@@ -34,63 +54,278 @@ internal class CallCoordinator(
         else state.copy(micRms = rms, callPhase = phase)
     }
 
+    fun watch(output: VoicePcmSink): VoicePcmSink = speech.watch(output)
+
+    /** Muse can stay silent while a response is open, so what can be heard decides, not the library's speaking. */
+    private fun showVoicePhase(rms: Int? = null) {
+        val queued = speech.audible
+        val audible = speech.sounding || wasAudible && queued
+        if (audible != wasAudible) {
+            wasAudible = audible
+            if (!audible) changedAt = clock()
+            CallTimeline.record(if (audible) "sound start" else "sound end")
+        }
+        // Muse is about to speak while a response is open, and finishes the response before it goes off to work.
+        // Work that would show only for a moment is left out, and work on the screen stays until the reply is heard.
+        val wait = if (responseOpen) REPLY_WAIT_MS else WORK_WAIT_MS
+        val lasting = !queued && clock() - changedAt >= wait
+        updateCall { state ->
+            val phase = when {
+                state.callPhase == CallPhase.CONNECTING || state.callPhase == CallPhase.WAKING_VM -> state.callPhase
+                audible -> CallPhase.SPEAKING
+                working && !stopped -> if (lasting) CallPhase.THINKING else state.callPhase
+                speaking && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
+                else -> CallPhase.LISTENING
+            }
+            val level = rms ?: state.micRms
+            if (state.micRms == level && state.callPhase == phase && state.replyQueued == queued) state
+            else state.copy(micRms = level, callPhase = phase, replyQueued = queued)
+        }
+        val phase = _state.value.callPhase
+        if (phase != shownPhase) {
+            shownPhase = phase
+            CallTimeline.record("screen ${phase.name}")
+        }
+    }
+
+    /** Reads the captions inside the update, so that the two connections cannot bring back older ones. */
+    private fun showTranscript(change: (EchoMuseUiState) -> EchoMuseUiState = { it }) = updateCall {
+        val shown = transcript.snapshot()
+        change(it).copy(transcriptText = shown.text, transcriptUserParts = shown.userParts)
+    }
+
+    /** What the user said in a voice call. It arrives from the chat, not from the call. */
+    fun onUserLine(line: UserLine) {
+        if (!active() || _state.value.callPhase == CallPhase.IDLE) return
+        CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
+        showTranscript()
+    }
+
+    /** Removes only [seen], because a new picture can arrive on another connection meanwhile. */
+    private fun removePicture(seen: Drawable?) {
+        // The next picture replaces this one, without showing the usual layout in between.
+        if (pictureLoading()) {
+            CallDiagnostics.record(PICTURE, "held")
+            return
+        }
+        var removed = false
+        updateCall {
+            removed = it.callPicture != null && it.callPicture === seen
+            if (removed) it.copy(callPicture = null) else it
+        }
+        if (!removed) return
+        CallDiagnostics.record(PICTURE, "removed")
+        pictureRemoved()
+    }
+
+    private fun noticePicture(): Drawable? {
+        val current = _state.value
+        pictureTurns.notice(current.callPicture, current.callPictureFromChat)
+        return current.callPicture
+    }
+
     fun onVoice(ev: VoiceCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
+        val picture = noticePicture()
+        var rms: Int? = null
         when (ev) {
             is VoiceCallEvent.Ready -> ready()
-            is VoiceCallEvent.WorkingChanged -> updateCall { state ->
-                when {
-                    ev.working && state.callPhase != CallPhase.SPEAKING -> state.copy(callPhase = CallPhase.THINKING)
-                    !ev.working && state.callPhase == CallPhase.THINKING -> state.copy(callPhase = CallPhase.LISTENING)
-                    else -> state
+            is VoiceCallEvent.WorkingChanged -> {
+                CallTimeline.record(if (ev.working) "working on" else "working off")
+                working = ev.working
+                val turn = pictureTurns.turnAt(clock()).number
+                pictureTurns.working(ev.working)
+                if (pictureTurns.turnAt(clock()).number != turn) {
+                    replyStarted = false
+                    CallDiagnostics.record("call", "turn_started")
+                    if (transcript.turnStarted(clock())) CallDiagnostics.record(ChatUserLines.OPERATION, "shown")
+                    showTranscript()
                 }
+                if (!ev.working) transcript.turnEnded()
+                changedAt = clock()
+                stopped = false
             }
             is VoiceCallEvent.TranscriptDelta -> {
-                val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false)
+                val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false, clock())
                 silenceTimer.reply(text.takeLast(32))
-                updateCall { it.copy(callPhase = CallPhase.SPEAKING, transcriptText = text) }
+                if (pictureTurns.voiceReply()) removePicture(picture)
+                if (!replyStarted) CallDiagnostics.record("call", "reply_started")
+                replyStarted = true
+                showTranscript()
             }
             is VoiceCallEvent.TranscriptDone -> {
                 val cleaned = sanitizeDisplayText(ev.text)
                 if (cleaned.isNotEmpty()) {
                     silenceTimer.reply(cleaned)
-                    val text = transcript.update(ev.responseId, cleaned, final = true)
-                    updateCall { it.copy(transcriptText = text) }
+                    transcript.update(ev.responseId, cleaned, final = true, clock())
+                    showTranscript()
                 }
             }
-            is VoiceCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
-            is VoiceCallEvent.PlaybackFlushed -> updateCall { it.copy(callPhase = CallPhase.LISTENING) }
-            is VoiceCallEvent.ResponseStarted,
-            is VoiceCallEvent.ResponseDone,
-            is VoiceCallEvent.AudioChunk,
+            is VoiceCallEvent.AudioLevel -> {
+                // Levels keep arriving during the whole call, so they also notice when the sound ends.
+                speaking = ev.speaking
+                rms = ev.micRms
+            }
+            is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) stopped = false
+            is VoiceCallEvent.PlaybackFlushed -> {
+                CallTimeline.record("reply stopped")
+                stopped = true
+                speaking = false
+            }
+            is VoiceCallEvent.ResponseStarted -> {
+                CallTimeline.record("response start")
+                stopped = false
+                responseOpen = true
+                changedAt = clock()
+            }
+            is VoiceCallEvent.ResponseDone -> {
+                CallTimeline.record("response done")
+                responseOpen = false
+                changedAt = clock()
+            }
             VoiceCallEvent.InputSuppressed -> Unit
         }
+        showVoicePhase(rms)
     }
 
     fun onVideo(ev: VideoCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
+        val picture = noticePicture()
         when (ev) {
             is VideoCallEvent.Connected -> ready(ev.transport)
             is VideoCallEvent.VideoFrame -> updateCall {
                 if (it.liveVideoWidth == ev.width && it.liveVideoHeight == ev.height) it
                 else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
             }
-            is VideoCallEvent.AudioLevel -> audioLevel(ev.micRms, ev.speaking)
+            is VideoCallEvent.AudioLevel -> {
+                // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
+                // Microphone levels keep arriving during the pause and end the hold.
+                val now = clock()
+                if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
+                if (ev.speaking) videoSpokeMs = now
+                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
+                audioLevel(ev.micRms, ev.speaking)
+            }
         }
+    }
+
+    companion object {
+        const val PICTURE = "call.picture"
+        private const val VIDEO_PAUSE_MS = 1_000L
+        /** The first sound came up to 1.35 s after a response started, and pauses inside one took up to 0.45 s. */
+        private const val REPLY_WAIT_MS = 2_000L
+        private const val WORK_WAIT_MS = 500L
     }
 }
 
+/** The captions of a call, oldest first. Muse's replies and the user's lines arrive on different connections. */
 internal class CallTranscript {
-    private val responses = linkedMapOf<String, String>()
-    private var anonymous = 0L
+    private class Entry(val key: String, val user: Boolean, var text: String)
+    data class Snapshot(val text: String, val userParts: List<IntRange>)
 
-    fun update(id: String?, text: String, final: Boolean): String {
+    private val entries = mutableListOf<Entry>()
+    private var anonymous = 0L
+    /** Where the first reply of the current turn is, or null before it. */
+    private var turnReply: Entry? = null
+    private var turnHasUser = false
+    private var turnOpen = false
+    private var begun = false
+    /** What arrived before the first turn, with the time. */
+    private var held: Pair<UserLine, Long>? = null
+
+    /** Call when Muse starts to work on what the user said. */
+    @Synchronized
+    fun turnStarted(nowMs: Long): Boolean {
+        turnReply = null
+        turnOpen = true
+        // The text of the user usually arrives just before the turn it starts.
+        turnHasUser = entries.lastOrNull()?.user == true
+        return begin(nowMs)
+    }
+
+    /** Call when Muse has finished the turn. What the user says from now on belongs to the next one. */
+    @Synchronized
+    fun turnEnded() {
+        turnOpen = false
+    }
+
+    /** Returns true if a held line is shown now. */
+    private fun begin(nowMs: Long): Boolean {
+        if (begun) return false
+        begun = true
+        val (line, atMs) = held ?: return false
+        held = null
+        if (nowMs - atMs > HOLD_MS) return false
+        addUser(line)
+        return true
+    }
+
+    /** Returns the text of this reply so far. */
+    @Synchronized
+    fun update(id: String?, text: String, final: Boolean, nowMs: Long = 0L): String {
+        begin(nowMs)
         val key = id?.let { "id:$it" } ?: "anonymous:$anonymous"
-        responses[key] = (if (final) text else responses[key].orEmpty() + text).takeLast(2400)
+        val entry = entries.find { it.key == key } ?: Entry(key, user = false, text = "").also {
+            entries.add(it)
+            if (turnReply == null) turnReply = it
+        }
+        entry.text = (if (final) text else entry.text + text).takeLast(MAX_CHARS)
         if (id == null && final) anonymous++
-        while (responses.size > 1 && responses.values.drop(1).sumOf { it.length + 2 } >= 2400)
-            responses.remove(responses.keys.first())
-        return responses.values.joinToString("\n\n").takeLast(2400)
+        trim()
+        return entry.text
+    }
+
+    /** Returns the diagnostic event that tells what happened to the line. */
+    @Synchronized
+    fun user(line: UserLine, nowMs: Long): String {
+        if (!begun) {
+            // A new subscription could repeat messages from before the call.
+            held = line to nowMs
+            return "held"
+        }
+        return if (addUser(line)) "shown_late" else "shown"
+    }
+
+    /** Returns true if the line was put before a reply that is already on the screen. */
+    private fun addUser(line: UserLine): Boolean {
+        val key = "user:${line.id}"
+        entries.find { it.key == key }?.let {
+            it.text = line.text
+            trim()
+            return false
+        }
+        // The text of the user can also arrive after the reply to it has begun.
+        val late = if (!turnOpen || turnHasUser) -1 else entries.indexOf(turnReply)
+        val entry = Entry(key, user = true, text = line.text)
+        if (late >= 0) entries.add(late, entry) else entries.add(entry)
+        turnHasUser = true
+        trim()
+        return late >= 0
+    }
+
+    private fun trim() {
+        while (entries.size > 1 && entries.drop(1).sumOf { it.text.length + SEPARATOR.length } >= MAX_CHARS) entries.removeAt(0)
+    }
+
+    @Synchronized
+    fun snapshot(): Snapshot {
+        val full = entries.joinToString(SEPARATOR) { it.text }
+        val cut = maxOf(0, full.length - MAX_CHARS)
+        var start = -cut
+        val parts = buildList {
+            for (entry in entries) {
+                val end = start + entry.text.length
+                if (entry.user && end > 0) add(maxOf(0, start) until end)
+                start = end + SEPARATOR.length
+            }
+        }
+        return Snapshot(full.substring(cut), parts)
+    }
+
+    private companion object {
+        const val MAX_CHARS = 2400
+        const val SEPARATOR = "\n\n"
+        const val HOLD_MS = 5_000L
     }
 }
 

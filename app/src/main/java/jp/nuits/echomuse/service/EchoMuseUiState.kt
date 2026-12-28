@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
 
 enum class ScreenStage {
@@ -45,6 +46,8 @@ data class EchoMuseUiState(
     val pairingRemainingSec: Int = 0,
     val pairingStatusText: String = "",
     val wakeWordEnabled: Boolean = true,
+    val wakeWords: List<WakeWord> = listOf(WakeWord.HEY_MUSE),
+    val wakeWord: WakeWord = WakeWord.HEY_MUSE,
     val wakeThreshold: Int = WakeTest.DEFAULT,
     val wakeTuning: Boolean = false,
     val wakeTest: WakeTest? = null,
@@ -53,13 +56,26 @@ data class EchoMuseUiState(
     val micRms: Int = 0,
     val lastWakeScore: Float = 0f,
     val callPhase: CallPhase = CallPhase.IDLE,
+    /** A voice reply is playing or about to play. */
+    val replyQueued: Boolean = false,
     val transcriptText: String = "",
+    /** Parts of the transcript that the user said. */
+    val transcriptUserParts: List<IntRange> = emptyList(),
+    /** Shown instead of the transcript until Muse answers the next request. */
+    val callPicture: Drawable? = null,
+    /** The picture comes from the chat, not from a command. */
+    val callPictureFromChat: Boolean = false,
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
     val nightDimEnabled: Boolean = false,
+    val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
+    /** Transparency of the white avatar background in percent. 0 keeps the original white. */
+    val avatarTransparency: Int = 100,
+    /** Standby background, see BackgroundPictures. Empty shows the built-in scenery. */
+    val standbyBackground: String = "",
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

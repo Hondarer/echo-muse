@@ -15,8 +15,8 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 | Path | Role |
 | --- | --- |
 | `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
-| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
-| `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal frame around all four edges plus a two-column layout, burn-in prevention motion, and night dimming mode) |
+| `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, pictures during calls (`display.draw_file` and `display.draw_url` in `MusePictures`, pictures of the chat in `ChatPictures`), device status (`echomuse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
+| `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal rings around Muse, a two-column layout, burn-in prevention motion, and night dimming mode) |
 | `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
 | `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |
 
@@ -110,6 +110,53 @@ To update an SDK you have already installed, check the [SDK releases](https://gi
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
+## Transparent avatar background
+
+The official avatar media has a white background. The app removes it on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original white circle) to 100% (default, only the two rings around the circle remain on the standby screen). The setting is kept across restarts.
+
+Only white connected to the edge of the picture is removed, so white areas enclosed by the character, including gaps such as the space between an arm and the body, stay white. If the device cannot process the video, the original white circle is shown.
+
+## Standby background
+
+Put pictures in the device's **Pictures** folder and choose one in **Settings → Display → Standby background**. The built-in scenery stays available as **Default**. Calls show the same background, and it does not change during a call.
+
+- Choose a picture to keep it on screen.
+- Open a folder and choose **Rotate all** to show its pictures in name order, changing every 5 minutes. Pictures you add or remove are picked up at the next change. Subfolders are not included.
+
+Pictures fill the screen, so the edges of a picture with a different shape are cut off. The app asks for storage access the first time you open the list. For example, copy a folder over USB debugging:
+
+```powershell
+C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
+```
+
+## Choosing and adding wake words
+
+Choose the wake word in **Settings → Wake word**. "Hey Muse" is always in the list. This fork also includes "もしもし、もふこ" and uses it until you choose another one. Each wake word keeps its own sensitivity.
+
+To add one, create a folder and rebuild the app. No code changes are needed.
+
+```text
+app/src/main/assets/wakewords/
+`-- moshimoshi-mofuko/
+    |-- wakeword.json
+    `-- model.onnx
+```
+
+```json
+{
+  "name": "もしもし、もふこ",
+  "model": "model.onnx",
+  "threshold": 0.5
+}
+```
+
+- The folder name identifies the saved choice and sensitivity, so do not rename it later. Use lowercase letters, digits, and hyphens. `hey-muse` is reserved.
+- `name` is shown on the screen, `model` is the ONNX file in the same folder, and `threshold` (0.10 to 0.90, 0.5 if omitted) is the initial threshold.
+- The model must be a **standard** model from [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) 2.x. Other ONNX models do not work.
+- `:app:testDebugUnitTest` loads every added model and fails if a config or model cannot be used.
+
+Settings used for training are in `training/`. "もしもし、もふこ" was trained with livekit-wakeword 2.2.0 on Colab. To retrain it, copy `training/moshimoshi-mofuko.yaml` to your working folder as `もしもし_もふこ.yaml`, then run `livekit-wakeword setup` and `livekit-wakeword train` there with `--wakeword "もしもし、もふこ"`. Training is not deterministic, so check detection on the device again.
+
 ## Calling in a specific side chat
 
 Conversations initially take place in the main chat. When you want to keep a topic separate, say something like "Create a side chat called Living Room, and let's talk there from next time" during a call. You do not need to find or enter an ID.
@@ -124,7 +171,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 "Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting.
 
-In **Settings → Hey Muse**, open the sensitivity screen and start a three-second test. Say “Hey Muse” once. The device keeps the audio local and pauses wake calls while this screen is open. The score is the highest eligible five-inference average. It must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
+In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 
 You can view the 48 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC.
 
@@ -149,6 +196,14 @@ adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.
 - The ID applies to one call only and is not carried over to the next. If you specify an empty string, no call is made. Admin operations require the existing `android.permission.DUMP` permission.
 - Once the start request has been sent, the call is not retried even if there is no ready response. If the end of the call cannot be confirmed, wake-word listening is paused and only the end notification is resent, using the same pairing and VM. If the end still cannot be confirmed and listening does not resume, make sure the call has ended and then re-enable the wake word.
 - To test this, ask a question in the target chat, start the call, and ask a follow-up question in the same chat afterward. Also check that nothing has leaked into the main chat or other chats. A successful call command only means that the start request was accepted. Confirm the connection and chat destination on the device.
+
+## Automatic night mode
+
+Turn on **Settings → Display → Night mode when the room is dark** to dim the screen from the ambient light sensor. It is off by default and unavailable on devices without a light sensor.
+
+- Night mode starts after about 10 seconds at 5 lux or less and ends after about 3 seconds at 15 lux or more. Levels in between keep the current mode.
+- The moon button on the standby screen still works. Your choice stays until the room next changes between dark and light.
+- The screen returns to normal brightness during calls, as it does with manual night mode.
 
 ## Controlling volume, brightness, and music apps
 

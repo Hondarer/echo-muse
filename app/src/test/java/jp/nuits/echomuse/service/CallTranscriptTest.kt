@@ -7,10 +7,85 @@ class CallTranscriptTest {
     @Test fun finalTextReplacesDeltasAndCanArriveWithoutThem() {
         val transcript = CallTranscript()
         transcript.update("a", "par", false)
-        assertEquals("part", transcript.update("a", "t", false))
-        assertEquals("first", transcript.update("a", "first", true))
-        assertEquals("first\n\nsecond", transcript.update("b", "second", true))
-        assertEquals("first\n\nsecond", transcript.update("b", "second", true))
-        assertEquals("x".repeat(2400), transcript.update("c", "x".repeat(2600), true))
+        assertEquals("part", transcript.shown("a", "t", false))
+        assertEquals("first", transcript.shown("a", "first", true))
+        assertEquals("first\n\nsecond", transcript.shown("b", "second", true))
+        assertEquals("first\n\nsecond", transcript.shown("b", "second", true))
+        assertEquals("x".repeat(2400), transcript.shown("c", "x".repeat(2600), true))
+    }
+
+    private fun CallTranscript.shown(id: String?, text: String, final: Boolean): String {
+        update(id, text, final)
+        return snapshot().text
+    }
+
+    private fun CallTranscript.parts() = snapshot().let { shown -> shown.userParts.map { shown.text.substring(it) } }
+
+    @Test fun userLinesKeepTheOrderOfTheConversation() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        assertEquals("shown", transcript.user(UserLine("1", "q1"), 0))
+        transcript.update("a", "a1", true)
+        transcript.turnStarted(0)
+        transcript.update("b", "a2", false)
+        transcript.update("c", "a3", false)
+        // The text comes after the reply has begun, and the reply goes on.
+        assertEquals("shown_late", transcript.user(UserLine("2", "q2"), 0))
+        transcript.update("c", "+", false)
+        assertEquals("q1\n\na1\n\nq2\n\na2\n\na3+", transcript.snapshot().text)
+        // A second message in the same turn follows what is already there.
+        assertEquals("shown", transcript.user(UserLine("3", "q3"), 0))
+        transcript.user(UserLine("2", "Q2!"), 0)
+        assertEquals("q1\n\na1\n\nQ2!\n\na2\n\na3+\n\nq3", transcript.snapshot().text)
+        assertEquals(listOf("q1", "Q2!", "q3"), transcript.parts())
+    }
+
+    @Test fun aLineThatArrivesJustBeforeItsTurnFollowsTheLastReply() {
+        val transcript = CallTranscript()
+        for (i in 1..3) {
+            assertEquals(if (i == 1) "held" else "shown", transcript.user(UserLine("$i", "q$i"), 0))
+            transcript.turnStarted(0)
+            transcript.update("$i", "a$i", true)
+            // More talk in the same turn.
+            assertEquals("shown", transcript.user(UserLine("$i+", "q$i+"), 0))
+            transcript.update("$i+", "a$i+", true)
+            transcript.turnEnded()
+        }
+        val expected = (1..3).flatMap { listOf("q$it", "a$it", "q$it+", "a$it+") }.joinToString("\n\n")
+        assertEquals(expected, transcript.snapshot().text)
+    }
+
+    @Test fun aLineBetweenTurnsGoesToTheEndEvenIfTheLastTurnHadNone() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        transcript.update("a", "a1", true)
+        transcript.turnEnded()
+        assertEquals("shown", transcript.user(UserLine("2", "q2"), 0))
+        transcript.turnStarted(0)
+        transcript.update("b", "a2", true)
+        assertEquals("a1\n\nq2\n\na2", transcript.snapshot().text)
+    }
+
+    @Test fun messagesFromBeforeTheCallAreNotShown() {
+        val old = CallTranscript()
+        assertEquals("held", old.user(UserLine("0", "old"), 0))
+        assertEquals(false, old.turnStarted(5_001))
+        assertEquals("", old.snapshot().text)
+        val early = CallTranscript()
+        early.user(UserLine("0", "old"), 0)
+        early.user(UserLine("1", "q1"), 100)
+        assertEquals("a1", early.update("a", "a1", false, 1_000))
+        assertEquals("q1\n\na1", early.snapshot().text)
+        assertEquals(listOf("q1"), early.parts())
+    }
+
+    @Test fun userPartsMatchATextThatWasCut() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        transcript.user(UserLine("1", "u".repeat(1_000)), 0)
+        transcript.update("a", "m".repeat(2_000), true)
+        val shown = transcript.snapshot()
+        assertEquals(2_400, shown.text.length)
+        assertEquals(listOf("u".repeat(398)), transcript.parts())
     }
 }

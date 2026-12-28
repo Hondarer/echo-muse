@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notif_channel_name">Echo Muse 常駐サービス</string>
-    <string name="notif_channel_desc">Hey Muse ウェイクワード待受と Muse 接続を維持します</string>
+    <string name="notif_channel_desc">呼びかけの待受と Muse 接続を維持します</string>
     <string name="notif_content_text">Muse スマートディスプレイ待受中</string>
 
     <string name="chat_side_label">サイドチャット</string>
@@ -62,6 +62,7 @@
     <string name="error_remote_unpaired">Muse側からペアリングが解除されました</string>
     <string name="error_device_token_rejected">デバイストークンが拒否されました。再ペアリングしてください。</string>
     <string name="error_input_overflow">通話の接続を待つ間に録音の上限を超えました</string>
+    <string name="preview_user_line">今日の予定を教えて</string>
     <string name="preview_transcript">おはようございます。今日の東京は晴れで最高気温は14度です。午前10時から設計レビューの予定が入っています。準備しておきたい資料や確認事項はありますか？</string>
 
     <string name="standby_date_pattern">M月d日　EEEE</string>
@@ -71,7 +72,8 @@
     <string name="cd_talk_with_muse">Muse と話す</string>
     <string name="cd_back_to_standby">待機へ戻る</string>
     <string name="cd_close">閉じる</string>
-    <string name="cd_wake_listening">Hey Muse の音声待受</string>
+    <string name="cd_call_picture">Muse が見せている画像</string>
+    <string name="cd_wake_listening">呼びかけの音声待受</string>
     <string name="cd_mic_off">マイクOFF</string>
     <string name="cd_mic_on">マイクON</string>
 
@@ -97,9 +99,9 @@
     <string name="call_phase_waking">起動しています（通常5〜15秒）</string>
     <string name="call_phase_countdown">あと%1$d秒で終了　話すと続きます</string>
     <string name="call_phase_listening">聞いています</string>
-    <string name="call_phase_thinking">考えています</string>
+    <string name="call_phase_thinking">調べています</string>
     <string name="call_phase_speaking">%1$s が話しています</string>
-    <string name="call_prompt_speak">どうぞ、お話しください。</string>
+    <string name="call_prompt_speak">話しかけてね</string>
 
     <string name="settings_title">設定</string>
     <string name="settings_row_chat">会話先</string>
@@ -109,14 +111,27 @@
     <string name="settings_row_wake">声で呼び出す</string>
     <string name="settings_row_sensitivity">感度の調整</string>
     <string name="settings_group_chat">会話</string>
-    <string name="settings_group_wake">Hey Muse</string>
+    <string name="settings_group_wake">呼びかけ</string>
     <string name="settings_group_link">接続</string>
+    <string name="settings_group_display">表示</string>
+    <string name="settings_row_transparency">キャラクター背景の透過度</string>
+    <string name="settings_transparency_percent">%1$d%%</string>
+    <string name="settings_row_background">待機画面の背景</string>
+    <string name="settings_row_auto_night">部屋が暗いとき夜間モードにする</string>
+    <string name="background_title">背景を選ぶ</string>
+    <string name="background_back">戻る</string>
+    <string name="background_default">標準</string>
+    <string name="background_all">順に表示 (%1$d 枚)</string>
+    <string name="background_folder">%1$s (%2$d 枚)</string>
+    <string name="background_rotating">%1$s を順に表示</string>
+    <string name="background_empty">本体の Pictures フォルダーに画像を入れると、ここに表示されます。</string>
+    <string name="background_permission">画像を表示するには、ストレージへのアクセスを許可してください。</string>
     <string name="settings_sensitivity_custom">カスタム %1$s</string>
-    <string name="tune_title">Hey Muse の感度調整</string>
+    <string name="tune_title">「%1$s」の感度調整</string>
     <string name="tune_back">保存せず設定に戻る</string>
     <string name="tune_save">保存</string>
     <string name="tune_ready">声で試してみましょう</string>
-    <string name="tune_speak">「Hey Muse」と発声</string>
+    <string name="tune_speak">「%1$s」と発声</string>
     <string name="tune_hit">検知しました</string>
     <string name="tune_miss">検知できませんでした</string>
     <string name="tune_failed">テストを中断しました</string>
@@ -131,6 +146,7 @@
     <string name="tune_threshold">検知ライン</string>
     <string name="tune_previous">前回の検知ライン</string>
     <string name="tune_mean">判定スコアは5回平均の最大値</string>
+    <string name="tune_step">判定スコアは80ミリ秒ごとの最大値</string>
     <string name="tune_raw">瞬間ピーク %1$s</string>
     <string name="tune_sensitivity">感度</string>
     <string name="tune_decrease">検知ラインを下げて感度を上げる</string>
@@ -190,7 +206,7 @@
     <string name="setup_step3_status">ノードID: %1$s\n状態: %2$s</string>
     <string name="setup_step3_start">スマートディスプレイを開始 ▶</string>
     <string name="setup_step3_help_title">使い方</string>
-    <string name="setup_step3_help_body">・「Hey Muse」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
+    <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
 
     <string name="settings_row_call_music">通話中の音楽の音量</string>
     <string name="call_volume">音量 %1$d%%</string>

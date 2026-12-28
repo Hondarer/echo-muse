@@ -1,0 +1,156 @@
+package jp.nuits.echomuse.service
+
+import android.graphics.drawable.Drawable
+import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatPicturesTest {
+    private fun event(name: String, payload: String) =
+        JSONObject().put("type", "event").put("event", name).put("payload", JSONObject(payload))
+
+    private fun card(data: String, kind: String = "image") =
+        event("delta.presentation", """{"message_id":"m1","kind":"$kind","data":$data}""")
+
+    private fun find(event: JSONObject) = ChatPicture.inEvent(event).map { it.address to it.web }
+    private fun text(text: String) = ChatPicture.inText("m1", text).map { it.address to it.web }
+
+    @Test fun findsFilesInCards() {
+        val path = "workspace/your_files/cat.png"
+        for (data in listOf(
+            """{"images":[{"mime":"image/png","path":"sandbox://$path"}]}""",
+            """{"image":{"path":"sandbox:/$path","url":"https://example.com/x"}}""",
+            """{"images":[{"mime":"image/png","url":"https://example.com/x","variants":{"large":{"path":"sandbox://$path"}}}]}""",
+            """{"files":[{"path":"$path"}]}""",
+        )) assertEquals(data, listOf(path to false), find(card(data)))
+    }
+
+    @Test fun findsWebPicturesInCards() {
+        val page = "https://example.com/news/1"
+        val image = "https://img.example.com/a"
+        assertEquals(listOf(page to true), find(card("""{"url":"$page","fallback_text":"$page"}""", "external_link")))
+        assertEquals(listOf(image to true), find(card("""{"url":"$page","thumbnail_url":"$image"}""", "external_link")))
+        assertEquals(listOf(image to true), find(card("""{"images":[{"mime":"image/png","url":"$image"}]}""")))
+        val inMessage = event("delta.message_done", """{"message_id":"m1","presentations":[{"kind":"external_link","data":{"url":"$page"}}]}""")
+        assertEquals(listOf(page to true), find(inMessage))
+    }
+
+    @Test fun ignoresOtherCardsAndUserMessages() {
+        for (event in listOf(
+            card("""{"videos":[{"mime":"video/mp4","path":"sandbox://workspace/a.mp4","image":"sandbox://workspace/a.png"}]}"""),
+            card("""{"file":{"path":"sandbox://workspace/a.txt"}}""", "file"),
+            card("""{"current_site":"https://example.com","image":"https://example.com/a.png"}""", "browser_task"),
+            card("""{"url":"javascript:alert(1)"}""", "external_link"),
+            event("message.user", """{"presentations":[{"kind":"external_link","data":{"url":"https://example.com"}}]}"""),
+            event("message.assistant", """{"role":"user","images":[{"path":"sandbox://workspace/a.png"}]}"""),
+            event("delta.text_append", """{"text":"![a](https://example.com/a.png)"}"""),
+        )) assertEquals(event.toString(), emptyList<Any>(), find(event))
+    }
+
+    @Test fun findsPicturesInTheTextOfAReply() {
+        val image = "https://img.example.com/topics/a.jpg?w=1200"
+        assertEquals(listOf(image to true), text("Here it is.\n\n![title]($image)\n\nMore text."))
+        assertEquals(listOf("https://img.example.com/x" to true), text("![title](https://img.example.com/x \"caption\")"))
+        assertEquals(listOf(image to true), text("See [title]($image) in the text."))
+        assertEquals(listOf("https://example.com/a_(b)" to true), text("Look:\n[title](https://example.com/a_(b))\nEnd"))
+        assertEquals(listOf("https://example.com/news" to true), text("Look:\n\nhttps://example.com/news\n"))
+        assertEquals(listOf("workspace/cat.jpg" to false), text("Here: ![cat](sandbox://workspace/cat.jpg)"))
+        // A link within a sentence is a reference, not a card.
+        assertEquals(emptyList<Any>(), text("According to [a page](https://example.com/news), yes."))
+        // Pictures come before pages, and a long list is cut.
+        assertEquals(image, text("https://example.com/1\nhttps://example.com/2\n![t]($image)\nhttps://example.com/3").first().first)
+        assertEquals(3, text((1..9).joinToString("\n") { "https://example.com/$it" }).size)
+    }
+
+    @Test fun theSamePictureIsNewOnlyInAnotherMessage() {
+        val inCard = ChatPicture.inEvent(card("""{"image":{"path":"sandbox://workspace/a.png"}}""")).single()
+        val inText = ChatPicture.inText("assistant-msg-m1", "![a](sandbox://workspace/a.png)").single()
+        assertEquals(inCard.key, inText.key)
+        assertNotEquals(inCard.key, inCard.copy(messageId = "m2").key)
+    }
+
+    @Test fun diagnosticsNeverContainValues() {
+        val event = event(
+            "delta.presentation",
+            """{"kind":"secret","display_text":"private","data":{"url":"https://example.com/private","Private Name":1,"list":[{"ok":true}]}}""",
+        )
+        assertEquals(
+            listOf("card other {data:{key:number,list:[{ok:boolean}],url:https},display_text:text,kind:text}"),
+            ChatPicture.shapes(event),
+        )
+        assertEquals(
+            "text {markdown_image:1,image_address:1,link_line:1,link:2,vm_file:0}",
+            ChatPicture.textShape("private ![private](https://example.com/private.png)\nhttps://example.com/private"),
+        )
+        assertNull(ChatPicture.textShape("no links"))
+        assertEquals("chat.picture other", CallDiagnostics.message(ChatPictures.OPERATION, "https://example.com"))
+    }
+
+    @Test fun workOrLoadingKeepsTheCall() {
+        val work = ChatWork()
+        assertFalse(work.hold(false))
+        assertTrue(work.hold(true))
+    }
+
+    private class Screen {
+        val shown = mutableListOf<String>()
+        val byAddress = mutableMapOf<Drawable, String>()
+        var turn = ChatPictures.Turn(1, true)
+        @Volatile var command = false
+        val pictures = ChatPictures(
+            threadId = null,
+            load = { picture ->
+                if ("bad" in picture.address) throw CommandFailure("no_image", "none")
+                MusePicturesTest.Picture().also { byAddress[it] = picture.address }
+            },
+            isNew = { true },
+            turn = { turn },
+            commandPicture = { command },
+            show = { shown.add(byAddress.getValue(it)) },
+        )
+    }
+
+    private fun link(name: String) = card("""{"url":"https://example.com/$name"}""", "external_link")
+
+    @Test fun theFirstUsableCardOfAReplyIsShown() = runBlocking<Unit> {
+        val screen = Screen()
+        for (name in listOf("bad", "one", "two")) screen.pictures.feed(link(name))
+        withTimeoutOrNull(300) { screen.pictures.run() }
+        assertEquals(listOf("https://example.com/one"), screen.shown)
+    }
+
+    @Test fun aCommandPictureHasPriorityOverTheCardOfTheSameTurn() = runBlocking<Unit> {
+        for (sameTurn in listOf(true, false)) {
+            val screen = Screen()
+            screen.command = true
+            screen.pictures.feed(link("card"))
+            val job = launch { screen.pictures.run() }
+            delay(300)
+            assertEquals(emptyList<String>(), screen.shown)
+            // The next reply removed the command picture. The card is shown only if it belongs to that reply.
+            if (sameTurn) screen.turn = ChatPictures.Turn(2, true)
+            screen.command = false
+            delay(400)
+            job.cancel()
+            assertEquals(if (sameTurn) emptyList() else listOf("https://example.com/card"), screen.shown)
+        }
+    }
+
+    @Test fun findsPicturesInAStreamedReply() = runBlocking<Unit> {
+        val screen = Screen()
+        screen.pictures.feed(event("delta.text_append", """{"message_id":"m1","text":"![t](https://img.example.com/a"}""").put("seq", 1))
+        screen.pictures.feed(event("delta.text_append", """{"message_id":"m1","text":".jpg)"}""").put("seq", 2))
+        screen.pictures.feed(event("delta.message_done", """{"message_id":"m1"}""").put("seq", 3))
+        withTimeoutOrNull(300) { screen.pictures.run() }
+        assertEquals(listOf("https://img.example.com/a.jpg"), screen.shown)
+    }
+}

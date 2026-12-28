@@ -1,0 +1,5 @@
+{
+  "name": "もしもし、もふこ",
+  "model": "model.onnx",
+  "threshold": 0.5
+}

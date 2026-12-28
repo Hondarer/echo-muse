@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.VoiceCallEvent
+import jp.nuits.muse.protocol.VoicePcmSink
 import jp.nuits.muse.rtc.VideoCallEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -11,19 +12,177 @@ class CallCoordinatorTest {
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.CONNECTING))
     private var active = true
     private var chimes = 0
-    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}) { chimes++ }
+    private var now = 0L
+    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }) { chimes++ }
+
+    private val speaker = object : VoicePcmSink {
+        override val queueCapacityBytes = 1920 * 8
+        override var queuedBytes = 0
+        override fun writePcm(pcm: ByteArray) = queuedBytes + pcm.size
+        override fun flushPcm() = 0
+    }
+    private val sink = events.watch(speaker)
+    private val sound = ByteArray(1920) { if (it % 2 == 1) 16 else 0 } // 40 ms
+    private val phase get() = state.value.callPhase
+
+    private fun send(vararg voice: VoiceCallEvent) = voice.forEach { events.onVoice(it) }
+    private fun level(speaking: Boolean) = send(VoiceCallEvent.AudioLevel(0, speaking))
+
+    /** [ms] pass without a sound. */
+    private fun quiet(ms: Long) {
+        now += ms
+        level(speaking = false)
+    }
 
     @Test fun levelsDoNotSignalReadinessOrEndThinking() {
         events.onVideo(VideoCallEvent.AudioLevel(10, false))
-        assertEquals(CallPhase.CONNECTING, state.value.callPhase)
-        events.onVoice(VoiceCallEvent.Ready)
-        events.onVoice(VoiceCallEvent.WorkingChanged(true))
-        events.onVoice(VoiceCallEvent.AudioLevel(5, false))
-        assertEquals(CallPhase.THINKING, state.value.callPhase)
-        events.onVoice(VoiceCallEvent.AudioLevel(0, true))
+        assertEquals(CallPhase.CONNECTING, phase)
+        level(speaking = false)
+        assertEquals(CallPhase.CONNECTING, phase)
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioLevel(5, false))
+        quiet(500)
+        send(VoiceCallEvent.AudioLevel(5, false))
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals(5, state.value.micRms)
+    }
+
+    @Test fun videoCallsKeepSpeakingThroughShortPauses() {
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        now += 999
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
         assertEquals(CallPhase.SPEAKING, state.value.callPhase)
-        events.onVoice(VoiceCallEvent.AudioLevel(10, false))
+        events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        now += 999
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
+        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        now += 1
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
         assertEquals(CallPhase.LISTENING, state.value.callPhase)
+    }
+
+    /** Muse says something in the open response, and [ms] pass after the sound. */
+    private fun say(id: String, ms: Long) {
+        send(VoiceCallEvent.AudioChunk(id, 0, sound))
+        sink.writePcm(sound)
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        now += 40
+        level(speaking = true)
+        now += ms
+        level(speaking = true)
+    }
+
+    @Test fun aQuickReplyNeverShowsWork() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        quiet(1_350)
+        assertEquals(CallPhase.LISTENING, phase)
+        say("r", ms = 0)
+    }
+
+    @Test fun aSlowReplyShowsWork() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        quiet(1_999)
+        assertEquals(CallPhase.LISTENING, phase)
+        quiet(1)
+        assertEquals(CallPhase.THINKING, phase)
+    }
+
+    @Test fun workShowsAfterAFinishedResponseAndStaysUntilTheNextSound() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
+        sink.writePcm(sound)
+        level(speaking = true)
+        now += 40
+        send(VoiceCallEvent.ResponseDone("r", "completed"))
+        now += 600
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase) // The second piece is still waiting.
+        sink.writePcm(sound)
+        quiet(40)
+        quiet(499)
+        assertEquals(CallPhase.SPEAKING, phase)
+        quiet(1)
+        assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.ResponseStarted("r2"))
+        quiet(600)
+        assertEquals(CallPhase.THINKING, phase)
+        say("r2", ms = 0)
+        send(VoiceCallEvent.WorkingChanged(false))
+        level(speaking = false)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun workThatEndsWithoutAReplyReturnsToListening() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true))
+        quiet(500)
+        assertEquals(CallPhase.THINKING, phase)
+        send(VoiceCallEvent.WorkingChanged(false))
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun speakingShowsWhenTheReplyReachesTheSpeaker() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        quiet(2_000)
+        assertFalse(state.value.replyQueued)
+        send(VoiceCallEvent.AudioChunk("r", 0, sound + sound))
+        assertEquals(CallPhase.THINKING, phase)
+        assertTrue(state.value.replyQueued)
+        speaker.queuedBytes = 300 * 48 // Silence that plays first
+        sink.writePcm(sound)
+        now += 40
+        sink.writePcm(sound)
+        now += 259
+        level(speaking = true)
+        assertEquals(CallPhase.THINKING, phase)
+        now += 1
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+    }
+
+    @Test fun pausesInsideAResponseKeepSpeaking() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        say("r", ms = 450)
+        assertEquals(CallPhase.SPEAKING, phase)
+        say("r", ms = 1_999)
+        assertEquals(CallPhase.SPEAKING, phase)
+        now += 1
+        level(speaking = true)
+        assertEquals(CallPhase.THINKING, phase)
+        say("r", ms = 0)
+        assertEquals(CallPhase.SPEAKING, phase)
+    }
+
+    @Test fun aTurnThatSettlesJustAfterItsLastSoundNeverShowsWork() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        say("r", ms = 3)
+        send(VoiceCallEvent.ResponseDone("r", "completed"))
+        quiet(499)
+        assertEquals(CallPhase.SPEAKING, phase)
+        send(VoiceCallEvent.WorkingChanged(false))
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun workSettledBeforeTheSoundEndsNeverShows() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioChunk("r", 0, sound))
+        sink.writePcm(sound)
+        send(VoiceCallEvent.WorkingChanged(false))
+        now += 40
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        level(speaking = false)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun aReplyStoppedByTheUserKeepsListeningUntilTheNextResponse() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.AudioChunk("r", 0, sound))
+        sink.flushPcm()
+        send(VoiceCallEvent.PlaybackFlushed(listOf("r")))
+        quiet(2_000)
+        assertEquals(CallPhase.LISTENING, phase)
+        send(VoiceCallEvent.ResponseStarted("r2"))
+        quiet(2_000)
+        assertEquals(CallPhase.THINKING, phase)
     }
 
     @Test fun closedAndReplacedCallsCannotUpdateTheScreenOrPlayReady() {
@@ -50,5 +209,23 @@ class CallCoordinatorTest {
         assertFalse(target.usableBy("a", "two", 10L))
         assertFalse(target.usableBy("b", "one", 10L))
         assertFalse(target.usableBy("a", "one", 10L + 25 * 60_000L))
+    }
+
+    @Test fun whatTheUserSaidKeepsThePhaseAndThePicture() {
+        events.onVoice(VoiceCallEvent.Ready)
+        events.onVoice(VoiceCallEvent.WorkingChanged(true))
+        events.onVoice(VoiceCallEvent.AudioChunk("r", 0, sound))
+        sink.writePcm(sound)
+        events.onVoice(VoiceCallEvent.TranscriptDelta("r", "answer"))
+        val picture = android.graphics.drawable.ColorDrawable()
+        state.value = state.value.copy(callPicture = picture)
+        events.onUserLine(UserLine("u", "question"))
+        assertEquals("question\n\nanswer", state.value.transcriptText)
+        assertEquals(listOf(0..7), state.value.transcriptUserParts)
+        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        assertSame(picture, state.value.callPicture)
+        active = false
+        events.onUserLine(UserLine("v", "late"))
+        assertEquals("question\n\nanswer", state.value.transcriptText)
     }
 }

@@ -16,7 +16,6 @@ import jp.nuits.muse.audio.AndroidMic24kCapture
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
 import jp.nuits.muse.wakeword.WakeWordBacklogException
-import jp.nuits.muse.wakeword.WakeWordDetector
 import java.util.concurrent.atomic.AtomicLong
 
 /** Each detector reset also invalidates any detection still waiting to start a call. */
@@ -45,6 +44,7 @@ internal class AudioCaptureLoop(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val preRollBuffer: PreRollFrameBuffer,
     private val wakeCalls: WakeCallGuard,
+    private val newDetector: (WakeWord) -> WakeEngine,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
     private val onWake: (Long) -> Unit,
@@ -62,15 +62,15 @@ internal class AudioCaptureLoop(
                     continue
                 }
                 var record: AndroidMic24kCapture? = null
-                var detector: WakeWordDetector? = null
+                var detector: WakeEngine? = null
                 try {
-                    detector = WakeWordDetector()
                     record = AndroidMic24kCapture()
 
                     val frameShorts = ShortArray(RealtimeVoiceCall.FRAME_SAMPLES)
                     var silentSamples = 0
                     val muteSamples = RealtimeVoiceCall.SAMPLE_RATE * 600 / 1000
                     var detectorGeneration = -1L
+                    var detectorWord: WakeWord? = null
                     var measurement: WakeMeasurement? = null
 
                     while (isActive && _state.value.hasMicPermission) {
@@ -95,14 +95,28 @@ internal class AudioCaptureLoop(
                         val curState = _state.value
                         if (generation != wakeCalls.generation) continue
                         val request = curState.wakeTest?.takeIf { it.running }
+                        if (detectorWord != curState.wakeWord) {
+                            detector?.close()
+                            detector = null
+                            detectorWord = curState.wakeWord
+                            detectorGeneration = -1L
+                            // Calls take their audio from this loop, so it must keep running without a detector.
+                            detector = try {
+                                newDetector(curState.wakeWord)
+                            } catch (e: Exception) {
+                                Log.w("EchoMuse", "Cannot load wake word ${curState.wakeWord.id}: ${e.message}")
+                                null
+                            }
+                        }
+                        val activeDetector = detector
                         if (detectorGeneration != generation || measurement?.request !== request) {
-                            detector.resetWithThreshold((request?.threshold ?: curState.wakeThreshold) / 100f)
+                            activeDetector?.resetWithThreshold((request?.threshold ?: curState.wakeThreshold) / 100f)
                             detectorGeneration = generation
                             measurement = request?.let { WakeMeasurement(it) }
                         }
 
                         val inCooldown = nowElapsed < curState.postHangupGuardUntilElapsedMs
-                        val shouldDetect = !curState.wakeTuning && !callActive && canListen() &&
+                        val shouldDetect = activeDetector != null && !curState.wakeTuning && !callActive && canListen() &&
                             !inCooldown &&
                             curState.wakeWordEnabled &&
                             curState.suspendedVmId == null &&
@@ -111,16 +125,16 @@ internal class AudioCaptureLoop(
                             !hwMuted
 
                         var woke = false
-                        if (shouldDetect || measurement != null) {
+                        if (activeDetector != null && (shouldDetect || measurement != null)) {
                             val readTotal = pcmBytes.size / 2
                             ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
                                 .asShortBuffer().get(frameShorts, 0, readTotal)
-                            val hit = detector.feed24k(frameShorts, readTotal)
+                            val hit = activeDetector.feed24k(frameShorts, readTotal)
                             val test = measurement
                             if (test != null) {
                                 val result = when {
                                     hwMuted || callActive -> test.request.copy(running = false, failed = true)
-                                    test.append(detector.takePeakWindowMean(), hit) -> test.result(detector.takePeakScore())
+                                    test.append(activeDetector.takeScore(), hit) -> test.result(activeDetector.takePeakScore())
                                     else -> null
                                 }
                                 if (result != null) {
@@ -133,7 +147,7 @@ internal class AudioCaptureLoop(
 
                         val cur = _state.value
                         if (woke || cur.wakeListeningActive != shouldDetect || cur.hardwareMicMuted != hwMuted) {
-                            val score = if (woke) detector.takePeakScore() else 0f
+                            val score = if (woke) activeDetector?.takePeakScore() ?: 0f else 0f
                             _state.update { s ->
                                 s.copy(
                                     wakeListeningActive = shouldDetect,
@@ -144,7 +158,7 @@ internal class AudioCaptureLoop(
                         }
 
                         if (woke && !isCallActive()) {
-                            detector.reset()
+                            activeDetector?.reset()
                             onWake(generation)
                         }
                     }
