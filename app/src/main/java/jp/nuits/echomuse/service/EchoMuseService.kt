@@ -312,7 +312,7 @@ object EchoMuseRuntime {
 
 A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
-- Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Users do not need to supply IDs. Never speak IDs.
+- Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never ask for or speak IDs.
 - When asked to use a side chat for calls, check `chat.list` for local names. For an existing name, or Main, use `chat.switch`. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Example: "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, create it as above. Report success only from the result. Never retry a failed creation automatically.
