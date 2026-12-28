@@ -10,9 +10,9 @@ import org.json.JSONObject
 internal class PendingApprovals(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private class Chat {
         var waiting = false
-        /** What tells the approvals apart, as far as it is known. */
-        var keys = emptySet<String>()
-        var toldKeys = emptySet<String>()
+        /** The IDs of the open approvals, or null while they are not known. */
+        var ids: Set<String>? = null
+        var toldIds = emptySet<String>()
         var toldMs: Long? = null
     }
 
@@ -31,12 +31,9 @@ internal class PendingApprovals(private val clock: () -> Long = { System.nanoTim
                 val code = (payload.opt("activity_code") as? String ?: return).lowercase()
                 chat.waiting = code == ChatWork.NEEDS_APPROVAL
                 // Muse can work in between while an approval stays open, so only rest shows that there is none.
-                if (code in resting) {
-                    chat.keys = emptySet()
-                    chat.toldMs = null
-                }
+                if (code in resting && chat.ids == null) chat.toldMs = null
             }
-            "approvals.snapshot" -> chat.keys = keys(payload.optJSONArray("pending_approvals") ?: return)
+            "approvals.snapshot" -> chat.ids = ids(payload.optJSONArray("pending_approvals") ?: return)
         }
     }
 
@@ -44,31 +41,32 @@ internal class PendingApprovals(private val clock: () -> Long = { System.nanoTim
     @Synchronized
     fun due(threadId: String?): Boolean {
         val chat = chats[threadId]?.takeIf { it.waiting } ?: return false
+        val ids = chat.ids
+        // The status can lag behind the approval.
+        if (ids?.isEmpty() == true) return false
         val told = chat.toldMs ?: return true
-        return clock() - told >= AGAIN_MS || chat.keys.any { it !in chat.toldKeys }
+        return clock() - told >= AGAIN_MS || ids.orEmpty().any { it !in chat.toldIds }
     }
 
     @Synchronized
     fun told(threadId: String?) {
         val chat = chats[threadId] ?: return
         chat.toldMs = clock()
-        chat.toldKeys = chat.keys
+        chat.toldIds = chat.ids.orEmpty()
     }
 
     /** Another pairing has other chats. */
     @Synchronized
     fun clear() = chats.clear()
 
-    private fun keys(list: JSONArray) = (0 until minOf(list.length(), 64)).mapNotNull { i ->
-        val approval = list.optJSONObject(i)
-        idFields.firstNotNullOfOrNull { approval?.text(it) }
+    /** Null if there are approvals without an ID. */
+    private fun ids(list: JSONArray): Set<String>? = (0 until minOf(list.length(), 64)).map { i ->
+        list.optJSONObject(i)?.text("approval_id") ?: return null
     }.toSet()
 
     private companion object {
         const val AGAIN_MS = 60 * 60_000L
         val resting = setOf("", "idle", "online")
-        /** The fields have not been recorded yet. Without one of these, only the time counts. */
-        val idFields = listOf("approval_id", "id", "request_id")
     }
 }
 

@@ -13,7 +13,7 @@ class PendingApprovalsTest {
         .put("event", "agent.status").put("payload", JSONObject().put("activity_code", code).put("session_id", session)))
 
     private fun snapshot(vararg ids: String) = approvals.feed(null, JSONObject("""{"event":"approvals.snapshot",
-        "payload":{"pending_approvals":[${ids.joinToString { """{"id":"$it"}""" }}]}}"""))
+        "payload":{"pending_approvals":[${ids.joinToString { """{"approval_id":"$it"}""" }}]}}"""))
 
     @Test fun theSameApprovalIsToldOnceAnHour() {
         assertFalse(approvals.due(null))
@@ -40,6 +40,8 @@ class PendingApprovalsTest {
         assertFalse(approvals.due(null))
         snapshot("a", "b")
         assertTrue(approvals.due(null))
+        snapshot()
+        assertFalse(approvals.due(null))
     }
 
     @Test fun chatsAreKeptApart() {
