@@ -1294,7 +1294,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     museWords = { reading?.words(it) },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
-                    EarconPlayer.playReadyChime()
+                    val connectedMs = SystemClock.elapsedRealtime()
+                    val dialingBytes = preRollBuffer.backlogBytes()
+                    launch {
+                        val cue = ReadyCue(connectedMs)
+                        while (isCallGenActive(callGen) && !cue.due(SystemClock.elapsedRealtime(), preRollBuffer.backlogBytes())) delay(20L)
+                        // Someone who talked before the sound may already have an answer.
+                        val played = isCallGenActive(callGen) && _state.value.callPhase == CallPhase.LISTENING
+                        if (played) EarconPlayer.playReadyChime()
+                        CallTimeline.record(
+                            "ready sound ${if (played) "played" else "skipped"} after ${SystemClock.elapsedRealtime() - connectedMs}ms " +
+                                "dialing=${dialingBytes / 48}ms unsent=${preRollBuffer.backlogBytes() / 48}ms",
+                        )
+                    }
                 }
                 fun cleanupFailure(session: LinkSession): (String, ByteArray) -> Unit = { id, body ->
                     enqueuePendingEndCall(ownerKey, session.vmId, id, body)
