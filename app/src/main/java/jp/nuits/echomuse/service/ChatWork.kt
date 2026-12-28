@@ -98,6 +98,8 @@ private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf { it.is
 internal class ChatWork {
     private val tasks = mutableSetOf<String>()
     private var active = false
+    /** Muse asks the user to approve something, for example in the Muse app. Nothing goes on until then. */
+    private var needsApproval = false
     private var leftMs = MAX_HOLD_MS
     val exhausted @Synchronized get() = leftMs <= 0
     /** Tasks can go on in the background after Muse has answered, so they do not count here. */
@@ -115,7 +117,8 @@ internal class ChatWork {
             "agent.status" -> {
                 val activity = payload.opt("activity_code") as? String ?: status ?: return
                 val code = activity.lowercase()
-                active = code !in quiet && code !in finished
+                needsApproval = code == NEEDS_APPROVAL
+                active = code !in quiet && code !in finished && !needsApproval
                 CallTimeline.record("agent " + code.filter { it in 'a'..'z' || it == '_' }.take(32))
             }
         }
@@ -125,12 +128,13 @@ internal class ChatWork {
     fun reset() {
         tasks.clear()
         active = false
+        needsApproval = false
     }
 
     /** Call once per [TICK_MS] of silence. */
     @Synchronized
     fun hold(loading: Boolean): Boolean {
-        if (leftMs <= 0 || !(loading || active || tasks.isNotEmpty())) return false
+        if (leftMs <= 0 || !(loading || active || tasks.isNotEmpty() && !needsApproval)) return false
         leftMs -= TICK_MS
         return true
     }
@@ -139,6 +143,7 @@ internal class ChatWork {
         const val TICK_MS = 1_000L
         /** Total for one call. */
         const val MAX_HOLD_MS = 120_000L
+        private const val NEEDS_APPROVAL = "needs_approval"
         private val quiet = setOf("", "idle", "online", "listening", "speaking")
         private val finished = setOf("completed", "failed", "errored", "cancelled", "canceled")
     }

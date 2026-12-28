@@ -25,6 +25,20 @@ class ChatWorkTest {
         assertFalse(work.hold(false))
     }
 
+    /** An approval stayed open during a whole call and kept it from ending. */
+    @Test fun anOpenApprovalDoesNotKeepTheCall() {
+        val work = ChatWork()
+        work.feed(event("task.status", """{"task_id":"t","status":"running"}"""))
+        work.feed(event("agent.status", """{"activity_code":"needs_approval"}"""))
+        assertFalse(work.hold(false))
+        assertFalse(work.working)
+        assertTrue(work.hold(true))
+        work.feed(event("agent.status", """{"activity_code":"working"}"""))
+        assertTrue(work.hold(false))
+        work.feed(event("agent.status", """{"activity_code":"idle"}"""))
+        assertTrue(work.hold(false))
+    }
+
     @Test fun onlyTheAgentCountsAsWorking() {
         val work = ChatWork()
         work.feed(event("task.status", """{"task_id":"t","status":"running"}"""))
