@@ -35,8 +35,8 @@ internal class StandbyMotions(
     private val session: (String) -> LinkSession?,
     private val matchesOwner: (String) -> Boolean,
     private val parentDir: () -> File?,
-    /** The text for Muse with the request ID, for a black or a white background. */
-    private val message: (String, Boolean) -> String,
+    /** The text for Muse with the request ID, for a black or a white background, and for a sleeping avatar or not. */
+    private val message: (id: String, black: Boolean, asleep: Boolean) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -105,7 +105,7 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         current = store(dir, current.requested(id, now()))
         try {
-            link.sendChat(message(id, current.black), sessionId = current.thread)
+            link.sendChat(message(id, current.black, current.pending?.asleep == true), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
         } catch (e: CancellationException) {
             throw e
@@ -178,7 +178,7 @@ internal class StandbyMotions(
                     file.writeBytes(bytes)
                     val current = checkNotNull(set)
                     inspect(file, current.black)
-                    val next = store(dir, current.accepted(Motion(file, now())))
+                    val next = store(dir, current.accepted(Motion(file, now(), current.pending?.asleep == true)))
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {

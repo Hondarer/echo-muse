@@ -201,6 +201,8 @@ class MainActivity : Activity() {
     /** The clip from Muse on the standby screen, or null for the official one. */
     private var motion: Motion? = null
     private var nextMotionAt = 0L
+    /** When the standby screen appeared or was last touched. 0 while it is not shown. */
+    private var restingSince = 0L
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
@@ -302,6 +304,7 @@ class MainActivity : Activity() {
         /** Diameter of the avatar on the call screen before scaling. */
         private const val CALL_AVATAR = 420
         private const val MOTION_INTERVAL_MS = 2 * 60_000L
+        private const val SLEEP_AFTER_MS = 20 * 60_000L
         private const val FADE_MS = 300L
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
         private const val HIDDEN = 0.01f
@@ -593,7 +596,10 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) walk.touch(true)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            walk.touch(true)
+            restingSince = 0L
+        }
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             walk.touch(false)
@@ -1907,14 +1913,22 @@ class MainActivity : Activity() {
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
-    /** Picks another standby clip at random, the official one included. */
+    /** Picks another standby clip at random. After a while without a call or a touch, the avatar falls asleep. */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
-        if (!resumed || !standbyContainer.isShown || now < nextMotionAt) return
+        if (!resumed || !standbyContainer.isShown) {
+            restingSince = 0L
+            if (motion?.asleep == true) motion = null
+            return
+        }
+        if (restingSince == 0L) restingSince = now
+        val asleep = now - restingSince >= SLEEP_AFTER_MS && st.standbyMotions.any { it.asleep }
+        // Falling asleep and waking up do not wait for the next turn.
+        if (now < nextMotionAt && asleep == (motion?.asleep == true)) return
         nextMotionAt = now + MOTION_INTERVAL_MS
-        val others = (listOf(null) + st.standbyMotions).filter { it != motion }
-        if (others.isEmpty()) return
-        motion = others.random()
+        val next = Motion.next(st.standbyMotions, motion, asleep)
+        if (next == motion) return
+        motion = next
         renderState(st)
     }
 

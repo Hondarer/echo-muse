@@ -122,7 +122,7 @@
     <string name="settings_row_background">待機画面の背景</string>
     <string name="settings_row_motions">Muse に新しい動きを作ってもらう</string>
     <string name="settings_motions_count">%1$d / %2$d 本</string>
-    <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に %1$d 本、その後は毎日 1 本、Muse が裏で作ります。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
+    <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、待機画面が 20 分続くと表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
     <string name="dialog_motions_start">始める</string>
     <string name="settings_row_avatar_color">キャラクターの背景色</string>
     <string name="settings_avatar_white">白</string>
@@ -131,7 +131,9 @@
     <string name="dialog_avatar_color_change">消して変える</string>
     <string name="motion_request_white">背景は影も床もない純白 (#FFFFFF)、カメラは固定</string>
     <string name="motion_request_black">背景は床も光のにじみも濃淡もない真っ黒 (#000000)、カメラは固定。黒は後で透明にするので、黒い物や暗い色の物が背景に接しないようにする</string>
-    <string name="motion_request">今のあなたのアバターの画像を参照して、待ち受け用の動画を 1 本作ってください。\n- 顔、毛並み、色、体形は変えない\n- 姿勢、しぐさ、持ち物はおまかせ。このチャットで前に作ったものとは違う内容にする\n- 寄り引きもおまかせ。顔のアップ、上半身、全身のどれでもよい。顔はいつも見えるようにする\n- 最初と最後を同じ姿勢にして、繰り返しても自然につながるようにする\n- %3$s\n- 円の中に表示するので、大事なものは中央に置く。体や持ち物が切れてよいのは下の端だけで、上と左右の端には触れさせない\n- 1:1、約 10 秒、MP4 (H.264)、4 MB 以下、文字なし\n\nこれは Echo Muse からの自動の依頼です。質問や確認はせず、作るのは 1 本だけにしてください。できたら動画をあなたの VM に保存し、この端末のコマンド %1$s を request_id=%2$s と path (保存した場所) を付けて呼んでください。</string>
+    <string name="motion_request_awake">- 姿勢、しぐさ、持ち物はおまかせ。このチャットで前に作ったものとは違う内容にする\n- 寄り引きもおまかせ。顔のアップ、上半身、全身のどれでもよい。顔はいつも見えるようにする</string>
+    <string name="motion_request_asleep">- すやすや眠っている姿にする。目は最初から最後まで閉じ、寝息に合わせて体がゆっくり動く\n- 寝方と、枕や毛布などの小物はおまかせ。このチャットで前に作った眠る動画とは違う内容にする\n- 全身か、少なくとも上半身が入るようにする。眠っている顔はいつも見えるようにする</string>
+    <string name="motion_request">今のあなたのアバターの画像を参照して、待ち受け用の動画を 1 本作ってください。\n- 顔、毛並み、色、体形は変えない\n%4$s\n- 最初と最後を同じ姿勢にして、繰り返しても自然につながるようにする\n- %3$s\n- 円の中に表示するので、大事なものは中央に置く。体や持ち物が切れてよいのは下の端だけで、上と左右の端には触れさせない\n- 1:1、約 10 秒、MP4 (H.264)、4 MB 以下、文字なし\n\nこれは Echo Muse からの自動の依頼です。質問や確認はせず、作るのは 1 本だけにしてください。できたら動画をあなたの VM に保存し、この端末のコマンド %1$s を request_id=%2$s と path (保存した場所) を付けて呼んでください。</string>
     <string name="settings_row_auto_night">部屋が暗いとき夜間モードにする</string>
     <string name="background_title">背景を選ぶ</string>
     <string name="background_back">戻る</string>

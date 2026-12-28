@@ -213,9 +213,10 @@ object EchoMuseRuntime {
         session = { owner -> activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session },
         matchesOwner = { owner -> store?.matchesPairing(owner) == true },
         parentDir = { storeDir },
-        message = { id, black ->
+        message = { id, black, asleep ->
+            val scene = if (asleep) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the pose yourself")
             val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
-            sf(R.string.motion_request, "Make a standby clip. %3\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background)
+            sf(R.string.motion_request, "Make a standby clip. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene)
         },
     )
     private val approvals = PendingApprovals()
