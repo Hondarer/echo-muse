@@ -79,6 +79,8 @@ data class EchoMuseUiState(
     /** Set while the camera is on for the user. */
     val callCamera: CameraShot? = null,
     val hangupSeconds: Int = 0,
+    /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
+    val callTalkSince: Long? = null,
     val pinnedNotice: String = "",
     /** What Muse said of its own accord and the user has not read yet, oldest first. */
     val notices: List<MuseNotice> = emptyList(),

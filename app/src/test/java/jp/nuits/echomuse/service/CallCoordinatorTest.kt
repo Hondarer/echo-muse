@@ -48,6 +48,19 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.LISTENING, phase)
     }
 
+    @Test fun callTimeStartsWhenTheUserCanTalk() {
+        now = 5_000L
+        val (call, cue) = connectWithoutCue()
+        assertNull(state.value.callTalkSince)
+        now = 6_000L
+        assertTrue(cue())
+        assertEquals(6_000L, state.value.callTalkSince)
+        now = 60_000L
+        call.onVoice(VoiceCallEvent.AudioLevel(200, false))
+        call.announcing(true)
+        assertEquals(6_000L, state.value.callTalkSince)
+    }
+
     /** Connects a call that does not ask the user to talk before the returned function is called. */
     private fun connectWithoutCue(video: Boolean = false): Pair<CallCoordinator, () -> Boolean> {
         var cue: (() -> Boolean)? = null

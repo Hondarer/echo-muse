@@ -64,7 +64,11 @@ internal class CallCoordinator(
 
     /** The chat reports the end of the work before the reply is heard, so the text stays as long as the work is shown. */
     private fun EchoMuseUiState.inPhase(phase: CallPhase) =
-        copy(callPhase = phase, workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "")
+        copy(
+            callPhase = phase,
+            workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "",
+            callTalkSince = callTalkSince ?: if (phase in talking) clock() else null,
+        )
 
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")

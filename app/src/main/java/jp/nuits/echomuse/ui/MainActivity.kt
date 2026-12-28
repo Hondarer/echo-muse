@@ -227,6 +227,7 @@ class MainActivity : Activity() {
     private lateinit var bargeInBtn: TextView
     private lateinit var callName: TextView
     private lateinit var callMode: TextView
+    private lateinit var callTimer: CallTimer
 
     private var loadedStillKey: String? = null
     private var loadedStillBitmap: Bitmap? = null
@@ -820,7 +821,9 @@ class MainActivity : Activity() {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callMode, 284, 430, 176, 46)
+        place(callMode, 284, 430, 176, 24)
+        callTimer = CallTimer(context)
+        place(callTimer, 284, 454, 176, 18)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -2036,6 +2039,7 @@ class MainActivity : Activity() {
             st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
+        callTimer.show(st.callTalkSince)
         callRing.showCall(st.callPhase, st.hangupSeconds)
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown))
