@@ -48,7 +48,9 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
     fun commands(allowed: () -> Unit): List<Command> = listOf(
         Command(
             LIST,
-            "List the messages you sent on your own, such as reminders, that the user has not read on this device yet. Oldest first.",
+            "List the messages you sent on your own, such as reminders, that the user has not read on this device yet. Oldest first. " +
+                "This device asks about them at the start of a call. If the user then says something short such as \"yes\", \"はい\" or \"確認して\", " +
+                "it is about these messages (お知らせ) and not about an earlier topic: call this and read them aloud.",
         ) {
             allowed()
             val list = tell()
