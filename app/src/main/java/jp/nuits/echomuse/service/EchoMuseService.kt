@@ -313,12 +313,12 @@ object EchoMuseRuntime {
 A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, dual-microphone array, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Users do not need to supply IDs. Never speak IDs.
-- When asked to use a side chat for calls, check `chat.list` for local names. For an existing name use `chat.switch`. To return to main, switch to Main. Use `chat.current` to distinguish the active call from the next one.
+- When asked to use a side chat for calls, check `chat.list` for local names. For an existing name, or Main, use `chat.switch`. Use `chat.current` to distinguish the active call from the next one.
 - For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
-- Example request "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, follow the creation steps above. Report success only from the result. Never retry a failed creation automatically.
+- Example: "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, create it as above. Report success only from the result. Never retry a failed creation automatically.
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
 - `echomuse.health` gives `sdk_version`, uptime, memory and wake word.
-- Use `display.card` to pin or clear a note on the clock screen.
+- Use `display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 注意報, 地震 or 津波, always call `disaster.show` first (`disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks.
 - `sound.play` plays an MP3 on this VM.
@@ -2511,9 +2511,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             ) { params -> invokeGuarded("echomuse.health", params) },
             Command(
                 name = "display.card",
-                description = "Show or clear a short text note on the Echo Show 5 ambient standby display.",
+                description = "Show or clear a short text note on the Echo Show 5 ambient standby display. Leave out weather, which the display already shows.",
                 required = mapOf(
-                    "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear."),
+                    "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
             ) { params -> invokeGuarded("display.card", params) },
             Command(

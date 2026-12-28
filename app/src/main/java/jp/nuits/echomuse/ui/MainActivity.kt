@@ -310,6 +310,7 @@ class MainActivity : Activity() {
         private const val REQ_PICTURES = 2002
         private const val REQ_CAMERA = 2003
         private const val SCENERY_WIDTH = 1094
+        private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
@@ -583,6 +584,11 @@ class MainActivity : Activity() {
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
 
+    private fun noteLines(note: String): String {
+        val lines = note.lines().filter { it.isNotBlank() }
+        return lines.joinToString(if (lines.size > NOTE_LINES) "  " else "\n")
+    }
+
     private fun label(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size.toFloat())
@@ -695,12 +701,25 @@ class MainActivity : Activity() {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }
             place(clockTextView, 0, 0, 440, 170)
-            dateTextView = label("", 26).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
-            place(dateTextView, 9, 170, 410, 38)
-            pinnedNoticeView = label("", 17).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
-            place(pinnedNoticeView, 9, 212, 426, 40)
+            dateTextView = label("", 26).apply { maxLines = 1 }
+            // Three lines fit between the clock and the cards. A longer note gets smaller and then ends with "…".
+            pinnedNoticeView = label("", 17).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                maxLines = NOTE_LINES
+                ellipsize = TextUtils.TruncateAt.END
+                isFallbackLineSpacing = false
+                setLineSpacing(2f, 1f)
+                setAutoSizeTextTypeUniformWithConfiguration(15, 17, 1, TypedValue.COMPLEX_UNIT_PX)
+            }
+            val dateAndNote = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(dateTextView, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addView(pinnedNoticeView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = 20 })
+            }
+            place(dateAndNote, 9, 155, 451, 68)
         }
-        panel.place(clock, 35, 92, 440, 256)
+        // The clock moves 442 px to the right when Muse goes left, so a wider one would leave the screen.
+        panel.place(clock, 35, 92, 460, 256)
         clock.pivotY = 105f
         clock.pivotX = 172f
         // The avatar and the button below it move together.
@@ -1919,7 +1938,7 @@ class MainActivity : Activity() {
         weatherCard.show(st.weather, wide = st.music == null)
         musicCard.show(st.music, wide = !st.weather.enabled)
         showNotice(st)
-        pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
+        pinnedNoticeView.text = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
