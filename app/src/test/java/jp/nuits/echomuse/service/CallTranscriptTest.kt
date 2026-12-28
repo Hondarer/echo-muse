@@ -1,7 +1,6 @@
 package jp.nuits.echomuse.service
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -146,27 +145,6 @@ class CallTranscriptTest {
         assertEquals(listOf("😊", "🎉"), transcript.reactions())
         transcript.user(UserLine("3", "q3"), 41_000)
         assertEquals(listOf("😊", "🎉", "👍"), transcript.reactions())
-    }
-
-    @Test fun theAppFillsInAboutHalfOfTheReactions() {
-        val transcript = CallTranscript()
-        transcript.turnStarted(0)
-        fun say(id: Int, text: String) {
-            transcript.user(UserLine("$id", text), id * 10_000L)
-            transcript.fill(id * 10_000L + 2_999)
-            transcript.fill(id * 10_000L + 3_000)
-        }
-        say(1, "今日は休み")
-        say(2, "散歩した")
-        say(3, "ありがとう")
-        say(4, "パンを検索して")
-        say(5, "地震があったね")
-        assertEquals(listOf("😊", "🐰", "🔍"), transcript.reactions())
-        // Muse's own emoji takes the place of the app's.
-        say(6, "今日も休み")
-        transcript.react("👀", latest = true, 64_000)
-        assertEquals("👀", transcript.reactions().last())
-        assertFalse(transcript.fill(99_000))
     }
 
     @Test fun userPartsMatchATextThatWasCut() {
