@@ -2,7 +2,9 @@ package jp.nuits.echomuse.service
 
 import android.media.session.PlaybackState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BluetoothMusicTest {
@@ -17,5 +19,33 @@ class BluetoothMusicTest {
         assertNull(NowPlaying.of(" ", "Artist", null, PlaybackState.STATE_PLAYING))
         assertNull(NowPlaying.of("Song", "Artist", null, PlaybackState.STATE_STOPPED))
         assertNull(NowPlaying.of("Song", "Artist", null, null))
+    }
+
+    @Test fun keepsThePlaceOfTheCoverBetweenTracks() {
+        val slot = CoverSlot<String>()
+        assertFalse(slot.follow("A", null, 0))
+        assertEquals(0, slot.waitMs(0))
+        assertTrue(slot.follow("A", "1", 10))
+        assertFalse(slot.follow("A", "1", 20))
+        assertTrue(slot.loaded("1", "cover 1"))
+        assertEquals("cover 1", slot.cover)
+
+        assertFalse(slot.follow("B", null, 1_000))
+        assertNull(slot.cover)
+        assertEquals(CoverSlot.WAIT_MS, slot.waitMs(1_000))
+        assertEquals(0, slot.waitMs(1_000 + CoverSlot.WAIT_MS))
+        assertFalse(slot.loaded("1", "late"))
+        assertTrue(slot.follow("B", "2", 2_000))
+        assertTrue(slot.loaded("2", null))
+        assertNull(slot.cover)
+    }
+
+    @Test fun keepsACoverThatTracksShare() {
+        val slot = CoverSlot<String>()
+        slot.follow("A", "1", 0)
+        slot.loaded("1", "cover")
+        assertFalse(slot.follow("B", "1", 10))
+        assertEquals("cover", slot.cover)
+        assertEquals(0, slot.waitMs(10))
     }
 }

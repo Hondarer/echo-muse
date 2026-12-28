@@ -204,6 +204,12 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
 
 @SuppressLint("ViewConstructor")
 internal class MusicCard(context: Context) : LinearLayout(context) {
+    private val cover = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        background = fill(0x24FFFFFF, 12f)
+        clipToOutline = true
+        visibility = GONE
+    }
     private val title = context.text(25, true)
     private val detail = context.text(20, color = SECONDARY)
     private val play = button(R.drawable.ic_pause, R.string.cd_music_pause) { BluetoothMusic.togglePlay() }.apply {
@@ -213,8 +219,9 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
     init {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(WeatherCard.CARD, 22f, WeatherCard.CARD_EDGE, 1)
-        setPadding(20, 0, 12, 0)
+        setPadding(PADDING, 0, 12, 0)
         visibility = GONE
+        addView(cover, LayoutParams(80, 80).apply { marginEnd = 14 })
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(title)
@@ -249,10 +256,24 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         if (title.text.toString() != music.title) title.text = music.title
         if (detail.text.toString() != music.detail) detail.text = music.detail
         detail.visibility = if (music.detail.isEmpty()) GONE else VISIBLE
+        if (cover.tag !== music.cover) {
+            cover.tag = music.cover
+            cover.setImageBitmap(music.cover)
+        }
+        val showCover = music.cover != null || music.awaitingCover
+        if (showCover != (cover.visibility == VISIBLE)) {
+            cover.visibility = if (showCover) VISIBLE else GONE
+            // The cover keeps the same distance from the left edge as from the top and bottom.
+            setPadding(if (showCover) 12 else PADDING, 0, 12, 0)
+        }
         if (play.tag != music.playing) {
             play.tag = music.playing
             play.setImageResource(if (music.playing) R.drawable.ic_pause else R.drawable.ic_play)
             play.contentDescription = context.getString(if (music.playing) R.string.cd_music_pause else R.string.cd_music_play)
         }
+    }
+
+    private companion object {
+        const val PADDING = 20
     }
 }
