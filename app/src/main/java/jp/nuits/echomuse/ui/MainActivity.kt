@@ -32,6 +32,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.LruCache
@@ -254,6 +256,12 @@ class MainActivity : Activity() {
     private lateinit var backgroundValue: TextView
     private lateinit var tuning: WakeTuning
     private lateinit var backgroundPicker: BackgroundPicker
+    private lateinit var weatherSwitch: android.widget.Switch
+    private lateinit var regionCode: TextView
+    private lateinit var regionValue: TextView
+    private lateinit var regionPicker: RegionPicker
+    private lateinit var weatherCard: WeatherCard
+    private lateinit var musicCard: MusicCard
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -412,6 +420,7 @@ class MainActivity : Activity() {
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
+            else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -498,11 +507,13 @@ class MainActivity : Activity() {
         settingsList = buildSettingsList()
         tuning = WakeTuning()
         backgroundPicker = BackgroundPicker()
+        regionPicker = RegionPicker(this, uiScope)
         settingsOverlay = FrameLayout(this).apply {
             visibility = View.GONE
             addView(settingsList, MATCH_PARENT, MATCH_PARENT)
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
+            addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
         dimScrimView = View(this).apply {
@@ -620,7 +631,7 @@ class MainActivity : Activity() {
             micState = label("", 17, true).apply { setPadding(12, 0, 0, 0) }
             addView(micState)
         }
-        panel.place(brand, 40, 28, 310, 54)
+        panel.place(brand, 40, 28, 300, 54)
         standbyNightBtn = roundButton(R.drawable.ic_moon, getString(R.string.cd_night_mode)) { EchoMuseRuntime.toggleNightDim() }
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
@@ -631,26 +642,29 @@ class MainActivity : Activity() {
         val clock = FrameLayout(context).apply {
             clockTextView = label("", 144).apply {
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                letterSpacing = -0.04f
+                letterSpacing = -0.02f
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }
-            place(clockTextView, 0, 0, 420, 170)
+            place(clockTextView, 0, 0, 440, 170)
             dateTextView = label("", 26).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
-            place(dateTextView, 9, 157, 410, 42)
+            place(dateTextView, 9, 170, 410, 38)
             pinnedNoticeView = label("", 17).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
-            place(pinnedNoticeView, 9, 200, 426, 56)
+            place(pinnedNoticeView, 9, 212, 426, 40)
         }
-        panel.place(clock, 35, 105, 440, 256)
+        panel.place(clock, 35, 92, 440, 256)
         clock.pivotY = 105f
         clock.pivotX = 172f
+        // The avatar and the button below it move together.
+        val muse = FrameLayout(context).apply { clipChildren = false }
+        panel.place(muse, 620, 16, 300, 318)
         val portrait = FrameLayout(context).apply {
             // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
-            background = roundedBg(Color.TRANSPARENT, 224f, 0x17FFFFFF, 15)
+            background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9)
         }
-        panel.place(portrait, 496, 16, 448, 448)
-        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 214f, 0x75FFFFFF, 5) }
-        portrait.place(rim, 10, 10, 428, 428)
-        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM)
+        muse.place(portrait, 26, 0, 248, 248)
+        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
+        portrait.place(rim, 5, 5, 238, 238)
+        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -659,28 +673,33 @@ class MainActivity : Activity() {
                 return super.dispatchTouchEvent(event)
             }
         }.apply {
-            background = roundedBg(Color.WHITE, 210f)
-            outlineProvider = roundedOutline(210f)
+            background = roundedBg(Color.WHITE, 116f)
+            outlineProvider = roundedOutline(116f)
             clipToOutline = true
             contentDescription = getString(R.string.cd_talk_with_muse)
         }
-        portrait.place(standbyPrimaryCard, 14, 14, 420, 420)
+        portrait.place(standbyPrimaryCard, 8, 8, 232, 232)
         standbyAvatarImage = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-        standbyPrimaryCard.place(standbyAvatarImage, 19, 38, 382, 382)
+        standbyPrimaryCard.place(standbyAvatarImage, 10, 21, 212, 212)
         standbyAvatarVideo = avatarVideo()
-        standbyPrimaryCard.place(standbyAvatarVideo, 19, 38, 382, 382)
-        standbyPrimaryTitle = label("", 23, true).apply {
+        standbyPrimaryCard.place(standbyAvatarVideo, 10, 21, 212, 212)
+        standbyPrimaryTitle = label("", 20, true).apply {
             setTextColor(ink)
-            setPadding(44, 0, 44, 0)
+            setAutoSizeTextTypeUniformWithConfiguration(11, 20, 1, TypedValue.COMPLEX_UNIT_PX)
         }
-        standbyPrimaryCard.addView(standbyPrimaryTitle, MATCH_PARENT, MATCH_PARENT)
-        talk = label("", 25, true).apply {
+        standbyPrimaryCard.place(standbyPrimaryTitle, 28, 46, 176, 140)
+        talk = label("", 24, true).apply {
             setTextColor(ink)
-            maxLines = 1
+            maxLines = 2
             setOnClickListener { standbyPrimaryCard.performClick() }
         }
-        panel.place(talk, 40, 372, 438, 74)
-        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, portrait, clock, talk, listOf(gear, standbyNightBtn, brand))
+        muse.place(talk, 0, 258, 300, 60)
+        // The cards stay in place, so that the music buttons are always where the hand expects them.
+        weatherCard = WeatherCard(context) { openSettings(); regionPicker.open() }
+        panel.place(weatherCard, 40, 352, WeatherCard.WIDE, 104)
+        musicCard = MusicCard(context)
+        panel.place(musicCard, 384, 352, 536, 104)
+        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
@@ -1036,7 +1055,7 @@ class MainActivity : Activity() {
         val pairing = connection.row(R.string.settings_row_pairing, 0)
         pairStatus = label("", 16).apply {
             setTextColor(0xFFDFE9FF.toInt())
-            maxWidth = 264
+            maxWidth = 240
             maxLines = 2
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             ellipsize = TextUtils.TruncateAt.END
@@ -1072,10 +1091,34 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
+        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud)
+        weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
+        weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
+        val regionRow = weather.row(R.string.settings_row_region, 1)
+        regionCode = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
+        regionRow.addView(regionCode)
+        regionValue = regionRow.option("") { regionPicker.open() }.apply {
+            minWidth = 128
+            maxWidth = 380
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(24, 0, 14, 0)
+            val chevron = getDrawable(R.drawable.ic_next)!!.mutate().apply {
+                setTint(mint)
+                setBounds(0, 0, 26, 26)
+            }
+            compoundDrawablePadding = 12
+            setCompoundDrawables(null, null, chevron, null)
+        }
+        content.addView(label(getString(R.string.settings_weather_source), 15).apply {
+            setTextColor(0xFF9FB0D0.toInt())
+            gravity = Gravity.END
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
     }
 
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
+        regionPicker.visibility = View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         settingsOverlay.visibility = View.VISIBLE
@@ -1610,7 +1653,11 @@ class MainActivity : Activity() {
         val timeText = TIME_FMT.format(now)
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
-            clockTextView.text = timeText
+            clockTextView.text = SpannableString(timeText).apply {
+                val colon = timeText.indexOf(':')
+                setSpan(ClockColonSpan(), colon, colon + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (::weatherCard.isInitialized) weatherCard.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
             dateTextView.text = dateText
@@ -1693,11 +1740,14 @@ class MainActivity : Activity() {
         }
         if (talk.text != action) {
             talk.text = action
-            val inset = if (blocked || st.errorSeverity != ErrorSeverity.NONE) 16 else 96
+            val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
+            talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (blocked) 20f else 24f)
+            // Android puts the icon at the edge, so the padding brings it next to the centered text.
+            val inset = if (plain) 12 else ((300 - 40 - talk.paint.measureText(action)) / 2).toInt().coerceAtLeast(12)
             talk.setPadding(inset, 0, inset, 0)
-            talk.background = roundedBg(if (blocked) 0x20FFFFFF else mint, 37f)
+            talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
-            if (blocked || st.errorSeverity != ErrorSeverity.NONE) talk.setCompoundDrawables(null, null, null, null)
+            if (plain) talk.setCompoundDrawables(null, null, null, null)
             else talk.icon(R.drawable.ic_mic, 30, ink)
         }
         if (micState.tag != muted) {
@@ -1707,12 +1757,16 @@ class MainActivity : Activity() {
             micState.setTextColor(0xFFFF949A.toInt())
             micState.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 25,
                 if (muted) 0xFFFF949A.toInt() else mint)
+            // The icon has its own margin, so less space keeps it together with the text.
+            micState.compoundDrawablePadding = 4
         }
         if (standbyNightBtn.tag != st.nightDimEnabled) {
             standbyNightBtn.tag = st.nightDimEnabled
             standbyNightBtn.icon(if (st.nightDimEnabled) R.drawable.ic_sun else R.drawable.ic_moon, 26)
             standbyNightBtn.contentDescription = if (st.nightDimEnabled) getString(R.string.cd_normal_brightness) else getString(R.string.cd_night_mode)
         }
+        weatherCard.show(st.weather, wide = st.music == null)
+        musicCard.show(st.music, wide = !st.weather.enabled)
         pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
@@ -1932,6 +1986,10 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         autoNightSwitch.isChecked = st.autoNightDim
+        weatherSwitch.isChecked = st.weather.enabled
+        val region = st.weather.region
+        regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
+        regionValue.text = region?.fullName(isJapanese()) ?: getString(R.string.settings_region_unset)
         wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f

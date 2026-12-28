@@ -12,8 +12,8 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** Colors the double ring around Muse with the call phase, or with a connection problem on the standby screen. */
-internal class MuseRingView(context: Context, private val rim: Int) : View(context) {
-    private val outer = (MARGIN - rim).toFloat()
+internal class MuseRingView(context: Context, private val rim: Int, margin: Int = MARGIN) : View(context) {
+    private val outer = (margin - rim).toFloat()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val bounds = RectF()
     private var problem = ErrorSeverity.NONE
@@ -96,7 +96,8 @@ internal class MuseRingView(context: Context, private val rim: Int) : View(conte
     companion object {
         /** Total width of both rings around Muse's circle. A thicker rim makes the outer ring thinner. */
         const val MARGIN = 14
-        const val STANDBY_RIM = 4
+        const val STANDBY_MARGIN = 8
+        const val STANDBY_RIM = 3
 
         /** Thicker than on the standby screen so that the call phase is easy to see from a distance. */
         const val CALL_RIM = 10

@@ -94,6 +94,7 @@ object EchoMuseRuntime {
     private val _state = MutableStateFlow(EchoMuseUiState())
     val state: StateFlow<EchoMuseUiState> = _state.asStateFlow()
     private var autoNightDimJob: Job? = null
+    private var weatherJob: Job? = null
     internal val commandPermissions = CommandPermissions()
 
     private var appContext: Context? = null
@@ -300,6 +301,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     )
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
+                showWeather(display.getBoolean("weather", true), savedRegion())
+                BluetoothMusic.start(ctx)
+                scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
@@ -580,6 +584,45 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         _state.update { it.copy(standbyBackground = path) }
     }
 
+    fun setWeatherEnabled(enabled: Boolean) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean("weather", enabled)?.apply()
+        showWeather(enabled, _state.value.weather.region)
+    }
+
+    fun setWeatherRegion(region: Region) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putString("weather_region", region.toJson())?.apply()
+        showWeather(_state.value.weather.enabled, region)
+    }
+
+    private fun savedRegion(): Region? = appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+        ?.getString("weather_region", null)?.let(Region::fromJson)
+
+    private fun showWeather(enabled: Boolean, region: Region?) = synchronized(this) {
+        weatherJob?.cancel()
+        _state.update { it.copy(weather = WeatherState(enabled, region)) }
+        weatherJob = if (!enabled || region == null) null else scope.launch {
+            Weather().updates(region, SystemClock::elapsedRealtime).collect { result ->
+                _state.update {
+                    // A choice made meanwhile starts its own download.
+                    if (it.weather.region != region || !it.weather.enabled) it
+                    else it.copy(weather = it.weather.copy(forecast = result.getOrNull(), failed = result.isFailure))
+                }
+            }
+        }
+    }
+
+    /** Finds the cities of a postal code. Throws an IOException when the service cannot be reached. */
+    suspend fun findRegions(postalCode: String): List<Region> {
+        val ctx = appContext ?: return emptyList()
+        return withContext(Dispatchers.IO) {
+            ctx.assets.open("municipalities.tsv").bufferedReader().use { reader ->
+                PostalCodes({ reader.lineSequence() }).find(postalCode)
+            }
+        }
+    }
+
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
     }
@@ -783,6 +826,17 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     transcriptUserParts = listOf(question.indices),
                 )
             }
+            "music" -> _state.update {
+                it.copy(music = NowPlaying(s(R.string.preview_music_title, "When the Snow Melts"),
+                    s(R.string.preview_music_artist, "Birch Orchestra"), true))
+            }
+            "weather" -> {
+                weatherJob?.cancel()
+                val now = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS)
+                val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
+                val hours = (0L until 24L).map { HourForecast(now.plusHours(it), Sky.values()[it.toInt() / 3 % 9], 10 - it.toInt() / 3) }
+                _state.update { it.copy(weather = WeatherState(true, region, Forecast(Sky.PARTLY, 8, 11, 2, 10, hours))) }
+            }
             "picture" -> _state.update {
                 it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
             }
@@ -797,6 +851,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
             "reset" -> {
                 hangupCall("ui_preview")
+                _state.value.weather.let { showWeather(it.enabled, savedRegion()) }
                 _state.update {
                     it.copy(
                         callPhase = CallPhase.IDLE,
@@ -807,6 +862,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                         errorMessage = "",
+                        music = BluetoothMusic.state.value,
                     )
                 }
                 refreshStateFromDisk()

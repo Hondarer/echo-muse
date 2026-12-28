@@ -129,6 +129,17 @@ Pictures fill the screen, so the edges of a picture with a different shape are c
 C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
 ```
 
+## Weather on the standby screen
+
+Weather for a region in Japan appears at the bottom of the standby screen. Tap **Set region** there, or open **Settings → Weather → Region**, and enter a 7-digit postal code. Turn it off with **Show weather on standby**.
+
+- The forecast is refreshed every 30 minutes. Without music, the card also shows the coming hours in 3-hour steps.
+- The postal code is sent once to [jp-postal-code-api](https://github.com/ttskch/jp-postal-code-api) to find the city. After that, only the position of the city is sent to [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use.
+
+## Bluetooth music on the standby screen
+
+While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. The card disappears 2 minutes after the music is paused. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
+
 ## Choosing and adding wake words
 
 Choose the wake word in **Settings → Wake word**. "Hey Muse" is always in the list. This fork also includes "もしもし、もふこ" and uses it until you choose another one. Each wake word keeps its own sensitivity.
