@@ -64,6 +64,8 @@ class DeviceControlsTest {
                 "display.card",
                 "display.draw_file",
                 "display.draw_url",
+                "disaster.show",
+                "disaster.history",
                 "standby.add_motion",
                 "notices.list",
                 "notices.mark_read",

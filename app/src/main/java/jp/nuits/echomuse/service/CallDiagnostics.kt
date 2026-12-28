@@ -15,9 +15,10 @@ internal object CallDiagnostics {
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ,
         StandbyMotions.COMMAND, BACKGROUND,
+        Disasters.OPERATION, Disasters.SHOW, Disasters.HISTORY, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(
-        "registered", "wake", "manual", "voice_ready", "video_ready", "no_speech", "idle_timeout",
+        "registered", "wake", "manual", "briefing", "voice_ready", "video_ready", "no_speech", "idle_timeout",
         "user_hangup", "back_button", "remote_stop", "remote_end", "overall_timeout", "input_overflow",
         "farewell", "completed", "farewell_heard",
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
@@ -27,7 +28,7 @@ internal object CallDiagnostics {
         "blocked_address", "no_image", "skipped",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
-        "white", "black", "neither", "approval",
+        "white", "black", "neither", "approval", "damaged", "no_region",
     )
 
     internal fun message(operation: String, event: String): String? {

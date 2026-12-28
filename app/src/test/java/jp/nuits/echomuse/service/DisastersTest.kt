@@ -1,0 +1,249 @@
+package jp.nuits.echomuse.service
+
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.drawable.Drawable
+import jp.nuits.muse.protocol.CallSilenceTimer
+import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+
+class DisastersTest {
+    private val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
+    private val tokyo = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
+    private val now = Instant.parse("2026-12-28T10:00:00Z")
+    private val rain = Warning("レベル3大雨警報", 3)
+    private val thunder = Warning("雷注意報", 2)
+
+    private fun warnings(vararg list: Warning, at: Instant = now) = RegionWarnings("130010", at, list.toList(), "夜まで", mapOf("130010" to 3))
+    private fun quake(home: Shaking?, id: String = "q", at: Instant = now, strongest: Shaking = Shaking.FOUR) = Quake(
+        id, at, at, "沖", 35.5, 141.0, 5.2, 40, strongest, home, listOf(ShakenPlace("千葉県", 35.7, 140.8, Shaking.FOUR)), "心配なし",
+    )
+
+    private class Picture(val view: DisasterView) : Drawable() {
+        override fun draw(canvas: Canvas) = Unit
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(filter: ColorFilter?) = Unit
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = 0
+    }
+
+    private class MemoryStore(private val broken: Boolean = false) : DisasterStore {
+        val events = mutableListOf<DisasterEvent>()
+        private val newest get() = events.sortedByDescending { it.reported }
+
+        override fun save(event: DisasterEvent): Boolean {
+            check(!broken)
+            return (events.none { it.key == event.key }).also { if (it) events += event }
+        }
+        override fun latest(subject: String) = check(!broken).let { newest.firstOrNull { it.subject == subject } }
+        override fun latestQuake() = newest.filterIsInstance<Quake>().firstOrNull()
+        override fun quakes(since: Instant, atLeast: Shaking) =
+            newest.filterIsInstance<Quake>().distinctBy { it.id }.filter { it.reported >= since && it.strongest >= atLeast }
+        override fun warnings(area: String, since: Instant) = newest.filterIsInstance<RegionWarnings>().filter { it.area == area && it.reported >= since }
+        override fun clearSamples() { events.removeAll { it.sample } }
+    }
+
+    private val state = MutableStateFlow(EchoMuseUiState(weather = WeatherState(region = tokyo)))
+    private val log = mutableListOf<String>()
+    private var callStarts = true
+    private var heard = true
+    private var calling = false
+
+    private fun center(store: DisasterStore = MemoryStore()) = Disasters(
+        state, store, { areas }, ::Picture, { calling },
+        object : Disasters.Actions {
+            override fun wakeScreen() { log += "wake" }
+            override suspend fun chime() { log += "chime" }
+            override fun call(briefing: DisasterBriefing): Boolean {
+                log += "call"
+                assertSame(state.value.alertPanel, briefing.panel)
+                briefing.heard = heard && callStarts
+                return callStarts
+            }
+            override fun showInCall(panel: Drawable) { log += "panel in call" }
+            override fun request(facts: String, sample: Boolean) = facts
+        },
+        { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0),
+    )
+
+    /** Handles the reports and returns what happened. */
+    private fun present(vararg events: DisasterEvent, store: DisasterStore = MemoryStore(), during: suspend () -> Unit = {}): List<String> = runBlocking {
+        val center = center(store)
+        events.forEach(center::receive)
+        val running = launch { center.run() }
+        during()
+        delay(400)
+        running.cancel()
+        assertNull(state.value.alertPanel)
+        log
+    }
+
+    @Test fun findsTheAreaOfAPlace() {
+        assertEquals("130010", areas.at(35.694, 139.762).code)
+        assertEquals("270000", areas.at(34.694, 135.502).code)
+        assertEquals(153, areas.all.size)
+    }
+
+    @Test fun keepsReportsAsJson() {
+        for (event in listOf(warnings(rain, thunder), quake(Shaking.FIVE_LOW), quake(null).copy(magnitude = null, depthKm = null))) {
+            val json = org.json.JSONObject(event.toJson().toString())
+            assertEquals(event, if (event is Quake) Quake.fromJson(json) else RegionWarnings.fromJson(json))
+        }
+    }
+
+    @Test fun opensOnlyForWhatMatters() {
+        fun react(event: DisasterEvent, previous: DisasterEvent? = null, night: Boolean = false) = DisasterRules.react(event, previous, now, night)
+        assertEquals(DisasterReaction.NONE, react(warnings(thunder)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain, thunder)))
+        assertEquals(DisasterReaction.NONE, react(warnings(rain, thunder), warnings(rain)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain.copy(level = 4)), warnings(rain)))
+        // Still in force after a power cut.
+        assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain, at = now.minus(Duration.ofHours(5)))))
+        assertEquals(DisasterReaction.NONE, react(quake(Shaking.TWO)))
+        assertEquals(DisasterReaction.NONE, react(quake(null)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.THREE)))
+        assertEquals(DisasterReaction.NONE, react(quake(Shaking.THREE), quake(Shaking.THREE)))
+        assertEquals(DisasterReaction.NONE, react(quake(Shaking.SIX_LOW, at = now.minus(Duration.ofMinutes(11)))))
+        assertEquals(DisasterReaction.SCREEN, react(warnings(rain), night = true))
+        assertEquals(DisasterReaction.SCREEN, react(quake(Shaking.FOUR), night = true))
+        assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain.copy(level = 4)), night = true))
+        assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.FIVE_LOW), night = true))
+    }
+
+    @Test fun announcesOnceAndCloses() {
+        val report = warnings(rain)
+        assertEquals(listOf("wake", "chime", "call"), present(report, report))
+    }
+
+    @Test fun showsThePanelWithoutAVoice() {
+        callStarts = false
+        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)) { delay(100); assertTrue(state.value.alertPanel is Picture) })
+    }
+
+    @Test fun staysSilentAtNight() {
+        state.update { it.copy(nightDimEnabled = true) }
+        assertEquals(listOf("wake"), present(quake(Shaking.FOUR)) { delay(50); assertTrue(state.value.alertPanel != null) })
+    }
+
+    @Test fun showsWhatCannotBeStored() = assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR), store = MemoryStore(broken = true)))
+
+    @Test fun waitsForTheEndOfACall() {
+        calling = true
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)) {
+            delay(100)
+            assertEquals(emptyList<String>(), log)
+            calling = false
+            state.update { it.copy(callPhase = CallPhase.IDLE) }
+        })
+    }
+
+    @Test fun showsASevereReportInACallAtOnce() {
+        calling = true
+        center().receive(quake(Shaking.SIX_LOW))
+        assertEquals(listOf("panel in call"), log)
+    }
+
+    @Test fun showsTheNewestOfWaitingReportsOnce() {
+        val store = MemoryStore()
+        present(quake(Shaking.THREE), quake(Shaking.FOUR, at = now.plusSeconds(60)), store = store)
+        assertEquals(listOf("wake", "chime", "call"), log)
+        log.clear()
+        // Lifted before it could be shown.
+        present(warnings(rain), warnings(at = now.plusSeconds(60)), store = store)
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test fun tellsMissingDataFromNoWarnings() {
+        val store = MemoryStore()
+        val center = center(store)
+        val shown = mutableListOf<DisasterView>()
+        fun show(view: String) = center.show(view) { shown += (it as Picture).view; true }
+        assertEquals(Disasters.NOT_RECEIVED, show("warnings").getString("warnings"))
+        assertFalse(show("warnings").getBoolean("shown"))
+        assertEquals(emptyList<DisasterView>(), shown)
+        store.save(warnings())
+        assertEquals(0, show("warnings").getJSONObject("warnings").getJSONArray("in_force").length())
+        assertEquals(Disasters.NOT_RECEIVED, show("summary").getString("earthquake"))
+        assertTrue(shown[0] is DisasterView.Warnings && shown[1] is DisasterView.Summary)
+        assertThrows(CommandFailure::class.java) { show("map") }
+        state.update { it.copy(weather = WeatherState()) }
+        assertEquals("no_region", assertThrows(CommandFailure::class.java) { show("summary") }.code)
+    }
+
+    @Test fun listsTheHistory() {
+        val store = MemoryStore()
+        val center = center(store)
+        store.save(quake(null, "old", now.minus(Duration.ofDays(9))))
+        store.save(quake(Shaking.ONE, "weak", now.minus(Duration.ofDays(2)), strongest = Shaking.TWO))
+        store.save(quake(Shaking.THREE, "strong", now.minus(Duration.ofDays(1)), strongest = Shaking.FIVE_LOW))
+        assertEquals(2, center.history("earthquake", 7, 1).getInt("count"))
+        val strong = center.history("earthquake", 30, 5)
+        assertEquals(1, strong.getInt("count"))
+        assertEquals("5弱", (strong.get("reports") as JSONArray).getJSONObject(0).getString("max_intensity"))
+        assertThrows(CommandFailure::class.java) { center.history("earthquake", 0, 1) }
+        assertThrows(CommandFailure::class.java) { center.history("storm", 7, 1) }
+    }
+
+    @Test fun announcesARepeatedSample() = runBlocking {
+        val center = center()
+        val running = launch { center.run() }
+        repeat(2) {
+            center.sample(Disasters.Sample.WARNING) { it.name }
+            delay(100)
+        }
+        running.cancel()
+        // The clock of the test stands still, so the second one is the same report.
+        assertEquals(listOf("wake", "chime", "call"), log)
+    }
+
+    @Test fun marksSamples() {
+        val samples = DisasterSamples(tokyo, areas) { it.name }
+        val weak = samples.quake(now, strong = false)
+        val strong = samples.quake(now, strong = true)
+        assertEquals(Shaking.THREE to Shaking.FIVE_LOW, weak.home to strong.home)
+        assertEquals("130010", samples.warnings(now, danger = false).area)
+        for (event in listOf(weak, strong, samples.warnings(now, danger = true))) {
+            assertTrue(event.sample)
+            assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
+        }
+        assertFalse(DisasterFacts.of(warnings(rain), tokyo, japanese = true).has("sample"))
+    }
+
+    @Test fun explainsAReportAtTheStartOfACall() = runBlocking {
+        val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
+        val opening = BriefingOpening(
+            briefing, state, CallSilenceTimer {},
+            ask = { log += "ask $it"; ReplyLine("r", "説明", done = true) },
+            load = { MuseSpeech.Clip(ByteArray(1), null) },
+            play = { line, _ -> log += "play ${line.id}" },
+            heard = { log += "heard" },
+        )
+        val running = launch { opening.run() }
+        delay(150)
+        assertEquals(emptyList<String>(), log)
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        withTimeout(5_000) { running.join() }
+        assertEquals(listOf("ask facts", "heard", "play r"), log)
+        // Connected a second time.
+        opening.run()
+        assertEquals(3, log.size)
+        assertTrue(briefing.heard)
+    }
+}

@@ -147,6 +147,18 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 - The forecast is refreshed every 30 minutes. Without music, the card also shows the coming hours in 3-hour steps.
 - The postal code is sent once to [jp-postal-code-api](https://github.com/ttskch/jp-postal-code-api) to find the city. After that, only the position of the city is sent to [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use.
 
+## Disaster information (trial with sample data)
+
+Echo Muse can show weather warnings and earthquakes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information" or "were there any earthquakes this week?".
+
+**This is a trial. It does not receive real reports yet, so it never warns you of a real disaster.** Only made-up reports can be tried over ADB, each marked as a sample:
+
+```powershell
+adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode disaster_warning
+```
+
+Other values of `mode` are `disaster_danger`, `disaster_quake`, `disaster_strong_quake`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-disastershow-disasterhistory) describes when the screen opens and how reports are stored.
+
 ## Bluetooth music on the standby screen
 
 While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. A bar shows how far the track has played if the phone sends the position and the length; it cannot be dragged. The card disappears 2 minutes after the music is paused. Muse is asked to prefer this music over Spotify, unless you name Spotify or a particular song. You can also ask Muse to pause, resume, skip, go back, or name the song, even after the card has disappeared. Choosing a particular song is not possible. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.

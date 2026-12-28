@@ -69,6 +69,8 @@ data class EchoMuseUiState(
     val callPicture: Drawable? = null,
     /** The picture comes from the chat, not from a command. */
     val callPictureFromChat: Boolean = false,
+    /** Disaster information that opened the call screen by itself. A call and its pictures cover it. */
+    val alertPanel: Drawable? = null,
     val hangupSeconds: Int = 0,
     val pinnedNotice: String = "",
     /** What Muse said of its own accord and the user has not read yet, oldest first. */
@@ -113,7 +115,7 @@ data class EchoMuseUiState(
 
     val effectiveStage: ScreenStage
         get() = when {
-            callPhase != CallPhase.IDLE -> ScreenStage.CALL
+            callPhase != CallPhase.IDLE || alertPanel != null -> ScreenStage.CALL
             setupOverrideStep != null -> ScreenStage.SETUP
             !hasSdkToken || !isPaired -> ScreenStage.SETUP
             else -> ScreenStage.STANDBY

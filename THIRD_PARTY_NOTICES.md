@@ -232,7 +232,15 @@ SOFTWARE.
 
 ---
 
-## 12. Open Sans
+## 12. Areas of the Japan Meteorological Agency
+
+- **Website**: <https://www.jma.go.jp/>
+- **Used in**: `app/src/main/assets/disaster/areas.tsv`
+- **Source**: 気象庁ホームページ, [class10s.json](https://www.jma.go.jp/bosai/common/const/geojson/class10s.json) (areas for forecasts), under the [terms of use](https://www.jma.go.jp/jma/kishou/info/coment.html) (公共データ利用規約 1.0). Changed: the outlines were simplified and rounded, and small islands were left out. The map names the source.
+
+---
+
+## 13. Open Sans
 
 - **Repository**: <https://github.com/googlefonts/opensans>
 - **Used in**: `app/src/main/res/font/clock.ttf` (the clock of the standby screen)

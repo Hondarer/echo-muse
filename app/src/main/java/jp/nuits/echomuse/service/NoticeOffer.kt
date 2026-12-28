@@ -2,47 +2,36 @@ package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Lets Muse ask once in a call whether the user wants to hear the unread notices, and say that an approval is open.
- * A call has no way to make Muse speak first, so the device writes to the chat of the call and plays the reply itself.
  * What the user answers then goes to Muse through the call as usual.
  */
 internal class NoticeOffer(
     private val state: StateFlow<EchoMuseUiState>,
     private val unread: UnreadNotices,
-    private val silenceTimer: CallSilenceTimer,
+    silenceTimer: CallSilenceTimer,
     /** Writes to the chat of the call and returns the reply, or null without one. The second value asks to mention the open approval. */
     private val ask: suspend (List<MuseNotice>, Boolean) -> ReplyLine?,
-    private val load: suspend (ReplyLine) -> MuseSpeech.Clip?,
+    load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     /** Plays the reply with the microphone closed. */
-    private val play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
+    play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
     /** Whether the user does not know yet that Muse waits for an approval. */
     private val approvalDue: () -> Boolean = { false },
     private val approvalTold: () -> Unit = {},
-) {
-    private val stopped = CompletableDeferred<Unit>()
-    @Volatile private var playing = false
+) : CallOpening {
+    private val spoken = SpokenReply(OPERATION, state, silenceTimer, load, play)
 
-    /** The user does not want to hear the question to its end. */
-    fun stop() {
-        if (playing) stopped.complete(Unit)
-    }
+    override fun stop() = spoken.stop()
 
     /** Never fails, so a problem with the notices cannot end the call. */
-    suspend fun run() {
+    override suspend fun run() {
         try {
             val dueAtStart = approvalDue()
             val moment = QuietMoment()
-            waitFor(moment)
+            spoken.waitFor(moment)
             val notices = unread.tell()
             // Muse itself speaks about an approval that it needs for something the user asked for in this call.
             val approval = approvalDue() && (dueAtStart || !moment.museSpoke)
@@ -57,82 +46,36 @@ internal class NoticeOffer(
         }
     }
 
-    private suspend fun offer(notices: List<MuseNotice>, approval: Boolean, moment: QuietMoment) = coroutineScope {
-        moment.restart()
-        val hold = launch {
-            while (true) {
-                silenceTimer.speech()
-                moment.tick(state.value, now())
-                delay(TICK_MS)
-            }
-        }
-        val reply: ReplyLine?
-        val voice: MuseSpeech.Clip?
-        try {
-            reply = withTimeoutOrNull(REPLY_MS) { ask(notices, approval) }
-            CallDiagnostics.record(OPERATION, if (reply == null) "no_text" else "received")
-            voice = reply?.let { load(it) }
-        } finally {
-            hold.cancelAndJoin()
-        }
-        if (reply == null || voice == null) return@coroutineScope
-        // The call may read the reply aloud itself.
-        val quiet = withTimeoutOrNull(TALK_MS) { waitFor(moment, SHORT_QUIET_MS) }
-        if (approval && moment.museSpokeUnasked) approvalTold()
-        val outdated = !approval && state.value.notices.none { left -> notices.any { it.id == left.id } }
-        if (quiet == null || moment.museSpokeUnasked || outdated) {
-            CallDiagnostics.record(OPERATION, "skipped")
-            return@coroutineScope
-        }
-        CallDiagnostics.record(OPERATION, "started")
-        if (approval) approvalTold()
-        playing = true
-        val open = launch {
-            while (true) {
-                silenceTimer.speech()
-                delay(1_000)
-            }
-        }
-        val speaking = launch { play(reply, voice) }
-        select<Unit> {
-            speaking.onJoin {}
-            stopped.onAwait { speaking.cancel() }
-        }
-        speaking.join()
-        open.cancelAndJoin()
-        playing = false
-        silenceTimer.reply(reply.text)
-        recordAnswer()
+    private suspend fun offer(notices: List<MuseNotice>, approval: Boolean, moment: QuietMoment) {
+        val played = spoken.run(
+            moment,
+            ask = { ask(notices, approval) },
+            ready = { museSpoke ->
+                if (approval && museSpoke) approvalTold()
+                approval || state.value.notices.any { left -> notices.any { it.id == left.id } }
+            },
+            begin = { if (approval) approvalTold() },
+        )
+        if (played != null) recordAnswer()
     }
 
     /** Tells an answer that began too early, or noise, from a proper one. Never records what was said. */
     private suspend fun recordAnswer() {
-        val began = now()
-        while (now() - began < ANSWER_MS) {
+        val began = SpokenReply.now()
+        while (SpokenReply.now() - began < ANSWER_MS) {
             val st = state.value
             if (st.callPhase == CallPhase.SPEAKING) return
             if (st.micRms >= QuietMoment.SPEECH_RMS) {
-                CallTimeline.record("notice answer after ${now() - began}ms rms=${st.micRms}")
+                CallTimeline.record("notice answer after ${SpokenReply.now() - began}ms rms=${st.micRms}")
                 return
             }
-            delay(TICK_MS / 2)
+            delay(SpokenReply.TICK_MS / 2)
         }
     }
 
-    private suspend fun waitFor(moment: QuietMoment, quietMs: Long? = null) {
-        while (!moment.tick(state.value, now(), quietMs)) delay(TICK_MS)
-    }
-
-    private fun now() = System.nanoTime() / 1_000_000
-
     companion object {
         const val OPERATION = "notice.offer"
-        private const val TICK_MS = 100L
         private const val ANSWER_MS = 10_000L
-        private const val REPLY_MS = 25_000L
-        /** A question that comes much later would only disturb. */
-        private const val TALK_MS = 20_000L
-        private const val SHORT_QUIET_MS = 1_200L
     }
 }
 

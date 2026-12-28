@@ -279,4 +279,36 @@
     <string name="notice_pictures">Pictures have arrived for you: %1$d.</string>
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
+
+    <!-- Disaster information -->
+    <string name="disaster_summary">Disaster information</string>
+    <string name="disaster_warnings">Warnings and advisories</string>
+    <string name="disaster_quake">Earthquake</string>
+    <string name="disaster_last_quake">Last earthquake</string>
+    <string name="disaster_weather">Weather today (Open-Meteo.com)</string>
+    <string name="disaster_volcano">Volcanoes</string>
+    <string name="disaster_tsunami">Tsunami</string>
+    <string name="disaster_not_received">No data received</string>
+    <string name="disaster_none">None in force</string>
+    <string name="disaster_quake_line">%1$s, max. %2$s</string>
+    <string name="disaster_quake_home">%1$s: %2$s</string>
+    <string name="disaster_quake_time">%1$s / reported %2$s</string>
+    <string name="disaster_reported">%1$s / reported %2$s</string>
+    <string name="disaster_strongest">Max. intensity</string>
+    <string name="disaster_epicenter">Epicenter</string>
+    <string name="disaster_magnitude">Magnitude</string>
+    <string name="disaster_depth">Depth</string>
+    <string name="disaster_period">Be careful</string>
+    <string name="disaster_today">Today %1$s</string>
+    <string name="disaster_sample">Sample (not real)</string>
+    <string name="disaster_map_credit">Map: based on JMA data</string>
+    <string name="disaster_request">\u0020(not something the user said). Facts:\n%1$s\nThis screen shows them already. Explain them to the user in at most three short sentences: what it is, what it means for the region, and what to be careful about. Use only these facts. Do not call a command to show them again.</string>
+    <string name="disaster_request_sample">\u0020sent as a test with made-up data, not a real disaster. Begin with the words \"This is a sample.\"</string>
+    <string name="sample_heavy_rain">Level 3 Heavy rain warning</string>
+    <string name="sample_heavy_rain_danger">Level 4 Heavy rain danger warning</string>
+    <string name="sample_thunder">Thunderstorm advisory</string>
+    <string name="sample_strong_wind">Gale advisory</string>
+    <string name="sample_period">From 18:00 until 23:00</string>
+    <string name="sample_epicenter">Sample epicenter</string>
+    <string name="sample_no_tsunami">No danger of a tsunami</string>
 </resources>

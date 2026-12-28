@@ -50,6 +50,19 @@ internal fun Context.text(size: Int, bold: Boolean = false, color: Int = Color.W
     if (bold) typeface = Typeface.DEFAULT_BOLD
 }
 
+/** The picture of a kind of weather and its name. */
+internal fun skyPicture(sky: Sky): Pair<Int, Int> = when (sky) {
+    Sky.CLEAR -> R.drawable.ic_sky_clear to R.string.sky_clear
+    Sky.CLEAR_NIGHT -> R.drawable.ic_sky_clear_night to R.string.sky_clear
+    Sky.PARTLY -> R.drawable.ic_sky_partly to R.string.sky_partly
+    Sky.PARTLY_NIGHT -> R.drawable.ic_sky_partly_night to R.string.sky_partly
+    Sky.CLOUDY -> R.drawable.ic_sky_cloudy to R.string.sky_cloudy
+    Sky.FOG -> R.drawable.ic_sky_fog to R.string.sky_fog
+    Sky.RAIN -> R.drawable.ic_sky_rain to R.string.sky_rain
+    Sky.SNOW -> R.drawable.ic_sky_snow to R.string.sky_snow
+    Sky.THUNDER -> R.drawable.ic_sky_thunder to R.string.sky_thunder
+}
+
 @SuppressLint("ViewConstructor")
 internal class WeatherCard(context: Context, private val chooseRegion: () -> Unit) : LinearLayout(context) {
     private class Hour(val view: View, val icon: ImageView, val time: TextView, val temperature: TextView)
@@ -170,17 +183,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     }
 
     private fun ImageView.show(sky: Sky) {
-        val (image, name) = when (sky) {
-            Sky.CLEAR -> R.drawable.ic_sky_clear to R.string.sky_clear
-            Sky.CLEAR_NIGHT -> R.drawable.ic_sky_clear_night to R.string.sky_clear
-            Sky.PARTLY -> R.drawable.ic_sky_partly to R.string.sky_partly
-            Sky.PARTLY_NIGHT -> R.drawable.ic_sky_partly_night to R.string.sky_partly
-            Sky.CLOUDY -> R.drawable.ic_sky_cloudy to R.string.sky_cloudy
-            Sky.FOG -> R.drawable.ic_sky_fog to R.string.sky_fog
-            Sky.RAIN -> R.drawable.ic_sky_rain to R.string.sky_rain
-            Sky.SNOW -> R.drawable.ic_sky_snow to R.string.sky_snow
-            Sky.THUNDER -> R.drawable.ic_sky_thunder to R.string.sky_thunder
-        }
+        val (image, name) = skyPicture(sky)
         setImageResource(image)
         contentDescription = context.getString(name)
     }

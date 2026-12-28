@@ -121,7 +121,7 @@ internal class AudioCaptureLoop(
                             curState.wakeWordEnabled &&
                             curState.suspendedVmId == null &&
                             curState.isPaired &&
-                            curState.effectiveStage == ScreenStage.STANDBY &&
+                            (curState.effectiveStage == ScreenStage.STANDBY || curState.alertPanel != null) &&
                             !hwMuted
 
                         var woke = false

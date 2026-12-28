@@ -63,6 +63,9 @@ internal class NoticeAnnouncer(
         guard.cancel()
     }
 
+    /** Plays the chime of a notice for something else. */
+    suspend fun chime() = play()
+
     private suspend fun play() {
         val ctx = context() ?: return
         // The music becomes quieter, as in a call.

@@ -278,4 +278,36 @@
     <string name="notice_pictures">画像が %1$d 枚届いています。</string>
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
+
+    <!-- 災害情報 -->
+    <string name="disaster_summary">防災のまとめ</string>
+    <string name="disaster_warnings">警報・注意報</string>
+    <string name="disaster_quake">地震の情報</string>
+    <string name="disaster_last_quake">直近の地震</string>
+    <string name="disaster_weather">今日の天気 (Open-Meteo.com)</string>
+    <string name="disaster_volcano">火山</string>
+    <string name="disaster_tsunami">津波</string>
+    <string name="disaster_not_received">未受信</string>
+    <string name="disaster_none">発表なし</string>
+    <string name="disaster_quake_line">%1$s 最大震度 %2$s</string>
+    <string name="disaster_quake_home">%1$sは震度 %2$s</string>
+    <string name="disaster_quake_time">%1$s 発生 / %2$s 発表</string>
+    <string name="disaster_reported">%1$s / %2$s 発表</string>
+    <string name="disaster_strongest">最大震度</string>
+    <string name="disaster_epicenter">震源</string>
+    <string name="disaster_magnitude">規模</string>
+    <string name="disaster_depth">深さ</string>
+    <string name="disaster_period">警戒する時間</string>
+    <string name="disaster_today">今日 %1$s</string>
+    <string name="disaster_sample">見本 (架空の情報)</string>
+    <string name="disaster_map_credit">地図: 気象庁のデータを加工</string>
+    <string name="disaster_request">利用者が話した内容ではありません。災害情報が届きました。内容は次のとおりです。\n%1$s\n\nこの内容は、もう端末の画面に出ています。何が起きたか、この地域への影響、気をつけることを、利用者に日本語の短い 3 文以内で説明してください。ここにある内容だけを使い、推測は加えないでください。画面に出すコマンドは呼び出さないでください。</string>
+    <string name="disaster_request_sample">動作を確かめるための見本です。実際の災害ではありません。返事は必ず「これは見本です」で始めてください。</string>
+    <string name="sample_heavy_rain">レベル3大雨警報</string>
+    <string name="sample_heavy_rain_danger">レベル4大雨危険警報</string>
+    <string name="sample_thunder">雷注意報</string>
+    <string name="sample_strong_wind">強風注意報</string>
+    <string name="sample_period">18 時から 23 時ごろ</string>
+    <string name="sample_epicenter">見本の震源</string>
+    <string name="sample_no_tsunami">津波の心配はありません</string>
 </resources>

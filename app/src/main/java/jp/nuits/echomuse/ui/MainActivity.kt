@@ -1752,7 +1752,8 @@ class MainActivity : Activity() {
                 lastLiveVideoH = 0
             }
         }
-        val applyLowBrightness = st.nightDimEnabled && stage != ScreenStage.CALL
+        // Disaster information without a call must not light up a dark room.
+        val applyLowBrightness = st.nightDimEnabled && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -1918,6 +1919,7 @@ class MainActivity : Activity() {
         callScenery.translationX = standbyScenery.translationX
         callName.text = st.museName
         callMode.text = when {
+            st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
             st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
@@ -1977,7 +1979,7 @@ class MainActivity : Activity() {
             captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
-        showCallPicture(st.callPicture)
+        showCallPicture(st.callPicture ?: st.alertPanel)
         bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
     }
 

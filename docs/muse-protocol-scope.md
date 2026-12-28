@@ -33,6 +33,19 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 - While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. `needs_approval` does not count as work, because Muse then waits for the user, possibly for a request from before the call. This adds at most 2 minutes per call, and the 5-minute limit still applies. Video calls carry no notice of work, so `agent.status` also shows there that Muse is working, once it lasts 2 seconds.
 - While Muse works, the call screen shows `activity_text` of `agent.status`, or its own words without one. The text arrived only in English, always with the code `working`, and the SDK offers no choice of language. It seems to be worded to fit the task ("Creating illustration"), so it is shown as it is. Only "Responding" is translated. An emoji in `activity_emoji` appears as a small badge after what the user said, with a soft sound. The SDK does not document these fields. `dumpsys activity service` lists only the activity code, whether the text has Japanese letters, its length, and whether there was an emoji.
 
+## Disaster information (`disaster.show`, `disaster.history`)
+
+These commands belong to Echo Muse. The implementation is in [Disasters.kt](../app/src/main/java/jp/nuits/echomuse/service/Disasters.kt). It has no source of real reports yet. Only the samples described in the [README](../README.md#disaster-information-trial-with-sample-data) produce any.
+
+- `disaster.show` puts a panel (`summary`, `warnings` or `earthquake`) in the place of a picture and returns its facts, so that Muse can explain them. Outside a call it returns the facts with `shown: false`. Data that never arrived is `not_received`, which differs from an empty list of warnings.
+- `disaster.history` returns up to 20 earlier earthquakes or warnings from the device.
+- The screen opens by itself for a new or raised warning of level 3 or more in the region, and for an earthquake that shook the region with intensity 3 or more and was reported within the last 10 minutes. Advisories and weaker earthquakes are only stored.
+- After the chime, the device starts a call and sends the facts as a chat message, as it does for unread notices. The call ends by silence like any other. If Muse cannot be reached, the panel stays for a minute without a voice.
+- At night the panel opens dimmed and silent, unless the warning has level 4 or more or the intensity at home is 5弱 or more.
+- During a call, such a severe report appears at once and is explained after the call. Others wait for the end of the call.
+- Reports are stored in SQLite before they are shown, and shown even if that fails. The database uses write-ahead logging with `synchronous=FULL`, so that a power cut loses at most the report being written. It is checked when it is opened, and replaced with an empty one if it is damaged. Reports are deleted after a year.
+- `dumpsys activity service` lists the results as `disaster`, `disaster.store` and `disaster.briefing`, without any place.
+
 ## Showing what the user said during a call
 
 The SDK does not pass the transcript of the user's speech to the app. During a call, Echo Muse reads it from the call's chat instead, through the subscription that also delivers the pictures. The implementation is in [ChatUserLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatUserLines.kt).
