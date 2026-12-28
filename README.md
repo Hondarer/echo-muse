@@ -146,6 +146,14 @@ Turn on **Settings → Display → Let Muse make new standby clips** to vary how
 - Clips are up to 4 MB each. None are requested while less than 200 MB of storage is free.
 - When you change the avatar or its background color, the clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
 
+To test an idea, ask for a clip at once with adb. The setting must be on. The clip is kept like the others, and the standby screen shows it for 2 minutes as soon as it arrives, whatever its kind:
+
+```powershell
+adb shell "am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_MAKE_MOTION --es kind awake --es pose 'jumping rope' --es mood 'a happy smile'"
+```
+
+`kind` is `awake`, `asleep` or `music`. `pose`, `prop` and `mood` are free text, and each may be left out. Without all three, the app picks an idea. Only one request is open at a time. Add `--ez replace true` to give up the open one.
+
 ## Weather on the standby screen
 
 Weather for a region in Japan appears at the bottom of the standby screen. Tap **Set region** there, or open **Settings → Weather → Region**, and enter a 7-digit postal code. Turn it off with **Show weather on standby**.

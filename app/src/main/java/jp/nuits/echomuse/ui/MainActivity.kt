@@ -208,6 +208,9 @@ class MainActivity : Activity() {
     private var motion: Motion? = null
     private var nextMotionAt = 0L
     private val rest = RestTimer()
+    /** The clip asked for with adb that has had its turn, and the end of that turn. */
+    private var shownOrder: Motion? = null
+    private var orderUntil = 0L
     /** When music was last heard on the standby screen. */
     private var musicAt = -MUSIC_GAP_MS
     private lateinit var standbyPrimaryTitle: TextView
@@ -2025,6 +2028,7 @@ class MainActivity : Activity() {
         val now = SystemClock.elapsedRealtime()
         if (!resumed || !standbyContainer.isShown) {
             rest.restart()
+            orderUntil = 0L
             if (motion?.kind != Motion.Kind.AWAKE) motion = null
             return
         }
@@ -2034,6 +2038,15 @@ class MainActivity : Activity() {
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
             rested = rested >= SLEEP_AFTER_MS,
         )
+        val order = st.orderedMotion?.takeIf { it != shownOrder && it in st.standbyMotions }
+        if (order != null) {
+            shownOrder = order
+            orderUntil = now + MOTION_INTERVAL_MS
+            nextMotionAt = orderUntil
+            motion = order
+            return renderState(st)
+        }
+        if (now < orderUntil) return
         // A change of the kind does not wait for the next turn.
         if (now < nextMotionAt && kind == (motion?.kind ?: Motion.Kind.AWAKE)) return
         nextMotionAt = now + MOTION_INTERVAL_MS

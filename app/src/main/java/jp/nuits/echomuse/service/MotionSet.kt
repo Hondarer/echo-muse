@@ -85,8 +85,8 @@ internal data class MotionSet(
         }
     }
 
-    fun requested(id: String, nowMs: Long, scene: String = "") =
-        copy(pending = Request(id, nowMs, kind = nextKind, scene = scene))
+    fun requested(id: String, nowMs: Long, scene: String = "", kind: Motion.Kind = nextKind) =
+        copy(pending = Request(id, nowMs, kind = kind, scene = scene))
 
     /** The usage limit of Muse may be reached, so each failure doubles the wait, up to a day. */
     fun failed(nowMs: Long) = copy(

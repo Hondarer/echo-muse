@@ -101,6 +101,13 @@ class StandbyMotionsTest {
         ideas(folder, "props"), ideas(folder, "moods"), ideas(folder, "sleeping"), ideas(folder, "bedding"),
         ideas(folder, "music_gestures"), ideas(folder, "music_props"))
 
+    @Test fun anIdeaMayComeFromTheUser() {
+        assertNull(MotionScenes.custom(null, " ", "", "any"))
+        assertEquals(MotionScenes.Scene("", "jumping", null, null), MotionScenes.custom(" jumping ", null, null, "any"))
+        assertEquals(MotionScenes.Scene("", "any", "a hat", "proud"), MotionScenes.custom(null, "a hat", "proud", "any"))
+        assertEquals(MUSIC, empty.requested("a", noon, kind = MUSIC).pending!!.kind)
+    }
+
     @Test fun keptClipsDoNotRepeatAnIdea() {
         val scenes = scenes("values-ja")
         repeat(20) {

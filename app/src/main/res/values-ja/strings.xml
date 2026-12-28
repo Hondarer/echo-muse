@@ -137,6 +137,7 @@
     <string name="dialog_avatar_color_change">消して変える</string>
     <string name="motion_request_white">背景は影も床もない純白 (#FFFFFF)、カメラは固定</string>
     <string name="motion_request_black">背景は床も光のにじみも濃淡もない真っ黒 (#000000)、カメラは固定。黒は後で透明にするので、黒い物や暗い色の物が背景に接しないようにする</string>
+    <string name="motion_any_pose">おまかせ</string>
     <string name="motion_request_pose">- 姿勢としぐさ: %1$s</string>
     <string name="motion_request_prop">- 持ち物: %1$s</string>
     <string name="motion_request_mood">- 表情: %1$s</string>
