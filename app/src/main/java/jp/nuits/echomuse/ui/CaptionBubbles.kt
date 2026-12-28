@@ -111,8 +111,10 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         }
 
         init {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
             // The Japanese font would otherwise set its own line height.
             isFallbackLineSpacing = false
+            lineHeight = (textSize * CAPTION_LINE).roundToInt()
             outlineProvider = null
         }
 
@@ -120,8 +122,6 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             text = message.text
             reaction = message.reaction
             contentDescription = message.reaction?.let { "${message.text} $it" }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (message.plain) CAPTION_SP * HINT else CAPTION_SP)
-            lineHeight = (textSize * CAPTION_LINE).roundToInt()
             alpha = if (message.plain) HINT else 1f
             setTextColor(if (message.user) USER_TEXT else REPLY_TEXT)
             val hang = settle(message, before, after)
@@ -210,7 +210,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val DOT_STEP = 15f
         const val DOT_RISE = 5f
         const val DOT_RADIUS = 4.5f
-        /** The size and the brightness of a hint, as a part of those of the captions. */
+        /** The brightness of a hint, as a part of that of the captions. */
         const val HINT = 0.8f
         const val PADDING_X = 12
         const val PADDING_Y = 8
