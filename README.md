@@ -138,13 +138,21 @@ C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
 
 Turn on **Settings → Display → Let Muse make new standby clips** to vary how the character moves on the standby screen. This is off by default, because each clip uses some of your Muse allowance.
 
-- Muse makes 2 clips at first, one after the other, and then one a day. The app picks an idea for the pose, the mood and something to hold at random, and does not repeat the main idea of a clip that it still keeps. The look always comes from your avatar. Muse chooses the details and the framing. Up to 40 clips are kept, and new ones replace the oldest.
-- One clip in four shows the character asleep. After 20 minutes on the standby screen, in night mode or not, without a call or a touch, only these clips take turns. A call or a touch wakes the character up.
+- Muse makes 3 clips at first, one after the other, and then one a day. The first 3 show the character awake, asleep and enjoying music. The app picks an idea for the pose, the mood and something to hold at random, and does not repeat the main idea of a clip that it still keeps. The look always comes from your avatar. Muse chooses the details and the framing. Up to 40 clips are kept, and new ones replace the oldest.
+- One clip in four shows the character asleep. After 20 minutes on the standby screen, in night mode or not, without a call, a touch or a new notice, only these clips take turns. Any of these wakes the character up, and the 20 minutes start again.
 - Another clip in four shows the character enjoying music. While a phone plays music over Bluetooth, only these clips take turns, also after 20 minutes. Listening without a touch counts toward the 20 minutes, so the character may fall asleep soon after the music. While a paused track is still on the screen, for 2 minutes, the usual clips are shown. Until the first of these clips is there, the usual ones are shown.
 - Every 2 minutes the standby screen changes to another clip at random. The official clip stays in the rotation. Calls use the official clips only.
 - The requests go to a side chat of their own. Clips that do not have a plain background in the chosen color or do not repeat smoothly are not used.
 - Clips are up to 4 MB each. None are requested while less than 200 MB of storage is free.
 - When you change the avatar or its background color, the clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
+
+To test an idea, ask for a clip at once with adb. The setting must be on. The clip is kept like the others, and the standby screen shows it for 2 minutes as soon as it arrives, whatever its kind:
+
+```powershell
+adb shell "am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_MAKE_MOTION --es kind awake --es pose 'jumping rope' --es mood 'a happy smile'"
+```
+
+`kind` is `awake`, `asleep` or `music`. `pose`, `prop` and `mood` are free text, and each may be left out. Without all three, the app picks an idea. Only one request is open at a time. Add `--ez replace true` to give up the open one.
 
 ## Weather on the standby screen
 
@@ -189,6 +197,8 @@ Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaste
 ## Bluetooth music on the standby screen
 
 While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. A bar shows how far the track has played if the phone sends the position and the length; it cannot be dragged. The card disappears 2 minutes after the music is paused. If the music is not playing when the app starts, the card appears only once something plays, because the phone may still name a very old track. Muse is asked to prefer this music over Spotify, unless you name Spotify or a particular song. You can also ask Muse to pause, resume, skip, go back, or name the song, even after the card has disappeared. Choosing a particular song is not possible. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
+
+While the music plays, the thin ring around the avatar lights up with the loudness of the music. In silence, it looks the same as without music. The app measures the sound of the whole device for this, only while the standby screen shows the ring, and with the microphone permission that it already has. It does not store the sound. A notice or a connection problem takes the place of this effect.
 
 The album cover appears to the left of the title when the phone sends one. LineageOS does not receive covers by default. [docs/bluetooth-cover-art.md](docs/bluetooth-cover-art.md) (Japanese) explains how to turn on receiving with a small overlay APK, which needs root. Without it, the card shows the title and artist only.
 

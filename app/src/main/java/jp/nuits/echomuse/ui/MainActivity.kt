@@ -93,6 +93,7 @@ import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
 import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
+import jp.nuits.echomuse.service.MusicLevel
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
 import jp.nuits.echomuse.service.WakeLevels
@@ -207,8 +208,10 @@ class MainActivity : Activity() {
     /** The clip from Muse on the standby screen, or null for the official one. */
     private var motion: Motion? = null
     private var nextMotionAt = 0L
-    /** When the standby screen appeared or was last touched. 0 while it is not shown. */
-    private var restingSince = 0L
+    private val rest = RestTimer()
+    /** The clip asked for with adb that has had its turn, and the end of that turn. */
+    private var shownOrder: Motion? = null
+    private var orderUntil = 0L
     /** When music was last heard on the standby screen. */
     private var musicAt = -MUSIC_GAP_MS
     private lateinit var standbyPrimaryTitle: TextView
@@ -294,6 +297,7 @@ class MainActivity : Activity() {
     private lateinit var noticeCard: NoticeCard
     private lateinit var noticePage: NoticePage
     private lateinit var noticeRing: MuseRingView
+    private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
@@ -493,12 +497,14 @@ class MainActivity : Activity() {
         if (EchoMuseRuntime.state.value.wakeTuning) EchoMuseRuntime.endWakeTuning()
         EchoMuseRuntime.commandPermissions.openSettings = null
         resumed = false
+        musicLevel.listen(false)
         super.onPause()
         walk.stop()
         releaseClip()
     }
 
     override fun onDestroy() {
+        musicLevel.end()
         releaseClip()
         releaseLiveVideo()
         clockJob?.cancel()
@@ -629,7 +635,7 @@ class MainActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             walk.touch(true)
-            restingSince = 0L
+            rest.restart()
         }
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -743,7 +749,7 @@ class MainActivity : Activity() {
         muse.place(portrait, 26, 0, 248, 248)
         val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
         portrait.place(rim, 5, 5, 238, 238)
-        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
+        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN).apply { level = musicLevel::now }
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         // As thick as in a call, around the same circle.
         noticeRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { visibility = View.GONE }
@@ -841,7 +847,7 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
-        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { voiceLevel = EchoMuseRuntime.voiceLevel::now }
+        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { level = EchoMuseRuntime.voiceLevel::now }
         addView(callRing)
         place(callBodyFrame, 30, 30, CALL_AVATAR, CALL_AVATAR)
         callLiveVideoView = TextureView(context).apply {
@@ -1906,6 +1912,7 @@ class MainActivity : Activity() {
             ScreenStage.CALL -> renderCall(st)
             ScreenStage.SETUP -> renderSetup(st)
         }
+        musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
     }
 
@@ -2011,6 +2018,7 @@ class MainActivity : Activity() {
         val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
         noticeRing.showNotice(ring)
+        standbyRing.showMusic(notice == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
 
@@ -2022,22 +2030,32 @@ class MainActivity : Activity() {
 
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
-     * without a call or a touch, the avatar falls asleep. Listening counts as rest, so it may sleep
+     * without a call, a touch or a new notice, the avatar falls asleep. Listening counts as rest, so it may sleep
      * as soon as the music has left the screen.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
         if (!resumed || !standbyContainer.isShown) {
-            restingSince = 0L
+            rest.restart()
+            orderUntil = 0L
             if (motion?.kind != Motion.Kind.AWAKE) motion = null
             return
         }
-        if (restingSince == 0L) restingSince = now
+        val rested = rest.rested(now, st.notices.mapTo(mutableSetOf()) { it.id })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
-            rested = now - restingSince >= SLEEP_AFTER_MS,
+            rested = rested >= SLEEP_AFTER_MS,
         )
+        val order = st.orderedMotion?.takeIf { it != shownOrder && it in st.standbyMotions }
+        if (order != null) {
+            shownOrder = order
+            orderUntil = now + MOTION_INTERVAL_MS
+            nextMotionAt = orderUntil
+            motion = order
+            return renderState(st)
+        }
+        if (now < orderUntil) return
         // A change of the kind does not wait for the next turn.
         if (now < nextMotionAt && kind == (motion?.kind ?: Motion.Kind.AWAKE)) return
         nextMotionAt = now + MOTION_INTERVAL_MS
