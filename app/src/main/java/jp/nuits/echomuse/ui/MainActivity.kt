@@ -742,10 +742,10 @@ class MainActivity : Activity() {
         val portrait = FrameLayout(context).apply {
             clipChildren = false
             // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
-            background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9)
+            background = roundedBg(Color.TRANSPARENT, 124f, MuseRingView.STANDBY_OUTER_COLOR, 9)
         }
         muse.place(portrait, 26, 0, 248, 248)
-        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
+        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, MuseRingView.STANDBY_RIM_COLOR, 4) }
         portrait.place(rim, 5, 5, 238, 238)
         standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)

@@ -79,7 +79,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
             return
         }
         if (music) {
-            drawLevel(canvas, level() ?: 0.5f, now, MUSIC_QUIET, MUSIC, MUSIC_LOUD)
+            drawMusic(canvas, level() ?: 0f, now)
             postInvalidateDelayed(FRAME_MS)
             return
         }
@@ -103,19 +103,31 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
                 drawRings(canvas, THINKING_SWEEP, 0.95f, (t % 1.2 / 1.2 * 360).toFloat() - 90f, 80f)
             }
             CallPhase.SPEAKING -> {
-                drawLevel(canvas, level() ?: wave(t, 0.9, 0.25), now, SPEAKING_QUIET, SPEAKING, SPEAKING_LOUD)
+                drawVoice(canvas, level() ?: wave(t, 0.9, 0.25), now)
             }
         }
         postInvalidateDelayed(FRAME_MS)
     }
 
-    /** The rings light up with the sound. They follow a louder sound at once and fade slowly, which does not flicker. */
-    private fun drawLevel(canvas: Canvas, level: Float, now: Long, quiet: Int, middle: Int, loud: Int) {
+    /** The voice only makes the rings brighter. In a pause, they have the plain color of this phase. */
+    private fun drawVoice(canvas: Canvas, level: Float, now: Long) {
+        follow(level, now)
+        drawRings(canvas, mix(SPEAKING, SPEAKING_LOUD, glow), 0.95f, outerAlpha = OUTER_ALPHA + (0.9f - OUTER_ALPHA) * glow)
+    }
+
+    /** In silence, the rings are as bright as the thin rims that show without music. */
+    private fun drawMusic(canvas: Canvas, level: Float, now: Long) {
+        follow(level, now)
+        val alpha = STANDBY_ALPHA + (0.95f - STANDBY_ALPHA) * glow
+        val outer = STANDBY_OUTER_ALPHA + (0.85f - STANDBY_OUTER_ALPHA) * glow
+        drawRings(canvas, MUSIC, alpha, outerAlpha = outer / alpha)
+    }
+
+    /** Follows a louder sound at once and fades slowly, which does not flicker. */
+    private fun follow(level: Float, now: Long) {
         val passed = (now - glowAt).coerceIn(0L, 1_000L)
         glowAt = now
         glow += (level - glow) * (1f - exp(-passed / if (level > glow) RISE_MS else FALL_MS))
-        val color = if (glow < .5f) mix(quiet, middle, glow * 2) else mix(middle, loud, glow * 2 - 1)
-        drawRings(canvas, color, 0.95f, outerAlpha = OUTER_ALPHA + (0.9f - OUTER_ALPHA) * glow)
     }
 
     private fun mix(from: Int, to: Int, part: Float): Int {
@@ -154,6 +166,10 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         const val STANDBY_MARGIN = 8
         const val STANDBY_RIM = 3
 
+        /** The thin rims around the avatar on the standby screen. */
+        const val STANDBY_RIM_COLOR = 0x75FFFFFF
+        const val STANDBY_OUTER_COLOR = 0x17FFFFFF
+
         /** Thicker than on the standby screen so that the call phase is easy to see from a distance. */
         const val CALL_RIM = 10
 
@@ -169,11 +185,11 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
-        private const val SPEAKING_QUIET = 0x11694C
         private const val SPEAKING_LOUD = 0xD6FFEE
-        private const val MUSIC_QUIET = 0x4B5563
-        private const val MUSIC = 0x9CA3AF
-        private const val MUSIC_LOUD = 0xD1D5DB
+        /** Looks gray while it is translucent, like the thin rims. */
+        private const val MUSIC = 0xFFFFFF
+        private const val STANDBY_ALPHA = STANDBY_RIM_COLOR.ushr(24) / 255f
+        private const val STANDBY_OUTER_ALPHA = STANDBY_OUTER_COLOR.ushr(24) / 255f
         private const val RISE_MS = 40f
         private const val FALL_MS = 180f
         /** Also the color of the notices. */
