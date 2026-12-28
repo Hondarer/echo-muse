@@ -62,7 +62,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
 
     private inner class Bubble(context: Context) : TextView(context) {
         private var reaction: String? = null
-        private val badge = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BADGE_FILL }
         private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = BADGE_EMOJI
             textAlign = Paint.Align.CENTER
@@ -125,15 +125,14 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             if (width != measuredWidth) super.onMeasure(MeasureSpec.makeMeasureSpec(minOf(width, limit), MeasureSpec.EXACTLY), heightMeasureSpec)
         }
 
-        /** The emoji in a round badge on the lower right edge of the bubble, with a dark ring that sets it apart. */
+        /** The emoji in a round badge on the lower right edge of the bubble. */
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val reaction = reaction ?: return
             val radius = BADGE_SIZE / 2
             val x = width - BADGE_RIGHT - radius
             val y = height - radius
-            canvas.drawCircle(x, y, radius, badge.apply { color = BADGE_RING })
-            canvas.drawCircle(x, y, radius - BADGE_RING_WIDTH, badge.apply { color = BADGE_FILL })
+            canvas.drawCircle(x, y, radius, badge)
             val font = emoji.fontMetrics
             canvas.drawText(reaction, x, y - (font.ascent + font.descent) / 2, emoji)
         }
@@ -147,15 +146,13 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val GAP_OTHER = 10
         const val LARGE = 20f
         const val SMALL = 5f
-        const val BADGE_SIZE = 32f
+        const val BADGE_SIZE = 28f
         const val BADGE_EMOJI = 18f
-        const val BADGE_RIGHT = 6f
-        const val BADGE_RING_WIDTH = 2f
+        const val BADGE_RIGHT = 8f
         /** How much of the badge is below the edge of the bubble. */
-        const val BADGE_HANG = 8
+        const val BADGE_HANG = 6
         /** From the end of the last line to the right edge of a bubble with a badge. */
         const val BADGE_ROOM = 39
-        const val BADGE_RING = 0xFF050505.toInt()
         const val BADGE_FILL = 0xFF3A3A3A.toInt()
         const val USER_TEXT = 0xFF14110E.toInt()
         /** The color of the Muse app. */
