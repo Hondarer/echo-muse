@@ -57,12 +57,14 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         for ((i, message) in messages.withIndex()) {
             val bubble = getChildAt(i) as Bubble? ?: Bubble(context).also(::addView)
             bubble.show(message, messages.getOrNull(i - 1), messages.getOrNull(i + 1))
+            // Keeps the badge in front of the next bubble, also if that one has a badge.
+            bubble.translationZ = if (message.reaction != null) (messages.size - i).toFloat() else 0f
         }
     }
 
     private inner class Bubble(context: Context) : TextView(context) {
         private var reaction: String? = null
-        private val badge = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = REPLY_BUBBLE }
         private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = BADGE_EMOJI
             textAlign = Paint.Align.CENTER
@@ -99,8 +101,6 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
                     else (if (joined) GAP_SAME else GAP_OTHER) - if (before.reaction != null) BADGE_HANG else 0
                 if (message.user) leftMargin = INDENT else rightMargin = INDENT
             }
-            // Keeps the badge in front of the next bubble.
-            translationZ = if (message.reaction != null) 1f else 0f
             invalidate()
         }
 
@@ -126,16 +126,17 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         }
 
         /**
-         * The emoji on the lower right edge of the bubble, in a round bulge of the same color.
-         * From back to front: the bubble, the bulge, the text and the emoji.
+         * The emoji on the lower right edge of the bubble, in a wide frame with the color of Muse's bubbles,
+         * like in the Muse app.
          */
         override fun onDraw(canvas: Canvas) {
-            val x = width - BADGE_RIGHT - BADGE_SIZE / 2
-            val y = height - BADGE_SIZE / 2
-            if (reaction != null) canvas.drawCircle(x, y, BADGE_SIZE / 2, badge.apply { color = userColor })
             super.onDraw(canvas)
+            val text = reaction ?: return
+            val right = width - BADGE_RIGHT
+            val top = height - BADGE_HEIGHT
+            canvas.drawRoundRect(right - BADGE_WIDTH, top, right, height.toFloat(), BADGE_HEIGHT / 2, BADGE_HEIGHT / 2, badge)
             val font = emoji.fontMetrics
-            reaction?.let { canvas.drawText(it, x, y - (font.ascent + font.descent) / 2, emoji) }
+            canvas.drawText(text, right - BADGE_WIDTH / 2, top + (BADGE_HEIGHT - font.ascent - font.descent) / 2, emoji)
         }
     }
 
@@ -147,13 +148,14 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val GAP_OTHER = 10
         const val LARGE = 20f
         const val SMALL = 5f
-        const val BADGE_SIZE = 44f
+        const val BADGE_WIDTH = 54f
+        const val BADGE_HEIGHT = 36f
         const val BADGE_EMOJI = 26f
-        const val BADGE_RIGHT = 5f
+        const val BADGE_RIGHT = 8f
         /** How much of the badge is below the edge of the bubble. */
         const val BADGE_HANG = 9
         /** From the end of the last line to the right edge of a bubble with a badge. */
-        const val BADGE_ROOM = 45
+        const val BADGE_ROOM = 68
         const val USER_TEXT = 0xFF14110E.toInt()
         /** The color of the Muse app. */
         const val REPLY_BUBBLE = 0xFF1F1F1F.toInt()
