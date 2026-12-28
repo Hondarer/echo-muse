@@ -15,7 +15,7 @@ import org.junit.Test
 import java.io.Closeable
 
 class DeviceControlsTest {
-    private val commands = listOf("audio.set_volume", "display.set_brightness")
+    private val commands = listOf("echo_muse.audio.set_volume", "echo_muse.display.set_brightness")
 
     private fun dummyCommands() = EchoMuseRuntime.buildDeviceCommands(
         session = LinkSession(
@@ -49,35 +49,38 @@ class DeviceControlsTest {
         val description = EchoMuseRuntime.buildDeviceDescription("test")
         val guide = requireNotNull(description.guide)
         assertTrue(guide.toByteArray(Charsets.UTF_8).size in 1..4096)
-        assertTrue(guide.contains("echomuse.health"))
+        assertTrue(guide.contains("echo_muse.health"))
         assertTrue(guide.contains("sdk_version"))
         assertTrue(guide.contains("sound.play"))
-        assertTrue(guide.contains("display.draw_file"))
-        assertTrue(guide.contains("display.draw_url"))
+        assertTrue(guide.contains("echo_muse.display.draw_file"))
+        assertTrue(guide.contains("echo_muse.display.draw_url"))
 
         val names = dummyCommands().map { it.name }.toSet()
+        // Muse has tools of its own with similar names. sound.play is made by the SDK.
+        assertEquals(setOf("sound.play"), names.filterNot { it.startsWith("echo_muse.") }.toSet())
+        assertTrue(guide.contains("the `echo_muse.` commands take priority"))
         assertEquals(
             setOf(
-                "chat.create", "chat.list", "chat.switch", "chat.current", "display.react",
+                "echo_muse.chat.create", "echo_muse.chat.list", "echo_muse.chat.switch", "echo_muse.chat.current", "echo_muse.display.react",
                 "sound.play",
-                "echomuse.health",
-                "display.card",
-                "display.draw_file",
-                "display.draw_url",
-                "disaster.show",
-                "disaster.history",
-                "standby.add_motion",
-                "camera.capture",
-                "camera.record",
-                "notices.list",
-                "notices.mark_read",
-                "audio.set_volume",
-                "display.set_brightness",
-                "media.play",
-                "media.pause",
-                "media.next",
-                "media.previous",
-                "media.now_playing",
+                "echo_muse.health",
+                "echo_muse.display.card",
+                "echo_muse.display.draw_file",
+                "echo_muse.display.draw_url",
+                "echo_muse.disaster.show",
+                "echo_muse.disaster.history",
+                "echo_muse.standby.add_motion",
+                "echo_muse.camera.capture",
+                "echo_muse.camera.record",
+                "echo_muse.notices.list",
+                "echo_muse.notices.mark_read",
+                "echo_muse.audio.set_volume",
+                "echo_muse.display.set_brightness",
+                "echo_muse.media.play",
+                "echo_muse.media.pause",
+                "echo_muse.media.next",
+                "echo_muse.media.previous",
+                "echo_muse.media.now_playing",
             ),
             names,
         )
@@ -98,13 +101,13 @@ class DeviceControlsTest {
 
     @Test fun guidePrefersDisasterReportsOverTheWeb() {
         val description = EchoMuseRuntime.buildDeviceDescription("test")
-        assertTrue(requireNotNull(description.guide).contains("always call `disaster.show` first"))
+        assertTrue(requireNotNull(description.guide).contains("always call `echo_muse.disaster.show` first"))
     }
 
     @Test fun guideExplainsVoiceDestinationsAndCreationConsent() {
         val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
         assertTrue(guide.contains("voice and video calls in side chats"))
-        for (command in listOf("chat.list", "chat.current", "chat.create", "chat.switch")) {
+        for (command in listOf("echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.create", "echo_muse.chat.switch")) {
             assertTrue(guide.contains(command))
         }
         assertTrue(guide.contains(ChatTargets.FIRST_MESSAGE))
@@ -114,7 +117,7 @@ class DeviceControlsTest {
     }
 
     @Test fun rejectsUnpairedMediaAccess() {
-        for (name in listOf("media.play", "media.pause", "media.next", "media.previous", "media.now_playing")) {
+        for (name in listOf("echo_muse.media.play", "echo_muse.media.pause", "echo_muse.media.next", "echo_muse.media.previous", "echo_muse.media.now_playing")) {
             val failure = expectFailure { EchoMuseRuntime.executeDeviceCommand(name, JSONObject()) }
             assertEquals("unpaired", failure.code)
         }
@@ -144,7 +147,7 @@ class DeviceControlsTest {
     }
 
     @Test fun healthReportsValidSdkVersionTag() {
-        val health = EchoMuseRuntime.executeDeviceCommand("echomuse.health", JSONObject())
+        val health = EchoMuseRuntime.executeDeviceCommand("echo_muse.health", JSONObject())
         val sdkVersion = health.getString("sdk_version")
         assertEquals(BuildConfig.MUSE_GADGET_SDK_VERSION, sdkVersion)
         assertTrue("Expected v-prefixed SemVer tag, got $sdkVersion", Regex("^v\\d+\\.\\d+\\.\\d+$").matches(sdkVersion))

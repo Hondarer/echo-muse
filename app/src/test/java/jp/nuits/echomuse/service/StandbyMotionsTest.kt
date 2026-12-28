@@ -91,7 +91,7 @@ class StandbyMotionsTest {
 
     @Test fun resultsAreListedInTheDiagnostics() {
         for (event in listOf("requested", "ok", "rejected", "not_sent", "not_delivered", "storage_low")) {
-            assertEquals("standby.add_motion $event", CallDiagnostics.message(StandbyMotions.COMMAND, event))
+            assertEquals("echo_muse.standby.add_motion $event", CallDiagnostics.message(StandbyMotions.COMMAND, event))
         }
     }
 

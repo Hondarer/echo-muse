@@ -171,8 +171,8 @@ class MusePicturesTest {
     }
 
     @Test fun diagnosticsShowWhetherMuseUsedTheCommand() {
-        assertEquals("display.draw_file received", CallDiagnostics.message("display.draw_file", "received"))
-        assertEquals("display.draw_file no_call", CallDiagnostics.message("display.draw_file", "no_call"))
+        assertEquals("echo_muse.display.draw_file received", CallDiagnostics.message("echo_muse.display.draw_file", "received"))
+        assertEquals("echo_muse.display.draw_file no_call", CallDiagnostics.message("echo_muse.display.draw_file", "no_call"))
     }
 
     @Test fun pathsStayInsideTheFileApi() {

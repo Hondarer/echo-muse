@@ -11,8 +11,8 @@ import org.json.JSONObject
  * so a quick reply would never have any.
  */
 internal object MuseReactions {
-    /** Not chat.*, so that Muse can tell it from [CHAT_TOOL]. */
-    const val COMMAND = "display.react"
+    /** All commands of the app start with echo_muse., so that Muse can tell them from its own tools such as [CHAT_TOOL]. */
+    const val COMMAND = "echo_muse.display.react"
 
     /** The reactions of Muse's own chat. In a call they fail with reaction_target_missing, and Muse then gave up. */
     const val CHAT_TOOL = "muse.react_to_user_message"

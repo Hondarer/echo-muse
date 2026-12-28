@@ -313,24 +313,25 @@ object EchoMuseRuntime {
 
 A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, microphones, speaker, and local wake-word ("${_state.value.wakeWord.name}") detection.
 
+- In calls on this device, and for anything on it (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over any other tool that does the same.
 - In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to. Never use `${MuseReactions.CHAT_TOOL}` in a call: it always fails.
-- Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never ask for or speak IDs.
-- When asked to use a side chat for calls, check `chat.list` for local names. For an existing name, or Main, use `chat.switch`. Use `chat.current` to distinguish the active call from the next one.
-- For a new side chat, ask for any missing local name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat and ask permission. If declined, stop. Only after explicit consent call `chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
-- Example: "Use a side chat called Living Room from next time" means select Living Room for future calls. If missing, create it as above. Report success only from the result. Never retry a failed creation automatically.
+- Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never speak IDs.
+- When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
+- For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
+- "Use a side chat called Living Room from next time" means select it for future calls, creating it as above if missing. Never retry a failed creation automatically.
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. History is not copied.
-- `echomuse.health` gives `sdk_version`, uptime, memory and wake word.
-- Use `display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
-- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- For 防災情報, 警報, 注意報, 地震 or 津波, always call `disaster.show` first (`disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks.
+- `echo_muse.health` gives `sdk_version`, uptime and memory.
+- Use `echo_muse.display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
+- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When read or declined, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
+- For 防災情報, 警報, 注意報, 地震 or 津波, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks.
 - `sound.play` plays an MP3 on this VM.
-- During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
-- During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
-- For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
+- In a call, a request such as "show me" or "見せて" means show it on this screen, even if the user does not name it.
+- In a call, link cards and image links that you post in the chat appear on this screen. For a picture from the web, just post it in the chat as a card. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
+- For an image file you made on this VM, use `echo_muse.display.draw_file`.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
-- `audio.set_volume` (media) and `display.set_brightness` take 0-100 (percent).
-- Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for music, first for a phone connected over Bluetooth. Use pause for stop requests.
-- For music, prefer these commands over Spotify or other services, even if those are connected. "Play music" or "音楽をかけて" means `media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
+- `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
+- Use the `echo_muse.media.` commands for music, first for a phone connected over Bluetooth. Use pause for stop requests.
+- For music, prefer these commands over Spotify or other services. "Play music" or "音楽をかけて" means `echo_muse.media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
 
     fun initialize(context: Context) {
@@ -2220,27 +2221,27 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
         return listOf(
             Command(
-                "chat.current",
+                "echo_muse.chat.current",
                 "Get the active and next voice and video call destinations on Echo Muse, including side chats.",
             ) {
                 status(chat.chatsFor(owner, session))
             },
             Command(
-                "chat.list",
+                "echo_muse.chat.list",
                 "List main and side chats available for voice and video calls on this Echo Muse. Check before creating or switching.",
             ) {
                 val chats = chat.chatsFor(owner, session)
                 status(chats).put("names", JSONArray(listOf(ChatTargets.MAIN) + chats.threads.keys))
             },
             Command(
-                "chat.switch",
+                "echo_muse.chat.switch",
                 "Select a listed side chat or Main for future voice and video calls on Echo Muse. The current call stays in place.",
                 required = mapOf("name" to name),
             ) {
                 status(changeChat(owner, it.getString("name"), ChatAction.SELECT, session))
             },
             Command(
-                "chat.create",
+                "echo_muse.chat.create",
                 "Create a side chat for voice and video calls on Echo Muse. " +
                     "Set select=true to use it from the next call. " +
                     "Ask permission before sending \"$firstMsg\" to a new chat. Never retry automatically.",
@@ -2509,26 +2510,26 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             },
         ) + camera.commands(session) { beginCamera(ownerKey) } + listOf(
             Command(
-                name = "echomuse.health",
+                name = "echo_muse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",
-            ) { params -> invokeGuarded("echomuse.health", params) },
+            ) { params -> invokeGuarded("echo_muse.health", params) },
             Command(
-                name = "display.card",
+                name = "echo_muse.display.card",
                 description = "Show or clear a short text note on the Echo Show 5 ambient standby display. Leave out weather, which the display already shows.",
                 required = mapOf(
                     "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
-            ) { params -> invokeGuarded("display.card", params) },
+            ) { params -> invokeGuarded("echo_muse.display.card", params) },
             Command(
-                name = "audio.set_volume",
+                name = "echo_muse.audio.set_volume",
                 description = "Set media volume to the nearest supported step. Zero mutes playback.",
                 required = percentParam,
-            ) { params -> invokeGuarded("audio.set_volume", params) },
+            ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },
             Command(
-                name = "display.set_brightness",
+                name = "echo_muse.display.set_brightness",
                 description = "Set manual system brightness. Zero means minimum, not screen off. Night dim still overrides brightness outside calls.",
                 required = percentParam,
-            ) { params -> invokeGuarded("display.set_brightness", params) },
+            ) { params -> invokeGuarded("echo_muse.display.set_brightness", params) },
         ) + chatCommands(session, ownerKey) + unread.commands {
             if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         } + Disasters.commands(

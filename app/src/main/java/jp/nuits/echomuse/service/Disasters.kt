@@ -254,8 +254,8 @@ internal class Disasters(
 
     companion object {
         const val OPERATION = "disaster"
-        const val SHOW = "disaster.show"
-        const val HISTORY = "disaster.history"
+        const val SHOW = "echo_muse.disaster.show"
+        const val HISTORY = "echo_muse.disaster.history"
         const val NOT_RECEIVED = "not_received"
         private const val CHECK_MS = 200L
 

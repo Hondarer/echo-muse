@@ -97,8 +97,8 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
     )
 
     companion object {
-        const val LIST = "notices.list"
-        const val MARK_READ = "notices.mark_read"
+        const val LIST = "echo_muse.notices.list"
+        const val MARK_READ = "echo_muse.notices.mark_read"
         private const val MAX_CHARS = 4_000
         private const val HERE = "This screen shows it by itself while you read the text word for word. Do not send it again."
         private const val NOT_HERE =

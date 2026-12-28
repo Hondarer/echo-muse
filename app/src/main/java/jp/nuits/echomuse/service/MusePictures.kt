@@ -19,8 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Pictures Muse shows during a call. The captions are hidden meanwhile. */
 internal object MusePictures {
-    const val COMMAND = "display.draw_file"
-    const val URL_COMMAND = "display.draw_url"
+    const val COMMAND = "echo_muse.display.draw_file"
+    const val URL_COMMAND = "echo_muse.display.draw_url"
     /** Picture area of the call screen in pixels. */
     const val WIDTH = 740
     const val HEIGHT = 364
