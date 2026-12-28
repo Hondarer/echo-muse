@@ -48,12 +48,16 @@ class CallRoutingTest {
         buffer.pushFrame(byteArrayOf(3, 4), 3)
         assertArrayEquals(byteArrayOf(3, 4), wake.nextFrame())
         var clip = true
-        val filming = CallInput(buffer, diverted = { clip }) { true }
+        val filming = CallInput(buffer, held = { clip }) { true }
         buffer.pushFrame(pcm, 4)
-        assertArrayEquals(ByteArray(2), filming.nextFrame())
+        buffer.pushFrame(byteArrayOf(5, 6), 5)
+        assertArrayEquals(ByteArray(1_920), filming.nextFrame())
+        assertEquals(0, filming.backlogBytes())
+        // Afterwards nothing is missing, and the backlog makes the library catch up.
         clip = false
-        buffer.pushFrame(pcm, 5)
+        assertEquals(4, filming.backlogBytes())
         assertArrayEquals(pcm, filming.nextFrame())
+        assertArrayEquals(byteArrayOf(5, 6), filming.nextFrame())
         assertNull(CallInput(buffer) { false }.nextFrame())
     }
 

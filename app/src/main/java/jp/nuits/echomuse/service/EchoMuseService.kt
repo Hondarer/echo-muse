@@ -1248,7 +1248,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 }
 
                 val useVideoCall = _state.value.videoCallEnabled
-                val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall, diverted = { camera.listening }) { isCallGenActive(callGen) }
+                val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall, held = { camera.listening }) { isCallGenActive(callGen) }
 
                 val silenceTimer = CallSilenceTimer { seconds ->
                     if (isCallGenActive(callGen)) {
@@ -2182,6 +2182,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     internal val camera = MuseCamera(
         _state, { appContext }, ::isCallGenActive,
+        unsentSound = preRollBuffer::backlogBytes,
         show = { callGen, picture -> showPicture(callGen, picture, fromChat = false, sound = false) },
     )
 
