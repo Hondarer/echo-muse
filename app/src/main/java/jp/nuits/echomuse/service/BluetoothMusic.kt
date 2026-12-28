@@ -97,7 +97,7 @@ internal class CoverSlot<T : Any> {
 /**
  * Music that a phone plays through this device over Bluetooth. The Bluetooth app of LineageOS publishes the
  * phone's player as a media browser service, so no notification access is needed to show and control it.
- * Everything here runs on the main thread.
+ * Everything here runs on the main thread, except [phone].
  */
 @SuppressLint("StaticFieldLeak") // Holds the application context only.
 internal object BluetoothMusic {
@@ -116,7 +116,7 @@ internal object BluetoothMusic {
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var context: Context? = null
     private var browser: MediaBrowser? = null
-    private var controller: MediaController? = null
+    @Volatile private var controller: MediaController? = null
     private var retryMs = RETRY_MIN_MS
     private var pausedAt: Long? = null
 
@@ -131,6 +131,12 @@ internal object BluetoothMusic {
             connect()
         }
     }
+
+    /** The player of the connected phone, or null without a phone. Safe on any thread. */
+    fun phone(): MediaController? = controller?.takeIf { isConnected(it.playbackState?.state) }
+
+    /** The Bluetooth app reports an error state while no phone is connected. */
+    internal fun isConnected(state: Int?): Boolean = state != null && state != PlaybackState.STATE_ERROR
 
     fun togglePlay() {
         val controls = controller?.transportControls ?: return

@@ -21,6 +21,19 @@ class BluetoothMusicTest {
         assertNull(NowPlaying.of("Song", "Artist", null, null))
     }
 
+    @Test fun voiceCommandsGoToThePhoneUnlessOnlyAnAppPlays() {
+        val playing = PlaybackState.STATE_PLAYING
+        val paused = PlaybackState.STATE_PAUSED
+        assertTrue(MediaControls.prefersPhone(playing, null))
+        assertTrue(MediaControls.prefersPhone(playing, playing))
+        assertTrue(MediaControls.prefersPhone(paused, null))
+        assertTrue(MediaControls.prefersPhone(paused, paused))
+        assertTrue(MediaControls.prefersPhone(PlaybackState.STATE_NONE, null))
+        assertFalse(MediaControls.prefersPhone(paused, playing))
+        assertFalse(MediaControls.prefersPhone(null, null))
+        assertFalse(MediaControls.prefersPhone(PlaybackState.STATE_ERROR, paused))
+    }
+
     @Test fun keepsThePlaceOfTheCoverBetweenTracks() {
         val slot = CoverSlot<String>()
         assertFalse(slot.follow("A", null, 0))

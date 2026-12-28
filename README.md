@@ -148,7 +148,7 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 
 ## Bluetooth music on the standby screen
 
-While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. The card disappears 2 minutes after the music is paused. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
+While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. The card disappears 2 minutes after the music is paused. You can also ask Muse to pause, resume, skip, go back, or name the song, even after the card has disappeared. Choosing a particular song is not possible. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
 
 The album cover appears to the left of the title when the phone sends one. LineageOS does not receive covers by default. [docs/bluetooth-cover-art.md](docs/bluetooth-cover-art.md) (Japanese) explains how to turn on receiving with a small overlay APK, which needs root. Without it, the card shows the title and artist only.
 
@@ -237,7 +237,7 @@ Make these requests while Echo Muse is displayed on the screen. If Android setti
 | --- | --- |
 | "Set the volume to 30%" | No additional permission is required. |
 | "Set the screen brightness to 40%" | Allow "Modify system settings". Brightness for the entire device switches to manual. |
-| "Stop the music", "Next song", "What song is this?" | Allow "Notification access". A music app with a playback session is required. Echo Muse does not read or send notification content. |
+| "Stop the music", "Next song", "What song is this?" | None for a phone connected over Bluetooth. For a music app on the device, allow "Notification access"; the app needs a playback session. If both are there, the one that is playing is controlled, and otherwise the phone. Echo Muse does not read or send notification content. |
 
 Music that plays on the device, including music from a phone over Bluetooth, becomes quieter during a call and returns to its volume afterward. Muse's voice keeps the volume you set. **Settings → Conversation → Music volume during calls** sets how much of its volume the music keeps, 25% at first. If music sounds louder than Muse at the same volume, raise **Muse louder than music**. It makes Muse's voice and the chimes up to 20 dB louder, as far as the speaker's maximum volume allows. During a call, the volume keys and "Set the volume to 30%" change Muse's voice, and the music follows after the call.
 

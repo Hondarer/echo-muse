@@ -32,7 +32,6 @@ internal class DeviceCommandHandler(
                     throw CommandFailure("unpaired", "unpaired")
                 }
                 val ctx = appContext() ?: throw CommandFailure("unavailable", "device unavailable")
-                if (!MediaControls.hasAccess(ctx)) throw CommandPermissions.missingAccess()
                 MediaControls.execute(ctx, name)
             }
             "audio.set_volume", "display.set_brightness" -> {
