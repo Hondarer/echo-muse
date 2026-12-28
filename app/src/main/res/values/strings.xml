@@ -210,5 +210,7 @@
     <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 
     <string name="settings_row_call_music">Music volume during calls</string>
+    <string name="settings_row_voice_boost">Muse louder than music</string>
+    <string name="settings_voice_boost_db">+%1$d dB</string>
     <string name="call_volume">Volume %1$d%%</string>
 </resources>
