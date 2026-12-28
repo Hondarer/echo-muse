@@ -1996,7 +1996,8 @@ class MainActivity : Activity() {
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
             lastRenderedReactions = st.transcriptReactions
-            captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions)
+            val width = captionScrollView.run { layoutParams.width - paddingLeft - paddingRight }
+            captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions, captionTextView, width)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture, st.callCamera.takeIf { resumed })
