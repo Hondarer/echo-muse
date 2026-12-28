@@ -78,6 +78,9 @@ data class EchoMuseUiState(
     val avatarTransparency: Int = 100,
     /** Standby background, see BackgroundPictures. Empty shows the built-in scenery. */
     val standbyBackground: String = "",
+    val weather: WeatherState = WeatherState(),
+    /** Music of a phone that plays through this device over Bluetooth. */
+    val music: NowPlaying? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

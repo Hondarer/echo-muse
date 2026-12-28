@@ -27,6 +27,11 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
+    <!-- The Bluetooth app publishes the music of a connected phone. -->
+    <queries>
+        <package android:name="com.android.bluetooth" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
