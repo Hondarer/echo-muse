@@ -709,13 +709,13 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             icon(R.drawable.ic_wave, 34, mint)
         }
-        place(callName, 24, 426, 256, 46)
+        place(callName, 24, 430, 256, 46)
         callMode = label("", 18).apply {
             setTextColor(0xFFB4C1DF.toInt())
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callMode, 284, 426, 176, 46)
+        place(callMode, 284, 430, 176, 46)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -774,7 +774,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(mint)
         }
-        place(callHeaderText, 24, 380, 436, 46)
+        place(callHeaderText, 24, 386, 436, 46)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
             setPadding(0, 6, 20, 6)
@@ -794,13 +794,13 @@ class MainActivity : Activity() {
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        place(captionScrollView, 400, 17, 540, 361)
+        place(captionScrollView, 404, 16, 540, MusePictures.HEIGHT)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
         }
         val room = CallPictureView.ROOM
-        place(callPictureView, 206 - room, 17 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -825,7 +825,7 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
             }
         }
-        place(bargeInBtn, 544, 394, 190, 64)
+        place(bargeInBtn, 544, 400, 190, 64)
         val hangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
@@ -833,15 +833,15 @@ class MainActivity : Activity() {
             setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
-        place(hangup, 766, 394, 154, 64)
+        place(hangup, 766, 400, 154, 64)
         arrangeCall(picture = false)
     }
 
     /** A picture takes the place of the captions. It needs more room, so the avatar shrinks. */
     private fun arrangeCall(picture: Boolean) {
-        val size = if (picture) 150 else 328
-        val centerX = if (picture) 107 else 194
-        val centerY = if (picture) 277 else 194
+        val size = if (picture) 150 else 336
+        val centerX = if (picture) 107 else 198
+        val centerY = if (picture) 291 else 198
         // Scaling keeps the parts of the avatar, including live video, in step. The ring is resized to keep its width.
         callBodyFrame.scaleX = size / CALL_AVATAR.toFloat()
         callBodyFrame.scaleY = callBodyFrame.scaleX
