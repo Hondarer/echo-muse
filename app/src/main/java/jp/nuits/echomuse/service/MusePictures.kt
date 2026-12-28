@@ -176,8 +176,12 @@ internal class PictureTurns {
     private var videoSpokeMs: Long? = null
     private var replied = false
     private var number = 0
-    /** Counts the turns of a voice call. */
-    val turn @Synchronized get() = ChatPictures.Turn(number, working)
+
+    /** The turn that something arriving now belongs to. After a long silence in a video call, that is the next reply. */
+    @Synchronized
+    fun turnAt(nowMs: Long) = ChatPictures.Turn(if (videoSilent(nowMs)) number + 1 else number, working)
+
+    private fun videoSilent(nowMs: Long) = videoSpokeMs?.let { nowMs - it >= VIDEO_REPLY_GAP_MS } ?: false
 
     /** Call before handling each event, so that a picture is tied to the turn it arrived in. */
     @Synchronized
@@ -215,7 +219,8 @@ internal class PictureTurns {
     /** Video calls only report sound, so a long silence separates replies. */
     @Synchronized
     fun videoReply(nowMs: Long): Boolean {
-        val newReply = videoSpokeMs?.let { nowMs - it >= VIDEO_REPLY_GAP_MS } ?: true
+        val newReply = videoSpokeMs == null || videoSilent(nowMs)
+        if (newReply) number++
         videoSpokeMs = nowMs
         val remove = picture != null && explained && newReply
         explained = true

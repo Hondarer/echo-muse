@@ -25,8 +25,9 @@ class MusePicturesTest {
     private val picture = Picture()
     private var now = 10_000L
     private var removals = 0
+    private var loading = false
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.LISTENING))
-    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }, { removals++ }) {}
+    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }, { removals++ }, { loading }) {}
 
     private fun show(next: Drawable = picture) {
         state.value = state.value.copy(callPicture = next)
@@ -123,6 +124,35 @@ class MusePicturesTest {
         assertSame(picture, state.value.callPicture)
         videoReply(5_000)
         assertNull(state.value.callPicture)
+    }
+
+    @Test fun aPictureStaysWhileTheNextOneLoads() {
+        videoReply(0)
+        state.value = state.value.copy(callPicture = picture)
+        videoReply(0)
+        loading = true
+        videoReply(5_000)
+        assertSame(picture, state.value.callPicture)
+        assertEquals(0, removals)
+        loading = false
+        val next = Picture()
+        state.value = state.value.copy(callPicture = next)
+        videoReply(0)
+        assertSame(next, state.value.callPicture)
+        videoReply(5_000)
+        assertNull(state.value.callPicture)
+    }
+
+    @Test fun videoTurnsChangeWithEachReply() {
+        videoReply(0)
+        val first = events.turn
+        now += 1_000
+        assertEquals(first, events.turn)
+        now += 5_000
+        val upcoming = events.turn
+        assertEquals("what arrives in the silence belongs to the next reply", first.number + 1, upcoming.number)
+        videoReply(0)
+        assertEquals(upcoming, events.turn)
     }
 
     @Test fun diagnosticsShowWhetherMuseUsedTheCommand() {

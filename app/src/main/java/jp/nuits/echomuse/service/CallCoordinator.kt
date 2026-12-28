@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.Drawable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import jp.nuits.muse.protocol.CallSilenceTimer
@@ -13,11 +14,13 @@ internal class CallCoordinator(
     private val silenceTimer: CallSilenceTimer,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pictureRemoved: () -> Unit = {},
+    /** Whether a picture that will take the place of the shown one is loading. */
+    private val pictureLoading: () -> Boolean = { false },
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
     private val pictureTurns = PictureTurns()
-    val turn get() = pictureTurns.turn
+    val turn get() = pictureTurns.turnAt(clock())
     @Volatile private var videoSpokeMs = 0L
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
@@ -98,27 +101,41 @@ internal class CallCoordinator(
         showTranscript()
     }
 
-    private fun removePicture() {
+    /** Removes only [seen], because a new picture can arrive on another connection meanwhile. */
+    private fun removePicture(seen: Drawable?) {
+        // The next picture replaces this one, without showing the usual layout in between.
+        if (pictureLoading()) {
+            CallDiagnostics.record(PICTURE, "held")
+            return
+        }
         var removed = false
         updateCall {
-            removed = it.callPicture != null
-            it.copy(callPicture = null)
+            removed = it.callPicture != null && it.callPicture === seen
+            if (removed) it.copy(callPicture = null) else it
         }
-        if (removed) pictureRemoved()
+        if (!removed) return
+        CallDiagnostics.record(PICTURE, "removed")
+        pictureRemoved()
+    }
+
+    private fun noticePicture(): Drawable? {
+        val current = _state.value
+        pictureTurns.notice(current.callPicture, current.callPictureFromChat)
+        return current.callPicture
     }
 
     fun onVoice(ev: VoiceCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
-        _state.value.let { pictureTurns.notice(it.callPicture, it.callPictureFromChat) }
+        val picture = noticePicture()
         var rms: Int? = null
         when (ev) {
             is VoiceCallEvent.Ready -> ready()
             is VoiceCallEvent.WorkingChanged -> {
                 CallTimeline.record(if (ev.working) "working on" else "working off")
                 working = ev.working
-                val turn = pictureTurns.turn.number
+                val turn = pictureTurns.turnAt(clock()).number
                 pictureTurns.working(ev.working)
-                if (pictureTurns.turn.number != turn) {
+                if (pictureTurns.turnAt(clock()).number != turn) {
                     replyStarted = false
                     CallDiagnostics.record("call", "turn_started")
                     if (transcript.turnStarted(clock())) CallDiagnostics.record(ChatUserLines.OPERATION, "shown")
@@ -130,7 +147,7 @@ internal class CallCoordinator(
             is VoiceCallEvent.TranscriptDelta -> {
                 val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false, clock())
                 silenceTimer.reply(text.takeLast(32))
-                if (pictureTurns.voiceReply()) removePicture()
+                if (pictureTurns.voiceReply()) removePicture(picture)
                 if (!replyStarted) CallDiagnostics.record("call", "reply_started")
                 replyStarted = true
                 showTranscript()
@@ -172,7 +189,7 @@ internal class CallCoordinator(
 
     fun onVideo(ev: VideoCallEvent) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
-        _state.value.let { pictureTurns.notice(it.callPicture, it.callPictureFromChat) }
+        val picture = noticePicture()
         when (ev) {
             is VideoCallEvent.Connected -> ready(ev.transport)
             is VideoCallEvent.VideoFrame -> updateCall {
@@ -183,7 +200,7 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (ev.speaking && pictureTurns.videoReply(now)) removePicture()
+                if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 if (ev.speaking) videoSpokeMs = now
                 else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
                 audioLevel(ev.micRms, ev.speaking)
@@ -191,11 +208,12 @@ internal class CallCoordinator(
         }
     }
 
-    private companion object {
-        const val VIDEO_PAUSE_MS = 1_000L
+    companion object {
+        const val PICTURE = "call.picture"
+        private const val VIDEO_PAUSE_MS = 1_000L
         /** The first sound came up to 1.35 s after a response started, and pauses inside one took up to 0.45 s. */
-        const val REPLY_WAIT_MS = 2_000L
-        const val WORK_WAIT_MS = 500L
+        private const val REPLY_WAIT_MS = 2_000L
+        private const val WORK_WAIT_MS = 500L
     }
 }
 
