@@ -214,7 +214,8 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val HINT = 0.8f
         const val PADDING_X = 12
         const val PADDING_Y = 8
-        const val INDENT = 8
+        /** What even a long bubble leaves free on the other side, so that the two sides are easy to tell apart. */
+        const val INDENT = 40
         const val GAP_SAME = 4
         const val GAP_OTHER = 10
         const val LARGE = 20f
