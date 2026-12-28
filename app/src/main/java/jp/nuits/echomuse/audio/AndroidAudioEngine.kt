@@ -152,7 +152,7 @@ object EarconPlayer {
         )
     }
 
-    /** Returns when it has ended. [AlarmSound] prepares the volume. */
+    /** Returns when it has ended. [DisasterSoundPlayer] prepares the volume. */
     internal fun playAlarm() = playPcm(alarmPcm, AudioAttributes.USAGE_ALARM)
 
     private fun synthesize(totalDurationMs: Int, tones: List<ToneSpec>): ByteArray {

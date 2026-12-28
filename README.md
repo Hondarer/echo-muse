@@ -160,7 +160,7 @@ The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for 
 
 An earthquake early warning fills the screen with an alarm sound, also during a call. Nothing else interrupts a call: other reports wait for its end, unless you ask for them. **Settings → Weather** has the lowest intensity for the early warning (2 to 6弱, 4 by default) and a switch for its sound. The early warnings of AXIS are experimental and can come after the shaking. AXIS names areas only from intensity 4, so for 2 and 3 the device judges by the strongest intensity and a rough distance from the epicenter.
 
-The alarm is a sound made for Echo Muse, because the sounds of television and phones need a permission. To use a sound that you may use, copy it to the device as `alarm.ogg`, `alarm.mp3` or `alarm.wav` (at most 10 seconds are played), and delete the file to return:
+The sounds come from the emergency alerts of Android. Early warnings, tsunami warnings, and weather warnings of level 4 or more use the volume of alarms. Weaker warnings and reports have a shorter chime. To use another sound for the early warning, copy it to the device as `alarm.ogg`, `alarm.mp3` or `alarm.wav` (at most 10 seconds are played), and delete the file to return:
 
 ```powershell
 adb push alarm.ogg /sdcard/Android/data/jp.nuits.echomuse/files/alarm.ogg

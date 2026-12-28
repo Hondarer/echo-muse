@@ -340,3 +340,11 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+---
+
+## 14. Android Open Source Project (CellBroadcastReceiver)
+
+- **Repository**: <https://android.googlesource.com/platform/packages/apps/CellBroadcastReceiver/> (branch `android11-release`, `res/raw`)
+- **Used in**: `etws_default.ogg`, `etws_earthquake.ogg`, `etws_other_disaster.ogg`, `etws_tsunami.ogg` and `info.ogg` in `app/src/main/res/raw` (the sounds of disaster reports), unchanged
+- **License**: Apache License 2.0 (<http://www.apache.org/licenses/LICENSE-2.0>), Copyright (c) 2005-2008, The Android Open Source Project

@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.CommandFailure
 import kotlinx.coroutines.CompletableDeferred
@@ -77,7 +78,7 @@ class DisastersTest {
         state, store, { areas }, { coasts }, ::Picture, { calling },
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
-            override suspend fun chime() { log += "chime" }
+            override suspend fun chime(sound: DisasterSound) { log += "chime" }
             override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? = null
             override fun call(briefing: DisasterBriefing): Boolean {
                 log += "call"
@@ -132,6 +133,21 @@ class DisastersTest {
         assertEquals(DisasterReaction.SCREEN, react(quake(Shaking.FOUR), night = true))
         assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain.copy(level = 4)), night = true))
         assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.FIVE_LOW), night = true))
+    }
+
+    @Test fun choosesTheSoundByTheDanger() {
+        val events = mapOf(
+            warnings(rain) to DisasterSound.WARNING,
+            warnings(Warning("レベル4大雨危険警報", 4)) to DisasterSound.DANGER,
+            quake(Shaking.FOUR) to DisasterSound.INFO,
+            quake(Shaking.FIVE_LOW) to DisasterSound.WARNING,
+            quake(Shaking.FIVE_LOW).copy(withdrawn = true) to DisasterSound.INFO,
+            tsunami(TsunamiLevel.MAJOR) to DisasterSound.TSUNAMI,
+            tsunami(TsunamiLevel.ADVISORY) to DisasterSound.WARNING,
+            // Far away, or lifted.
+            tsunami(null) to DisasterSound.INFO,
+        )
+        assertEquals(events.values.toList(), events.keys.map(DisasterRules::sound))
     }
 
     @Test fun opensForATsunamiNearTheUser() {

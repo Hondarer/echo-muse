@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.muse.protocol.Command
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.JsonType
@@ -48,7 +49,7 @@ internal class Disasters(
 ) {
     interface Actions {
         fun wakeScreen()
-        suspend fun chime()
+        suspend fun chime(sound: DisasterSound)
         /** Gets the explanation of Muse before the call. Never fails. */
         suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice?
         /** Starts a call in which Muse explains the report. Returns false if no call can be started now. */
@@ -177,7 +178,7 @@ internal class Disasters(
         if (!silent) {
             val facts = DisasterFacts.of(report, view.region, japanese()).toString()
             val briefing = DisasterBriefing(shown, actions.request(facts, report.sample))
-            explain(briefing)
+            explain(briefing, DisasterRules.sound(report))
             if (briefing.heard) return dismiss()
         }
         // Without a voice, the panel alone has to do.
@@ -186,10 +187,10 @@ internal class Disasters(
     }
 
     /** Muse needs some seconds for the explanation, so it works on it during the chime and while the call connects. */
-    private suspend fun explain(briefing: DisasterBriefing) = coroutineScope {
+    private suspend fun explain(briefing: DisasterBriefing, sound: DisasterSound) = coroutineScope {
         val voice = async { actions.prepare(briefing) }
         briefing.early = voice
-        actions.chime()
+        actions.chime(sound)
         // The user may have closed it, or started a call.
         if (state.value.alertPanel === briefing.panel && idle()) {
             if (actions.call(briefing)) {
