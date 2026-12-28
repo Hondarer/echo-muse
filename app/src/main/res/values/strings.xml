@@ -545,6 +545,7 @@
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
     <string name="settings_row_camera">Camera (take photos, look)</string>
+    <string name="settings_row_notice_calls">Talk about new messages when it is quiet</string>
     <string name="cd_camera">Live picture of the camera. Tap to stop.</string>
     <string name="camera_soon">Starting soon  •  Tap to stop</string>
     <string name="camera_photo_in">Photo in %1$d s  •  Tap to stop</string>

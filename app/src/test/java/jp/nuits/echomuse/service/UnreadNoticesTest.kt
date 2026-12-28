@@ -138,6 +138,37 @@ class UnreadNoticesTest {
         log
     }
 
+    /** Runs the start of a call that the device started for the notices. */
+    private fun openStartedCall(reply: ReplyLine? = ReplyLine("r", "聞きますか?", done = true)): List<String> = runBlocking {
+        val log = mutableListOf<String>()
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        val began = SpokenReply.now()
+        NoticeOffer(
+            state, unread, CallSilenceTimer {},
+            ask = { _, _ -> reply.also { log += if (SpokenReply.now() - began < 1_000) "ask at once" else "ask late" } },
+            load = { MuseSpeech.Clip(ByteArray(1), null) },
+            play = { line, _ ->
+                log += "play ${line.id}"
+                state.update { it.copy(callPhase = CallPhase.SPEAKING) }
+            },
+            preparing = { log += if (it) "closed" else "open" },
+            ready = { log += "ready" },
+        ).run()
+        log
+    }
+
+    @Test fun aCallForTheNoticesAsksWithoutWaitingForTheUser() {
+        unread.put(notice("a"))
+        assertEquals(listOf("closed", "ask at once", "play r", "open"), openStartedCall())
+    }
+
+    @Test fun aCallForTheNoticesLetsTheUserTalkIfThereIsNoQuestion() {
+        unread.put(notice("a"))
+        assertEquals(listOf("closed", "ask at once", "open", "ready"), openStartedCall(reply = null))
+        unread.remove(listOf("a"))
+        assertEquals("Closed while the call connected", listOf("closed", "open", "ready"), openStartedCall())
+    }
+
     @Test fun asksOnceAndKeepsTheNoticesUnread() {
         listOf("a", "b").forEach { unread.put(notice(it)) }
         assertEquals(listOf("ask a, b", "play r"), offer())

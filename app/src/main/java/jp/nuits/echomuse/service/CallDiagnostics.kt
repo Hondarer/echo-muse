@@ -18,7 +18,7 @@ internal object CallDiagnostics {
         Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(
-        "registered", "wake", "manual", "briefing", "voice_ready", "video_ready", "no_speech", "idle_timeout",
+        "registered", "wake", "manual", "briefing", "notice", "voice_ready", "video_ready", "no_speech", "idle_timeout",
         "user_hangup", "back_button", "remote_stop", "remote_end", "overall_timeout", "input_overflow",
         "farewell", "completed", "farewell_heard",
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",

@@ -4,6 +4,7 @@ import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * Lets Muse ask once in a call whether the user wants to hear the unread notices, and say that an approval is open.
@@ -21,17 +22,40 @@ internal class NoticeOffer(
     /** Whether the user does not know yet that Muse waits for an approval. */
     private val approvalDue: () -> Boolean = { false },
     private val approvalTold: () -> Unit = {},
+    /**
+     * Set if the device started the call for the notices. Closes the microphone, and shows that Muse is at work,
+     * until the question begins.
+     */
+    private val preparing: ((Boolean) -> Unit)? = null,
+    /** The user can talk now, although there was no question. Only used with [preparing]. */
+    private val ready: () -> Unit = {},
 ) : CallOpening {
     private val spoken = SpokenReply(OPERATION, state, silenceTimer, load, play)
+
+    /** Muse has begun to ask, or said something itself. */
+    private var heard = false
 
     override fun stop() = spoken.stop()
 
     /** Never fails, so a problem with the notices cannot end the call. */
     override suspend fun run() {
+        if (preparing == null) return open()
+        state.first { it.callPhase == CallPhase.LISTENING || it.callPhase == CallPhase.THINKING }
+        preparing.invoke(true)
+        try {
+            open()
+        } finally {
+            preparing.invoke(false)
+        }
+        if (!heard) ready()
+    }
+
+    private suspend fun open() {
         try {
             val dueAtStart = approvalDue()
             val moment = QuietMoment()
-            spoken.waitFor(moment)
+            // Nobody has said anything yet in a call that the device started.
+            if (preparing == null) spoken.waitFor(moment)
             val notices = unread.tell()
             // Muse itself speaks about an approval that it needs for something the user asked for in this call.
             val approval = approvalDue() && (dueAtStart || !moment.museSpoke)
@@ -51,10 +75,15 @@ internal class NoticeOffer(
             moment,
             ask = { ask(notices, approval) },
             ready = { museSpoke ->
+                if (museSpoke) heard = true
                 if (approval && museSpoke) approvalTold()
                 approval || state.value.notices.any { left -> notices.any { it.id == left.id } }
             },
-            begin = { if (approval) approvalTold() },
+            begin = {
+                heard = true
+                if (approval) approvalTold()
+            },
+            closed = preparing != null,
         )
         if (played != null) recordAnswer()
     }

@@ -246,9 +246,13 @@ object EchoMuseRuntime {
     private var chatWatchJob: Job? = null
     @Volatile private var identityRecorded = false
     private val unread = UnreadNotices(_state)
+    private val room = RoomNoise()
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive },
         wakeScreen = ::wakeDisplayAndBringToFront,
+        roomQuiet = { room.quiet(SystemClock.elapsedRealtime()) },
+        call = { startVoiceCall(forNotices = true) },
+        told = { unread.told.mapTo(mutableSetOf()) { it.id } },
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
@@ -302,7 +306,7 @@ object EchoMuseRuntime {
             ?: word.threshold
 
     private val capture = AudioCaptureLoop(
-        scope, _state, preRollBuffer, wakeCalls,
+        scope, _state, preRollBuffer, wakeCalls, room,
         { word ->
             if (word.model == null) HeyMuseEngine()
             else CustomWakeWordDetector(checkNotNull(appContext).assets.open(word.model).use { it.readBytes() })
@@ -375,6 +379,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             MuseCamera.allowed(ctx),
                         bubbleColor = BubbleColor.of(display.getString("bubble_color", null)),
                     )
+                }
+                _state.update {
+                    it.copy(noticeCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true))
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
                 showWeather(display.getBoolean("weather", true), savedRegion())
@@ -747,6 +754,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    fun setNoticeCalls(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("notice_calls", enabled)?.apply()
+        _state.update { it.copy(noticeCalls = enabled) }
+    }
+
+    /** For dumpsys. */
+    internal fun roomNoise() = room.describe(SystemClock.elapsedRealtime())
+
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
     }
@@ -1093,8 +1108,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
-    /** With a [briefing], Muse explains a report at the start of the call. */
-    internal fun startVoiceCall(threadId: String? = null, wakeGeneration: Long? = null, briefing: DisasterBriefing? = null): Boolean {
+    /**
+     * With a [briefing], Muse explains a report at the start of the call.
+     * Set [forNotices] if the device starts the call itself, so that Muse asks about the unread notices.
+     */
+    internal fun startVoiceCall(
+        threadId: String? = null, wakeGeneration: Long? = null, briefing: DisasterBriefing? = null, forNotices: Boolean = false,
+    ): Boolean {
         if (threadId != null && threadId.isBlank()) return false
         if (_state.value.suspendedVmId != null) return false
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -1149,11 +1169,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         closeSoundPlayer()
 
         if (!isCallGenActive(callGen)) return false
-        CallDiagnostics.record("call", if (briefing != null) "briefing" else if (wakeGeneration != null) "wake" else "manual")
+        CallDiagnostics.record("call", if (briefing != null) "briefing" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
         appContext?.let(CallVolume::matchVoice)
-        // A report has had a chime of its own.
-        if (briefing == null) EarconPlayer.playWakeChime()
+        // A report or a notice has had a chime of its own.
+        if (briefing == null && !forNotices) EarconPlayer.playWakeChime()
 
         _state.update { s ->
             if (isCallGenActive(callGen)) {
@@ -1427,7 +1447,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     }
                     val chatWork = launch { monitor.run() }
                     val offer = if (briefing != null) briefingOpening(briefing, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
-                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
+                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices)
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
@@ -2438,7 +2458,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
         input: CallInput,
+        /** The device started the call for the notices. */
+        started: Boolean,
     ): NoticeOffer {
+        val preparing = { on: Boolean ->
+            input.muted = on
+            events.preparing(on)
+        }
+        // Before the call connects, so that it does not ask the user to talk.
+        if (started) events.preparing(true)
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
@@ -2457,6 +2485,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             play = replyPlayer(events, input),
             approvalDue = { approvals.due(threadId) },
             approvalTold = { approvals.told(threadId) },
+            preparing = preparing.takeIf { started },
+            ready = EarconPlayer::playReadyChime,
         )
     }
 
@@ -2682,6 +2712,7 @@ class EchoMuseService : Service() {
         CallTimeline.snapshot().forEach { writer.println(it) }
         EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
         CallTimeline.audioSnapshot().forEach { writer.println(it) }
+        writer.println(EchoMuseRuntime.roomNoise())
     }
 
     companion object {

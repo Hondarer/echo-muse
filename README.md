@@ -261,6 +261,14 @@ adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.
 - Once the start request has been sent, the call is not retried even if there is no ready response. If the end of the call cannot be confirmed, wake-word listening is paused and only the end notification is resent, using the same pairing and VM. If the end still cannot be confirmed and listening does not resume, make sure the call has ended and then re-enable the wake word.
 - To test this, ask a question in the target chat, start the call, and ask a follow-up question in the same chat afterward. Also check that nothing has leaked into the main chat or other chats. A successful call command only means that the start request was accepted. Confirm the connection and chat destination on the device.
 
+## Messages from Muse in a quiet room
+
+A message that Muse sends on its own, such as a reminder, stays on the standby screen, and a chime plays. If the room was quiet for the 30 seconds before it arrived, Echo Muse then starts a call by itself, and Muse asks whether you want to hear the message. It does not tell the content before you answer. Without an answer the call ends and the message stays unread.
+
+- In night mode the device stays silent, and while music plays over Bluetooth there is only the chime.
+- The device compares the level of its microphone with that of speech. It does not keep the sound. While the microphone is muted, it starts no call.
+- **Settings → Conversation → Talk about new messages when it is quiet** turns this off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
+
 ## Automatic night mode
 
 Turn on **Settings → Display → Night mode when the room is dark** to dim the screen from the ambient light sensor. It is off by default and unavailable on devices without a light sensor.

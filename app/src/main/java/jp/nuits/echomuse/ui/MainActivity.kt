@@ -259,6 +259,7 @@ class MainActivity : Activity() {
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
     private lateinit var autoNightSwitch: android.widget.Switch
+    private lateinit var noticeCallsSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -1082,7 +1083,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 5)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 6)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1172,6 +1173,8 @@ class MainActivity : Activity() {
             } else EchoMuseRuntime.setCameraEnabled(on)
         }
         conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
+        noticeCallsSwitch = settingSwitch(R.string.settings_row_notice_calls, EchoMuseRuntime::setNoticeCalls)
+        conversation.row(R.string.settings_row_notice_calls, 5).addView(noticeCallsSwitch, 80, SETTINGS_ROW)
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -2237,6 +2240,7 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         cameraSwitch.isChecked = st.cameraEnabled
+        noticeCallsSwitch.isChecked = st.noticeCalls
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
