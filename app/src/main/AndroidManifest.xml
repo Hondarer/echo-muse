@@ -76,6 +76,15 @@
             </intent-filter>
         </receiver>
 
+        <!--
+            Would send usage data of ONNX Runtime to Microsoft. In 1.32.0 it only fails at every start,
+            but a later version could work. Without it, ONNX Runtime keeps its telemetry off.
+        -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+
     </application>
 
 </manifest>
