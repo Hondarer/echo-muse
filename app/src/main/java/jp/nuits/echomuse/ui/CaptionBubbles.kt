@@ -147,14 +147,14 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val GAP_OTHER = 10
         const val LARGE = 20f
         const val SMALL = 5f
-        const val BADGE_SIZE = 28f
-        const val BADGE_EMOJI = 15f
+        const val BADGE_SIZE = 32f
+        const val BADGE_EMOJI = 18f
         const val BADGE_RIGHT = 6f
         const val BADGE_RING_WIDTH = 2f
         /** How much of the badge is below the edge of the bubble. */
         const val BADGE_HANG = 8
         /** From the end of the last line to the right edge of a bubble with a badge. */
-        const val BADGE_ROOM = 32
+        const val BADGE_ROOM = 39
         const val BADGE_RING = 0xFF050505.toInt()
         const val BADGE_FILL = 0xFF3A3A3A.toInt()
         const val USER_TEXT = 0xFF14110E.toInt()
