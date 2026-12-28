@@ -877,7 +877,7 @@ class MainActivity : Activity() {
         val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
         place(
             callCameraView, 206 + (MusePictures.WIDTH - cameraWidth) / 2 - room, 16 - room,
-            CallCameraView.fullWidthFor(MusePictures.HEIGHT), MusePictures.HEIGHT + 2 * room,
+            cameraWidth + 2 * room, MusePictures.HEIGHT + 2 * room,
         )
         jumpLatestBtn = TextView(context).apply {
             text = getString(R.string.call_jump_latest)

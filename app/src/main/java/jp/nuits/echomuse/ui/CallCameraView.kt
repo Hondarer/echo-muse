@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CameraScreen
@@ -23,8 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The live picture of the camera with the same shadow as other pictures, and to its right a panel that tells what is
- * going on. A tap stops the camera. The view starts [CallPictureView.ROOM] to the left of the picture and above it.
+ * The live picture of the camera with the same shadow as other pictures, and a band at its top that tells what is going on. A tap stops the camera. The view starts [CallPictureView.ROOM] to the left of the picture and above it.
  */
 @SuppressLint("ViewConstructor")
 internal class CallCameraView(
@@ -35,17 +33,15 @@ internal class CallCameraView(
 ) : FrameLayout(context) {
     private val pictureWidth = widthFor(pictureHeight)
     private val shadow = CallPictureView.shadowPaint()
-    private val title = line(20f)
-    private val number = line(64f)
-    private val panelColor = GradientDrawable().apply { cornerRadius = 20f }
-    private val panel = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(0, 12, 0, 12)
-        background = panelColor
-        addView(title)
-        addView(number)
-        addView(line(16f).apply { setText(R.string.camera_cancel) })
+    private val bandColor = GradientDrawable().apply { cornerRadius = BAND_HEIGHT / 2f }
+    private val band = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        maxLines = 1
+        background = bandColor
     }
     private var live: TextureView? = null
     private var shown: CameraShot? = null
@@ -54,18 +50,10 @@ internal class CallCameraView(
         visibility = View.GONE
         contentDescription = context.getString(R.string.cd_camera)
         setWillNotDraw(false)
-        addView(panel, LayoutParams(PANEL_WIDTH, LayoutParams.WRAP_CONTENT).apply {
-            setMargins(CallPictureView.ROOM + pictureWidth + PANEL_GAP, CallPictureView.ROOM, 0, 0)
+        addView(band, LayoutParams(BAND_WIDTH, BAND_HEIGHT).apply {
+            setMargins(CallPictureView.ROOM + (pictureWidth - BAND_WIDTH) / 2, CallPictureView.ROOM + BAND_TOP, 0, 0)
         })
         setOnClickListener { stop() }
-    }
-
-    private fun line(size: Float) = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        maxLines = 1
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -90,22 +78,15 @@ internal class CallCameraView(
                 setMargins(CallPictureView.ROOM, CallPictureView.ROOM, 0, 0)
             })
         }
-        val recording = shot.secondsLeft != null
-        title.setText(
-            when {
-                recording -> R.string.camera_recording
-                shot.countdown == 0 -> R.string.camera_taking
-                shot.video -> R.string.camera_before_video
-                else -> R.string.camera_before_photo
-            },
-        )
-        number.text = when {
-            recording -> shot.secondsLeft.toString()
-            shot.countdown == null -> "…"
-            shot.countdown == 0 -> "●"
-            else -> shot.countdown.toString()
+        val countdown = shot.countdown
+        band.text = when {
+            shot.secondsLeft != null -> context.getString(R.string.camera_recording, shot.secondsLeft)
+            countdown == 0 -> context.getString(R.string.camera_taking)
+            countdown != null ->
+                context.getString(if (shot.video) R.string.camera_video_in else R.string.camera_photo_in, countdown)
+            else -> context.getString(R.string.camera_soon)
         }
-        panelColor.setColor(if (recording || shot.countdown == 0) 0xE6D32F3A.toInt() else 0xB3000000.toInt())
+        bandColor.setColor(if (shot.secondsLeft != null || countdown == 0) 0xE6D32F3A.toInt() else 0xB3000000.toInt())
     }
 
     private fun liveView() = TextureView(context).apply {
@@ -129,11 +110,9 @@ internal class CallCameraView(
     }
 
     companion object {
-        private const val PANEL_WIDTH = 110
-        private const val PANEL_GAP = 16
-
-        /** Width of the whole view for a live picture of this height. */
-        fun fullWidthFor(height: Int) = CallPictureView.ROOM + widthFor(height) + PANEL_GAP + PANEL_WIDTH
+        private const val BAND_WIDTH = 270
+        private const val BAND_HEIGHT = 34
+        private const val BAND_TOP = 6
 
         /** Width of the live picture for this height. */
         fun widthFor(height: Int) = height * Lens.WIDTH / Lens.HEIGHT

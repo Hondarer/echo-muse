@@ -285,7 +285,7 @@ internal class MuseCamera(
         private const val DIR = "workspace/devices/camera/echo-show-"
         private const val TIMING =
             "First say in a few words that you are about to, such as \"撮るよ\" or \"うん、見せて\", and call this at once. " +
-                "When you stop speaking, the device shows a countdown of $COUNTDOWN_SECONDS seconds beside the live picture and then starts by itself. " +
+                "When you stop speaking, the device shows a countdown of $COUNTDOWN_SECONDS seconds on the live picture and then starts by itself. " +
                 "So do not count down yourself, and do not ask the user to press anything. "
         private const val TIMEOUT_MS = 120_000L
         private const val TICK_MS = 50L

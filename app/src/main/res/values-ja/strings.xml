@@ -286,10 +286,10 @@
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
     <string name="cd_camera">カメラの映像。タップで中止します</string>
-    <string name="camera_before_photo">写真を撮影</string>
-    <string name="camera_before_video">動画を撮影</string>
-    <string name="camera_taking">撮影中</string>
-    <string name="camera_recording">録画中</string>
-    <string name="camera_cancel">タップで中止</string>
+    <string name="camera_soon">まもなく撮影　タップで中止</string>
+    <string name="camera_photo_in">%1$d 秒後に撮影　タップで中止</string>
+    <string name="camera_video_in">%1$d 秒後に録画　タップで中止</string>
+    <string name="camera_taking">●  撮影中</string>
+    <string name="camera_recording">●  録画中　あと %1$d 秒</string>
     <string name="camera_permission_denied">Android の設定で、Echo Muse にカメラを許可してください</string>
 </resources>
