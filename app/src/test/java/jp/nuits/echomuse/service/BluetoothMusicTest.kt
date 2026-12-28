@@ -21,6 +21,27 @@ class BluetoothMusicTest {
         assertNull(NowPlaying.of("Song", "Artist", null, null))
     }
 
+    @Test fun movesOnBetweenTwoReportsOfThePosition() {
+        val playing = TrackProgress.of(200_000, 60_000, 5_000, 1f)!!
+        assertEquals(60_000, playing.at(5_000))
+        assertEquals(63_500, playing.at(8_500))
+        assertEquals("stops at the end", 200_000, playing.at(900_000))
+        assertEquals(60_000, playing.copy(speed = 0f).at(900_000))
+        assertEquals(0, playing.copy(speed = -3f).at(900_000))
+    }
+
+    @Test fun hidesTheProgressWithoutALengthOrAPosition() {
+        assertNull(TrackProgress.of(null, 0, 0, 1f))
+        assertNull(TrackProgress.of(0, 1_000, 0, 1f))
+        assertNull(TrackProgress.of(-1, 1_000, 0, 1f))
+        assertNull(TrackProgress.of(200_000, -1, 0, 1f))
+        assertNull(TrackProgress.of(200_000, null, null, null))
+    }
+
+    @Test fun writesTimesLikeAPlayer() {
+        assertEquals(listOf("0:00", "1:23", "59:59", "1:00:05"), listOf(999L, 83_900, 3_599_000, 3_605_000).map(TrackProgress::text))
+    }
+
     @Test fun voiceCommandsGoToThePhoneUnlessOnlyAnAppPlays() {
         val playing = PlaybackState.STATE_PLAYING
         val paused = PlaybackState.STATE_PAUSED
