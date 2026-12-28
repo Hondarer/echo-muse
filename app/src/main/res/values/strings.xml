@@ -193,5 +193,6 @@
     <string name="setup_step3_help_title">How to use</string>
     <string name="setup_step3_help_body">• Say \"Hey Muse\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 
+    <string name="settings_row_call_music">Music volume during calls</string>
     <string name="call_volume">Volume %1$d%%</string>
 </resources>

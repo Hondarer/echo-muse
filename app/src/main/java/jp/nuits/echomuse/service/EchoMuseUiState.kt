@@ -58,6 +58,8 @@ data class EchoMuseUiState(
     val pinnedNotice: String = "",
     val nightDimEnabled: Boolean = false,
     val videoCallEnabled: Boolean = false,
+    /** Volume of the music during a call, in percent of its volume before the call. */
+    val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

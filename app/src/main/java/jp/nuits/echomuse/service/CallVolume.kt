@@ -21,7 +21,7 @@ internal object CallVolume {
     const val VOICE_USAGE = AudioAttributes.USAGE_VOICE_COMMUNICATION
     private const val VOICE = AudioManager.STREAM_VOICE_CALL
     private const val MUSIC = AudioManager.STREAM_MUSIC
-    private const val DUCK_PERCENT = 35
+    const val DEFAULT_PERCENT = 35
     private const val TAG = "EchoMuse"
 
     /** [level] is the volume the user chose, and [lowered] the one that the call set. */
@@ -29,13 +29,16 @@ internal object CallVolume {
 
     private var ducked: Ducked? = null
 
+    /** How much of its volume the music keeps during a call. 100 leaves it alone, and 0 silences it. */
+    @Volatile var musicPercent = DEFAULT_PERCENT
+
     /** Volume of each voice track. The steps of the voice stream alone are too coarse to match the music. */
     @Volatile var voiceGain = 1f
         private set
 
-    /** Quieter, but never silent. */
-    internal fun lowered(level: Int): Int =
-        if (level <= 1) level else (level * DUCK_PERCENT / 100.0).roundToInt().coerceAtLeast(1)
+    /** Rounding alone never silences the music. */
+    internal fun lowered(level: Int, percent: Int): Int =
+        if (level == 0 || percent == 0) 0 else (level * percent / 100.0).roundToInt().coerceAtLeast(1)
 
     /**
      * The volume to return to, or null to keep [current] because someone else changed it.
@@ -121,7 +124,7 @@ internal object CallVolume {
     }
 
     private fun lower(ctx: Context, audio: AudioManager, level: Int) {
-        val next = Ducked(level, lowered(level))
+        val next = Ducked(level, lowered(level, musicPercent))
         // Saved before the change, so that an app that stops in between still restores the music.
         prefs(ctx).edit().putInt("level", next.level).putInt("lowered", next.lowered).apply()
         ducked = next
