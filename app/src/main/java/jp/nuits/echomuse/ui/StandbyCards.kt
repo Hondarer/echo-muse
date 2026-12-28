@@ -94,9 +94,9 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         gravity = Gravity.CENTER
         background = fill(CARD, 22f, CARD_EDGE, 1)
         // Lines have more space below their characters, so the content moves down a little to look centered.
-        setPadding(14, 3, 14, 0)
-        addView(icon, LayoutParams(62, 62))
-        addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 8; marginEnd = 14 })
+        setPadding(8, 3, 8, 0)
+        addView(icon, LayoutParams(56, 56))
+        addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10 })
         region.gravity = Gravity.CENTER_VERTICAL
         region.setAutoSizeTextTypeUniformWithConfiguration(13, 19, 1, TypedValue.COMPLEX_UNIT_PX)
         val texts = LinearLayout(context).apply {
@@ -156,11 +156,17 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         if (forecast == null) {
             icon.setImageResource(R.drawable.ic_sky_cloudy)
             icon.contentDescription = null
+            range.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f)
             range.text = context.getString(if (state.failed) R.string.weather_failed else R.string.weather_loading)
         } else {
             icon.show(forecast.sky)
             temperature.text = context.getString(R.string.weather_temperature, forecast.temperature)
             range.text = context.getString(R.string.weather_high_low, forecast.high, forecast.low)
+            range.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f)
+            // Two-digit temperatures below zero need a smaller size.
+            val room = NARROW - 88 - temperature.paint.measureText(temperature.text.toString())
+            val needed = range.paint.measureText(range.text.toString())
+            if (needed > room) range.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f * room / needed)
             rain.text = forecast.rainChance?.let { context.getString(R.string.weather_rain, it) }
         }
         val coming = if (wide) forecast?.upcoming(LocalDateTime.now(), HOURS).orEmpty() else emptyList()
@@ -193,8 +199,10 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     }
 
     companion object {
-        const val WIDE = 880
-        const val NARROW = 330
+        /** The cards reach closer to the edges of the screen than the clock, which leaves more room for the title. */
+        const val LEFT = 20
+        const val WIDE = 920
+        const val NARROW = 312
         private const val TEXT_WIDTH = 150
         private const val HOURS = 5
         const val CARD = 0xA60A1536.toInt()
@@ -219,7 +227,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
     init {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(WeatherCard.CARD, 22f, WeatherCard.CARD_EDGE, 1)
-        setPadding(PADDING, 0, 12, 0)
+        setPadding(PADDING, 0, END, 0)
         visibility = GONE
         addView(cover, LayoutParams(80, 80).apply { marginEnd = 14 })
         val texts = LinearLayout(context).apply {
@@ -233,7 +241,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         addView(button(R.drawable.ic_track_next, R.string.cd_music_next) { BluetoothMusic.next() }, size())
     }
 
-    private fun size() = LayoutParams(60, 60).apply { marginStart = 6 }
+    private fun size() = LayoutParams(60, 60).apply { marginStart = 2 }
 
     private fun button(image: Int, name: Int, action: () -> Unit) = ImageView(context).apply {
         setImageResource(image)
@@ -247,10 +255,10 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         visibility = if (music == null) GONE else VISIBLE
         if (music == null) return
         val space = layoutParams as FrameLayout.LayoutParams
-        val left = if (wide) 40 else 384
+        val left = if (wide) WeatherCard.LEFT else BESIDE_WEATHER
         if (space.leftMargin != left) {
             space.leftMargin = left
-            space.width = 920 - left
+            space.width = RIGHT - left
             layoutParams = space
         }
         if (title.text.toString() != music.title) title.text = music.title
@@ -264,7 +272,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         if (showCover != (cover.visibility == VISIBLE)) {
             cover.visibility = if (showCover) VISIBLE else GONE
             // The cover keeps the same distance from the left edge as from the top and bottom.
-            setPadding(if (showCover) 12 else PADDING, 0, 12, 0)
+            setPadding(if (showCover) 12 else PADDING, 0, END, 0)
         }
         if (play.tag != music.playing) {
             play.tag = music.playing
@@ -273,7 +281,11 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         }
     }
 
-    private companion object {
-        const val PADDING = 20
+    companion object {
+        private const val PADDING = 20
+        private const val END = 8
+        private const val RIGHT = WeatherCard.LEFT + WeatherCard.WIDE
+        const val BESIDE_WEATHER = WeatherCard.LEFT + WeatherCard.NARROW + 10
+        const val WIDTH = RIGHT - BESIDE_WEATHER
     }
 }
