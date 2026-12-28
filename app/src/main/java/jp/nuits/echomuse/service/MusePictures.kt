@@ -63,7 +63,8 @@ internal object MusePictures {
             "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
             "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
-            "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is ready. " +
+            "The area is ${WIDTH}x$HEIGHT pixels. The device fits the whole image into it, so send a photo as it is, also an upright one: never crop, stretch or pad it. " +
+            "For a drawing or chart that you make for this screen, use landscape with large details. Replies when the image is ready. " +
             "It appears as soon as you speak, so talk about it next.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
         timeoutMs = 55_000,
@@ -92,20 +93,28 @@ internal object MusePictures {
         running.incrementAndGet()
         try {
             val bytes = load()
-            if (!show(ChatPictures.Loaded(picture(bytes), bytes.contentHashCode()))) throw callEnded()
+            if (!show(ChatPictures.Loaded(picture(bytes, COMMAND), bytes.contentHashCode()))) throw callEnded()
             return JSONObject().put("shown", true).put("bytes", bytes.size)
         } finally {
             running.decrementAndGet()
         }
     }
 
-    private suspend fun picture(bytes: ByteArray) = withContext(Dispatchers.IO) { decode(bytes) }
+    /** Records the shape under [operation], because Muse or a website may have cropped the picture before. */
+    private suspend fun picture(bytes: ByteArray, operation: String) = withContext(Dispatchers.IO) { decode(bytes) }
+        .also { CallDiagnostics.record(operation, shape(it.intrinsicWidth, it.intrinsicHeight)) }
+
+    fun shape(width: Int, height: Int) = when {
+        width > height -> "landscape"
+        width < height -> "portrait"
+        else -> "square"
+    }
 
     /** Loads a picture of the chat. */
     suspend fun load(session: LinkSession, web: WebPictures, picture: ChatPicture): ChatPictures.Loaded {
         val bytes = if (picture.web) web.load(picture.address)
         else download(session, rawPath(picture.address) ?: throw CommandFailure("bad_params", "Invalid image path"))
-        return ChatPictures.Loaded(picture(bytes), bytes.contentHashCode())
+        return ChatPictures.Loaded(picture(bytes, ChatPictures.OPERATION), bytes.contentHashCode())
     }
 
     fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")

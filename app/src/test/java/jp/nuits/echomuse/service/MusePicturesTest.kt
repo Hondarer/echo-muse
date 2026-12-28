@@ -33,6 +33,15 @@ class MusePicturesTest {
         state.value = state.value.copy(callPicture = next)
         events.onVoice(VoiceCallEvent.AudioLevel(20, false))
     }
+    @Test fun theShapeOfAPictureIsRecorded() {
+        for ((width, shape) in listOf(740 to "landscape", 273 to "portrait", 364 to "square")) {
+            assertEquals(shape, MusePictures.shape(width, 364))
+            for (operation in listOf(ChatPictures.OPERATION, MusePictures.COMMAND)) {
+                assertEquals("$operation $shape", CallDiagnostics.message(operation, shape))
+            }
+        }
+    }
+
     @Test fun aPictureOfTheChatThatLoadsAfterItsReplyLeavesWithTheNextOne() {
         working(true)
         reply("answer")
