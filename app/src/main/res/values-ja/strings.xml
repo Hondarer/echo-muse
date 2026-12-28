@@ -101,7 +101,7 @@
     <string name="call_phase_listening">聞いています</string>
     <string name="call_phase_thinking">調べています</string>
     <string name="call_phase_speaking">%1$s が話しています</string>
-    <string name="call_prompt_speak">どうぞ、お話しください。</string>
+    <string name="call_prompt_speak">話しかけてね</string>
 
     <string name="settings_title">設定</string>
     <string name="settings_row_chat">会話先</string>
