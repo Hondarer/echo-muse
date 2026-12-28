@@ -3,7 +3,7 @@ package jp.nuits.echomuse.service
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** Times of voice call notices and screen changes, shown by dumpsys. Never record what was said. */
+/** Times of call notices and screen changes, shown by dumpsys. Never record what was said. */
 internal object CallTimeline {
     private const val MAX_LINES = 240
     private const val MAX_AUDIO_LINES = 120
@@ -13,7 +13,7 @@ internal object CallTimeline {
     @Synchronized
     fun record(event: String) {
         if (lines.size == MAX_LINES) lines.removeFirst()
-        lines.addLast("${LocalTime.now().truncatedTo(ChronoUnit.MILLIS)} voice $event")
+        lines.addLast("${LocalTime.now().truncatedTo(ChronoUnit.MILLIS)} timeline $event")
     }
 
     /** Kept apart, so that a long voice call cannot push out the rare lines about missing audio. */

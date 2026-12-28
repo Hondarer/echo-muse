@@ -2028,7 +2028,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         threadId = threadId,
         session = { controlSession(ownerKey, vmId) },
         silenceTimer = silenceTimer,
-        quiet = { _state.value.callPhase == CallPhase.LISTENING },
+        // The library keeps a voice call open while Muse works, but knows nothing of work in a video call.
+        quiet = { _state.value.callPhase.let { it == CallPhase.LISTENING || video && it == CallPhase.THINKING } },
         pictures = ChatPictures(
             threadId = threadId,
             load = { picture ->
@@ -2053,6 +2054,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
         },
         onReplyLine = if (video) events::onVideoReplyLine else null,
+        onWorking = if (video) events::onVideoWorking else { _ -> },
     )
 
     /** Uses the control connection, like [chatWorkMonitor]. */

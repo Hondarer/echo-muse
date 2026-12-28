@@ -24,6 +24,8 @@ internal class CallCoordinator(
     private val pictureTurns = PictureTurns()
     val turn get() = pictureTurns.turnAt(clock())
     @Volatile private var videoSpokeMs = 0L
+    /** Since when Muse works in a video call, or null. */
+    @Volatile private var videoWorkMs: Long? = null
     private val goodbye = CallFarewell()
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
@@ -49,14 +51,25 @@ internal class CallCoordinator(
         updateCall { it.copy(callPhase = CallPhase.LISTENING, videoTransport = transport ?: it.videoTransport) }
     }
 
-    private fun audioLevel(rms: Int, speaking: Boolean) = updateCall { state ->
-        val phase = when {
-            speaking -> CallPhase.SPEAKING
-            state.callPhase == CallPhase.SPEAKING -> CallPhase.LISTENING
-            else -> state.callPhase
+    private fun showVideoPhase(rms: Int, speaking: Boolean, working: Boolean) {
+        updateCall { state ->
+            val phase = when {
+                speaking -> CallPhase.SPEAKING
+                state.callPhase !in talking -> state.callPhase
+                working -> CallPhase.THINKING
+                else -> CallPhase.LISTENING
+            }
+            if (state.micRms == rms && state.callPhase == phase) state
+            else state.copy(micRms = rms, callPhase = phase)
         }
-        if (state.micRms == rms && state.callPhase == phase) state
-        else state.copy(micRms = rms, callPhase = phase)
+        recordPhase()
+    }
+
+    private fun recordPhase() {
+        val phase = _state.value.callPhase
+        if (phase == shownPhase) return
+        shownPhase = phase
+        CallTimeline.record("screen ${phase.name}")
     }
 
     fun watch(output: VoicePcmSink): VoicePcmSink = speech.watch(output)
@@ -86,11 +99,7 @@ internal class CallCoordinator(
             if (state.micRms == level && state.callPhase == phase && state.replyQueued == queued) state
             else state.copy(micRms = level, callPhase = phase, replyQueued = queued)
         }
-        val phase = _state.value.callPhase
-        if (phase != shownPhase) {
-            shownPhase = phase
-            CallTimeline.record("screen ${phase.name}")
-        }
+        recordPhase()
     }
 
     /** Reads the captions inside the update, so that the two connections cannot bring back older ones. */
@@ -116,6 +125,13 @@ internal class CallCoordinator(
         CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
         transcript.turnEnded()
         showTranscript()
+    }
+
+    /** Whether the chat says that Muse is working. Video calls do not report it themselves. */
+    fun onVideoWorking(working: Boolean) {
+        if (working == (videoWorkMs != null)) return
+        CallTimeline.record(if (working) "working on" else "working off")
+        videoWorkMs = if (working) clock() else null
     }
 
     /** What Muse replied in a video call. The text can arrive at another time than the voice. */
@@ -240,7 +256,9 @@ internal class CallCoordinator(
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 if (ev.speaking || announcing) videoSpokeMs = now
                 else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
-                audioLevel(ev.micRms, ev.speaking || announcing)
+                // Muse also counts as working just before a quick reply.
+                val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS } == true
+                showVideoPhase(ev.micRms, ev.speaking || announcing, working)
             }
         }
     }
