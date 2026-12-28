@@ -16,12 +16,15 @@ internal class CallCoordinator(
     private val pictureRemoved: () -> Unit = {},
     /** Whether a picture that will take the place of the shown one is loading. */
     private val pictureLoading: () -> Boolean = { false },
+    /** The user said goodbye in a video call and Muse has answered. */
+    private val farewell: () -> Unit = {},
     private val playReady: () -> Unit,
 ) {
     private val transcript = CallTranscript()
     private val pictureTurns = PictureTurns()
     val turn get() = pictureTurns.turnAt(clock())
     @Volatile private var videoSpokeMs = 0L
+    private val goodbye = CallFarewell()
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
     private var replyStarted = false
@@ -98,6 +101,26 @@ internal class CallCoordinator(
     fun onUserLine(line: UserLine) {
         if (!active() || _state.value.callPhase == CallPhase.IDLE) return
         CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
+        showTranscript()
+    }
+
+    /** What the user said in a video call. It also tells when the call can end. */
+    fun onVideoUserLine(line: UserLine) {
+        // A new subscription could repeat messages from before the call.
+        if (!active() || _state.value.callPhase !in talking) return
+        if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
+        // Video calls do not report turns, so the captions keep the order of the chat.
+        transcript.turnStarted(clock())
+        CallDiagnostics.record(ChatUserLines.OPERATION, transcript.user(line, clock()))
+        transcript.turnEnded()
+        showTranscript()
+    }
+
+    /** What Muse replied in a video call. The text can arrive at another time than the voice. */
+    fun onVideoReplyLine(line: ReplyLine) {
+        if (!active() || _state.value.callPhase !in talking) return
+        if (line.done) silenceTimer.reply(line.text)
+        transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
     }
 
@@ -201,6 +224,10 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
+                if (goodbye.ended(ev.micRms, ev.speaking, now)) {
+                    farewell()
+                    return
+                }
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 if (ev.speaking) videoSpokeMs = now
                 else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
@@ -211,6 +238,7 @@ internal class CallCoordinator(
 
     companion object {
         const val PICTURE = "call.picture"
+        private val talking = setOf(CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING)
         private const val VIDEO_PAUSE_MS = 1_000L
         /** The first sound came up to 1.35 s after a response started, and pauses inside one took up to 0.45 s. */
         private const val REPLY_WAIT_MS = 2_000L
