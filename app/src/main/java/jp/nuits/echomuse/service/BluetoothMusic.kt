@@ -36,16 +36,19 @@ data class NowPlaying(
         /** How long a paused track stays, so that it can be resumed from the screen. */
         const val PAUSED_MS = 2 * 60_000L
 
+        /** Also true for the short states on the way to the music. */
+        fun isPlaying(state: Int?): Boolean = when (state) {
+            PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING,
+            PlaybackState.STATE_FAST_FORWARDING, PlaybackState.STATE_REWINDING,
+            PlaybackState.STATE_SKIPPING_TO_NEXT, PlaybackState.STATE_SKIPPING_TO_PREVIOUS -> true
+            else -> false
+        }
+
         /** Null when there is nothing to show. [state] is one of the PlaybackState constants. */
         fun of(title: String?, artist: String?, album: String?, state: Int?): NowPlaying? {
             if (title.isNullOrBlank()) return null
-            val playing = when (state) {
-                PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING,
-                PlaybackState.STATE_FAST_FORWARDING, PlaybackState.STATE_REWINDING,
-                PlaybackState.STATE_SKIPPING_TO_NEXT, PlaybackState.STATE_SKIPPING_TO_PREVIOUS -> true
-                PlaybackState.STATE_PAUSED -> false
-                else -> return null
-            }
+            val playing = isPlaying(state)
+            if (!playing && state != PlaybackState.STATE_PAUSED) return null
             return NowPlaying(title.trim(), (artist?.ifBlank { null } ?: album).orEmpty().trim(), playing)
         }
     }
@@ -121,7 +124,7 @@ internal class CoverSlot<T : Any> {
 /**
  * Music that a phone plays through this device over Bluetooth. The Bluetooth app of LineageOS publishes the
  * phone's player as a media browser service, so no notification access is needed to show and control it.
- * Everything here runs on the main thread, except [phone].
+ * Everything here runs on the main thread, except [phone] and [isLeftover].
  */
 @SuppressLint("StaticFieldLeak") // Holds the application context only.
 internal object BluetoothMusic {
@@ -144,6 +147,9 @@ internal object BluetoothMusic {
     private var retryMs = RETRY_MIN_MS
     private var pausedAt: Long? = null
 
+    /** Whether anything has played since the app started. */
+    @Volatile private var hasPlayed = false
+
     private val coverLoader by lazy { Executors.newSingleThreadExecutor() }
     private val slot = CoverSlot<Bitmap>()
 
@@ -161,6 +167,14 @@ internal object BluetoothMusic {
 
     /** The Bluetooth app reports an error state while no phone is connected. */
     internal fun isConnected(state: Int?): Boolean = state != null && state != PlaybackState.STATE_ERROR
+
+    /**
+     * A phone that is paused when the app starts still names its last track, which can be very old.
+     * It is left out until something plays. Safe on any thread.
+     */
+    fun isLeftover(state: Int?): Boolean = isLeftover(state, hasPlayed)
+
+    internal fun isLeftover(state: Int?, hasPlayed: Boolean): Boolean = !hasPlayed && !NowPlaying.isPlaying(state)
 
     fun togglePlay() {
         val controls = controller?.transportControls ?: return
@@ -224,12 +238,14 @@ internal object BluetoothMusic {
     private fun publish() {
         val metadata = controller?.metadata
         val state = controller?.playbackState
+        if (NowPlaying.isPlaying(state?.state)) hasPlayed = true
         val track = NowPlaying.of(
             metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
             metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
             metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM),
             state?.state,
         )
+            ?.takeUnless { isLeftover(state?.state) }
             ?.let { withCover(it, metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)) }
             ?.copy(progress = TrackProgress.of(
                 metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION), state?.position, state?.lastPositionUpdateTime, state?.playbackSpeed,
