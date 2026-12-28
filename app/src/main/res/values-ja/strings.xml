@@ -208,5 +208,6 @@
     <string name="setup_step3_help_title">使い方</string>
     <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
 
+    <string name="settings_row_call_music">通話中の音楽の音量</string>
     <string name="call_volume">音量 %1$d%%</string>
 </resources>

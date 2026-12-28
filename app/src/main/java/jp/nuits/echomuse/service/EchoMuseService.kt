@@ -303,6 +303,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 storeDir = dir
                 store = GadgetStateStore(dir)
                 CallVolume.recover(ctx)
+                setCallMusicPercent(
+                    ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
+                )
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
@@ -335,6 +338,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     fun toggleVideoCallMode() {
         _state.update { it.copy(videoCallEnabled = !it.videoCallEnabled) }
+    }
+
+    fun setCallMusicPercent(percent: Int) {
+        val value = percent.coerceIn(0, 100)
+        CallVolume.musicPercent = value
+        if (_state.value.callMusicPercent == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("music_percent", value)?.apply()
+        _state.update { it.copy(callMusicPercent = value) }
     }
 
     internal fun attachStoreForTest(
