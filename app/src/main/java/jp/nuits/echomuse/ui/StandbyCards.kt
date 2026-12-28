@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.text.TextUtils
-import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -51,25 +50,6 @@ internal fun Context.text(size: Int, bold: Boolean = false, color: Int = Color.W
     if (bold) typeface = Typeface.DEFAULT_BOLD
 }
 
-/** The colon has little space around it and sits low between digits, so it gets space and moves up to their middle. */
-internal class ClockColonSpan : ReplacementSpan() {
-    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, metrics: Paint.FontMetricsInt?): Int {
-        metrics?.let(paint::getFontMetricsInt)
-        return (paint.measureText(text, start, end) + 2 * SPACE * paint.textSize).toInt()
-    }
-
-    override fun draw(
-        canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint,
-    ) {
-        canvas.drawText(text, start, end, x + SPACE * paint.textSize, y - RISE * paint.textSize, paint)
-    }
-
-    private companion object {
-        const val SPACE = 0.045f
-        const val RISE = 0.085f
-    }
-}
-
 @SuppressLint("ViewConstructor")
 internal class WeatherCard(context: Context, private val chooseRegion: () -> Unit) : LinearLayout(context) {
     private class Hour(val view: View, val icon: ImageView, val time: TextView, val temperature: TextView)
@@ -85,7 +65,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     private var wide = true
 
     /** Open-Meteo asks for its name wherever its data is shown. The screen places it below the card. */
-    val credit = context.text(13, color = 0xFFA9B6D3.toInt()).apply {
+    val credit = context.text(13, color = 0x73FFFFFF).apply {
         setText(R.string.weather_credit)
         gravity = Gravity.END
         setPadding(0, 0, 16, 0)
