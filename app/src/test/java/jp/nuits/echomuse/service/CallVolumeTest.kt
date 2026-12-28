@@ -1,0 +1,38 @@
+package jp.nuits.echomuse.service
+
+import jp.nuits.echomuse.service.CallVolume.Ducked
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CallVolumeTest {
+    @Test fun lowersTheMusicWithoutSilencingIt() {
+        assertEquals(listOf(0, 1, 1, 1, 4, 5), listOf(0, 1, 2, 3, 10, 15).map(CallVolume::lowered))
+    }
+
+    @Test fun returnsToTheVolumeBeforeTheCall() {
+        assertEquals(12, CallVolume.levelAfterCall(4, Ducked(12, 4)))
+        // The phone answered with its own rounded volume.
+        assertEquals(12, CallVolume.levelAfterCall(5, Ducked(12, 4)))
+    }
+
+    @Test fun keepsAVolumeThatSomeoneElseSet() {
+        assertNull(CallVolume.levelAfterCall(9, Ducked(12, 4)))
+        assertNull(CallVolume.levelAfterCall(2, Ducked(1, 1)))
+    }
+
+    @Test fun matchesTheVoiceToTheMusic() {
+        val db = mapOf(1 to -24f, 2 to -16f, 3 to -8f, 4 to 0f)
+        fun match(target: Float) = CallVolume.voiceLevel(target, 1..4) { db.getValue(it) }
+
+        assertEquals(3 to 1f, match(-8f))
+        val (index, gain) = match(-14f)
+        assertEquals(3, index)
+        assertEquals(0.501f, gain, 0.001f) // -6 dB
+        // Quieter than the voice stream goes on its own.
+        val (lowest, quiet) = match(-44f)
+        assertEquals(1, lowest)
+        assertEquals(0.1f, quiet, 0.001f)
+        assertEquals(4 to 1f, match(3f))
+    }
+}

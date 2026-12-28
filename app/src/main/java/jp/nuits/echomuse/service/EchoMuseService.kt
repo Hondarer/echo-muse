@@ -45,8 +45,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.audio.EarconPlayer
+import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.ui.MainActivity
-import jp.nuits.muse.audio.AndroidPcm24kTrack
 import jp.nuits.muse.audio.AndroidSoundPlayer
 import jp.nuits.muse.audio.SoundPlayer
 import jp.nuits.muse.audio.soundPlayCommand
@@ -276,6 +276,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
+                CallVolume.recover(ctx)
+                scope.launch {
+                    state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
+                        if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
+                    }
+                }
             }
         }
         refreshStateFromDisk()
@@ -760,6 +766,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (!isCallGenActive(callGen)) return false
         CallDiagnostics.record("call", if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
+        appContext?.let(CallVolume::matchVoice)
         EarconPlayer.playWakeChime()
 
         _state.update { s ->
@@ -791,7 +798,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             )?.apply {
                 acquire(310_000L)
             }
-            var track: AndroidPcm24kTrack? = null
+            var track: VoiceTrack? = null
             var voiceLinkStop: CompletableDeferred<Unit>? = null
             val callStartMs = SystemClock.elapsedRealtime()
             try {
@@ -921,7 +928,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 }
 
                 if (!isCallGenActive(callGen)) return@launch
-                val createdTrack = AndroidPcm24kTrack()
+                val createdTrack = VoiceTrack(CallVolume.VOICE_USAGE) { CallVolume.voiceGain }
                 synchronized(callLock) {
                     if (!isCallGenActive(callGen)) {
                         createdTrack.close()

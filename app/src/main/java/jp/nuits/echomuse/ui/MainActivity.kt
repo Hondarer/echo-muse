@@ -34,6 +34,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
@@ -66,6 +67,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.CallPhase
+import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CommandPermissions
 import jp.nuits.echomuse.service.EchoMuseRuntime
 import jp.nuits.echomuse.service.EchoMuseService
@@ -336,6 +338,8 @@ class MainActivity : Activity() {
         private const val REQ_PERMISSIONS = 2001
     }
 
+    private var volumeToast: Toast? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ensureScreenUnlockedAndAwake()
@@ -445,6 +449,18 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyImmersiveFullscreen()
+    }
+
+    /** During a call, the volume keys change Muse's voice instead of the lowered music. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(event)
+        if (EchoMuseRuntime.state.value.callPhase == CallPhase.IDLE) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) CallVolume.step(this, up)?.let { percent ->
+            volumeToast?.cancel()
+            volumeToast = Toast.makeText(this, getString(R.string.call_volume, percent), Toast.LENGTH_SHORT).also { it.show() }
+        }
+        return true
     }
 
     @Deprecated("Deprecated in Java")

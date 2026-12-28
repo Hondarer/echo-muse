@@ -3,6 +3,7 @@ package jp.nuits.echomuse.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -106,7 +107,7 @@ object EarconPlayer {
                 track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setUsage(CallVolume.VOICE_USAGE)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     )
@@ -121,6 +122,7 @@ object EarconPlayer {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
                 track.write(pcm, 0, pcm.size)
+                track.setVolume(CallVolume.voiceGain)
                 track.play()
                 val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
                 Thread.sleep(durationMs + 90L)
