@@ -293,8 +293,7 @@ class MainActivity : Activity() {
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
     private lateinit var noticePage: NoticePage
-    /** As thick as in a call. It takes the place of the thin rims for a notice or for music. */
-    private lateinit var standbyThickRing: MuseRingView
+    private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
     private fun presets(levels: WakeLevels) = mapOf(
@@ -742,20 +741,17 @@ class MainActivity : Activity() {
         val portrait = FrameLayout(context).apply {
             clipChildren = false
             // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
-            background = roundedBg(Color.TRANSPARENT, 124f, MuseRingView.STANDBY_OUTER_COLOR, 9)
+            background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9)
         }
         muse.place(portrait, 26, 0, 248, 248)
-        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, MuseRingView.STANDBY_RIM_COLOR, 4) }
+        val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
         portrait.place(rim, 5, 5, 238, 238)
-        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
+        standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN).apply { level = musicLevel::now }
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         // As thick as in a call, around the same circle.
-        standbyThickRing = MuseRingView(context, MuseRingView.CALL_RIM).apply {
-            visibility = View.GONE
-            level = musicLevel::now
-        }
+        noticeRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { visibility = View.GONE }
         val edge = MuseRingView.MARGIN - MuseRingView.STANDBY_MARGIN
-        portrait.place(standbyThickRing, -edge, -edge, 248 + 2 * edge, 248 + 2 * edge)
+        portrait.place(noticeRing, -edge, -edge, 248 + 2 * edge, 248 + 2 * edge)
         standbyRims = listOf(rim, standbyRing)
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -1911,7 +1907,7 @@ class MainActivity : Activity() {
             ScreenStage.CALL -> renderCall(st)
             ScreenStage.SETUP -> renderSetup(st)
         }
-        musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyThickRing.music)
+        musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
     }
 
@@ -2014,12 +2010,10 @@ class MainActivity : Activity() {
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
         // A connection problem has a ring of its own.
-        val calm = st.errorSeverity == ErrorSeverity.NONE
-        val music = calm && notice == null && st.music?.playing == true
-        val ring = calm && notice != null || music
-        standbyThickRing.visibility = if (ring) View.VISIBLE else View.GONE
-        standbyThickRing.showNotice(calm && notice != null)
-        standbyThickRing.showMusic(music)
+        val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
+        noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
+        noticeRing.showNotice(ring)
+        standbyRing.showMusic(notice == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
 

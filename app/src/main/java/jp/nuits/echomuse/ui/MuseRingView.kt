@@ -44,7 +44,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         invalidate()
     }
 
-    /** Moves in gray with the loudness of the music. A notice comes first. */
+    /** Lights up with the loudness of the music. */
     fun showMusic(playing: Boolean) {
         if (music == playing) return
         music = playing
@@ -115,12 +115,10 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         drawRings(canvas, mix(SPEAKING, SPEAKING_LOUD, glow), 0.95f, outerAlpha = OUTER_ALPHA + (0.9f - OUTER_ALPHA) * glow)
     }
 
-    /** In silence, the rings are as bright as the thin rims that show without music. */
+    /** Lies on the thin rims of the standby screen and only makes them brighter, so silence looks the same as no music. */
     private fun drawMusic(canvas: Canvas, level: Float, now: Long) {
         follow(level, now)
-        val alpha = STANDBY_ALPHA + (0.95f - STANDBY_ALPHA) * glow
-        val outer = STANDBY_OUTER_ALPHA + (0.85f - STANDBY_OUTER_ALPHA) * glow
-        drawRings(canvas, MUSIC, alpha, outerAlpha = outer / alpha)
+        drawRings(canvas, MUSIC, 0.9f * glow, outerAlpha = 0.9f)
     }
 
     /** Follows a louder sound at once and fades slowly, which does not flicker. */
@@ -166,10 +164,6 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         const val STANDBY_MARGIN = 8
         const val STANDBY_RIM = 3
 
-        /** The thin rims around the avatar on the standby screen. */
-        const val STANDBY_RIM_COLOR = 0x75FFFFFF
-        const val STANDBY_OUTER_COLOR = 0x17FFFFFF
-
         /** Thicker than on the standby screen so that the call phase is easy to see from a distance. */
         const val CALL_RIM = 10
 
@@ -186,10 +180,8 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
         private const val SPEAKING_LOUD = 0xD6FFEE
-        /** Looks gray while it is translucent, like the thin rims. */
+        /** Like the thin rims, which look gray because they are translucent. */
         private const val MUSIC = 0xFFFFFF
-        private const val STANDBY_ALPHA = STANDBY_RIM_COLOR.ushr(24) / 255f
-        private const val STANDBY_OUTER_ALPHA = STANDBY_OUTER_COLOR.ushr(24) / 255f
         private const val RISE_MS = 40f
         private const val FALL_MS = 180f
         /** Also the color of the notices. */
