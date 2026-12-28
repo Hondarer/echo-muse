@@ -92,7 +92,8 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
             addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10 })
             addView(texts)
         }, LayoutParams(NARROW - 16, MATCH_PARENT))
-        addView(divider, LayoutParams(1, 74))
+        // The 8px padding of the narrow card less its 1px edge puts the line where that card has its right edge.
+        addView(divider, LayoutParams(1, 74).apply { marginStart = 7 })
         hours.forEach { addView(it.view, LayoutParams(0, MATCH_PARENT, 1f)) }
     }
 
