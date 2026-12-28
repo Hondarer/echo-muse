@@ -154,11 +154,11 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 
 ## Disaster information
 
-Echo Muse can show weather warnings, earthquakes, tsunami and earthquake early warnings for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information" or "were there any earthquakes this week?".
+Echo Muse can show weather warnings and how they will change in the next hours, earthquakes, tsunami, earthquake early warnings, the weather forecast for a week, volcanoes and news flashes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information", "show the weather" or "were there any earthquakes this week?". The summary has everything on one screen. Touch a field to open its screen, and touch that screen to return.
 
-The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for private use. **Do not rely on this device alone.** AXIS can stop or be late, so keep the alerts of your phone on. The report of an earthquake appears about two minutes after the shaking, first without the epicenter. Volcanoes and news are not shown.
+The reports come from [AXIS](https://axis.prioris.jp/), a free beta service for private use. **Do not rely on this device alone.** AXIS can stop or be late, so keep the alerts of your phone on. The report of an earthquake appears about two minutes after the shaking, first without the epicenter.
 
-An earthquake early warning fills the screen with an alarm sound, also during a call. Nothing else interrupts a call: other reports wait for its end, unless you ask for them. **Settings → Weather** has the lowest intensity for the early warning (2 to 6弱, 4 by default) and a switch for its sound. The early warnings of AXIS are experimental and can come after the shaking. AXIS names areas only from intensity 4, so for 2 and 3 the device judges by the strongest intensity and a rough distance from the epicenter.
+An earthquake early warning fills the screen with an alarm sound, also during a call. The forecast and news never open the screen by themselves. Nothing else interrupts a call: other reports wait for its end, unless you ask for them. **Settings → Weather** has the lowest intensity for the early warning (2 to 6弱, 4 by default) and a switch for its sound. The early warnings of AXIS are experimental and can come after the shaking. AXIS names areas only from intensity 4, so for 2 and 3 the device judges by the strongest intensity and a rough distance from the epicenter.
 
 The sounds come from the emergency alerts of Android. Early warnings, tsunami warnings, and weather warnings of level 4 or more use the volume of alarms. Weaker warnings and reports have a shorter chime. To use another sound for the early warning, copy it to the device as `alarm.ogg`, `alarm.mp3` or `alarm.wav` (at most 10 seconds are played), and delete the file to return:
 
@@ -167,7 +167,7 @@ adb push alarm.ogg /sdcard/Android/data/jp.nuits.echomuse/files/alarm.ogg
 ```
 
 1. [Sign up for AXIS](https://axis.prioris.jp/accounts/signup/) with GitHub. Each user needs an account of their own.
-2. Choose at least the channels `jmx-meteorology`, `jmx-seismology` and `eew`. Others are ignored. After a change of the channels, a new token is needed.
+2. Choose the channels `jmx-meteorology`, `jmx-seismology`, `jmx-volcanology`, `eew` and `breaking-news`. Others are ignored. `eew` and `breaking-news` are experimental. After a change of the channels, a new token is needed.
 3. Issue an access token and copy it. It is as secret as a password.
 4. Connect the device over ADB and run the script. It reads the token from the clipboard:
 
@@ -183,7 +183,7 @@ To try the screens, made-up reports can be sent over ADB, each marked as a sampl
 adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode disaster_warning
 ```
 
-Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-disastershow-disasterhistory) describes when the screen opens and how reports are stored.
+Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_tornado`, `disaster_outlook`, `disaster_forecast`, `disaster_volcano`, `disaster_news`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-echo_musedisastershow-echo_musedisasterhistory-echo_museweathershow-echo_musenewsshow) describes when the screen opens and how reports are stored.
 
 ## Bluetooth music on the standby screen
 

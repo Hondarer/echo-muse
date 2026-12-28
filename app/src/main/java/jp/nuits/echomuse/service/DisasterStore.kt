@@ -21,6 +21,10 @@ internal interface DisasterStore {
     fun quakes(since: Instant, atLeast: Shaking): List<Quake>
     /** The reports of warnings since then, newest first. */
     fun warnings(area: String, since: Instant): List<RegionWarnings>
+    /** The last bulletin on each subject that is not over at that time. */
+    fun bulletins(now: Instant): List<Bulletin>
+    /** The news since then, newest first. */
+    fun news(since: Instant): List<NewsFlash>
     fun clearSamples()
 }
 
@@ -107,17 +111,31 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
                     is Quake -> QUAKE
                     is RegionWarnings -> WARNINGS
                     is Tsunami -> TSUNAMI
+                    is Outlook -> OUTLOOK
+                    is WeekForecast -> FORECAST
+                    is Volcanoes -> VOLCANOES
+                    is Bulletin -> BULLETIN
+                    is NewsFlash -> NEWS
                 })
                 put("reported", event.reported.toEpochMilli())
                 put("strength", when (event) {
                     is Quake -> event.strongest.code
                     is RegionWarnings -> event.level
                     is Tsunami -> event.coasts.maxOfOrNull { it.level.code } ?: 0
+                    is Outlook, is WeekForecast, is Volcanoes, is Bulletin, is NewsFlash -> 0
                 })
                 put("sample", if (event.sample) 1 else 0)
                 put("body", event.toJson().toString())
             }
             val new = db.insertWithOnConflict("reports", null, row, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+            // Of these only the last one is of use, and there are many.
+            when (event) {
+                is Outlook, is WeekForecast, is Volcanoes -> if (new) db.delete(
+                    "reports", "subject = ? AND key != ? AND sample = ${if (event.sample) 1 else 0} AND reported <= ${event.reported.toEpochMilli()}", arrayOf(event.subject, event.key),
+                )
+                is NewsFlash -> db.delete("reports", "kind = '$NEWS' AND reported < ${clock().minus(NewsFlash.KEPT).toEpochMilli()}", null)
+                else -> Unit
+            }
             db.setTransactionSuccessful()
             new
         } finally {
@@ -139,16 +157,27 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
     override fun warnings(area: String, since: Instant): List<RegionWarnings> =
         read("subject = ? AND reported >= CAST(? AS INTEGER)", arrayOf("warnings:$area", since.toEpochMilli().toString())).filterIsInstance<RegionWarnings>()
 
+    override fun bulletins(now: Instant): List<Bulletin> =
+        read("kind = '$BULLETIN' AND $LAST", emptyArray(), limit = 20).filterIsInstance<Bulletin>().filter { it.until > now }
+
+    override fun news(since: Instant): List<NewsFlash> =
+        read("kind = '$NEWS' AND reported >= CAST(? AS INTEGER)", arrayOf(since.toEpochMilli().toString()), limit = 50).filterIsInstance<NewsFlash>()
+
     override fun clearSamples() = use { db -> db.delete("reports", "sample = 1", null) }.let {}
 
     /** The arguments arrive as text, so [where] has to cast those that are numbers. */
     private fun read(where: String, args: Array<String>, limit: Int = MAX_ROWS): List<DisasterEvent> = use { db ->
         db.rawQuery("SELECT kind, body FROM reports WHERE $where ORDER BY reported DESC, id DESC LIMIT $limit", args).use { rows ->
             generateSequence { if (rows.moveToNext()) rows.getString(0) to JSONObject(rows.getString(1)) else null }
-                .map { (kind, body) -> 
+                .map { (kind, body) ->
                     when (kind) {
                         QUAKE -> Quake.fromJson(body)
                         TSUNAMI -> Tsunami.fromJson(body)
+                        OUTLOOK -> Outlook.fromJson(body)
+                        FORECAST -> WeekForecast.fromJson(body)
+                        VOLCANOES -> Volcanoes.fromJson(body)
+                        BULLETIN -> Bulletin.fromJson(body)
+                        NEWS -> NewsFlash.fromJson(body)
                         else -> RegionWarnings.fromJson(body)
                     }
                 }
@@ -168,6 +197,11 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
         private const val QUAKE = "quake"
         private const val WARNINGS = "warnings"
         private const val TSUNAMI = "tsunami"
+        private const val OUTLOOK = "outlook"
+        private const val FORECAST = "forecast"
+        private const val VOLCANOES = "volcanoes"
+        private const val BULLETIN = "bulletin"
+        private const val NEWS = "news"
         /** Leaves only the last report on each subject. */
         private const val LAST = "NOT EXISTS (SELECT 1 FROM reports later WHERE later.subject = reports.subject AND " +
             "(later.reported, later.id) > (reports.reported, reports.id))"

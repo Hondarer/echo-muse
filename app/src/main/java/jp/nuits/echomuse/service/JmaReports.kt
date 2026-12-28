@@ -1,19 +1,21 @@
 package jp.nuits.echomuse.service
 
-import org.json.JSONArray
-import org.json.JSONObject
-import org.w3c.dom.Element
-import java.io.ByteArrayInputStream
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
+import java.io.StringReader
 import java.text.Normalizer
 import java.time.Instant
 import java.time.OffsetDateTime
-import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 
 /**
  * A part of a report of the Japan Meteorological Agency. AXIS sends the reports as JSON made from the XML, so both
  * become the same tree. In the JSON some names end with "_", and what can repeat is always a list.
  */
-internal class ReportNode(private val value: String, private val parts: Map<String, List<ReportNode>>) {
+internal class ReportNode(val value: String, private val parts: Map<String, List<ReportNode>>) {
     fun all(name: String): List<ReportNode> = parts[name].orEmpty()
 
     fun first(vararg path: String): ReportNode? = path.fold(this as ReportNode?) { node, name -> node?.all(name)?.firstOrNull() }
@@ -22,32 +24,71 @@ internal class ReportNode(private val value: String, private val parts: Map<Stri
 
     val type get() = text("type")
 
+    /** Every part with this name, however deep. */
+    fun within(name: String): List<ReportNode> = parts.flatMap { (key, nodes) -> nodes.flatMap { (if (key == name) listOf(it) else emptyList()) + it.within(name) } }
+
     companion object {
-        fun ofJson(json: Any?): ReportNode = when (json) {
-            is JSONObject -> {
-                val parts = json.keys().asSequence().filter { it != "valueOf_" }.associate { name ->
-                    val part = json.get(name)
-                    name.removeSuffix("_") to if (part is JSONArray) (0 until part.length()).map { ofJson(part.get(it)) } else listOf(ofJson(part))
+        /**
+         * Large reports list every city of a prefecture. [keep] gets each part as soon as it is complete, with its name, and
+         * drops it by returning false, so that the whole report is never in memory.
+         */
+        fun ofJson(json: String, keep: (String, ReportNode) -> Boolean = { _, _ -> true }): ReportNode = JsonReader(StringReader(json)).use { read(it, keep) }
+
+        private fun read(json: JsonReader, keep: (String, ReportNode) -> Boolean): ReportNode {
+            when (json.peek()) {
+                JsonToken.BEGIN_OBJECT -> {
+                    var value = ""
+                    val parts = mutableMapOf<String, MutableList<ReportNode>>()
+                    json.beginObject()
+                    while (json.hasNext()) {
+                        val key = json.nextName()
+                        val name = key.removeSuffix("_")
+                        val list = json.peek() == JsonToken.BEGIN_ARRAY
+                        if (key == "valueOf_") {
+                            value = read(json, keep).value
+                            continue
+                        }
+                        val nodes = parts.getOrPut(name) { mutableListOf() }
+                        if (list) json.beginArray()
+                        while (!list || json.hasNext()) {
+                            read(json, keep).takeIf { keep(name, it) }?.let(nodes::add)
+                            if (!list) break
+                        }
+                        if (list) json.endArray()
+                    }
+                    json.endObject()
+                    return ReportNode(value, parts)
                 }
-                ReportNode(json.opt("valueOf_")?.takeIf { it != JSONObject.NULL }?.toString().orEmpty(), parts)
+                JsonToken.BOOLEAN -> return ReportNode(json.nextBoolean().toString(), emptyMap())
+                JsonToken.STRING, JsonToken.NUMBER -> return ReportNode(json.nextString(), emptyMap())
+                else -> {
+                    json.skipValue()
+                    return ReportNode("", emptyMap())
+                }
             }
-            null, JSONObject.NULL -> ReportNode("", emptyMap())
-            else -> ReportNode(json.toString(), emptyMap())
         }
 
-        fun ofXml(xml: String): ReportNode {
-            val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-            return of(factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray())).documentElement)
-        }
+        fun ofXml(xml: String, keep: (String, ReportNode) -> Boolean = { _, _ -> true }): ReportNode {
+            class Open(val value: StringBuilder = StringBuilder(), val parts: MutableMap<String, MutableList<ReportNode>> = mutableMapOf())
+            val root = Open()
+            val open = ArrayDeque(listOf(root))
+            SAXParserFactory.newInstance().apply { isNamespaceAware = true }.newSAXParser().parse(InputSource(StringReader(xml)), object : DefaultHandler() {
+                override fun startElement(uri: String?, name: String, fullName: String?, attributes: Attributes) {
+                    open.addLast(Open().apply {
+                        for (i in 0 until attributes.length) parts[attributes.getLocalName(i)] = mutableListOf(ReportNode(attributes.getValue(i), emptyMap()))
+                    })
+                }
 
-        private fun of(element: Element): ReportNode {
-            val children = (0 until element.childNodes.length).map(element.childNodes::item).filterIsInstance<Element>()
-            val attributes = (0 until element.attributes.length).map(element.attributes::item)
-                .associate { (it.localName ?: it.nodeName) to listOf(ReportNode(it.nodeValue, emptyMap())) }
-            return ReportNode(
-                if (children.isEmpty()) element.textContent.trim() else "",
-                attributes + children.groupBy({ it.localName }, ::of),
-            )
+                override fun characters(text: CharArray, start: Int, length: Int) {
+                    open.last().value.append(text, start, length)
+                }
+
+                override fun endElement(uri: String?, name: String, fullName: String?) {
+                    val node = open.removeLast().let { ReportNode(it.value.trim().toString(), it.parts) }
+                    if (keep(name, node)) open.last().parts.getOrPut(name) { mutableListOf() } += node
+                }
+            })
+            return root.parts.values.first().first()
         }
     }
 }
@@ -65,7 +106,7 @@ internal class JmaReports(
     /** All that one report says about one kind of danger, such as storms, by the code of the area. */
     class Warnings(val kind: String, val reported: Instant, val byArea: Map<String, List<Warning>>)
 
-    private val cityAreas = cities.filter { it.isNotBlank() }.associateTo(java.util.TreeMap()) { it.substringBefore('\t') to it.substringAfter('\t') }
+    private val cityAreas = cities.filter { it.isNotBlank() }.map { it.split('\t') }.associateTo(java.util.TreeMap()) { it[0] to it[1] }
 
     /** Null unless the report is in the format that began in May 2026, which has one report for each kind of danger. */
     fun warnings(report: ReportNode): Warnings? {

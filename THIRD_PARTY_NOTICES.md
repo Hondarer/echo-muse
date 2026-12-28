@@ -156,7 +156,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - **Kotlin Standard Library** (`org.jetbrains.kotlin:kotlin-stdlib*`) and **JetBrains Annotations** (`org.jetbrains:annotations`) — Apache License 2.0
 - **Kotlin Coroutines** (`org.jetbrains.kotlinx:kotlinx-coroutines-*`) — Apache License 2.0
-- **Gson** (`com.google.code.gson:gson`, transitive via `muse-gadget-android:core`) — Apache License 2.0
+- **Gson** (`com.google.code.gson:gson`, also transitive via `muse-gadget-android:core`) — Apache License 2.0
 - **OkHttp** (`com.squareup.okhttp3:okhttp`, transitive via `muse-gadget-android:core`) — Apache License 2.0
 - **Okio** (`com.squareup.okio:okio`, transitive via OkHttp) — Apache License 2.0
 - **Bouncy Castle Provider** (`org.bouncycastle:bcprov-jdk18on`, transitive via `muse-gadget-android:core`) — MIT License, Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (<https://www.bouncycastle.org>)
@@ -235,8 +235,8 @@ SOFTWARE.
 ## 12. Areas of the Japan Meteorological Agency
 
 - **Website**: <https://www.jma.go.jp/>
-- **Used in**: `areas.tsv`, `cities.tsv`, `offices.tsv`, `coasts.tsv` and `quake-areas.tsv` in `app/src/main/assets/disaster`, and the reports in `app/src/test/resources/jma`
-- **Source**: 気象庁ホームページ, [class10s.json](https://www.jma.go.jp/bosai/common/const/geojson/class10s.json) (areas for forecasts), under the [terms of use](https://www.jma.go.jp/jma/kishou/info/coment.html) (公共データ利用規約 1.0). Changed: the outlines were simplified and rounded, and small islands were left out. The map names the source. `cities.tsv` and `offices.tsv` are taken from [area.json](https://www.jma.go.jp/bosai/common/const/area.json). `coasts.tsv` (津波予報区) and `quake-areas.tsv` (地震情報／細分区域) come from the [GIS data](https://www.data.jma.go.jp/developer/gis.html) of 2024-05-20, simplified in the same way. The test reports are shortened, partly from the [samples](https://xml.kishou.go.jp/tec_material.html) of the agency, with the status changed. While the app runs, it also reads the [public feeds](https://xml.kishou.go.jp/) of the agency.
+- **Used in**: `areas.tsv`, `cities.tsv`, `offices.tsv`, `coasts.tsv`, `quake-areas.tsv`, `forecast.tsv` and `volcanoes.tsv` in `app/src/main/assets/disaster`, and the reports in `app/src/test/resources/jma`
+- **Source**: 気象庁ホームページ, [class10s.json](https://www.jma.go.jp/bosai/common/const/geojson/class10s.json) (areas for forecasts), under the [terms of use](https://www.jma.go.jp/jma/kishou/info/coment.html) (公共データ利用規約 1.0). Changed: the outlines were simplified and rounded, and small islands were left out. The map names the source. `cities.tsv` and `offices.tsv` are taken from [area.json](https://www.jma.go.jp/bosai/common/const/area.json), `forecast.tsv` from the tables of the [forecast](https://www.jma.go.jp/bosai/forecast/), and `volcanoes.tsv` from [volcano_list.json](https://www.jma.go.jp/bosai/volcano/const/volcano_list.json). `coasts.tsv` (津波予報区) and `quake-areas.tsv` (地震情報／細分区域) come from the [GIS data](https://www.data.jma.go.jp/developer/gis.html) of 2024-05-20, simplified in the same way. The test reports are shortened, partly from the [samples](https://xml.kishou.go.jp/tec_material.html) of the agency, with the status changed. While the app runs, it also reads the [public feeds](https://xml.kishou.go.jp/) of the agency and the [volcanic warnings](https://www.jma.go.jp/bosai/volcano/) in force.
 
 ---
 
