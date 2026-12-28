@@ -76,7 +76,9 @@ internal class MuseCamera(
 
     /** What the microphone hears while a clip is being recorded, each with its [System.nanoTime]. */
     private val heard = ConcurrentLinkedQueue<Pair<ByteArray, Long>>()
-    @Volatile private var listening = false
+    /** The sound of the microphone goes to the clip. The call gets silence meanwhile, so that Muse hears it only once. */
+    @Volatile var listening = false
+        private set
     @Volatile private var museSpokeNs = 0L
 
     /** Takes the sound of a call. Muse's own voice comes from the speaker, so the clip is silent meanwhile. */
@@ -109,7 +111,7 @@ internal class MuseCamera(
                 "Use it only when the user asks you to look or watch, such as \"look at this\", \"watch me\" or \"見て\". " +
                 TIMING + "Two files are saved: `frames_path` is one JPEG with $SHEET_FRAMES moments of the clip in reading order, each with its time, " +
                 "and `path` is the clip as an MP4 with sound. Open `frames_path` first. Open `path` too if you can watch or hear videos. " +
-                "What the user says meanwhile also reaches you through the call: wait for the result, and answer it once, together with what you saw. The clip was on the device's screen, so do not show or post it again.",
+                "What the user says meanwhile is only in the sound of `path` and does not reach you through the call. If you cannot hear it, tell the user so and ask what they said. The clip was on the device's screen, so do not show or post it again.",
             optional = mapOf(
                 "seconds" to Parameter(JsonType.INTEGER, "Length from $MIN_SECONDS to $MAX_SECONDS seconds, $DEFAULT_SECONDS if omitted."),
             ),
@@ -213,7 +215,7 @@ internal class MuseCamera(
             EarconPlayer.playRecordStart()
             heard.clear()
             museSpokeNs = System.nanoTime() - ECHO_NS
-            listening = true
+            listening = writer?.hasSound == true
             var sound = false
             val moments = mutableListOf<Pair<Bitmap, Long>>()
             val start = SystemClock.elapsedRealtime()
@@ -236,6 +238,8 @@ internal class MuseCamera(
                     writer?.close()
                     writer = null
                 }
+                // What the clip cannot keep is for the call.
+                if (writer?.hasSound != true) listening = false
                 delay((at + 1_000L / FRAMES_PER_SECOND - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(1L))
             }
             listening = false
@@ -293,7 +297,10 @@ internal class MuseCamera(
                 if (files.sheet == null) throw e
             }
         }
-        if (!result.has("path")) result.put("note", "The clip itself could not be saved. Use frames_path.")
+        if (!result.has("path")) {
+            val lost = if (files.sound) " What the user said meanwhile is lost with it, so ask them to repeat it." else ""
+            result.put("note", "The clip itself could not be saved. Use frames_path.$lost")
+        }
         files.seconds?.let { result.put("seconds", it).put("sound", files.sound && result.has("path")) }
         files.brightness?.let {
             result.put("brightness", it)

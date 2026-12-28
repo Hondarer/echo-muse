@@ -37,6 +37,7 @@ internal class ClipWriter(
 
     private val video = Track(MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC))
     private var audio: Track? = null
+    val hasSound get() = audio != null
     private var input: Surface? = null
     private var muxer: MediaMuxer? = null
     private var started = false

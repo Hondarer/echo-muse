@@ -9,6 +9,8 @@ internal class CallInput(
     private val buffer: PreRollFrameBuffer,
     /** What a call sends while [muted]: video calls need a steady stream of sound, voice calls get nothing. */
     private val silenceWhenMuted: Boolean = false,
+    /** While true, the call gets silence instead, because the sound goes elsewhere. */
+    private val diverted: () -> Boolean = { false },
     private val active: () -> Boolean,
 ) : VoicePcmSource {
     override val realtime = true
@@ -29,7 +31,7 @@ internal class CallInput(
         while (active()) {
             val frame = buffer.pollTriggeredFrame()
             if (frame != null) {
-                if (!muted) return frame
+                if (!muted) return if (diverted()) ByteArray(frame.size) else frame
                 mutedRms = RealtimeVoiceCall.pcmRms(frame)
                 if (silenceWhenMuted) return ByteArray(frame.size)
                 continue

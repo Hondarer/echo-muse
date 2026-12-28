@@ -47,6 +47,13 @@ class CallRoutingTest {
         wake.muted = false
         buffer.pushFrame(byteArrayOf(3, 4), 3)
         assertArrayEquals(byteArrayOf(3, 4), wake.nextFrame())
+        var clip = true
+        val filming = CallInput(buffer, diverted = { clip }) { true }
+        buffer.pushFrame(pcm, 4)
+        assertArrayEquals(ByteArray(2), filming.nextFrame())
+        clip = false
+        buffer.pushFrame(pcm, 5)
+        assertArrayEquals(pcm, filming.nextFrame())
         assertNull(CallInput(buffer) { false }.nextFrame())
     }
 
