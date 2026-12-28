@@ -49,7 +49,8 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
     init {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, ORANGE, 2)
-        setPadding(26, 0, 18, 0)
+        // The heading looks as far from the left edge as from the top.
+        setPadding(10, 0, 18, 0)
         visibility = GONE
         setOnClickListener { open() }
         val texts = LinearLayout(context).apply {
@@ -88,7 +89,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         const val LARGE = 30
         const val SMALL = 22
         /** The card without its padding and the button. */
-        const val TEXT_WIDTH = WeatherCard.WIDE - 114
+        const val TEXT_WIDTH = WeatherCard.WIDE - 98
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 650
     }
