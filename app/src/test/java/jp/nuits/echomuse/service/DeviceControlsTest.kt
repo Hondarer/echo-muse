@@ -80,6 +80,13 @@ class DeviceControlsTest {
         assertFalse("device.health" in names)
     }
 
+    @Test fun guidePrefersBluetoothMusicOverSpotify() {
+        val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
+        assertTrue(guide.contains("prefer these commands over Spotify"))
+        // The names and messages are longer in Japanese, and the server accepts 4096 bytes.
+        assertTrue("${guide.toByteArray().size} bytes", guide.toByteArray().size <= 3_900)
+    }
+
     @Test fun guideExplainsVoiceDestinationsAndCreationConsent() {
         val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
         assertTrue(guide.contains("voice and video calls in side chats"))

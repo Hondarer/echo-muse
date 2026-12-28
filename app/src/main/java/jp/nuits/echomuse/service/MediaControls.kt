@@ -3,7 +3,9 @@ package jp.nuits.echomuse.service
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
@@ -15,27 +17,54 @@ class MediaAccessService : NotificationListenerService()
 
 internal object MediaControls {
     val descriptions = mapOf(
-        "media.play" to "Play or resume the active Android media player.",
-        "media.pause" to "Pause the active Android media player.",
-        "media.next" to "Skip to the next track in the active player.",
-        "media.previous" to "Skip to the previous track in the active player.",
-        "media.now_playing" to "Get playback state, track title and artist from the active player when available.",
+        "media.play" to "Play or resume music on the phone connected over Bluetooth, or in the active Android player. " +
+            "Use this before Spotify or other services. It continues what was paused and cannot choose a song.",
+        "media.pause" to "Pause the music of the phone connected over Bluetooth, or of the active Android player.",
+        "media.next" to "Skip to the next track on the phone connected over Bluetooth, or in the active Android player.",
+        "media.previous" to "Go back to the previous track on the phone connected over Bluetooth, or in the active " +
+            "Android player. Many players return to the start of the current track first.",
+        "media.now_playing" to "Get playback state, track title and artist from the phone connected over Bluetooth, " +
+            "or from the active Android player, when available.",
     )
 
     fun hasAccess(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)
             ?.isNotificationListenerAccessGranted(ComponentName(context, MediaAccessService::class.java)) == true
 
+    /** Whether a command goes to the phone rather than to an app on this device. Both are PlaybackState constants. */
+    internal fun prefersPhone(phone: Int?, app: Int?): Boolean =
+        BluetoothMusic.isConnected(phone) && (phone == PlaybackState.STATE_PLAYING || app != PlaybackState.STATE_PLAYING)
+
+    /** The phone needs no notification access, so that is only required for an app that plays on this device. */
     fun execute(context: Context, name: String): JSONObject {
+        val phone = BluetoothMusic.phone()
+        val app = if (hasAccess(context)) activeApp(context, phone) else null
+        if (phone != null && prefersPhone(phone.playbackState?.state, app?.playbackState?.state)) {
+            return control(phone, name, isPhone = true)
+        }
+        if (app != null) return control(app, name, isPhone = false)
+        // Muse tries these commands before other music services, so settings only open when there is an app to control.
+        if (!hasAccess(context) && context.getSystemService(AudioManager::class.java)?.isMusicActive == true) {
+            throw CommandPermissions.missingAccess()
+        }
+        throw CommandFailure("no_active_media_session", "No phone is connected over Bluetooth and no player is active")
+    }
+
+    private fun activeApp(context: Context, phone: MediaController?): MediaController? {
         val manager = context.getSystemService(MediaSessionManager::class.java)
             ?: throw CommandFailure("unavailable", "media service unavailable")
-        val controller = try {
-            manager.getActiveSessions(ComponentName(context, MediaAccessService::class.java)).firstOrNull()
+        return try {
+            manager.getActiveSessions(ComponentName(context, MediaAccessService::class.java))
+                .firstOrNull { it.sessionToken != phone?.sessionToken }
         } catch (_: SecurityException) {
-            throw CommandFailure(CommandPermissions.REQUIRED, "Allow notification access for Echo Muse in Android Settings")
-        } ?: throw CommandFailure("no_active_media_session", "no active media session")
+            null // Access was taken away in the meantime.
+        }
+    }
+
+    private fun control(controller: MediaController, name: String, isPhone: Boolean): JSONObject {
         val state = controller.playbackState
         val payload = JSONObject().put("package", controller.packageName)
+        if (isPhone) payload.put("source", "bluetooth_phone")
         if (name == "media.now_playing") {
             val metadata = controller.metadata
             val status = when (state?.state) {
@@ -51,8 +80,9 @@ internal object MediaControls {
                 .put("artist", metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST))
         }
         if (state == null) throw CommandFailure("unavailable", "playback state unavailable")
-        if ((name == "media.play" && state.state == PlaybackState.STATE_PLAYING) ||
-            (name == "media.pause" && state.state == PlaybackState.STATE_PAUSED)
+        // A phone can report an old state or too few actions, so it gets every command, as from the buttons on the screen.
+        if (!isPhone && ((name == "media.play" && state.state == PlaybackState.STATE_PLAYING) ||
+            (name == "media.pause" && state.state == PlaybackState.STATE_PAUSED))
         ) return payload.put("result", "already in requested state")
         val action = when (name) {
             "media.play" -> PlaybackState.ACTION_PLAY
@@ -61,7 +91,7 @@ internal object MediaControls {
             "media.previous" -> PlaybackState.ACTION_SKIP_TO_PREVIOUS
             else -> throw CommandFailure("unsupported", "unknown media command")
         }
-        if (state.actions and action == 0L) throw CommandFailure("unsupported", "player does not support $name")
+        if (!isPhone && state.actions and action == 0L) throw CommandFailure("unsupported", "player does not support $name")
         val controls = controller.transportControls
         when (action) {
             PlaybackState.ACTION_PLAY -> controls.play()

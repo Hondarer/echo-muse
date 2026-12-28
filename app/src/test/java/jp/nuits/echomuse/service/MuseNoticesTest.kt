@@ -53,4 +53,58 @@ class MuseNoticesTest {
     @Test fun marksAreRemovedFromTheText() {
         assertEquals("予定\n会議は 10 時です。資料", MuseNotices.plain("## 予定\n**会議**は `10 時`です。[資料](https://example.com)![](x.png)"))
     }
+
+    private fun card(id: String, path: String, context: String = "") =
+        """{"message_id":"$id"$context,"kind":"image","data":{"image":{"path":"$path"}}}"""
+
+    @Test fun picturesBelongToTheNotice() {
+        assertNull(chat.send("delta.presentation", card("p", "workspace/a.png", ",$nobody")))
+        val first = checkNotNull(chat.reminder("p"))
+        assertEquals(listOf("workspace/a.png"), first.pictures.map { it.address })
+        val more = checkNotNull(chat.send("delta.presentation", card("p", "workspace/b.png")))
+        assertEquals("p" to 2, more.id to more.pictures.size)
+        assertNull(chat.send("delta.presentation", card("p", "workspace/b.png")))
+    }
+
+    @Test fun aPictureInAMessageOfItsOwnJoinsTheTextBeforeIt() {
+        chat.reminder("t")
+        val joined = checkNotNull(chat.send("message.assistant",
+            """{"message_id":"q",$nobody,"content":"","presentations":[{"kind":"image","data":{"image":{"path":"a.png"}}}]}"""))
+        assertEquals("t" to "a.png", joined.id to joined.pictures.single().address)
+        now = now.plusMinutes(5)
+        val alone = checkNotNull(chat.send("message.assistant",
+            """{"message_id":"r",$nobody,"content":"![](sandbox:/workspace/b.png)"}"""))
+        assertEquals("r" to "", alone.id to alone.text)
+    }
+
+    /** The device recorded these fields in this order. Which IDs the card has in common with the text is not known. */
+    @Test fun aCardThatArrivesBeforeTheEndOfTheTextJoinsIt() {
+        for ((i, ids) in listOf(""""message_id":"r0"""", """"message_id":"c1"""", """"message_id":"c2","host_message_id":"r2"""").withIndex()) {
+            assertNull(chat.send("delta.message_start", """{"message_id":"r$i",$nobody}"""))
+            assertNull(chat.send("delta.presentation",
+                """{$ids,$nobody,"kind":"x","data":{"fallback_text":"","images":[{}]},"image_path":"/workspace/$i.png"}"""))
+            val notice = checkNotNull(chat.send("delta.message_done", """{"message_id":"r$i",$nobody,"display_text":"描いたよ","presentations":[]}"""))
+            assertEquals("r$i" to "/workspace/$i.png", notice.id to notice.pictures.single().address)
+        }
+        assertEquals(0, checkNotNull(chat.reminder("next")).pictures.size)
+    }
+
+    @Test fun picturesInOtherFormsAreFound() {
+        chat.reminder("t")
+        assertEquals("a.png", checkNotNull(chat.send("delta.presentation", card("", "a.png"))).pictures.single().address)
+        val image = checkNotNull(chat.send("delta.message_done",
+            """{"message_id":"m",$nobody,"display_text":"描いたよ ![絵](/workspace/b c.png)![絵](workspace/d.png)"}"""))
+        assertEquals("描いたよ" to "workspace/d.png", image.text to image.pictures.single().address)
+        val file = checkNotNull(chat.send("delta.message_done",
+            """{"message_id":"n",$nobody,"display_text":"どうぞ","attachments":[{"mime_type":"image/png","path":"workspace/e"}]}"""))
+        assertEquals("workspace/e", file.pictures.single().address)
+    }
+
+    @Test fun picturesOfAnswersAreNotNotices() {
+        chat.reminder("t")
+        chat.send("message.user", """{"message_id":"u",$phone,"display_text":"写真を見せて"}""")
+        assertNull(chat.send("delta.presentation", card("a", "a.png")))
+        assertNull(chat.send("message.assistant", """{"message_id":"a",$phone,"content":"どうぞ"}"""))
+        assertNull(chat.send("delta.presentation", card("b", "b.png", ",$phone")))
+    }
 }

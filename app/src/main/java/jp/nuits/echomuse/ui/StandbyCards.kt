@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.text.TextUtils
 import android.text.style.ReplacementSpan
 import android.util.TypedValue
@@ -22,6 +23,7 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.BluetoothMusic
 import jp.nuits.echomuse.service.NowPlaying
 import jp.nuits.echomuse.service.Sky
+import jp.nuits.echomuse.service.TrackProgress
 import jp.nuits.echomuse.service.WeatherState
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -92,11 +94,9 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
 
     init {
         gravity = Gravity.CENTER
-        background = fill(CARD, 22f, CARD_EDGE, 1)
+        background = fill(CARD, CARD_RADIUS, CARD_EDGE, 1)
         // Lines have more space below their characters, so the content moves down a little to look centered.
-        setPadding(14, 3, 14, 0)
-        addView(icon, LayoutParams(62, 62))
-        addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 8; marginEnd = 14 })
+        setPadding(8, 3, 8, 0)
         region.gravity = Gravity.CENTER_VERTICAL
         region.setAutoSizeTextTypeUniformWithConfiguration(13, 19, 1, TypedValue.COMPLEX_UNIT_PX)
         val texts = LinearLayout(context).apply {
@@ -105,8 +105,14 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
             addView(range, LayoutParams(WRAP_CONTENT, 25))
             addView(rain, LayoutParams(WRAP_CONTENT, 25))
         }
-        addView(texts)
-        addView(divider, LayoutParams(1, 74).apply { marginStart = 12 })
+        // Has the same width with and without the hours, so that today's weather stays in place when the music starts.
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            addView(icon, LayoutParams(56, 56))
+            addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10 })
+            addView(texts)
+        }, LayoutParams(NARROW - 16, MATCH_PARENT))
+        addView(divider, LayoutParams(1, 74))
         hours.forEach { addView(it.view, LayoutParams(0, MATCH_PARENT, 1f)) }
     }
 
@@ -156,11 +162,17 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         if (forecast == null) {
             icon.setImageResource(R.drawable.ic_sky_cloudy)
             icon.contentDescription = null
+            range.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f)
             range.text = context.getString(if (state.failed) R.string.weather_failed else R.string.weather_loading)
         } else {
             icon.show(forecast.sky)
             temperature.text = context.getString(R.string.weather_temperature, forecast.temperature)
             range.text = context.getString(R.string.weather_high_low, forecast.high, forecast.low)
+            range.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f)
+            // Two-digit temperatures below zero need a smaller size.
+            val room = NARROW - 88 - temperature.paint.measureText(temperature.text.toString())
+            val needed = range.paint.measureText(range.text.toString())
+            if (needed > room) range.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f * room / needed)
             rain.text = forecast.rainChance?.let { context.getString(R.string.weather_rain, it) }
         }
         val coming = if (wide) forecast?.upcoming(LocalDateTime.now(), HOURS).orEmpty() else emptyList()
@@ -193,12 +205,80 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     }
 
     companion object {
-        const val WIDE = 880
-        const val NARROW = 330
+        /** Between the cards, and between them and the edges of the screen. */
+        const val GAP = 10
+        const val LEFT = GAP
+        const val WIDE = 960 - 2 * GAP
+        const val NARROW = 312
         private const val TEXT_WIDTH = 150
         private const val HOURS = 5
         const val CARD = 0xA60A1536.toInt()
         const val CARD_EDGE = 0x26FFFFFF
+        const val CARD_RADIUS = 11f
+    }
+}
+
+/** Shows how far a track has played, with the time on the left and the length on the right. It cannot be dragged. */
+@SuppressLint("ViewConstructor")
+private class ProgressLine(context: Context) : LinearLayout(context) {
+    private val elapsed = context.text(15, color = SECONDARY)
+    private val length = context.text(15, color = SECONDARY)
+    private var progress: TrackProgress? = null
+    private var share = 0f
+    private val bar = object : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun onDraw(canvas: Canvas) {
+            draw(canvas, 1f, 0x40FFFFFF)
+            draw(canvas, share, Color.WHITE)
+        }
+
+        private fun draw(canvas: Canvas, share: Float, color: Int) {
+            paint.color = color
+            canvas.drawRoundRect(0f, height / 2f - 2.5f, width * share, height / 2f + 2.5f, 2.5f, 2.5f, paint)
+        }
+    }
+    private val tick = Runnable { update() }
+
+    init {
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = GONE
+        addView(elapsed, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = 10 })
+        addView(bar, LayoutParams(0, MATCH_PARENT, 1f))
+        addView(length, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 10 })
+    }
+
+    fun show(newProgress: TrackProgress?) {
+        if (progress == newProgress) return
+        progress = newProgress
+        visibility = if (newProgress == null) GONE else VISIBLE
+        if (newProgress != null) {
+            length.text = TrackProgress.text(newProgress.lengthMs)
+            // Keeps the start of the bar in place when the time gets longer.
+            elapsed.minWidth = length.paint.measureText(length.text.toString()).toInt()
+        }
+        update()
+    }
+
+    private fun update() {
+        removeCallbacks(tick)
+        val current = progress ?: return
+        val position = current.at(SystemClock.elapsedRealtime())
+        val time = TrackProgress.text(position)
+        if (elapsed.text.toString() != time) elapsed.text = time
+        share = position.toFloat() / current.lengthMs
+        bar.invalidate()
+        if (current.speed > 0 && position < current.lengthMs && isAttachedToWindow) postDelayed(tick, 1000 - position % 1000)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        update()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        super.onDetachedFromWindow()
     }
 }
 
@@ -206,51 +286,61 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
 internal class MusicCard(context: Context) : LinearLayout(context) {
     private val cover = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
-        background = fill(0x24FFFFFF, 12f)
+        background = fill(0x24FFFFFF, 6f)
         clipToOutline = true
         visibility = GONE
     }
     private val title = context.text(25, true)
     private val detail = context.text(20, color = SECONDARY)
+    private val progress = ProgressLine(context)
     private val play = button(R.drawable.ic_pause, R.string.cd_music_pause) { BluetoothMusic.togglePlay() }.apply {
-        background = fill(0x24FFFFFF, 30f)
+        background = fill(0x24FFFFFF, 28f)
     }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(WeatherCard.CARD, 22f, WeatherCard.CARD_EDGE, 1)
-        setPadding(PADDING, 0, 12, 0)
+        background = fill(WeatherCard.CARD, WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
+        setPadding(PADDING, 0, END, 0)
         visibility = GONE
         addView(cover, LayoutParams(80, 80).apply { marginEnd = 14 })
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(title)
-            addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 6 })
+            addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 3 })
         }
-        addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(button(R.drawable.ic_track_previous, R.string.cd_music_previous) { BluetoothMusic.previous() }, size())
-        addView(play, size())
-        addView(button(R.drawable.ic_track_next, R.string.cd_music_next) { BluetoothMusic.next() }, size())
+        val row = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(button(R.drawable.ic_track_previous, R.string.cd_music_previous) { BluetoothMusic.previous() }, size())
+            addView(play, size())
+            addView(button(R.drawable.ic_track_next, R.string.cd_music_next) { BluetoothMusic.next() }, size())
+        }
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(row, LayoutParams(MATCH_PARENT, 60))
+            addView(progress, LayoutParams(MATCH_PARENT, 20).apply { marginEnd = 10; topMargin = 2 })
+        }, LayoutParams(0, WRAP_CONTENT, 1f))
     }
 
-    private fun size() = LayoutParams(60, 60).apply { marginStart = 6 }
+    private fun size() = LayoutParams(56, 56).apply { marginStart = 4 }
 
     private fun button(image: Int, name: Int, action: () -> Unit) = ImageView(context).apply {
         setImageResource(image)
         contentDescription = context.getString(name)
-        setPadding(13, 13, 13, 13)
+        setPadding(12, 12, 12, 12)
         setOnClickListener { action() }
     }
 
     /** With [wide], the card also takes the place of the weather card. */
     fun show(music: NowPlaying?, wide: Boolean) {
         visibility = if (music == null) GONE else VISIBLE
+        progress.show(music?.progress)
         if (music == null) return
         val space = layoutParams as FrameLayout.LayoutParams
-        val left = if (wide) 40 else 384
+        val left = if (wide) WeatherCard.LEFT else BESIDE_WEATHER
         if (space.leftMargin != left) {
             space.leftMargin = left
-            space.width = 920 - left
+            space.width = RIGHT - left
             layoutParams = space
         }
         if (title.text.toString() != music.title) title.text = music.title
@@ -264,7 +354,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         if (showCover != (cover.visibility == VISIBLE)) {
             cover.visibility = if (showCover) VISIBLE else GONE
             // The cover keeps the same distance from the left edge as from the top and bottom.
-            setPadding(if (showCover) 12 else PADDING, 0, 12, 0)
+            setPadding(if (showCover) 12 else PADDING, 0, END, 0)
         }
         if (play.tag != music.playing) {
             play.tag = music.playing
@@ -273,7 +363,11 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         }
     }
 
-    private companion object {
-        const val PADDING = 20
+    companion object {
+        private const val PADDING = 20
+        private const val END = 8
+        private const val RIGHT = WeatherCard.LEFT + WeatherCard.WIDE
+        const val BESIDE_WEATHER = WeatherCard.LEFT + WeatherCard.NARROW + WeatherCard.GAP
+        const val WIDTH = RIGHT - BESIDE_WEATHER
     }
 }

@@ -20,7 +20,7 @@ class UnreadNoticesTest {
     private val ids get() = state.value.notices.map { it.id }
 
     @Test fun theOldestComesFirstAndIsDroppedFirst() {
-        repeat(MuseNotices.MAX_KEPT + 1) { unread.add(notice("$it")) }
+        repeat(MuseNotices.MAX_KEPT + 1) { unread.put(notice("$it")) }
         assertEquals("1", ids.first())
         assertEquals("${MuseNotices.MAX_KEPT}", ids.last())
         unread.remove(listOf("1"))
@@ -28,16 +28,16 @@ class UnreadNoticesTest {
     }
 
     @Test fun onlyWhatMuseWasToldBecomesRead() {
-        listOf("a", "b").forEach { unread.add(notice(it)) }
+        listOf("a", "b").forEach { unread.put(notice(it)) }
         assertEquals("1. (2026-12-28 13:10) a\n2. (2026-12-28 13:10) b", UnreadNotices.lines(unread.tell()))
-        unread.add(notice("c"))
+        unread.put(notice("c"))
         assertEquals(1, unread.markRead(2).getInt("unread"))
         assertEquals(listOf("c"), ids)
         for (count in listOf(0, 3)) assertThrows(CommandFailure::class.java) { unread.markRead(count) }
     }
 
     @Test fun theCountRefersToTheListEvenAfterAPartWasRead() {
-        listOf("a", "b", "c").forEach { unread.add(notice(it)) }
+        listOf("a", "b", "c").forEach { unread.put(notice(it)) }
         unread.tell()
         unread.markRead(1)
         assertEquals(listOf("b", "c"), ids)
@@ -46,8 +46,41 @@ class UnreadNoticesTest {
     }
 
     @Test fun longNoticesAreToldInParts() {
-        listOf("a", "b", "c").forEach { unread.add(notice(it, it.repeat(1_900))) }
+        listOf("a", "b", "c").forEach { unread.put(notice(it, it.repeat(1_900))) }
         assertEquals(listOf("a", "b"), unread.tell().map { it.id })
+    }
+
+    @Test fun picturesThatFollowDoNotBringAReadNoticeBack() {
+        assertTrue(unread.put(notice("a")))
+        val more = notice("a").copy(pictures = listOf(ChatPicture("a", "x.png", web = false)))
+        assertFalse(unread.put(more))
+        assertEquals(1, state.value.notices.single().pictures.size)
+        // The device has not loaded the picture, so Muse is not told that it appears by itself.
+        assertEquals("1. (2026-12-28 13:10) a", UnreadNotices.lines(unread.tell()) { "[$it]" })
+        unread.remove(listOf("a"))
+        assertFalse(unread.put(more))
+        assertTrue(ids.isEmpty())
+    }
+
+    @Test fun picturesAppearWhenMuseReadsTheirNotice() {
+        fun pictures(id: String) = listOf(ChatPicture(id, "$id.png", web = false))
+        val told = listOf(
+            notice("a", "お茶の時間です。"), notice("b", "さっきのプリンが忘れられなくて、一枚作ってみたよ🍮").copy(pictures = pictures("b")),
+            notice("c", "画像が 1 枚届いています。").copy(pictures = pictures("c")), notice("d", "画像が 1 枚届いています。").copy(pictures = pictures("d")),
+            notice("e", "I have drawn a lake for you.").copy(pictures = pictures("e")),
+        )
+        val shown = mutableListOf<String>()
+        val reading = NoticeReading({ told }) { shown += it.single().address }
+        listOf("お茶の時間です。", "写真はどれも美味しそうだね", "Did I tell you that I have a dog?").forEach(reading::words)
+        assertTrue(shown.isEmpty())
+        reading.words("1件目。さっきのプリンが忘")
+        assertEquals(listOf("b.png"), shown)
+        reading.words("1件目。さっきのプリンが忘れられなくて、一枚作ってみたよ")
+        assertEquals(1, shown.size)
+        reading.words("次は、画像が1枚届いています")
+        assertEquals(listOf("b.png", "c.png"), shown)
+        reading.words("I have drawn a lake")
+        assertEquals("e.png", shown.last())
     }
 
     private val moment = QuietMoment()
@@ -82,13 +115,13 @@ class UnreadNoticesTest {
     }
 
     /** Runs the question in a quiet call and returns what happened. */
-    private fun offer(whileAsking: () -> Unit = {}): List<String> = runBlocking {
+    private fun offer(approval: () -> Boolean = { false }, whileAsking: () -> Unit = {}): List<String> = runBlocking {
         val log = mutableListOf<String>()
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         NoticeOffer(
             state, unread, CallSilenceTimer {},
-            ask = { notices ->
-                log += "ask " + notices.joinToString { it.id }
+            ask = { notices, open ->
+                log += "ask " + (notices.map { it.id } + listOfNotNull("approval".takeIf { open })).joinToString()
                 whileAsking()
                 delay(300)
                 ReplyLine("r", "聞きますか?", done = true)
@@ -99,20 +132,28 @@ class UnreadNoticesTest {
                 // Muse answers at once, so that the test does not wait for the user.
                 state.update { it.copy(callPhase = CallPhase.SPEAKING) }
             },
+            approvalDue = approval,
+            approvalTold = { log += "told" },
         ).run()
         log
     }
 
     @Test fun asksOnceAndKeepsTheNoticesUnread() {
-        listOf("a", "b").forEach { unread.add(notice(it)) }
+        listOf("a", "b").forEach { unread.put(notice(it)) }
         assertEquals(listOf("ask a, b", "play r"), offer())
         assertEquals(listOf("a", "b"), ids)
     }
 
     @Test fun doesNotAskWithoutNotices() = assertEquals(emptyList<String>(), offer())
 
+    @Test fun tellsAboutAnOpenApproval() {
+        assertEquals(listOf("ask approval", "told", "play r"), offer({ true }))
+        unread.put(notice("a"))
+        assertEquals(listOf("ask a, approval", "told", "play r"), offer({ true }))
+    }
+
     @Test fun staysSilentIfTheNoticesWereReadMeanwhile() {
-        unread.add(notice("a"))
+        unread.put(notice("a"))
         assertEquals(listOf("ask a"), offer { unread.markRead(1) })
     }
 }

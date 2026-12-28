@@ -75,6 +75,7 @@ internal class ChatWatchLog(
             if (kind != "delta.text_append") {
                 val shape = "$kind ${shape(payload, 0)}"
                 if (isNewShape(shape)) add("shape $shape")
+                ChatPicture.shapes(event).filter(::isNewShape).forEach { add("shape $it") }
             }
             val chat = (payload.text("session_id") ?: event.text("session_id"))?.let { "c${chatNumber(it)}" } ?: "none"
             val where = "$name chat=$chat call=${if (inCall()) "yes" else "no"} open=${since(opened)}"
@@ -88,7 +89,10 @@ internal class ChatWatchLog(
             val reply = replies.feed(event) ?: return
             val first = started.add(reply.messageId)
             if (first || reply.done && finished.add(reply.messageId)) {
-                if (reply.done) finished.add(reply.messageId)
+                if (reply.done) {
+                    finished.add(reply.messageId)
+                    ChatPicture.textShape(reply.text)?.let { add("shape $it") }
+                }
                 val parent = payload.text("reply_to_message_id") ?: payload.text("parent_message_id")
                 val answers = when (parent) {
                     null -> "none"

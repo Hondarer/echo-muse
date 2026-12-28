@@ -218,6 +218,7 @@ object EchoMuseRuntime {
             sf(R.string.motion_request, "Make a standby clip. %3\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background)
         },
     )
+    private val approvals = PendingApprovals()
     internal val chatWatchLog = ChatWatchLog(
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
     )
@@ -229,6 +230,8 @@ object EchoMuseRuntime {
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
+    private const val NOTICE_PICTURE = "notice.picture"
+    private const val MAX_NOTICE_IMAGES = 16
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
@@ -312,7 +315,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
 - For a picture you made on this VM (a drawing, chart or other image file), use `display.draw_file`.
 - Use `audio.set_volume` for media volume and `display.set_brightness` for system brightness. Both take an integer percent (0-100).
-- Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for the active Android media player. Use pause for stop requests. These commands cannot launch a player.
+- Use `media.play`, `media.pause`, `media.next`, `media.previous`, and `media.now_playing` for music, first for a phone connected over Bluetooth. Use pause for stop requests.
+- For music, prefer these commands over Spotify or other services, even if those are connected. "Play music" or "音楽をかけて" means `media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait for the user. Do not repeat the command or claim success. The device retries once on return and displays the result locally."""
 
     fun initialize(context: Context) {
@@ -507,6 +511,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 notices = if (sameOwner) prev.notices else emptyList(),
                 transcriptText = if (sameOwner) prev.transcriptText else "",
                 transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
+                transcriptReactions = if (sameOwner) prev.transcriptReactions else emptyList(),
                 linkStatusText = if (pairing == null) {
                     s(R.string.status_unpaired, "Unpaired")
                 } else if (effectiveConnected) {
@@ -880,6 +885,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     callPhase = CallPhase.SPEAKING,
                     transcriptText = question + "\n\n" + s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
                     transcriptUserParts = listOf(question.indices),
+                    transcriptReactions = emptyList(),
                 )
             }
             "music" -> _state.update {
@@ -891,6 +897,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 showNotice(MuseNotice(java.util.UUID.randomUUID().toString(),
                     if (mode == "notice") text else List(12) { text }.joinToString("\n"), java.time.LocalDateTime.now()))
             }
+            "notice_picture" -> appContext?.getDrawable(R.drawable.lake)?.let { image ->
+                val picture = ChatPicture(java.util.UUID.randomUUID().toString(), "preview", web = false)
+                noticeImages[picture.key] = ChatPictures.Loaded(image, 0)
+                showNotice(MuseNotice(picture.messageId, s(R.string.preview_notice_picture, "I drew a lake in the evening light."),
+                    java.time.LocalDateTime.now(), listOf(picture)))
+            }
             "weather" -> {
                 weatherJob?.cancel()
                 val now = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS)
@@ -901,12 +913,27 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             "picture" -> _state.update {
                 it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
             }
+            "working", "working_long" -> _state.update {
+                val question = s(R.string.preview_user_line, "What's on for today?")
+                val emoji = "\uD83D\uDC40"
+                it.copy(
+                    transcriptText = "$question\u00a0$emoji",
+                    transcriptUserParts = listOf(question.indices),
+                    transcriptReactions = listOf(question.length + 1..question.length + emoji.length),
+                    callPicture = null,
+                    callPhase = CallPhase.THINKING,
+                    replyQueued = false,
+                    workText = if (mode == "working") s(R.string.preview_work, "is responding")
+                    else s(R.string.preview_work_long, "is searching the web for places to walk nearby"),
+                )
+            }
             "listening" -> _state.update {
                 it.copy(
                     callPicture = null,
                     callPhase = CallPhase.LISTENING,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
+                    transcriptReactions = emptyList(),
                     micRms = 1100,
                 )
             }
@@ -919,6 +946,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         hangupSeconds = 0,
                         transcriptText = "",
                         transcriptUserParts = emptyList(),
+                        transcriptReactions = emptyList(),
                         callPicture = null,
                         notices = emptyList(),
                         setupOverrideStep = null,
@@ -996,10 +1024,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             if (isCallGenActive(callGen)) {
                 s.copy(
                     callPhase = CallPhase.CONNECTING,
+                    workText = "",
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
+                    transcriptReactions = emptyList(),
                     callPicture = null,
                     liveVideoActive = false,
                     videoTransport = "",
@@ -1171,14 +1201,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         Log.i(TAG, "Silence countdown: $seconds")
                     }
                 }
+                // Set for each connection of the call, before Muse can say anything.
+                var reading: NoticeReading? = null
                 val events = CallCoordinator(
                     _state,
                     { isCallGenActive(callGen) },
                     silenceTimer,
                     pictureRemoved = EarconPlayer::playPictureHidden,
-                    // A picture of the chat does not replace one from a command.
-                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureReplacing },
+                    pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
+                    museWords = { reading?.words(it) },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
                     EarconPlayer.playReadyChime()
@@ -1232,7 +1264,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
-                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, video = useVideoCall).run() }
+                    val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, callGen, video = useVideoCall)
+                    callPictures = monitor.pictures
+                    unread.forgetTold()
+                    reading = NoticeReading({ unread.told }) {
+                        CallDiagnostics.record(NoticeOffer.OPERATION, "shown")
+                        monitor.pictures.add(it)
+                    }
+                    val chatWork = launch { monitor.run() }
                     val offer = noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
                     currentOffer = offer
                     val offering = launch { offer.run() }
@@ -1242,6 +1281,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()
+                        if (callPictures === monitor.pictures) callPictures = null
+                        chatPictureReplacing = false
                         offering.cancel()
                         if (currentOffer === offer) currentOffer = null
                         audioWatch.cancel()
@@ -1525,6 +1566,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             selectedThread = state.map { it.chats?.threadId },
             newSession = ::newWatchSession,
             onNotice = ::showNotice,
+            onEvent = approvals::feed,
+            onOwner = approvals::clear,
         )
         chatWatchJob = scope.launch {
             launch { announcer.run() }
@@ -1533,14 +1576,55 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     private fun showNotice(notice: MuseNotice) {
-        CallDiagnostics.record(NoticeAnnouncer.OPERATION, "received")
-        unread.add(notice)
-        announcer.announce(notice)
+        val pictures = notice.pictures.size
+        val shown = if (notice.text.isNotEmpty()) notice
+            else notice.copy(text = sf(R.string.notice_pictures, "Muse sent pictures: %1\$d.", pictures))
+        val new = unread.put(shown)
+        CallDiagnostics.record(NoticeAnnouncer.OPERATION, if (new) "received" else "updated")
+        // The next call can repeat the events of this message. A call that is going on shows its pictures at once.
+        if (_state.value.callPhase == CallPhase.IDLE) notice.pictures.forEach { isNewPicture(it.key) }
+        if (pictures > 0) scope.launch { loadNoticeImages(notice.id, notice.pictures) }
+        if (new) announcer.announce(shown)
+    }
+
+    /** By key. Loaded at once, because the address may stop working, and ready when Muse reads the notice. */
+    private val noticeImages = java.util.concurrent.ConcurrentHashMap<String, ChatPictures.Loaded>()
+
+    private suspend fun loadNoticeImages(id: String, pictures: List<ChatPicture>) {
+        for (picture in pictures) {
+            if (noticeImages.containsKey(picture.key) || noticeImages.size >= MAX_NOTICE_IMAGES) continue
+            for (attempt in 1..2) {
+                val result = try {
+                    val link = activeControlLink.get()?.session?.takeIf { it.isReadyAndOpen }
+                        ?: throw CommandFailure("disconnected", "disconnected")
+                    noticeImages[picture.key] = MusePictures.load(link, webPictures, picture)
+                    "ok"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: CommandFailure) {
+                    e.code
+                } catch (_: Exception) {
+                    "failed"
+                }
+                CallDiagnostics.record(NOTICE_PICTURE, result)
+                if (result == "ok") break
+                if (attempt == 1) delay(10_000L)
+            }
+        }
+        unread.change(id) { notice -> notice.copy(images = notice.pictures.mapNotNull { noticeImages[it.key]?.picture }) }
+        pruneNoticeImages()
+    }
+
+    /** Muse can mark a notice as read just before it reads it aloud, so those it was told in this call stay. */
+    private fun pruneNoticeImages() {
+        val kept = (_state.value.notices + unread.told).flatMap { it.pictures }.mapTo(mutableSetOf()) { it.key }
+        noticeImages.keys.retainAll(kept)
     }
 
     fun closeNotice(id: String) {
         CallDiagnostics.record(NoticeAnnouncer.OPERATION, "closed")
         unread.remove(listOf(id))
+        pruneNoticeImages()
     }
 
     /** A further connection to the Muse of the control connection. */
@@ -1692,6 +1776,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     notices = if (sameOwner) prev.notices else emptyList(),
                     transcriptText = if (sameOwner) prev.transcriptText else "",
                     transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
+                    transcriptReactions = if (sameOwner) prev.transcriptReactions else emptyList(),
                     errorSeverity = ErrorSeverity.NONE,
                     errorMessage = "",
                 )
@@ -1913,6 +1998,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 notices = emptyList(),
                 transcriptText = "",
                 transcriptUserParts = emptyList(),
+                transcriptReactions = emptyList(),
                 setupOverrideStep = if (s.hasSdkToken) 2 else 1,
                 errorSeverity = ErrorSeverity.AUTH_REQUIRED,
                 pairingStatusText = message,
@@ -2004,6 +2090,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     private val webPictures = WebPictures()
     @Volatile private var chatPictureReplacing = false
+    /** Decides when to show the pictures of the current call. */
+    @Volatile private var callPictures: ChatPictures? = null
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -2023,6 +2111,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         threadId: String?,
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
+        callGen: Long,
         video: Boolean,
     ) = ChatWorkMonitor(
         threadId = threadId,
@@ -2033,17 +2122,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         pictures = ChatPictures(
             threadId = threadId,
             load = { picture ->
-                val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
-                MusePictures.load(link, webPictures, picture)
+                noticeImages[picture.key] ?: run {
+                    val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
+                    MusePictures.load(link, webPictures, picture)
+                }
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
             commandLoading = { MusePictures.loading },
-            shownCommand = {
-                _state.value.let { state -> state.callPicture?.takeIf { !state.callPictureFromChat } }
-                    ?.let { ChatPictures.Shown(it, MusePictures.content(it), events.pictureTurn) }
-            },
-            show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
+            phase = { _state.value.callPhase },
+            show = { showPicture(callGen, it, fromChat = true) },
             isShown = { it === _state.value.callPicture },
             swap = events::nextPicture,
             progress = events::progress,
@@ -2058,7 +2146,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
         },
         onReplyLine = if (video) events::onVideoReplyLine else null,
-        onWorking = if (video) events::onVideoWorking else { _ -> },
+        onWork = { text ->
+            events.onChatWork(text)
+            if (video) events.onVideoWorking(text != null)
+        },
+        onReaction = events::onReaction,
+        onEvent = { approvals.feed(threadId, it) },
     )
 
     /**
@@ -2079,12 +2172,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         val speech = MuseSpeech { CallDiagnostics.record(NoticeOffer.OPERATION, it) }
         return NoticeOffer(
             state, unread, silenceTimer,
-            ask = { notices ->
-                val text = noticeOfferStart() + sf(
+            ask = { notices, approval ->
+                val approvalText = s(R.string.approval_open, "Something you want to do waits for the user's approval. Tell the user to check it in the Muse app.")
+                val text = noticeOfferStart() + if (notices.isEmpty()) s(
+                    R.string.notice_offer_unspoken, "\u0020not something the user said. ",
+                ) + approvalText else sf(
                     R.string.notice_offer,
-                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d.",
-                    notices.size, UnreadNotices.lines(notices), UnreadNotices.MARK_READ,
-                )
+                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
+                    notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
+                    UnreadNotices.MARK_READ, MusePictures.COMMAND,
+                ) + if (approval) "\n\n" + s(R.string.approval_first, "In this reply, say this first: ") + approvalText else ""
                 controlSession(ownerKey, vmId)?.let { firstReply(it, threadId, text) }
             },
             load = { reply -> controlSession(ownerKey, vmId)?.let { speech.load(it, reply.id) } },
@@ -2101,6 +2198,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
                 }
             },
+            approvalDue = { approvals.due(threadId) },
+            approvalTold = { approvals.told(threadId) },
         )
     }
 
@@ -2122,19 +2221,25 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     /** Ties a picture to the call it was requested in. */
-    private fun beginPicture(ownerKey: String, fromChat: Boolean = false): (Drawable) -> Boolean {
+    private fun beginPicture(ownerKey: String): (ChatPictures.Loaded) -> Boolean {
         val callGen = activeCallGen
         if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
-        return { picture ->
-            var shown = false
-            _state.update {
-                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
-                if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
-            }
-            if (shown) EarconPlayer.playPictureShown()
-            shown
+        return { loaded ->
+            val pictures = callPictures
+            if (pictures == null) showPicture(callGen, loaded.picture, fromChat = false)
+            else isCallGenActive(callGen).also { if (it) pictures.command(loaded) }
         }
+    }
+
+    private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean): Boolean {
+        var shown = false
+        _state.update {
+            shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
+            if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
+        }
+        if (shown) EarconPlayer.playPictureShown()
+        return shown
     }
 
     internal fun buildDeviceCommands(

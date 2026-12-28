@@ -12,7 +12,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Lets Muse ask once in a call whether the user wants to hear the unread notices.
+ * Lets Muse ask once in a call whether the user wants to hear the unread notices, and say that an approval is open.
  * A call has no way to make Muse speak first, so the device writes to the chat of the call and plays the reply itself.
  * What the user answers then goes to Muse through the call as usual.
  */
@@ -20,11 +20,14 @@ internal class NoticeOffer(
     private val state: StateFlow<EchoMuseUiState>,
     private val unread: UnreadNotices,
     private val silenceTimer: CallSilenceTimer,
-    /** Writes to the chat of the call and returns the reply, or null without one. */
-    private val ask: suspend (List<MuseNotice>) -> ReplyLine?,
+    /** Writes to the chat of the call and returns the reply, or null without one. The second value asks to mention the open approval. */
+    private val ask: suspend (List<MuseNotice>, Boolean) -> ReplyLine?,
     private val load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     /** Plays the reply with the microphone closed. */
     private val play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
+    /** Whether the user does not know yet that Muse waits for an approval. */
+    private val approvalDue: () -> Boolean = { false },
+    private val approvalTold: () -> Unit = {},
 ) {
     private val stopped = CompletableDeferred<Unit>()
     @Volatile private var playing = false
@@ -37,13 +40,16 @@ internal class NoticeOffer(
     /** Never fails, so a problem with the notices cannot end the call. */
     suspend fun run() {
         try {
-            if (state.value.notices.isEmpty()) return
+            val dueAtStart = approvalDue()
             val moment = QuietMoment()
             waitFor(moment)
             val notices = unread.tell()
-            if (notices.isEmpty()) return
+            // Muse itself speaks about an approval that it needs for something the user asked for in this call.
+            val approval = approvalDue() && (dueAtStart || !moment.museSpoke)
+            if (notices.isEmpty() && !approval) return
             CallDiagnostics.record(OPERATION, "requested")
-            offer(notices, moment)
+            if (approval) CallDiagnostics.record(OPERATION, "approval")
+            offer(notices, approval, moment)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -51,7 +57,7 @@ internal class NoticeOffer(
         }
     }
 
-    private suspend fun offer(notices: List<MuseNotice>, moment: QuietMoment) = coroutineScope {
+    private suspend fun offer(notices: List<MuseNotice>, approval: Boolean, moment: QuietMoment) = coroutineScope {
         moment.restart()
         val hold = launch {
             while (true) {
@@ -63,7 +69,7 @@ internal class NoticeOffer(
         val reply: ReplyLine?
         val voice: MuseSpeech.Clip?
         try {
-            reply = withTimeoutOrNull(REPLY_MS) { ask(notices) }
+            reply = withTimeoutOrNull(REPLY_MS) { ask(notices, approval) }
             CallDiagnostics.record(OPERATION, if (reply == null) "no_text" else "received")
             voice = reply?.let { load(it) }
         } finally {
@@ -72,11 +78,14 @@ internal class NoticeOffer(
         if (reply == null || voice == null) return@coroutineScope
         // The call may read the reply aloud itself.
         val quiet = withTimeoutOrNull(TALK_MS) { waitFor(moment, SHORT_QUIET_MS) }
-        if (quiet == null || moment.museSpokeUnasked || state.value.notices.none { it in notices }) {
+        if (approval && moment.museSpokeUnasked) approvalTold()
+        val outdated = !approval && state.value.notices.none { left -> notices.any { it.id == left.id } }
+        if (quiet == null || moment.museSpokeUnasked || outdated) {
             CallDiagnostics.record(OPERATION, "skipped")
             return@coroutineScope
         }
         CallDiagnostics.record(OPERATION, "started")
+        if (approval) approvalTold()
         playing = true
         val open = launch {
             while (true) {
@@ -132,7 +141,8 @@ internal class QuietMoment {
     private var sinceMs: Long? = null
     private var loudTicks = 0
     private var userWaits = false
-    private var museSpoke = false
+    var museSpoke = false
+        private set
     /** Muse spoke since [restart], although the user had not said anything. */
     var museSpokeUnasked = false
         private set

@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -28,6 +29,8 @@ data class NowPlaying(
     val playing: Boolean,
     val cover: Bitmap? = null,
     val awaitingCover: Boolean = false,
+    /** Null when the phone does not send the position or the length. */
+    val progress: TrackProgress? = null,
 ) {
     companion object {
         /** How long a paused track stays, so that it can be resumed from the screen. */
@@ -44,6 +47,27 @@ data class NowPlaying(
                 else -> return null
             }
             return NowPlaying(title.trim(), (artist?.ifBlank { null } ?: album).orEmpty().trim(), playing)
+        }
+    }
+}
+
+/** Where in the track the phone was at [updatedAt], in the time of SystemClock.elapsedRealtime. */
+data class TrackProgress(val positionMs: Long, val lengthMs: Long, val updatedAt: Long, val speed: Float) {
+    /** Phones report the position only now and then, so the time since then is added. */
+    fun at(now: Long): Long = (positionMs + ((now - updatedAt) * speed).toLong()).coerceIn(0, lengthMs)
+
+    companion object {
+        fun of(lengthMs: Long?, positionMs: Long?, updatedAt: Long?, speed: Float?): TrackProgress? {
+            if (lengthMs == null || positionMs == null || updatedAt == null || speed == null) return null
+            // Live programs have no length, and a phone that does not know the position sends a negative number.
+            if (lengthMs < 1000 || positionMs < 0) return null
+            return TrackProgress(positionMs, lengthMs, updatedAt, speed)
+        }
+
+        fun text(ms: Long): String {
+            val seconds = ms / 1000
+            return if (seconds < 3600) String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+            else String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
         }
     }
 }
@@ -97,7 +121,7 @@ internal class CoverSlot<T : Any> {
 /**
  * Music that a phone plays through this device over Bluetooth. The Bluetooth app of LineageOS publishes the
  * phone's player as a media browser service, so no notification access is needed to show and control it.
- * Everything here runs on the main thread.
+ * Everything here runs on the main thread, except [phone].
  */
 @SuppressLint("StaticFieldLeak") // Holds the application context only.
 internal object BluetoothMusic {
@@ -116,7 +140,7 @@ internal object BluetoothMusic {
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var context: Context? = null
     private var browser: MediaBrowser? = null
-    private var controller: MediaController? = null
+    @Volatile private var controller: MediaController? = null
     private var retryMs = RETRY_MIN_MS
     private var pausedAt: Long? = null
 
@@ -131,6 +155,12 @@ internal object BluetoothMusic {
             connect()
         }
     }
+
+    /** The player of the connected phone, or null without a phone. Safe on any thread. */
+    fun phone(): MediaController? = controller?.takeIf { isConnected(it.playbackState?.state) }
+
+    /** The Bluetooth app reports an error state while no phone is connected. */
+    internal fun isConnected(state: Int?): Boolean = state != null && state != PlaybackState.STATE_ERROR
 
     fun togglePlay() {
         val controls = controller?.transportControls ?: return
@@ -193,13 +223,17 @@ internal object BluetoothMusic {
 
     private fun publish() {
         val metadata = controller?.metadata
+        val state = controller?.playbackState
         val track = NowPlaying.of(
             metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
             metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
             metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM),
-            controller?.playbackState?.state,
+            state?.state,
         )
             ?.let { withCover(it, metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)) }
+            ?.copy(progress = TrackProgress.of(
+                metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION), state?.position, state?.lastPositionUpdateTime, state?.playbackSpeed,
+            ))
         main.removeCallbacks(expire)
         if (track == null) slot.clear()
         if (track == null || track.playing) {

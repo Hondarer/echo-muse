@@ -1,8 +1,10 @@
 package jp.nuits.echomuse.service
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PictureSlidesTest {
@@ -70,5 +72,30 @@ class PictureSlidesTest {
         assertEquals(0L, clock.progress(6_500, null, false).leftMs)
         clock.sound(9_000)
         assertEquals(ReplyProgress(2, true, 0, null), clock.progress(9_000, null, false))
+    }
+
+    @Test fun aPictureAppearsWithTheNextWordsAfterItArrived() {
+        val cue = PictureCue()
+        cue.sample(CallPhase.THINKING, 1_000)
+        assertFalse(cue.due(500, 1_000))
+        cue.sample(CallPhase.SPEAKING, 2_000)
+        assertTrue(cue.due(500, 2_000))
+        assertFalse("Muse still says that it looks for the picture", cue.due(2_000, 3_000))
+        assertTrue("Muse goes on speaking", cue.due(2_000, 6_000))
+        cue.sample(CallPhase.THINKING, 3_500)
+        assertFalse(cue.due(2_000, 3_500))
+        cue.sample(CallPhase.SPEAKING, 4_500)
+        assertTrue(cue.due(2_000, 4_500))
+    }
+
+    @Test fun aPictureAppearsEvenIfMuseStaysSilent() {
+        val cue = PictureCue()
+        cue.sample(CallPhase.LISTENING, 1_000)
+        cue.sample(CallPhase.LISTENING, 8_000)
+        assertFalse(cue.due(5_000, 8_000))
+        assertTrue(cue.due(5_000, 9_000))
+        cue.sample(CallPhase.THINKING, 10_000)
+        assertFalse(cue.due(5_000, 34_000))
+        assertTrue(cue.due(5_000, 35_000))
     }
 }

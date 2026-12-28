@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -119,8 +120,10 @@ class ChatPicturesTest {
         val byAddress = mutableMapOf<Drawable, String>()
         var turn = ChatPictures.Turn(1, true)
         @Volatile var command = false
-        var shownCommand: ChatPictures.Shown? = null
+        /** Muse speaks after so many looks at the phase. */
+        @Volatile var quietTicks = 1
         @Volatile var sounds = 0
+        @Volatile var replacing = false
         @Volatile var now = 0L
         @Volatile var progress = ReplyProgress()
         @Volatile var current: Drawable? = null
@@ -137,12 +140,13 @@ class ChatPicturesTest {
             isNew = { true },
             turn = { turn },
             commandLoading = { command },
-            shownCommand = { shownCommand },
+            phase = { if (quietTicks-- > 0) CallPhase.THINKING else CallPhase.SPEAKING },
             show = { place(it) },
             isShown = { it === current },
             swap = { old, next -> old === current && place(next) },
             progress = { progress },
             swapped = { sounds++ },
+            replacing = { replacing = it },
             clock = { now },
         )
     }
@@ -159,6 +163,7 @@ class ChatPicturesTest {
         screen.now = 5_000
         delay(300)
         assertEquals("the same picture is shown once", listOf("one", "two"), screen.shown)
+        assertEquals("the second one has a sound, too", 1, screen.sounds)
         job.cancel()
     }
 
@@ -177,15 +182,19 @@ class ChatPicturesTest {
     private fun files(vararg names: String) =
         card(names.joinToString(",", """{"images":[""", "]}") { """{"path":"sandbox://workspace/$it.png"}""" })
 
-    /** Shows the picture of a command, feeds [event] and lets two shares of a reply pass. */
-    private suspend fun afterCommand(event: JSONObject, commandTurn: Int = 1, commandContent: String = "a.png"): List<String> = coroutineScope {
+    /** Sends the picture of a command, feeds [event] and lets two shares of a reply pass. */
+    private suspend fun afterCommand(event: JSONObject, commandTurn: Int = 1, revealed: Boolean = false): List<String> = coroutineScope {
         val screen = Screen()
         val command = MusePicturesTest.Picture()
         screen.byAddress[command] = "command"
-        screen.current = command
-        screen.shownCommand = ChatPictures.Shown(command, "workspace/$commandContent".hashCode(), commandTurn)
+        screen.turn = ChatPictures.Turn(commandTurn, true)
+        screen.pictures.command(ChatPictures.Loaded(command, "workspace/a.png".hashCode()))
+        val job = launch(start = if (revealed) CoroutineStart.DEFAULT else CoroutineStart.LAZY) { screen.pictures.run() }
+        if (revealed) delay(300)
+        screen.turn = ChatPictures.Turn(1, true)
         screen.pictures.feed(event)
-        val job = launch { screen.pictures.run() }
+        screen.quietTicks = 1
+        job.start()
         delay(300)
         for (at in listOf(10_000L, 20_000L)) {
             screen.progress = ReplyProgress(1, true, at, 30_000 - at)
@@ -193,23 +202,38 @@ class ChatPicturesTest {
             delay(300)
         }
         job.cancel()
-        val silent = screen.shown.count { it == commandContent && commandTurn == 1 }
-        if (commandTurn == 1) assertEquals("each new picture has a sound", screen.shown.size - silent, screen.sounds)
         screen.shown
     }
 
     @Test fun picturesPostedTogetherReplaceTheOneOfTheCommand() = runBlocking<Unit> {
         assertEquals(listOf("a.png", "b.png", "c.png"), afterCommand(files("a", "b", "c")))
+        assertEquals(listOf("command", "a.png", "b.png", "c.png"), afterCommand(files("a", "b", "c"), revealed = true))
     }
 
     @Test fun aSinglePictureFollowsTheOneOfTheCommandUnlessItIsTheSame() = runBlocking<Unit> {
-        assertEquals(emptyList<String>(), afterCommand(files("a")))
-        // The command picture has the first half of the reply.
-        assertEquals(listOf("b.png"), afterCommand(files("b")))
+        for (revealed in listOf(true, false)) {
+            assertEquals(listOf("command"), afterCommand(files("a"), revealed = revealed))
+            assertEquals(listOf("command", "b.png"), afterCommand(files("b"), revealed = revealed))
+        }
     }
 
     @Test fun aCommandPictureOfAnEarlierTurnIsReplaced() = runBlocking<Unit> {
         assertEquals(listOf("b.png"), afterCommand(files("b"), commandTurn = 0))
+    }
+
+    @Test fun picturesWaitUntilMuseSpeaks() = runBlocking<Unit> {
+        val screen = Screen()
+        screen.quietTicks = Int.MAX_VALUE
+        screen.pictures.feed(link("one"))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        assertEquals(emptyList<String>(), screen.shown)
+        assertEquals("the shown picture stays until then", true, screen.replacing)
+        screen.quietTicks = 0
+        delay(300)
+        job.cancel()
+        assertEquals(listOf("one"), screen.shown)
+        assertEquals(false, screen.replacing)
     }
 
     @Test fun picturesWaitForACommandAndLeaveWithTheirTurn() = runBlocking<Unit> {

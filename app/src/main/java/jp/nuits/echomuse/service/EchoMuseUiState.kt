@@ -58,9 +58,13 @@ data class EchoMuseUiState(
     val callPhase: CallPhase = CallPhase.IDLE,
     /** A voice reply is playing or about to play. */
     val replyQueued: Boolean = false,
+    /** What Muse is doing while it works, in the words of the chat. Empty if unknown. */
+    val workText: String = "",
     val transcriptText: String = "",
     /** Parts of the transcript that the user said. */
     val transcriptUserParts: List<IntRange> = emptyList(),
+    /** Emojis in the transcript that Muse gave to what the user said. */
+    val transcriptReactions: List<IntRange> = emptyList(),
     /** Shown instead of the transcript until Muse answers the next request. */
     val callPicture: Drawable? = null,
     /** The picture comes from the chat, not from a command. */

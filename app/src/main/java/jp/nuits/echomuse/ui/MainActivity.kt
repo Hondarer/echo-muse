@@ -285,6 +285,7 @@ class MainActivity : Activity() {
     private var lastAutoScrollResetJob: Job? = null
     private var lastRenderedTranscript = ""
     private var lastRenderedUserParts = emptyList<IntRange>()
+    private var lastRenderedReactions = emptyList<IntRange>()
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
@@ -722,15 +723,15 @@ class MainActivity : Activity() {
         muse.place(talk, 0, 258, 300, 60)
         // The cards stay in place, so that the music buttons are always where the hand expects them.
         weatherCard = WeatherCard(context) { openSettings(); regionPicker.open() }
-        panel.place(weatherCard, 40, 352, WeatherCard.WIDE, 104)
-        panel.place(weatherCard.credit, 40, 459, WeatherCard.WIDE, 18)
+        panel.place(weatherCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        panel.place(weatherCard.credit, WeatherCard.LEFT, 459, WeatherCard.WIDE, 18)
         musicCard = MusicCard(context)
-        panel.place(musicCard, 384, 352, 536, 104)
+        panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, open = {
             val st = EchoMuseRuntime.state.value
             st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
         }, close = ::closeNotice)
-        panel.place(noticeCard, 40, 352, WeatherCard.WIDE, 104)
+        panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
     }
 
@@ -841,7 +842,7 @@ class MainActivity : Activity() {
                 false
             }
             captionTextView = TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
                 setTextColor(0xFFFFFFFF.toInt())
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -1920,7 +1921,7 @@ class MainActivity : Activity() {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
             CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
-            CallPhase.THINKING -> getString(R.string.call_phase_thinking)
+            CallPhase.THINKING -> workLine(st.workText, st.museName) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
         }
@@ -1960,10 +1961,12 @@ class MainActivity : Activity() {
         val transcript = st.transcriptText.ifBlank {
             if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
-        if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts) {
+        if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
+            st.transcriptReactions != lastRenderedReactions) {
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
-            captionTextView.text = captionText(transcript, st.transcriptUserParts)
+            lastRenderedReactions = st.transcriptReactions
+            captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture)
