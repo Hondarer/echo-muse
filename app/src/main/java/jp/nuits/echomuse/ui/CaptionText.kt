@@ -15,7 +15,7 @@ import kotlin.math.ceil
 
 /** Tells what the user said from the white replies of Muse. */
 /** The text size of the captions in sp, also for the whole text of a notice. */
-internal const val CAPTION_SP = 24f
+internal const val CAPTION_SP = 19f
 private const val USER_CAPTION = 0xFF8FD3FF.toInt()
 /** Height of the empty line between messages, compared with a line of text. */
 private const val EMPTY_LINE = 0.7f

@@ -224,6 +224,7 @@ object EchoMuseRuntime {
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
     )
     private var chatWatchJob: Job? = null
+    @Volatile private var identityRecorded = false
     private val unread = UnreadNotices(_state)
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive },
@@ -1679,6 +1680,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     _state.update { s ->
                         if (s.pairedOwnerKey == ownerKey || s.pairedOwnerKey.isEmpty()) s.copy(avatarAssets = updated) else s
                     }
+                }
+            }
+            if (!identityRecorded) {
+                identityRecorded = true
+                try {
+                    chatWatchLog.add(MuseIdentity.describe(session))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    chatWatchLog.add("identity failed")
                 }
             }
             if (st.matchesPairing(ownerKey) && _state.value.avatarAssets != synced) {
