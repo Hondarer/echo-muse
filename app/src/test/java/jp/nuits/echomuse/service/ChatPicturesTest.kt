@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -118,6 +119,7 @@ class ChatPicturesTest {
         val byAddress = mutableMapOf<Drawable, String>()
         var turn = ChatPictures.Turn(1, true)
         @Volatile var command = false
+        var shownCommand: ChatPictures.Shown? = null
         @Volatile var now = 0L
         @Volatile var progress = ReplyProgress()
         @Volatile var current: Drawable? = null
@@ -133,7 +135,8 @@ class ChatPicturesTest {
             },
             isNew = { true },
             turn = { turn },
-            commandPicture = { command },
+            commandLoading = { command },
+            shownCommand = { shownCommand },
             show = { place(it) },
             isShown = { it === current },
             swap = { old, next -> old === current && place(next) },
@@ -169,7 +172,43 @@ class ChatPicturesTest {
         assertEquals(listOf("one"), screen.shown)
     }
 
-    @Test fun aCommandPictureHasPriorityOverTheCardOfTheSameTurn() = runBlocking<Unit> {
+    private fun files(vararg names: String) =
+        card(names.joinToString(",", """{"images":[""", "]}") { """{"path":"sandbox://workspace/$it.png"}""" })
+
+    /** Shows the picture of a command, feeds [event] and lets two shares of a reply pass. */
+    private suspend fun afterCommand(event: JSONObject, commandTurn: Int = 1, commandContent: String = "a.png"): List<String> = coroutineScope {
+        val screen = Screen()
+        val command = MusePicturesTest.Picture()
+        screen.byAddress[command] = "command"
+        screen.current = command
+        screen.shownCommand = ChatPictures.Shown(command, "workspace/$commandContent".hashCode(), commandTurn)
+        screen.pictures.feed(event)
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        for (at in listOf(10_000L, 20_000L)) {
+            screen.progress = ReplyProgress(1, true, at, 30_000 - at)
+            screen.now = at
+            delay(300)
+        }
+        job.cancel()
+        screen.shown
+    }
+
+    @Test fun picturesPostedTogetherReplaceTheOneOfTheCommand() = runBlocking<Unit> {
+        assertEquals(listOf("a.png", "b.png", "c.png"), afterCommand(files("a", "b", "c")))
+    }
+
+    @Test fun aSinglePictureFollowsTheOneOfTheCommandUnlessItIsTheSame() = runBlocking<Unit> {
+        assertEquals(emptyList<String>(), afterCommand(files("a")))
+        // The command picture has the first half of the reply.
+        assertEquals(listOf("b.png"), afterCommand(files("b")))
+    }
+
+    @Test fun aCommandPictureOfAnEarlierTurnIsReplaced() = runBlocking<Unit> {
+        assertEquals(listOf("b.png"), afterCommand(files("b"), commandTurn = 0))
+    }
+
+    @Test fun picturesWaitForACommandAndLeaveWithTheirTurn() = runBlocking<Unit> {
         for (sameTurn in listOf(true, false)) {
             val screen = Screen()
             screen.command = true
@@ -177,12 +216,11 @@ class ChatPicturesTest {
             val job = launch { screen.pictures.run() }
             delay(300)
             assertEquals(emptyList<String>(), screen.shown)
-            // The next reply removed the command picture. The card is shown only if it belongs to that reply.
-            if (sameTurn) screen.turn = ChatPictures.Turn(2, true)
+            if (!sameTurn) screen.turn = ChatPictures.Turn(2, true)
             screen.command = false
             delay(400)
             job.cancel()
-            assertEquals(if (sameTurn) emptyList() else listOf("card"), screen.shown)
+            assertEquals(if (sameTurn) listOf("card") else emptyList(), screen.shown)
         }
     }
 

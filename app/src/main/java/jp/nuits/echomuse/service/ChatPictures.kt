@@ -20,8 +20,9 @@ internal class ChatPictures(
     private val load: suspend (ChatPicture) -> Loaded,
     private val isNew: (String) -> Boolean,
     private val turn: () -> Turn,
-    /** Whether Muse shows, or is about to show, a picture with a command. That one has priority. */
-    private val commandPicture: () -> Boolean,
+    private val commandLoading: () -> Boolean,
+    /** The picture that Muse shows with a command, if any. */
+    private val shownCommand: () -> Shown?,
     private val show: (Drawable) -> Boolean,
     private val isShown: (Drawable) -> Boolean,
     /** Puts the second picture in the place of the first one, if that is still shown. */
@@ -34,12 +35,14 @@ internal class ChatPictures(
     data class Turn(val number: Int, val working: Boolean)
     /** [content] is the same for the same picture. */
     class Loaded(val picture: Drawable, val content: Int)
-    private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long)
+    class Shown(val picture: Drawable, val content: Int?, val turn: Int)
+    /** [together] is how many pictures arrived at once. */
+    private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long, val together: Int)
 
     private val arrivals = Channel<Arrival>(16)
     private var replies = LiveReplies(threadId)
     private val slides = PictureSlides(clock)
-    private val contents = mutableSetOf<Int>()
+    private val contents = mutableSetOf<Int?>()
     /** The latest arrival that belongs to the shown pictures. */
     private var last: Arrival? = null
     @Volatile var loading = false
@@ -56,10 +59,10 @@ internal class ChatPictures(
             ChatPicture.textShape(reply.text)?.let(CallDiagnostics::shape)
             ChatPicture.inText(reply.messageId, reply.text)
         }.orEmpty()
-        for (picture in found.distinct()) {
-            if (!isNew(picture.key)) continue
+        val new = found.distinct().filter { isNew(it.key) }
+        for (picture in new) {
             CallDiagnostics.record(OPERATION, "received")
-            arrivals.trySend(Arrival(picture, turn(), clock()))
+            arrivals.trySend(Arrival(picture, turn(), clock(), new.size))
         }
     }
 
@@ -100,19 +103,30 @@ internal class ChatPictures(
                 else -> "ok".also { slides.add(loaded.picture) }
             }
         }
+        // A picture that Muse is about to show with a command comes first.
         val waitUntil = clock() + WAIT_MS
-        var waited = false
-        while (commandPicture()) {
+        while (commandLoading()) {
             if (clock() >= waitUntil) return "skipped"
-            waited = true
             delay(TICK_MS)
         }
         // The user has moved on. A picture from between turns still belongs to the turn it opened.
-        if (turn().number != arrival.turn.number && (waited || arrival.turn.working)) return "skipped"
+        if (turn().number != arrival.turn.number && arrival.turn.working) return "skipped"
+        val command = shownCommand()?.takeIf { it.turn == arrival.turn.number }
         return synchronized(slides) {
-            if (!show(loaded.picture)) return@synchronized "call_ended"
-            slides.start(loaded.picture, progress())
+            // Muse often shows one picture with a command and then posts all of them, in the order it speaks about them.
+            // A single picture follows the one of the command instead, unless it is the same.
+            val follows = command != null && arrival.together == 1
+            val shown = when {
+                command == null -> show(loaded.picture)
+                follows -> isShown(command.picture)
+                else -> swap(command.picture, loaded.picture)
+            }
+            if (!shown) return@synchronized "call_ended"
             contents.clear()
+            if (follows) {
+                slides.start(command.picture, progress())
+                if (contents.add(command.content) && loaded.content != command.content) slides.add(loaded.picture)
+            } else slides.start(loaded.picture, progress())
             contents.add(loaded.content)
             last = arrival
             "ok"
@@ -129,7 +143,10 @@ internal class ChatPictures(
         // The next reply removed the picture, or a command replaced it.
         if (!isShown(shown)) return
         val next = slides.next(progress()) ?: return
-        if (swap(shown, next)) CallDiagnostics.record(OPERATION, "shown")
+        if (swap(shown, next)) {
+            CallDiagnostics.record(OPERATION, "shown")
+            CallTimeline.record("next picture")
+        }
     }
 
     companion object {

@@ -33,7 +33,7 @@ class PictureSlidesTest {
 
     @Test fun withoutAKnownLengthEachPictureHasAUsualTime() {
         start()
-        assertEquals(listOf(1 to 6L, 2 to 12L), play(24_000, known = false))
+        assertEquals(listOf(1 to 8L, 2 to 16L), play(30_000, known = false))
     }
 
     @Test fun picturesLeftAfterAShortReplyFollow() {
