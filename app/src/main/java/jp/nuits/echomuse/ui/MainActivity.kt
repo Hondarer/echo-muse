@@ -271,6 +271,10 @@ class MainActivity : Activity() {
     private lateinit var regionPicker: RegionPicker
     private lateinit var weatherCard: WeatherCard
     private lateinit var musicCard: MusicCard
+    private lateinit var noticeCard: NoticeCard
+    private lateinit var noticePage: NoticePage
+    private lateinit var noticeRing: MuseRingView
+    private lateinit var standbyRims: List<View>
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -435,6 +439,7 @@ class MainActivity : Activity() {
             else settingsOverlay.visibility = View.GONE
             return
         }
+        if (::noticePage.isInitialized && noticePage.visibility == View.VISIBLE) return noticePage.hide()
         val st = EchoMuseRuntime.state.value
         when (st.effectiveStage) {
             ScreenStage.CALL -> {
@@ -537,6 +542,8 @@ class MainActivity : Activity() {
         rootFrame.addView(callContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(setupContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        noticePage = NoticePage(this, ::closeNotice)
+        rootFrame.addView(noticePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
@@ -669,6 +676,7 @@ class MainActivity : Activity() {
         val muse = FrameLayout(context).apply { clipChildren = false }
         panel.place(muse, 620, 16, 300, 318)
         val portrait = FrameLayout(context).apply {
+            clipChildren = false
             // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
             background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9)
         }
@@ -677,6 +685,11 @@ class MainActivity : Activity() {
         portrait.place(rim, 5, 5, 238, 238)
         standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
+        // As thick as in a call, around the same circle.
+        noticeRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { visibility = View.GONE }
+        val edge = MuseRingView.MARGIN - MuseRingView.STANDBY_MARGIN
+        portrait.place(noticeRing, -edge, -edge, 248 + 2 * edge, 248 + 2 * edge)
+        standbyRims = listOf(rim, standbyRing)
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -713,6 +726,11 @@ class MainActivity : Activity() {
         panel.place(weatherCard.credit, 40, 459, WeatherCard.WIDE, 18)
         musicCard = MusicCard(context)
         panel.place(musicCard, 384, 352, 536, 104)
+        noticeCard = NoticeCard(context, open = {
+            val st = EchoMuseRuntime.state.value
+            st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
+        }, close = ::closeNotice)
+        panel.place(noticeCard, 40, 352, WeatherCard.WIDE, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
     }
 
@@ -1748,7 +1766,10 @@ class MainActivity : Activity() {
         callContainer.visibility = if (stage == ScreenStage.CALL) View.VISIBLE else View.GONE
         setupContainer.visibility = if (stage == ScreenStage.SETUP) View.VISIBLE else View.GONE
 
-        if (stage != ScreenStage.STANDBY || showSuspended) walk.stop()
+        if (stage != ScreenStage.STANDBY || showSuspended) {
+            walk.stop()
+            noticePage.hide()
+        }
         // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
@@ -1806,6 +1827,7 @@ class MainActivity : Activity() {
         }
         weatherCard.show(st.weather, wide = st.music == null)
         musicCard.show(st.music, wide = !st.weather.enabled)
+        showNotice(st)
         pinnedNoticeView.text = st.pinnedNotice.ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
@@ -1850,6 +1872,25 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun showNotice(st: EchoMuseUiState) {
+        val notice = st.notices.firstOrNull()
+        noticeCard.show(st.museName, notice, st.notices.size - 1)
+        noticePage.keep(st.museName, st.notices)
+        // The credit belongs to the weather, which the card covers.
+        weatherCard.credit.alpha = if (notice == null) 1f else 0f
+        // A connection problem has a ring of its own.
+        val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
+        noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
+        noticeRing.showNotice(ring)
+        standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
+    }
+
+    /** The page shows the notice it was opened with, even if a newer one has arrived. */
+    private fun closeNotice() {
+        val notice = noticePage.current ?: EchoMuseRuntime.state.value.notices.firstOrNull() ?: return
+        EchoMuseRuntime.closeNotice(notice.id)
     }
 
     /** Picks another standby clip at random, the official one included. */

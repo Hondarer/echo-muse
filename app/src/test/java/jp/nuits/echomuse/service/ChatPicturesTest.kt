@@ -34,6 +34,17 @@ class ChatPicturesTest {
         )) assertEquals(data, listOf(path to false), find(card(data)))
     }
 
+    @Test fun findsEveryPictureOfACard() {
+        assertEquals(
+            listOf("workspace/a.png" to false, "workspace/b.png" to false),
+            find(card("""{"images":[{"path":"sandbox://workspace/a.png"},{"path":"sandbox://workspace/b.png"}]}""")),
+        )
+        assertEquals(
+            listOf("https://img.example.com/a" to true, "https://img.example.com/b" to true),
+            find(card("""{"images":[{"url":"https://img.example.com/a"},"https://img.example.com/b"]}""")),
+        )
+    }
+
     @Test fun findsWebPicturesInCards() {
         val page = "https://example.com/news/1"
         val image = "https://img.example.com/a"
@@ -68,7 +79,8 @@ class ChatPicturesTest {
         assertEquals(emptyList<Any>(), text("According to [a page](https://example.com/news), yes."))
         // Pictures come before pages, and a long list is cut.
         assertEquals(image, text("https://example.com/1\nhttps://example.com/2\n![t]($image)\nhttps://example.com/3").first().first)
-        assertEquals(3, text((1..9).joinToString("\n") { "https://example.com/$it" }).size)
+        assertEquals(1, text("https://example.com/1\n![t]($image)").size)
+        assertEquals(8, text((1..9).joinToString("\n") { "https://example.com/$it" }).size)
     }
 
     @Test fun theSamePictureIsNewOnlyInAnotherMessage() {
@@ -106,26 +118,55 @@ class ChatPicturesTest {
         val byAddress = mutableMapOf<Drawable, String>()
         var turn = ChatPictures.Turn(1, true)
         @Volatile var command = false
+        @Volatile var now = 0L
+        @Volatile var progress = ReplyProgress()
+        @Volatile var current: Drawable? = null
+        private fun place(next: Drawable): Boolean {
+            current = next
+            return shown.add(byAddress.getValue(next).substringAfterLast('/'))
+        }
         val pictures = ChatPictures(
             threadId = null,
             load = { picture ->
                 if ("bad" in picture.address) throw CommandFailure("no_image", "none")
-                MusePicturesTest.Picture().also { byAddress[it] = picture.address }
+                ChatPictures.Loaded(MusePicturesTest.Picture().also { byAddress[it] = picture.address }, picture.address.removeSuffix("-copy").hashCode())
             },
             isNew = { true },
             turn = { turn },
             commandPicture = { command },
-            show = { shown.add(byAddress.getValue(it)) },
+            show = { place(it) },
+            isShown = { it === current },
+            swap = { old, next -> old === current && place(next) },
+            progress = { progress },
+            clock = { now },
         )
     }
 
     private fun link(name: String) = card("""{"url":"https://example.com/$name"}""", "external_link")
 
-    @Test fun theFirstUsableCardOfAReplyIsShown() = runBlocking<Unit> {
+    @Test fun theUsableCardsOfAReplyFollowOneAnother() = runBlocking<Unit> {
         val screen = Screen()
-        for (name in listOf("bad", "one", "two")) screen.pictures.feed(link(name))
-        withTimeoutOrNull(300) { screen.pictures.run() }
-        assertEquals(listOf("https://example.com/one"), screen.shown)
+        for (name in listOf("bad", "one", "one-copy", "two")) screen.pictures.feed(link(name))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        assertEquals(listOf("one"), screen.shown)
+        screen.progress = ReplyProgress(1, speaking = true, spokenMs = 5_000, leftMs = 5_000)
+        screen.now = 5_000
+        delay(300)
+        assertEquals("the same picture is shown once", listOf("one", "two"), screen.shown)
+        job.cancel()
+    }
+
+    @Test fun noPictureFollowsOneThatIsGone() = runBlocking<Unit> {
+        val screen = Screen()
+        for (name in listOf("one", "two")) screen.pictures.feed(link(name))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        screen.current = null
+        screen.now = 20_000
+        delay(300)
+        job.cancel()
+        assertEquals(listOf("one"), screen.shown)
     }
 
     @Test fun aCommandPictureHasPriorityOverTheCardOfTheSameTurn() = runBlocking<Unit> {
@@ -141,7 +182,7 @@ class ChatPicturesTest {
             screen.command = false
             delay(400)
             job.cancel()
-            assertEquals(if (sameTurn) emptyList() else listOf("https://example.com/card"), screen.shown)
+            assertEquals(if (sameTurn) emptyList() else listOf("card"), screen.shown)
         }
     }
 
@@ -151,6 +192,6 @@ class ChatPicturesTest {
         screen.pictures.feed(event("delta.text_append", """{"message_id":"m1","text":".jpg)"}""").put("seq", 2))
         screen.pictures.feed(event("delta.message_done", """{"message_id":"m1"}""").put("seq", 3))
         withTimeoutOrNull(300) { screen.pictures.run() }
-        assertEquals(listOf("https://img.example.com/a.jpg"), screen.shown)
+        assertEquals(listOf("a.jpg"), screen.shown)
     }
 }

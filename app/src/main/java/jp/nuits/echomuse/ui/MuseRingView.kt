@@ -20,10 +20,19 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
     private var phase = CallPhase.IDLE
     private var phaseStart = 0L
     private var countdownEnd = 0L
+    private var notice = false
 
     fun showProblem(severity: ErrorSeverity) {
         if (problem == severity) return
         problem = severity
+        invalidate()
+    }
+
+    /** Fades slowly in and out while a notice of Muse waits. */
+    fun showNotice(waiting: Boolean) {
+        if (notice == waiting) return
+        notice = waiting
+        phaseStart = SystemClock.uptimeMillis()
         invalidate()
     }
 
@@ -49,6 +58,11 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         }
         val now = SystemClock.uptimeMillis()
         val t = (now - phaseStart) / 1000.0
+        if (notice) {
+            drawRings(canvas, COUNTDOWN, wave(t, NOTICE_SECONDS, 0.35))
+            postInvalidateDelayed(FRAME_MS)
+            return
+        }
         if (countdownEnd != 0L) {
             val fraction = ((countdownEnd - now) / COUNTDOWN_MS).coerceIn(0f, 1f)
             drawRings(canvas, COUNTDOWN, 0.25f)
@@ -105,6 +119,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val OUTER_ALPHA = 0.4f
 
         private const val FRAME_MS = 33L
+        private const val NOTICE_SECONDS = 3.6
         private const val COUNTDOWN_MS = 5000f
 
         private const val CONNECTING = 0x38BDF8
@@ -112,7 +127,8 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
-        private const val COUNTDOWN = 0xFFD38A
+        /** Also the color of the notices. */
+        const val COUNTDOWN = 0xFFD38A
         private const val WARNING = 0xF59E0B
         private const val ERROR = 0xEF4444
 

@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import android.content.Intent
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -36,6 +37,16 @@ class CallRoutingTest {
         assertEquals(pcm.size, wake.backlogBytes())
         assertArrayEquals(pcm, wake.nextFrame())
         assertEquals(0, wake.backlogBytes())
+        wake.muted = true
+        buffer.pushFrame(pcm, 2)
+        assertNull(withTimeoutOrNull(50) { wake.nextFrame() })
+        val video = CallInput(buffer, silenceWhenMuted = true) { true }
+        video.muted = true
+        buffer.pushFrame(pcm, 2)
+        assertArrayEquals(ByteArray(2), video.nextFrame())
+        wake.muted = false
+        buffer.pushFrame(byteArrayOf(3, 4), 3)
+        assertArrayEquals(byteArrayOf(3, 4), wake.nextFrame())
         assertNull(CallInput(buffer) { false }.nextFrame())
     }
 

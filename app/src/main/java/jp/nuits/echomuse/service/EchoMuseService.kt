@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -27,8 +28,10 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -56,6 +59,9 @@ import jp.nuits.muse.protocol.AuthRejectionGate
 import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.AvatarSync
 import jp.nuits.muse.protocol.CallSilenceTimer
+import jp.nuits.muse.protocol.ChatMessage
+import jp.nuits.muse.protocol.ChatProblem
+import jp.nuits.muse.protocol.ChatReply
 import jp.nuits.muse.protocol.Command
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.CommandSlots
@@ -73,6 +79,7 @@ import jp.nuits.muse.protocol.Parameter
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
+import jp.nuits.muse.protocol.sendAndWait
 import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
 import jp.nuits.muse.video.AndroidH264SurfaceDecoder
@@ -211,6 +218,17 @@ object EchoMuseRuntime {
             sf(R.string.motion_request, "Make a standby clip. %3\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background)
         },
     )
+    internal val chatWatchLog = ChatWatchLog(
+        { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
+    )
+    private var chatWatchJob: Job? = null
+    private val unread = UnreadNotices(_state)
+    private val announcer = NoticeAnnouncer(
+        { appContext }, state, { isCallActive },
+        wakeScreen = ::wakeDisplayAndBringToFront,
+    )
+    /** The sound of the device still reaches the microphone for a moment. */
+    private const val ECHO_MS = 250L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
@@ -219,6 +237,9 @@ object EchoMuseRuntime {
 
     @Volatile
     private var currentCall: RealtimeCall? = null
+    /** The question about unread notices in the current call. */
+    @Volatile
+    private var currentOffer: NoticeOffer? = null
     private var avatarSyncJob: Job? = null
     private var avatarSyncLoopJob: Job? = null
     private val h264Decoder = AndroidH264SurfaceDecoder(
@@ -285,6 +306,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
+- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
 - During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
@@ -482,6 +504,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     prev.avatarAssets
                 },
                 pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
+                notices = if (sameOwner) prev.notices else emptyList(),
                 transcriptText = if (sameOwner) prev.transcriptText else "",
                 transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                 linkStatusText = if (pairing == null) {
@@ -863,6 +886,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 it.copy(music = NowPlaying(s(R.string.preview_music_title, "When the Snow Melts"),
                     s(R.string.preview_music_artist, "Birch Orchestra"), true))
             }
+            "notice", "notice_long" -> {
+                val text = s(R.string.preview_notice, "Time for tea. Enjoy it while it is warm.")
+                showNotice(MuseNotice(java.util.UUID.randomUUID().toString(),
+                    if (mode == "notice") text else List(12) { text }.joinToString("\n"), java.time.LocalDateTime.now()))
+            }
             "weather" -> {
                 weatherJob?.cancel()
                 val now = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS)
@@ -892,6 +920,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         transcriptText = "",
                         transcriptUserParts = emptyList(),
                         callPicture = null,
+                        notices = emptyList(),
                         setupOverrideStep = null,
                         errorSeverity = ErrorSeverity.NONE,
                         errorMessage = "",
@@ -1133,7 +1162,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     track = createdTrack
                 }
 
-                val pcmSource = CallInput(preRollBuffer) { isCallGenActive(callGen) }
+                val useVideoCall = _state.value.videoCallEnabled
+                val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall) { isCallGenActive(callGen) }
 
                 val silenceTimer = CallSilenceTimer { seconds ->
                     if (isCallGenActive(callGen)) {
@@ -1147,7 +1177,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     silenceTimer,
                     pictureRemoved = EarconPlayer::playPictureHidden,
                     // A picture of the chat does not replace one from a command.
-                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureLoading },
+                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
@@ -1158,7 +1188,6 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 }
                 var admissionSent = false
 
-                val useVideoCall = _state.value.videoCallEnabled
                 h264Decoder.resetSession()
 
                 suspend fun runOnSession(session: LinkSession) {
@@ -1170,18 +1199,22 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     if (threadId == null && destination != null) {
                         check(chats?.vmId == session.vmId) { "Call aborted because chat destination Muse changed" }
                     }
+                    var videoCall: RealtimeVideoCall? = null
+                    val audioLog = CallAudioLog(
+                        SystemClock::elapsedRealtime, { videoCall?.stats }, ::callSurroundings, CallTimeline::audio,
+                    )
                     val call: RealtimeCall = if (useVideoCall) {
                         RealtimeVideoCall(
                             session = session,
                             deviceId = pairing.nodeId,
-                            videoSink = h264Decoder,
+                            videoSink = audioLog.watch(h264Decoder),
                             threadId = destination,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
                             overallTimeoutSec = 300.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVideo,
-                        )
+                        ).also { videoCall = it }
                     } else {
                         RealtimeVoiceCall(
                             session = session,
@@ -1200,11 +1233,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         currentCall = call
                     }
                     val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, video = useVideoCall).run() }
+                    val offer = noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
+                    currentOffer = offer
+                    val offering = launch { offer.run() }
+                    val audioWatch = launch { audioLog.observe() }
                     val reason = try {
-                        val speaker = CushionedSink(createdTrack)
+                        val speaker = audioLog.watch(CushionedSink(createdTrack))
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()
+                        offering.cancel()
+                        if (currentOffer === offer) currentOffer = null
+                        audioWatch.cancel()
+                        audioLog.end()
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
@@ -1328,8 +1369,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
     }
 
+    private fun callSurroundings(): String {
+        val wifi = runCatching {
+            @Suppress("DEPRECATION")
+            (appContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.connectionInfo
+        }.getOrNull()
+        val state = _state.value
+        return "wifi=${wifi?.rssi}dBm/${wifi?.frequency}MHz bluetoothMusic=${state.music?.playing == true} " +
+            "transparency=${state.avatarTransparency}"
+    }
+
     fun bargeInCall() {
         val call = currentCall ?: return
+        currentOffer?.stop()
         scope.launch {
             try {
                 call.bargeIn()
@@ -1459,9 +1511,51 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         ensureLinkLoop()
         ensureTokenRotationLoop()
         ensureAvatarSyncLoop()
+        ensureChatWatch()
         if (_state.value.hasMicPermission) {
             capture.ensureAudioLoop()
         }
+    }
+
+    private fun ensureChatWatch() {
+        if (appContext == null || chatWatchJob?.isActive == true) return
+        val watch = ChatWatch(
+            chatWatchLog,
+            owner = state.map { if (it.isPaired) it.pairedOwnerKey else "" },
+            selectedThread = state.map { it.chats?.threadId },
+            newSession = ::newWatchSession,
+            onNotice = ::showNotice,
+        )
+        chatWatchJob = scope.launch {
+            launch { announcer.run() }
+            watch.run()
+        }
+    }
+
+    private fun showNotice(notice: MuseNotice) {
+        CallDiagnostics.record(NoticeAnnouncer.OPERATION, "received")
+        unread.add(notice)
+        announcer.announce(notice)
+    }
+
+    fun closeNotice(id: String) {
+        CallDiagnostics.record(NoticeAnnouncer.OPERATION, "closed")
+        unread.remove(listOf(id))
+    }
+
+    /** A further connection to the Muse of the control connection. */
+    private suspend fun newWatchSession(ownerKey: String): LinkSession? {
+        val st = store ?: return null
+        val vmId = activeControlLink.get()?.takeIf { it.ownerKey == ownerKey && it.session.isReadyAndOpen }?.session?.vmId
+            ?: return null
+        val pairing = st.loadPairing()?.takeIf { it.pairingId == ownerKey } ?: return null
+        val target = links.cachedTarget(ownerKey, vmId) ?: run {
+            val (vms, _) = MuseApi.fetchVmsWithStatus(pairing.accessToken, ServerHosts.apiRoot(pairing.apiUrlV2))
+            if (vms.isEmpty()) return null
+            val vm = MuseApi.requireVm(vms, vmId)
+            links.cacheVmTarget(ownerKey, vmId, vm.vmAuthToken, ServerHosts.noiseHost(pairing.noiseHost))
+        }
+        return links.callSession(target, pairing.nodeId, st)
     }
 
     private fun ensureAvatarSyncLoop() {
@@ -1595,6 +1689,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         diskAvatar
                     },
                     pinnedNotice = if (sameOwner) prev.pinnedNotice else "",
+                    notices = if (sameOwner) prev.notices else emptyList(),
                     transcriptText = if (sameOwner) prev.transcriptText else "",
                     transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
                     errorSeverity = ErrorSeverity.NONE,
@@ -1815,6 +1910,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 avatarAssets = AvatarAssets(),
                 museName = "Muse",
                 pinnedNotice = "",
+                notices = emptyList(),
                 transcriptText = "",
                 transcriptUserParts = emptyList(),
                 setupOverrideStep = if (s.hasSdkToken) 2 else 1,
@@ -1907,7 +2003,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     private val webPictures = WebPictures()
-    @Volatile private var chatPictureLoading = false
+    @Volatile private var chatPictureReplacing = false
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -1938,22 +2034,87 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             threadId = threadId,
             load = { picture ->
                 val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
-                chatPictureLoading = true
-                try {
-                    MusePictures.load(link, webPictures, picture)
-                } finally {
-                    chatPictureLoading = false
-                }
+                MusePictures.load(link, webPictures, picture)
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
             commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
             show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
+            isShown = { it === _state.value.callPicture },
+            swap = events::nextPicture,
+            progress = events::progress,
+            replacing = { chatPictureReplacing = it },
         ),
-        onUserLine = if (video) events::onVideoUserLine else events::onUserLine,
+        onUserLine = { line ->
+            when {
+                line.text.startsWith(noticeOfferStart()) -> Unit
+                video -> events.onVideoUserLine(line)
+                else -> events.onUserLine(line)
+            }
+        },
         onReplyLine = if (video) events::onVideoReplyLine else null,
         onWorking = if (video) events::onVideoWorking else { _ -> },
     )
+
+    /**
+     * Starts the message to the chat, which is not something the user said.
+     * In the language of the device from the first word, because Muse may answer in the language it sees first.
+     */
+    private fun noticeOfferStart() = s(R.string.notice_offer_start, "This is an automatic message from the device (Echo Muse),")
+
+    /** Uses the control connection, like [chatWorkMonitor]. */
+    private fun noticeOffer(
+        ownerKey: String,
+        vmId: String,
+        threadId: String?,
+        silenceTimer: CallSilenceTimer,
+        events: CallCoordinator,
+        input: CallInput,
+    ): NoticeOffer {
+        val speech = MuseSpeech { CallDiagnostics.record(NoticeOffer.OPERATION, it) }
+        return NoticeOffer(
+            state, unread, silenceTimer,
+            ask = { notices ->
+                val text = noticeOfferStart() + sf(
+                    R.string.notice_offer,
+                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d.",
+                    notices.size, UnreadNotices.lines(notices), UnreadNotices.MARK_READ,
+                )
+                controlSession(ownerKey, vmId)?.let { firstReply(it, threadId, text) }
+            },
+            load = { reply -> controlSession(ownerKey, vmId)?.let { speech.load(it, reply.id) } },
+            play = { reply, voice ->
+                input.muted = true
+                events.announcing(true)
+                try {
+                    events.onAnnouncement(reply)
+                    speech.play(voice)
+                } finally {
+                    withContext(NonCancellable) { delay(ECHO_MS) }
+                    input.muted = false
+                    events.announcing(false)
+                    CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
+                }
+            },
+        )
+    }
+
+    /** Asks for a reply in voice mode, the only one Muse provides as sound. Returns it without waiting for the end of the work. */
+    private suspend fun firstReply(link: LinkSession, threadId: String?, text: String): ReplyLine? = coroutineScope {
+        val first = CompletableDeferred<ReplyLine?>()
+        val waiting = launch {
+            val result = link.sendAndWait(ChatMessage.Text(text, voice = true), threadId) { event ->
+                if (event is ChatReply && event.done) {
+                    val spoken = sanitizeDisplayText(ChatReplyLines.spoken(event.text)).trim()
+                    if (spoken.isNotEmpty()) first.complete(ReplyLine(event.messageId, spoken, done = true))
+                }
+            }
+            if (first.complete(null)) CallDiagnostics.record(
+                NoticeOffer.OPERATION, if (result.problem == ChatProblem.REFUSED) "rejected" else "not_delivered",
+            )
+        }
+        first.await().also { waiting.cancel() }
+    }
 
     /** Ties a picture to the call it was requested in. */
     private fun beginPicture(ownerKey: String, fromChat: Boolean = false): (Drawable) -> Boolean {
@@ -2012,7 +2173,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 description = "Set manual system brightness. Zero means minimum, not screen off. Night dim still overrides brightness outside calls.",
                 required = percentParam,
             ) { params -> invokeGuarded("display.set_brightness", params) },
-        ) + chatCommands(session, ownerKey) + MediaControls.descriptions.map { (name, description) ->
+        ) + chatCommands(session, ownerKey) + unread.commands {
+            if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        } + MediaControls.descriptions.map { (name, description) ->
             Command(name = name, description = description) { params -> invokeGuarded(name, params) }
         }
     }
@@ -2058,6 +2221,8 @@ class EchoMuseService : Service() {
     override fun dump(fd: java.io.FileDescriptor, writer: java.io.PrintWriter, args: Array<out String>) {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
         CallTimeline.snapshot().forEach { writer.println(it) }
+        EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
+        CallTimeline.audioSnapshot().forEach { writer.println(it) }
     }
 
     companion object {

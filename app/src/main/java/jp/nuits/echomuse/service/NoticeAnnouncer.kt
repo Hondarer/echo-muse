@@ -1,0 +1,84 @@
+package jp.nuits.echomuse.service
+
+import android.content.Context
+import jp.nuits.echomuse.audio.EarconPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Plays a chime for each notice. Silent in night mode, and waits for the end of a call.
+ * Muse does not provide the sound of these messages, so it reads them in the next call. See [NoticeOffer].
+ */
+internal class NoticeAnnouncer(
+    private val context: () -> Context?,
+    private val state: StateFlow<EchoMuseUiState>,
+    private val inCall: () -> Boolean,
+    private val wakeScreen: () -> Unit,
+) {
+    private val waiting = Channel<MuseNotice>(MuseNotices.MAX_KEPT)
+
+    fun announce(notice: MuseNotice) {
+        waiting.trySend(notice)
+    }
+
+    /** Runs until cancelled. */
+    suspend fun run() {
+        for (notice in waiting) {
+            while (!quiet()) {
+                state.first { it.callPhase == CallPhase.IDLE }
+                // Leaves room for the chime that ends the call.
+                delay(AFTER_CALL_MS)
+            }
+            val st = state.value
+            if (notice !in st.notices) continue
+            if (st.nightDimEnabled) {
+                CallDiagnostics.record(OPERATION, "silent")
+                continue
+            }
+            wakeScreen()
+            try {
+                stopWhen({ notice !in it.notices || it.callPhase != CallPhase.IDLE }) { play() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                CallDiagnostics.record(OPERATION, "failed")
+            }
+        }
+    }
+
+    private fun quiet() = !inCall() && state.value.callPhase == CallPhase.IDLE
+
+    private suspend fun stopWhen(ended: (EchoMuseUiState) -> Boolean, action: suspend () -> Unit) = coroutineScope {
+        val work = launch { action() }
+        val guard = launch {
+            state.first(ended)
+            work.cancel()
+        }
+        work.join()
+        guard.cancel()
+    }
+
+    private suspend fun play() {
+        val ctx = context() ?: return
+        // The music becomes quieter, as in a call.
+        CallVolume.begin(ctx)
+        try {
+            EarconPlayer.playNoticeChime()
+            delay(CHIME_MS)
+        } finally {
+            // A call that has begun keeps the music low.
+            if (!inCall()) CallVolume.end(ctx)
+        }
+    }
+
+    companion object {
+        const val OPERATION = "chat.notice"
+        private const val AFTER_CALL_MS = 1_500L
+        private const val CHIME_MS = 1_000L
+    }
+}

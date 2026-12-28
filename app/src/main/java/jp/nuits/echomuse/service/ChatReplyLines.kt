@@ -19,7 +19,7 @@ internal class ChatReplyLines(private val threadId: String?) {
     /** Returns null if the event brings no new text of Muse. */
     fun feed(event: JSONObject): ReplyLine? {
         val reply = replies.feed(event) ?: return null
-        val text = sanitizeDisplayText(notSpoken.replace(reply.text, "")).trim()
+        val text = sanitizeDisplayText(spoken(reply.text)).trim()
         val line = ReplyLine(reply.messageId, text, reply.done)
         val before = shown[line.id]
         if (text.isEmpty() || line == before) return null
@@ -34,5 +34,7 @@ internal class ChatReplyLines(private val threadId: String?) {
         const val OPERATION = "chat.reply"
         /** Pictures and widgets in the text. */
         private val notSpoken = Regex("""!\[[^\]]*]\([^)]*\)|\[\[hatch_widget:[^\]]*]]""")
+
+        internal fun spoken(text: String) = notSpoken.replace(text, "")
     }
 }
