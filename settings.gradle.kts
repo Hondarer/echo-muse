@@ -19,3 +19,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "echo-muse"
 include(":app")
+include(":bt-cover-art-overlay")
