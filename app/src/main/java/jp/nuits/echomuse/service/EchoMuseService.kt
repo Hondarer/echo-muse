@@ -1132,6 +1132,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     pictureRemoved = EarconPlayer::playPictureHidden,
                     // A picture of the chat does not replace one from a command.
                     pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureLoading },
+                    farewell = { hangupCall("farewell", expectedCall = callGen) },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
                     EarconPlayer.playReadyChime()
@@ -1182,7 +1183,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
-                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, userLines = !useVideoCall).run() }
+                    val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, video = useVideoCall).run() }
                     val reason = try {
                         val speaker = CushionedSink(createdTrack)
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
@@ -1910,7 +1911,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         threadId: String?,
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
-        userLines: Boolean,
+        video: Boolean,
     ) = ChatWorkMonitor(
         threadId = threadId,
         session = { controlSession(ownerKey, vmId) },
@@ -1932,7 +1933,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
             show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
         ),
-        onUserLine = { if (userLines) events.onUserLine(it) },
+        onUserLine = if (video) events::onVideoUserLine else events::onUserLine,
+        onReplyLine = if (video) events::onVideoReplyLine else null,
     )
 
     /** Ties a picture to the call it was requested in. */
