@@ -1177,7 +1177,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     silenceTimer,
                     pictureRemoved = EarconPlayer::playPictureHidden,
                     // A picture of the chat does not replace one from a command.
-                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureLoading },
+                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
@@ -2003,7 +2003,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     private val webPictures = WebPictures()
-    @Volatile private var chatPictureLoading = false
+    @Volatile private var chatPictureReplacing = false
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -2034,17 +2034,20 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             threadId = threadId,
             load = { picture ->
                 val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
-                chatPictureLoading = true
-                try {
-                    MusePictures.load(link, webPictures, picture)
-                } finally {
-                    chatPictureLoading = false
-                }
+                MusePictures.load(link, webPictures, picture)
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
-            commandPicture = { MusePictures.loading || _state.value.let { it.callPicture != null && !it.callPictureFromChat } },
+            commandLoading = { MusePictures.loading },
+            shownCommand = {
+                _state.value.let { state -> state.callPicture?.takeIf { !state.callPictureFromChat } }
+                    ?.let { ChatPictures.Shown(it, MusePictures.content(it), events.pictureTurn) }
+            },
             show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
+            isShown = { it === _state.value.callPicture },
+            swap = events::nextPicture,
+            progress = events::progress,
+            replacing = { chatPictureReplacing = it },
         ),
         onUserLine = { line ->
             when {
@@ -2125,8 +2128,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         return { picture ->
             var shown = false
             _state.update {
-                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE &&
-                    !(fromChat && it.callPicture != null && !it.callPictureFromChat)
+                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
                 if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
             }
             if (shown) EarconPlayer.playPictureShown()

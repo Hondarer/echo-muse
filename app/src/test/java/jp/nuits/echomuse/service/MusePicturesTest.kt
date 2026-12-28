@@ -155,6 +155,21 @@ class MusePicturesTest {
         assertEquals(upcoming, events.turn)
     }
 
+    @Test fun theNextReplyRemovesWhicheverPictureOfTheReplyIsShown() {
+        working(true)
+        state.value = state.value.copy(callPictureFromChat = true)
+        show()
+        reply("explanation")
+        working(false)
+        working(true)
+        val next = Picture()
+        assertEquals(true, events.nextPicture(picture, next))
+        assertEquals("another picture is shown", false, events.nextPicture(picture, Picture()))
+        reply("next")
+        assertNull(state.value.callPicture)
+        assertEquals(1, removals)
+    }
+
     @Test fun diagnosticsShowWhetherMuseUsedTheCommand() {
         assertEquals("display.draw_file received", CallDiagnostics.message("display.draw_file", "received"))
         assertEquals("display.draw_file no_call", CallDiagnostics.message("display.draw_file", "no_call"))
