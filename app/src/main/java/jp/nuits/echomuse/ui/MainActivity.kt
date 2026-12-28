@@ -247,6 +247,8 @@ class MainActivity : Activity() {
     private lateinit var modeButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
+    private lateinit var callMusicBar: SeekBar
+    private lateinit var callMusicValue: TextView
     private lateinit var transparencyBar: SeekBar
     private lateinit var transparencyValue: TextView
     private lateinit var backgroundValue: TextView
@@ -963,7 +965,27 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat)
+        fun LinearLayout.percentBar(description: Int, step: Int, action: (Int) -> Unit): Pair<SeekBar, TextView> {
+            val bar = SeekBar(context).apply {
+                contentDescription = getString(description)
+                max = 100 / step
+                progressTintList = android.content.res.ColorStateList.valueOf(mint)
+                thumbTintList = android.content.res.ColorStateList.valueOf(mint)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                        if (fromUser) action(progress * step)
+                    }
+
+                    override fun onStartTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) {}
+                })
+            }
+            addView(bar, 300, SETTINGS_ROW)
+            val value = label("", 19, true).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+            addView(value, 72, SETTINGS_ROW)
+            return bar to value
+        }
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 3)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -976,6 +998,11 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
+        conversation.row(R.string.settings_row_call_music, 2)
+            .percentBar(R.string.settings_row_call_music, 5, EchoMuseRuntime::setCallMusicPercent).let { (bar, value) ->
+                callMusicBar = bar
+                callMusicValue = value
+            }
         val wake = group(R.string.settings_group_wake, R.drawable.ic_wave)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
@@ -1035,23 +1062,10 @@ class MainActivity : Activity() {
         }.minWidth = 166
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 3)
         val transparency = display.row(R.string.settings_row_transparency, 0)
-        transparencyBar = SeekBar(context).apply {
-            contentDescription = getString(R.string.settings_row_transparency)
-            max = 10
-            progressTintList = android.content.res.ColorStateList.valueOf(mint)
-            thumbTintList = android.content.res.ColorStateList.valueOf(mint)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                    if (fromUser) EchoMuseRuntime.setAvatarTransparency(progress * 10)
-                }
-
-                override fun onStartTrackingTouch(bar: SeekBar) {}
-                override fun onStopTrackingTouch(bar: SeekBar) {}
-            })
+        transparency.percentBar(R.string.settings_row_transparency, 10, EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
+            transparencyBar = bar
+            transparencyValue = value
         }
-        transparency.addView(transparencyBar, 300, SETTINGS_ROW)
-        transparencyValue = label("", 19, true).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        transparency.addView(transparencyValue, 72, SETTINGS_ROW)
         backgroundValue = display.row(R.string.settings_row_background, 1).option("") { backgroundPicker.open() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1969,6 +1983,8 @@ class MainActivity : Activity() {
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f
         sensitivityValue.text = presets(st.wakeWord.levels)[st.wakeThreshold]?.let { getString(it) }
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
+        callMusicBar.progress = st.callMusicPercent / 5
+        callMusicValue.text = getString(R.string.settings_transparency_percent, st.callMusicPercent)
         transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
         transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         val background = st.standbyBackground

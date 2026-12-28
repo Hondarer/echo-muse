@@ -70,6 +70,8 @@ data class EchoMuseUiState(
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
+    /** Volume of the music during a call, in percent of its volume before the call. */
+    val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
     /** Transparency of the white avatar background in percent. 0 keeps the original white. */
     val avatarTransparency: Int = 100,
     /** Standby background, see BackgroundPictures. Empty shows the built-in scenery. */
