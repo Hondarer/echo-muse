@@ -68,6 +68,11 @@ internal class ChatPictures(
         }
     }
 
+    /** Shows pictures that did not arrive during the call. */
+    fun add(pictures: List<ChatPicture>) {
+        for (picture in pictures) arrivals.trySend(Arrival(picture, turn(), clock(), pictures.size))
+    }
+
     /** Runs until cancelled. */
     suspend fun run() = coroutineScope<Unit> {
         launch {

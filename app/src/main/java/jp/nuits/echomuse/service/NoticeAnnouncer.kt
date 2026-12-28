@@ -35,14 +35,14 @@ internal class NoticeAnnouncer(
                 delay(AFTER_CALL_MS)
             }
             val st = state.value
-            if (notice !in st.notices) continue
+            if (st.notices.none { it.id == notice.id }) continue
             if (st.nightDimEnabled) {
                 CallDiagnostics.record(OPERATION, "silent")
                 continue
             }
             wakeScreen()
             try {
-                stopWhen({ notice !in it.notices || it.callPhase != CallPhase.IDLE }) { play() }
+                stopWhen({ it.notices.none { left -> left.id == notice.id } || it.callPhase != CallPhase.IDLE }) { play() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
