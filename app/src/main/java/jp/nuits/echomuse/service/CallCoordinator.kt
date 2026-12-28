@@ -26,6 +26,9 @@ internal class CallCoordinator(
     @Volatile private var videoSpokeMs = 0L
     /** Since when Muse works in a video call, or null. */
     @Volatile private var videoWorkMs: Long? = null
+    @Volatile private var videoWorkEndMs = 0L
+    /** The text of a reply in a video call grows until its voice is almost over. */
+    @Volatile private var videoReplyOpen = false
     private val goodbye = CallFarewell()
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
@@ -131,12 +134,14 @@ internal class CallCoordinator(
     fun onVideoWorking(working: Boolean) {
         if (working == (videoWorkMs != null)) return
         CallTimeline.record(if (working) "working on" else "working off")
+        if (!working) videoWorkEndMs = clock()
         videoWorkMs = if (working) clock() else null
     }
 
     /** What Muse replied in a video call. The text can arrive at another time than the voice. */
     fun onVideoReplyLine(line: ReplyLine) {
         if (!active() || _state.value.callPhase !in talking) return
+        videoReplyOpen = !line.done
         if (line.done) silenceTimer.reply(line.text)
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
@@ -260,10 +265,13 @@ internal class CallCoordinator(
                     return
                 }
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
+                val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
                 if (ev.speaking || announcing) videoSpokeMs = now
-                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
+                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < pause) return
                 // Muse also counts as working just before a quick reply.
-                val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS } == true
+                // The work ends before the reply to it is heard, so work on the screen stays for a moment.
+                val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS }
+                    ?: (_state.value.callPhase == CallPhase.THINKING && now - videoWorkEndMs < VIDEO_REPLY_WAIT_MS)
                 showVideoPhase(ev.micRms, ev.speaking || announcing, working)
             }
         }
@@ -273,6 +281,10 @@ internal class CallCoordinator(
         const val PICTURE = "call.picture"
         private val talking = setOf(CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING)
         private const val VIDEO_PAUSE_MS = 1_000L
+        /** Pauses inside a reply took up to 1.5 s. */
+        private const val VIDEO_OPEN_PAUSE_MS = 3_000L
+        /** A reply was heard 1.2 s after the work for it had ended. */
+        private const val VIDEO_REPLY_WAIT_MS = 3_000L
         /** The first sound came up to 1.35 s after a response started, and pauses inside one took up to 0.45 s. */
         private const val REPLY_WAIT_MS = 2_000L
         private const val WORK_WAIT_MS = 500L
