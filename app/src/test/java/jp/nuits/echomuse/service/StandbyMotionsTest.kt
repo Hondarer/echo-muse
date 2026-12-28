@@ -52,6 +52,12 @@ class StandbyMotionsTest {
         assertEquals(0, set.accepted(clip(noon)).failures)
     }
 
+    @Test fun resultsAreListedInTheDiagnostics() {
+        for (event in listOf("requested", "ok", "rejected", "not_sent", "not_delivered", "storage_low")) {
+            assertEquals("standby.add_motion $event", CallDiagnostics.message(StandbyMotions.COMMAND, event))
+        }
+    }
+
     @Test fun museMayCorrectAClipOnce() {
         val once = empty.requested("a", noon).rejected(noon)
         assertEquals("a", once.pending?.id)
