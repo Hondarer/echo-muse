@@ -82,6 +82,8 @@ data class EchoMuseUiState(
     val standbyBackground: String = "",
     /** Muse makes more standby clips. */
     val motionsEnabled: Boolean = false,
+    /** The avatar uses media on black instead of white: the official ones and the standby clips. */
+    val avatarBlack: Boolean = false,
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
     val weather: WeatherState = WeatherState(),

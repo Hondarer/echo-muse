@@ -112,9 +112,9 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Transparent avatar background
 
-The official avatar media has a white background. The app removes it on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original white circle) to 100% (default, only the two rings around the circle remain on the standby screen). The setting is kept across restarts.
+The official avatar media has a white or black background. Choose which one to use in **Settings → Display → Avatar background** (white by default); black suits a pale character. If the avatar has no media on that color, the other one is used. The app removes the background on the device and shows the standby scenery or the call screen behind the character. Adjust it in **Settings → Display → Background transparency** from 0% (original circle) to 100% (default, only the two rings around the circle remain on the standby screen). The setting is kept across restarts.
 
-Only white connected to the edge of the picture is removed, so white areas enclosed by the character, including gaps such as the space between an arm and the body, stay white. If the device cannot process the video, the original white circle is shown.
+Only the background color connected to the edge of the picture is removed, so areas of that color enclosed by the character, including gaps such as the space between an arm and the body, stay. If the device cannot process the video, the original circle is shown.
 
 ## Standby background
 
@@ -135,9 +135,9 @@ Turn on **Settings → Display → Let Muse make new standby clips** to vary how
 
 - Muse makes 2 clips at first, one after the other, and then one a day. It chooses the pose, the props and the framing. Up to 20 clips are kept, and new ones replace the oldest.
 - Every 2 minutes the standby screen changes to another clip at random. The official clip stays in the rotation. Calls use the official clips only.
-- The requests go to a side chat of their own. Clips that do not have a plain white background or do not repeat smoothly are not used.
+- The requests go to a side chat of their own. Clips that do not have a plain background in the chosen color or do not repeat smoothly are not used.
 - Clips are up to 4 MB each. None are requested while less than 200 MB of storage is free.
-- When you change the avatar, its clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
+- When you change the avatar or its background color, the clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
 
 ## Weather on the standby screen
 

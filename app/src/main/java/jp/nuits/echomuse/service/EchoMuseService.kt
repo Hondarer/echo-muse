@@ -206,7 +206,10 @@ object EchoMuseRuntime {
         session = { owner -> activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session },
         matchesOwner = { owner -> store?.matchesPairing(owner) == true },
         parentDir = { storeDir },
-        message = { id -> sf(R.string.motion_request, "Make a standby clip. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id) },
+        message = { id, black ->
+            val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
+            sf(R.string.motion_request, "Make a standby clip. %3\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background)
+        },
     )
     internal val chatWatchLog = ChatWatchLog(
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
@@ -317,6 +320,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word),
                         avatarTransparency = transparency, standbyBackground = background,
                         motionsEnabled = display.getBoolean("motions", false),
+                        avatarBlack = display.getBoolean("avatar_black", false),
                     )
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
@@ -609,6 +613,18 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putBoolean("motions", enabled)?.apply()
         motions.setEnabled(enabled)
+    }
+
+    /** Fetches the official media on this background. Standby clips on the other one are deleted and made anew. */
+    fun setAvatarBlack(black: Boolean) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean("avatar_black", black)?.apply()
+        _state.update { it.copy(avatarBlack = black) }
+        motions.refresh()
+        // A sync that is still running may fetch the other variant.
+        avatarSyncJob?.cancel()
+        avatarSyncJob = null
+        triggerAvatarSync()
     }
 
     fun setWeatherEnabled(enabled: Boolean) {
@@ -1535,8 +1551,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             val session = link.session
             if (link.ownerKey != ownerKey || !session.isReadyAndOpen) return@launch
             avatarSyncOwnerKey = ownerKey
-            // The standby portrait and the call avatar both use a white background.
-            val synced = AvatarSync.sync(session, baseDir, ownerKey, preferLight = true) { updated ->
+            // If the avatar has no media on this background, this gives the other one. WhiteKey handles both.
+            val synced = AvatarSync.sync(session, baseDir, ownerKey, preferLight = !_state.value.avatarBlack) { updated ->
                 if (st.matchesPairing(ownerKey)) {
                     _state.update { s ->
                         if (s.pairedOwnerKey == ownerKey || s.pairedOwnerKey.isEmpty()) s.copy(avatarAssets = updated) else s
