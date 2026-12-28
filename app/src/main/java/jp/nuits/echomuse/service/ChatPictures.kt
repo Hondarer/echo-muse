@@ -28,6 +28,8 @@ internal class ChatPictures(
     /** Puts the second picture in the place of the first one, if that is still shown. */
     private val swap: (Drawable, Drawable) -> Boolean,
     private val progress: () -> ReplyProgress,
+    /** Called when another picture has taken the place of one. */
+    private val swapped: () -> Unit = {},
     /** Told whether a picture is loading that will take the place of the shown ones. */
     private val replacing: (Boolean) -> Unit = {},
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -119,7 +121,7 @@ internal class ChatPictures(
             val shown = when {
                 command == null -> show(loaded.picture)
                 follows -> isShown(command.picture)
-                else -> swap(command.picture, loaded.picture)
+                else -> swap(command.picture, loaded.picture).also { if (it && loaded.content != command.content) swapped() }
             }
             if (!shown) return@synchronized "call_ended"
             contents.clear()
@@ -146,6 +148,7 @@ internal class ChatPictures(
         if (swap(shown, next)) {
             CallDiagnostics.record(OPERATION, "shown")
             CallTimeline.record("next picture")
+            swapped()
         }
     }
 
