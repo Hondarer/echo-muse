@@ -37,6 +37,17 @@ class CallCoordinatorTest {
         level(speaking = false)
     }
 
+    @Test fun doesNotAskTheUserToTalkWhileSomethingIsPrepared() {
+        events.preparing(true)
+        assertEquals(CallPhase.CONNECTING, phase)
+        send(VoiceCallEvent.Ready)
+        level(speaking = false)
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals(0, chimes)
+        events.preparing(false)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
     @Test fun levelsDoNotSignalReadinessOrEndThinking() {
         events.onVideo(VideoCallEvent.AudioLevel(10, false))
         assertEquals(CallPhase.CONNECTING, phase)

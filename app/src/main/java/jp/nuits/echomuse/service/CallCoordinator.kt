@@ -42,6 +42,8 @@ internal class CallCoordinator(
     @Volatile private var chatWork: String? = null
     /** The device itself plays something that Muse says. */
     @Volatile private var announcing = false
+    /** The device gets something ready that Muse will say first. The user is not asked to talk before. */
+    @Volatile private var preparing = false
     private var replyStarted = false
     @Volatile private var speaking = false
     /** The user stopped the reply, so listen until Muse starts something new. */
@@ -62,8 +64,8 @@ internal class CallCoordinator(
 
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
-        playReady()
-        updateCall { it.inPhase(CallPhase.LISTENING).copy(videoTransport = transport ?: it.videoTransport) }
+        if (!preparing) playReady()
+        updateCall { it.inPhase(resting).copy(videoTransport = transport ?: it.videoTransport) }
     }
 
     private fun showVideoPhase(rms: Int, speaking: Boolean, working: Boolean) {
@@ -72,7 +74,7 @@ internal class CallCoordinator(
                 speaking -> CallPhase.SPEAKING
                 state.callPhase !in talking -> state.callPhase
                 working -> CallPhase.THINKING
-                else -> CallPhase.LISTENING
+                else -> resting
             }
             if (state.micRms == rms && state.callPhase == phase) state
             else state.inPhase(phase).copy(micRms = rms)
@@ -109,7 +111,7 @@ internal class CallCoordinator(
                 audible -> CallPhase.SPEAKING
                 working && !stopped -> if (lasting) CallPhase.THINKING else state.callPhase
                 speaking && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
-                else -> CallPhase.LISTENING
+                else -> resting
             }
             val level = rms ?: state.micRms
             if (state.micRms == level && state.callPhase == phase && state.replyQueued == queued) state
@@ -180,6 +182,15 @@ internal class CallCoordinator(
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
         museWords(line.text)
+    }
+
+    private val resting get() = if (preparing) CallPhase.THINKING else CallPhase.LISTENING
+
+    fun preparing(on: Boolean) {
+        if (preparing == on) return
+        preparing = on
+        // Before the connection, only [ready] may end the dialing.
+        updateCall { if (it.callPhase in talking) it.inPhase(resting).copy(micRms = 0) else it }
     }
 
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */

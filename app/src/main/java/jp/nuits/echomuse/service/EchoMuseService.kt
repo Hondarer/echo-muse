@@ -1623,6 +1623,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             actions = object : Disasters.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
                 override suspend fun chime() = announcer.chime()
+                override suspend fun prepare(briefing: DisasterBriefing) = prepareBriefing(briefing)
                 override fun call(briefing: DisasterBriefing) = _state.value.isPaired && startVoiceCall(briefing = briefing)
                 override fun showInCall(panel: Drawable) {
                     showPicture(activeCallGen, panel, fromChat = false)
@@ -2293,6 +2294,25 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         )
     }
 
+    /** Returns null without asking if Muse cannot be reached yet. The call then asks. */
+    private suspend fun prepareBriefing(briefing: DisasterBriefing): DisasterBriefing.Voice? = try {
+        val control = activeControlLink.get()?.takeIf { it.ownerKey == _state.value.pairedOwnerKey && it.session.isReadyAndOpen }
+        val chats = _state.value.chats
+        if (control == null || chats == null || chats.threadId != null && chats.vmId != control.session.vmId) null
+        else withTimeoutOrNull(SpokenReply.REPLY_MS) {
+            briefing.asked = true
+            CallDiagnostics.record(BriefingOpening.OPERATION, "requested")
+            val reply = firstReply(BriefingOpening.OPERATION, control.session, chats.threadId, noticeOfferStart() + briefing.text)
+            val clip = reply?.let { replyLoader(BriefingOpening.OPERATION, control.ownerKey, control.session.vmId)(it) }
+            clip?.let { DisasterBriefing.Voice(reply, it) }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        CallDiagnostics.record(BriefingOpening.OPERATION, "failed")
+        null
+    }
+
     private fun briefingOpening(
         briefing: DisasterBriefing,
         ownerKey: String,
@@ -2310,7 +2330,15 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         play = replyPlayer(events, input),
         // From here on, the panel belongs to the call, which removes it like any other picture.
         heard = { disasters?.dismiss() },
-    )
+        preparing = { on ->
+            input.muted = on
+            events.preparing(on)
+        },
+        ready = EarconPlayer::playReadyChime,
+    ).also {
+        // Before the call connects, so that it does not ask the user to talk.
+        if (!briefing.heard) events.preparing(true)
+    }
 
     private fun replyLoader(operation: String, ownerKey: String, vmId: String): suspend (ReplyLine) -> MuseSpeech.Clip? {
         val speech = MuseSpeech { CallDiagnostics.record(operation, it) }

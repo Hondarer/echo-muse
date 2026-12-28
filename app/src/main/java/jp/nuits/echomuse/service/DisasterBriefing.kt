@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
@@ -13,6 +14,12 @@ internal class DisasterBriefing(
     /** The message to Muse, without its usual start. */
     val text: String,
 ) {
+    class Voice(val reply: ReplyLine, val clip: MuseSpeech.Clip)
+
+    /** The explanation, prepared while the chime plays and the call connects. Gives null if that is not possible. */
+    var early: Deferred<Voice?>? = null
+    /** Muse has been asked already, so asking again would repeat the message in the chat. */
+    @Volatile var asked = false
     /** Muse has begun to explain the report. */
     @Volatile var heard = false
 }
@@ -26,28 +33,52 @@ internal class BriefingOpening(
     load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
     private val heard: () -> Unit,
+    /** Closes the microphone, and shows that Muse is at work, until the explanation begins. */
+    private val preparing: (Boolean) -> Unit,
+    /** The user can talk now, although there was no explanation. */
+    private val ready: () -> Unit,
 ) : CallOpening {
-    private val spoken = SpokenReply(OPERATION, state, silenceTimer, load, play)
+    private var clip: MuseSpeech.Clip? = null
+    private val spoken = SpokenReply(OPERATION, state, silenceTimer, { clip ?: load(it) }, play)
 
     override fun stop() = spoken.stop()
 
     /** Never fails, so that the user can still talk in the call. */
     override suspend fun run() {
         try {
-            state.first { it.callPhase == CallPhase.LISTENING }
+            state.first { it.callPhase == CallPhase.LISTENING || it.callPhase == CallPhase.THINKING }
             // The call may have been connected a second time.
             if (briefing.heard) return
-            CallDiagnostics.record(OPERATION, "requested")
-            spoken.run(
-                QuietMoment(),
-                ask = { ask(briefing.text) },
-                ready = { museSpoke -> true.also { if (museSpoke) began() } },
-                begin = ::began,
-            )
+            explain()
+            if (!briefing.heard) ready()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             CallDiagnostics.record(OPERATION, "failed")
+        }
+    }
+
+    /** Nobody has said anything yet, so the explanation needs no pause before it. */
+    private suspend fun explain() {
+        preparing(true)
+        try {
+            spoken.run(
+                QuietMoment(),
+                ask = {
+                    val early = briefing.early?.await()
+                    clip = early?.clip
+                    early?.reply ?: if (briefing.asked) null else {
+                        CallDiagnostics.record(OPERATION, "requested")
+                        ask(briefing.text)
+                    }
+                },
+                ready = { museSpoke -> true.also { if (museSpoke) began() } },
+                begin = ::began,
+                prepared = { preparing(false) },
+                quietMs = 0,
+            )
+        } finally {
+            preparing(false)
         }
     }
 

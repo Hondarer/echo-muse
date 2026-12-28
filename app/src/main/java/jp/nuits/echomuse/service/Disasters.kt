@@ -6,7 +6,9 @@ import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.Parameter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -45,6 +47,8 @@ internal class Disasters(
     interface Actions {
         fun wakeScreen()
         suspend fun chime()
+        /** Gets the explanation of Muse before the call. Never fails. */
+        suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice?
         /** Starts a call in which Muse explains the report. Returns false if no call can be started now. */
         fun call(briefing: DisasterBriefing): Boolean
         /** Shows a panel in the call that is going on. */
@@ -156,20 +160,28 @@ internal class Disasters(
         actions.wakeScreen()
         CallDiagnostics.record(OPERATION, if (silent) "silent" else "shown")
         if (!silent) {
-            actions.chime()
-            // The user may have closed it, or started a call.
-            if (state.value.alertPanel === shown && idle()) {
-                val facts = DisasterFacts.of(report, view.region, japanese()).toString()
-                val briefing = DisasterBriefing(shown, actions.request(facts, report.sample))
-                if (actions.call(briefing)) {
-                    while (inCall()) delay(CHECK_MS)
-                    if (briefing.heard) return dismiss()
-                } else CallDiagnostics.record(OPERATION, "unavailable")
-            }
+            val facts = DisasterFacts.of(report, view.region, japanese()).toString()
+            val briefing = DisasterBriefing(shown, actions.request(facts, report.sample))
+            explain(briefing)
+            if (briefing.heard) return dismiss()
         }
         // Without a voice, the panel alone has to do.
         withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
         state.update { if (it.alertPanel === shown) it.copy(alertPanel = null) else it }
+    }
+
+    /** Muse needs some seconds for the explanation, so it works on it during the chime and while the call connects. */
+    private suspend fun explain(briefing: DisasterBriefing) = coroutineScope {
+        val voice = async { actions.prepare(briefing) }
+        briefing.early = voice
+        actions.chime()
+        // The user may have closed it, or started a call.
+        if (state.value.alertPanel === briefing.panel && idle()) {
+            if (actions.call(briefing)) {
+                while (inCall()) delay(CHECK_MS)
+            } else CallDiagnostics.record(OPERATION, "unavailable")
+        }
+        voice.cancel()
     }
 
     private fun idle() = state.value.let { it.callPhase == CallPhase.IDLE && !it.wakeTuning } && !inCall()

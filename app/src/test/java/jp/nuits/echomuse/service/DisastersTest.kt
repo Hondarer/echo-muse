@@ -5,6 +5,7 @@ import android.graphics.ColorFilter
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -70,6 +71,7 @@ class DisastersTest {
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
             override suspend fun chime() { log += "chime" }
+            override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? = null
             override fun call(briefing: DisasterBriefing): Boolean {
                 log += "call"
                 assertSame(state.value.alertPanel, briefing.panel)
@@ -228,22 +230,49 @@ class DisastersTest {
 
     @Test fun explainsAReportAtTheStartOfACall() = runBlocking {
         val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
-        val opening = BriefingOpening(
-            briefing, state, CallSilenceTimer {},
-            ask = { log += "ask $it"; ReplyLine("r", "説明", done = true) },
-            load = { MuseSpeech.Clip(ByteArray(1), null) },
-            play = { line, _ -> log += "play ${line.id}" },
-            heard = { log += "heard" },
-        )
+        val opening = opening(briefing)
         val running = launch { opening.run() }
         delay(150)
         assertEquals(emptyList<String>(), log)
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(5_000) { running.join() }
-        assertEquals(listOf("ask facts", "heard", "play r"), log)
+        assertEquals(listOf("closed", "ask facts", "open", "heard", "play r", "open"), log)
         // Connected a second time.
         opening.run()
-        assertEquals(3, log.size)
+        assertEquals(6, log.size)
         assertTrue(briefing.heard)
     }
+
+    @Test fun playsAnExplanationThatIsReadyWithoutAPause() = runBlocking {
+        val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
+        briefing.asked = true
+        briefing.early = CompletableDeferred(DisasterBriefing.Voice(ReplyLine("early", "説明", done = true), MuseSpeech.Clip(ByteArray(1), null)))
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        withTimeout(1_000) { opening(briefing).run() }
+        assertEquals(listOf("closed", "open", "heard", "play early", "open"), log)
+    }
+
+    @Test fun letsTheUserTalkWithoutAnExplanation() = runBlocking {
+        val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
+        // Muse was asked, but did not answer. The message must not appear twice in the chat.
+        briefing.asked = true
+        briefing.early = CompletableDeferred(value = null)
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        withTimeout(5_000) { opening(briefing).run() }
+        assertEquals(listOf("closed", "open", "open", "ready"), log)
+        assertFalse(briefing.heard)
+    }
+
+    private fun opening(briefing: DisasterBriefing) = BriefingOpening(
+        briefing, state, CallSilenceTimer {},
+        ask = { log += "ask $it"; ReplyLine("r", "説明", done = true) },
+        load = { MuseSpeech.Clip(ByteArray(1), null) },
+        play = { line, _ -> log += "play ${line.id}" },
+        heard = { log += "heard" },
+        preparing = { on ->
+            log += if (on) "closed" else "open"
+            state.update { it.copy(callPhase = if (on) CallPhase.THINKING else CallPhase.LISTENING) }
+        },
+        ready = { log += "ready" },
+    )
 }

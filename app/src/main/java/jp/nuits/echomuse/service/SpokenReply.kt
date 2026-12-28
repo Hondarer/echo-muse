@@ -33,9 +33,11 @@ internal class SpokenReply(
     /**
      * [ask] writes to the chat and returns the reply, or null without one. [ready] is called when Muse has the message
      * and the reply can be heard, and returns whether it is still wanted. Returns the reply if the device played it.
+     * [prepared] is called once nothing more has to be loaded. The reply then waits until it has been quiet for [quietMs].
      */
     suspend fun run(
         moment: QuietMoment, ask: suspend () -> ReplyLine?, ready: (spoken: Boolean) -> Boolean, begin: () -> Unit = {},
+        prepared: () -> Unit = {}, quietMs: Long = SHORT_QUIET_MS,
     ): ReplyLine? = coroutineScope {
         moment.restart()
         val hold = launch {
@@ -54,9 +56,10 @@ internal class SpokenReply(
         } finally {
             hold.cancelAndJoin()
         }
+        prepared()
         if (reply == null || voice == null) return@coroutineScope null
         // The call may read the reply aloud itself.
-        val quiet = withTimeoutOrNull(TALK_MS) { waitFor(moment, SHORT_QUIET_MS) }
+        val quiet = withTimeoutOrNull(TALK_MS) { waitFor(moment, quietMs) }
         val wanted = ready(moment.museSpokeUnasked)
         if (quiet == null || moment.museSpokeUnasked || !wanted) {
             CallDiagnostics.record(operation, "skipped")
@@ -89,7 +92,7 @@ internal class SpokenReply(
 
     companion object {
         const val TICK_MS = 100L
-        private const val REPLY_MS = 25_000L
+        const val REPLY_MS = 25_000L
         /** A reply that comes much later would only disturb. */
         private const val TALK_MS = 20_000L
         private const val SHORT_QUIET_MS = 1_200L
