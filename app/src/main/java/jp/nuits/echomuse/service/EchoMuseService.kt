@@ -201,6 +201,13 @@ object EchoMuseRuntime {
         scope, { store }, { _state.value.linkConnected }, { isCallActive },
         ::isNetworkOnline, ::buildDeviceDescription,
     )
+    private val motions = StandbyMotions(
+        scope, _state,
+        session = { owner -> activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session },
+        matchesOwner = { owner -> store?.matchesPairing(owner) == true },
+        parentDir = { storeDir },
+        message = { id -> sf(R.string.motion_request, "Make a standby clip. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id) },
+    )
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
@@ -285,8 +292,10 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
+        var first = false
         synchronized(this) {
             if (appContext == null) {
+                first = true
                 appContext = ctx
                 val words = WakeWords.load(ctx.assets)
                 val savedWord = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getString("word", null)
@@ -298,6 +307,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     it.copy(
                         wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word),
                         avatarTransparency = transparency, standbyBackground = background,
+                        motionsEnabled = display.getBoolean("motions", false),
                     )
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
@@ -321,6 +331,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         }
         refreshStateFromDisk()
         ensureBackgroundLoops()
+        if (first) motions.start()
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()
@@ -582,6 +593,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putString("standby_background", path)?.apply()
         _state.update { it.copy(standbyBackground = path) }
+    }
+
+    fun setMotionsEnabled(enabled: Boolean) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
+            ?.edit()?.putBoolean("motions", enabled)?.apply()
+        motions.setEnabled(enabled)
     }
 
     fun setWeatherEnabled(enabled: Boolean) {
@@ -1953,6 +1970,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             session.soundPlayCommand(player),
             MusePictures.command(session) { beginPicture(ownerKey) },
             MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
+            motions.command(session, ownerKey),
             Command(
                 name = "echomuse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",
