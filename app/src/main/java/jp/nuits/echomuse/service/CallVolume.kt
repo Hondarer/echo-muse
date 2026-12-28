@@ -21,7 +21,7 @@ internal object CallVolume {
     const val VOICE_USAGE = AudioAttributes.USAGE_VOICE_COMMUNICATION
     private const val VOICE = AudioManager.STREAM_VOICE_CALL
     private const val MUSIC = AudioManager.STREAM_MUSIC
-    private const val DUCK_PERCENT = 35
+    private const val DUCK_PERCENT = 25
     private const val TAG = "EchoMuse"
 
     /** [level] is the volume the user chose, and [lowered] the one that the call set. */
