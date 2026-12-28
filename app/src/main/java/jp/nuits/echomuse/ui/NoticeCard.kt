@@ -16,10 +16,12 @@ import jp.nuits.echomuse.service.MuseNotice
 import java.time.format.DateTimeFormatter
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+/** The color of the ring while a notice waits. */
+private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
 private const val NOTICE_FILL = 0xFF0F1B45.toInt()
 
-private fun Context.noticeTitle(notice: MuseNotice, more: Int): String {
-    val title = getString(R.string.notice_title, TIME.format(notice.time))
+private fun Context.noticeTitle(name: String, notice: MuseNotice, more: Int): String {
+    val title = getString(R.string.notice_title, name, TIME.format(notice.time))
     return if (more > 0) "$title (${getString(R.string.notice_more, more)})" else title
 }
 
@@ -34,18 +36,18 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
 /** Covers the weather and the music while a notice of Muse waits. Opaque, because they stay behind it. */
 @SuppressLint("ViewConstructor")
 internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit) : LinearLayout(context) {
-    private val title = context.text(19, true, MINT)
+    private val title = context.text(19, true, ORANGE).apply { maxWidth = TITLE_WIDTH }
     private val body = context.text(LARGE, true)
-    private val count = context.text(16, true, MINT).apply {
+    private val count = context.text(16, true, ORANGE).apply {
         gravity = Gravity.CENTER
-        background = fill(0x24FFFFFF, 13f)
+        background = fill(0x2EFFD38A, 13f)
         setPadding(11, 0, 11, 0)
         visibility = GONE
     }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(NOTICE_FILL, 22f, MINT, 2)
+        background = fill(NOTICE_FILL, 22f, ORANGE, 2)
         setPadding(26, 0, 18, 0)
         visibility = GONE
         setOnClickListener { open() }
@@ -62,12 +64,13 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
     }
 
-    fun show(notice: MuseNotice?, more: Int) {
+    /** [name] is that of the user's Muse. */
+    fun show(name: String, notice: MuseNotice?, more: Int) {
         visibility = if (notice == null) GONE else VISIBLE
-        val shown = notice?.let { it to more }
+        val shown = notice?.let { Triple(name, it, more) }
         if (notice == null || tag == shown) return
         tag = shown
-        title.text = context.noticeTitle(notice, 0)
+        title.text = context.noticeTitle(name, notice, 0)
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
         val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
@@ -84,13 +87,15 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         const val SMALL = 22
         /** The card without its padding and the button. */
         const val TEXT_WIDTH = 766
+        /** Leaves room for the number of the others after a long name. */
+        const val TITLE_WIDTH = 650
     }
 }
 
 /** The whole text of a notice. Back keeps the notice, and close removes it. */
 @SuppressLint("ViewConstructor")
 internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(context) {
-    private val title = context.text(26, true, MINT).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val title = context.text(26, true, ORANGE).apply { gravity = Gravity.CENTER_VERTICAL }
     private val body = context.text(34, true).apply {
         maxLines = Int.MAX_VALUE
         ellipsize = null
@@ -118,19 +123,19 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         visibility = View.GONE
     }
 
-    fun open(notice: MuseNotice, more: Int) {
+    fun open(name: String, notice: MuseNotice, more: Int) {
         shown = notice
-        title.text = context.noticeTitle(notice, more)
+        title.text = context.noticeTitle(name, notice, more)
         body.text = notice.text
         scroll.scrollTo(0, 0)
         visibility = VISIBLE
     }
 
     /** Closes the page when its notice is gone, and keeps the number of the others right. */
-    fun keep(notices: List<MuseNotice>) {
+    fun keep(name: String, notices: List<MuseNotice>) {
         val notice = current ?: return
         if (notice !in notices) return hide()
-        val text = context.noticeTitle(notice, notices.size - 1)
+        val text = context.noticeTitle(name, notice, notices.size - 1)
         if (title.text.toString() != text) title.text = text
     }
 }

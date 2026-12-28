@@ -727,7 +727,8 @@ class MainActivity : Activity() {
         musicCard = MusicCard(context)
         panel.place(musicCard, 384, 352, 536, 104)
         noticeCard = NoticeCard(context, open = {
-            EchoMuseRuntime.state.value.notices.let { all -> all.firstOrNull()?.let { noticePage.open(it, all.size - 1) } }
+            val st = EchoMuseRuntime.state.value
+            st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
         }, close = ::closeNotice)
         panel.place(noticeCard, 40, 352, WeatherCard.WIDE, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
@@ -1875,8 +1876,8 @@ class MainActivity : Activity() {
 
     private fun showNotice(st: EchoMuseUiState) {
         val notice = st.notices.firstOrNull()
-        noticeCard.show(notice, st.notices.size - 1)
-        noticePage.keep(st.notices)
+        noticeCard.show(st.museName, notice, st.notices.size - 1)
+        noticePage.keep(st.museName, st.notices)
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
         // A connection problem has a ring of its own.

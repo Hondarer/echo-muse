@@ -127,7 +127,8 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
-        private const val COUNTDOWN = 0xFFD38A
+        /** Also the color of the notices. */
+        const val COUNTDOWN = 0xFFD38A
         private const val WARNING = 0xF59E0B
         private const val ERROR = 0xEF4444
 
