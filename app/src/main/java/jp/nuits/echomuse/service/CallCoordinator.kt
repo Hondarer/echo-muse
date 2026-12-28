@@ -221,13 +221,15 @@ internal class CallCoordinator(
     fun preparing(on: Boolean) {
         if (preparing == on) return
         preparing = on
-        // Before the connection, only [ready] may end the dialing.
-        updateCall { if (it.callPhase in talking) it.inPhase(resting).copy(micRms = 0) else it }
+        // Before the connection, only [ready] may end the dialing. Muse may be speaking already when this ends.
+        updateCall { if (if (on) it.callPhase in talking else it.callPhase == CallPhase.THINKING) it.inPhase(resting).copy(micRms = 0) else it }
     }
 
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
     fun announcing(on: Boolean) {
         announcing = on
+        // What was prepared is heard now. The screen goes straight to it.
+        if (on) preparing = false
         updateCall { it.inPhase(if (on) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
     }
 

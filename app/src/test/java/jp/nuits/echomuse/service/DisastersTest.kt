@@ -387,10 +387,10 @@ class DisastersTest {
         assertEquals(emptyList<String>(), log)
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(5_000) { running.join() }
-        assertEquals(listOf("closed", "ask facts", "open", "heard", "play r", "open"), log)
+        assertEquals(listOf("closed", "ask facts", "heard", "play r", "open"), log)
         // Connected a second time.
         opening.run()
-        assertEquals(6, log.size)
+        assertEquals(5, log.size)
         assertTrue(briefing.heard)
     }
 
@@ -400,7 +400,7 @@ class DisastersTest {
         briefing.early = CompletableDeferred(DisasterBriefing.Voice(ReplyLine("early", "説明", done = true), MuseSpeech.Clip(ByteArray(1), null)))
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(1_000) { opening(briefing).run() }
-        assertEquals(listOf("closed", "open", "heard", "play early", "open"), log)
+        assertEquals(listOf("closed", "heard", "play early", "open"), log)
     }
 
     @Test fun letsTheUserTalkWithoutAnExplanation() = runBlocking {
@@ -410,7 +410,7 @@ class DisastersTest {
         briefing.early = CompletableDeferred(value = null)
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(5_000) { opening(briefing).run() }
-        assertEquals(listOf("closed", "open", "open", "ready"), log)
+        assertEquals(listOf("closed", "open", "ready"), log)
         assertFalse(briefing.heard)
     }
 

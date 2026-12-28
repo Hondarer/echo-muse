@@ -56,6 +56,23 @@ class CallCoordinatorTest {
         return call to checkNotNull(cue)
     }
 
+    @Test fun explanationStartsWithoutAskingTheUserToTalk() {
+        for (video in listOf(false, true)) {
+            state.value = EchoMuseUiState(callPhase = CallPhase.CONNECTING)
+            val call = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, awaitCue = { fail("waits for the sound") }) { chimes++ }
+            call.preparing(true)
+            if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
+            assertEquals(CallPhase.THINKING, phase)
+            call.announcing(true)
+            assertEquals(CallPhase.SPEAKING, phase)
+            call.preparing(false)
+            assertEquals(CallPhase.SPEAKING, phase)
+            call.announcing(false)
+            assertEquals(CallPhase.LISTENING, phase)
+            assertEquals(0, chimes)
+        }
+    }
+
     @Test fun screenAsksToTalkTogetherWithTheSound() {
         val (voice, cue) = connectWithoutCue()
         voice.onVoice(VoiceCallEvent.AudioLevel(200, false))

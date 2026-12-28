@@ -58,7 +58,7 @@ internal class BriefingOpening(
         }
     }
 
-    /** Nobody has said anything yet, so the explanation needs no pause before it. */
+    /** Nobody has said anything yet, so the explanation needs no pause, and the screen must not ask the user to talk before it. */
     private suspend fun explain() {
         preparing(true)
         try {
@@ -74,8 +74,7 @@ internal class BriefingOpening(
                 },
                 ready = { museSpoke -> true.also { if (museSpoke) began() } },
                 begin = ::began,
-                prepared = { preparing(false) },
-                quietMs = 0,
+                closed = true,
             )
         } finally {
             preparing(false)

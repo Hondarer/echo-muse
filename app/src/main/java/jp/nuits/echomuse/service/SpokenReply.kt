@@ -33,11 +33,11 @@ internal class SpokenReply(
     /**
      * [ask] writes to the chat and returns the reply, or null without one. [ready] is called when Muse has the message
      * and the reply can be heard, and returns whether it is still wanted. Returns the reply if the device played it.
-     * [prepared] is called once nothing more has to be loaded. The reply then waits until it has been quiet for [quietMs].
+     * Set [closed] if the microphone is closed until then. The reply then only waits for Muse, and not for the user.
      */
     suspend fun run(
         moment: QuietMoment, ask: suspend () -> ReplyLine?, ready: (spoken: Boolean) -> Boolean, begin: () -> Unit = {},
-        prepared: () -> Unit = {}, quietMs: Long = SHORT_QUIET_MS,
+        closed: Boolean = false,
     ): ReplyLine? = coroutineScope {
         moment.restart()
         val hold = launch {
@@ -56,10 +56,9 @@ internal class SpokenReply(
         } finally {
             hold.cancelAndJoin()
         }
-        prepared()
         if (reply == null || voice == null) return@coroutineScope null
         // The call may read the reply aloud itself.
-        val quiet = withTimeoutOrNull(TALK_MS) { waitFor(moment, quietMs) }
+        val quiet = withTimeoutOrNull(TALK_MS) { if (closed) waitForMuse(moment) else waitFor(moment, SHORT_QUIET_MS) }
         val wanted = ready(moment.museSpokeUnasked)
         if (quiet == null || moment.museSpokeUnasked || !wanted) {
             CallDiagnostics.record(operation, "skipped")
@@ -88,6 +87,12 @@ internal class SpokenReply(
 
     suspend fun waitFor(moment: QuietMoment, quietMs: Long? = null) {
         while (!moment.tick(state.value, now(), quietMs)) delay(TICK_MS)
+    }
+
+    /** The screen shows work until the reply plays, which is not a reason to wait. */
+    private suspend fun waitForMuse(moment: QuietMoment) {
+        fun shown() = state.value.let { if (it.callPhase == CallPhase.THINKING) it.copy(callPhase = CallPhase.LISTENING) else it }
+        while (!moment.tick(shown(), now(), quietMs = 0)) delay(TICK_MS)
     }
 
     companion object {
