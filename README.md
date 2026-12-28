@@ -140,6 +140,8 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 
 While a phone plays music through the device over Bluetooth, the standby screen shows the title and artist with buttons for previous, play or pause, and next. The card disappears 2 minutes after the music is paused. No permission is needed. It relies on the Bluetooth app of LineageOS, and the phone decides which information it sends.
 
+LineageOS does not receive album covers by default, and the card does not show them yet. [docs/bluetooth-cover-art.md](docs/bluetooth-cover-art.md) (Japanese) explains how to turn on receiving with a small overlay APK, which needs root.
+
 ## Choosing and adding wake words
 
 Choose the wake word in **Settings → Wake word**. "Hey Muse" is always in the list. This fork also includes "もしもし、もふこ" and uses it until you choose another one. Each wake word keeps its own sensitivity.
