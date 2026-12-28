@@ -19,13 +19,15 @@ class NoticeAnnouncerTest {
     private val log = mutableListOf<String>()
     private var quiet = true
     private var inCall = false
+    private lateinit var announcer: NoticeAnnouncer
 
-    /** Announces the notices and returns what happened. A call lasts for a moment and tells Muse of [told] notices. */
-    private fun announce(vararg ids: String, told: Int = 0, duringChime: () -> Unit = {}): List<String> = runBlocking {
+    /** Announces the notices and returns what happened. A call lasts for a moment. */
+    private fun announce(vararg ids: String, duringCall: () -> Unit = {}, duringChime: () -> Unit = {}): List<String> = runBlocking {
         val announcer = NoticeAnnouncer(
             { ContextWrapper(null) }, state, { inCall }, wakeScreen = {}, roomQuiet = { quiet },
             call = {
                 log += "call"
+                duringCall()
                 inCall = true
                 state.update { it.copy(callPhase = CallPhase.LISTENING) }
                 launch {
@@ -37,19 +39,19 @@ class NoticeAnnouncerTest {
                 }
                 true
             },
-            told = { ids.take(told).toSet() },
             chime = {
                 log += "chime"
                 duringChime()
             },
         )
+        this@NoticeAnnouncerTest.announcer = announcer
         ids.forEach {
             val notice = MuseNotice(it, it, LocalDateTime.of(2026, 12, 28, 13, 10))
             unread.put(notice)
             announcer.announce(notice)
         }
         val run = launch { announcer.run() }
-        delay(if (ids.size > 1) 2_500 else 500)
+        delay(if (log.isEmpty()) 2_500 else 500)
         run.cancel()
         log
     }
@@ -66,11 +68,17 @@ class NoticeAnnouncerTest {
     @Test fun aNoticeThatIsClosedDuringTheChimeStartsNoCall() =
         assertEquals(listOf("chime"), announce("a") { unread.remove(listOf("a")) })
 
-    @Test fun aNoticeThatWasAskedAboutHasNoFurtherChime() =
-        assertEquals(listOf("chime", "call"), announce("a", "b", told = 2))
+    @Test fun aNoticeThatWaitedWhenTheCallBeganHasNoFurtherChime() =
+        assertEquals(listOf("chime", "call"), announce("a", "b"))
 
-    @Test fun aNoticeThatWasNotAskedAboutHasItsChimeAfterTheCall() =
-        assertEquals(listOf("chime", "call", "chime"), announce("a", "b", told = 1))
+    @Test fun aNoticeThatArrivesDuringTheCallHasItsChimeAfterIt() = assertEquals(
+        listOf("chime", "call", "chime"),
+        announce("a", duringCall = {
+            val late = MuseNotice("b", "b", LocalDateTime.of(2026, 12, 28, 13, 10))
+            unread.put(late)
+            announcer.announce(late)
+        }),
+    )
 
     @Test fun nightModeIsSilent() {
         state.update { it.copy(nightDimEnabled = true) }

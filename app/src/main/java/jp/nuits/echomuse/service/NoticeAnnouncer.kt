@@ -24,10 +24,8 @@ internal class NoticeAnnouncer(
     private val wakeScreen: () -> Unit,
     /** Whether it has been quiet around the device. */
     private val roomQuiet: () -> Boolean,
-    /** Starts a call in which Muse asks about the notices. Returns false if that is not possible. */
+    /** Starts a call in which Muse reads the notices. Returns false if that is not possible. */
     private val call: () -> Boolean,
-    /** The IDs of the notices that Muse was told of in the last call. */
-    private val told: () -> Set<String>,
     private val chime: suspend (Context) -> Unit = {
         EarconPlayer.playNoticeChime()
         delay(CHIME_MS)
@@ -41,12 +39,12 @@ internal class NoticeAnnouncer(
 
     /** Runs until cancelled. */
     suspend fun run() {
-        // What Muse asked about in a call that the device started. These need no further chime.
-        var asked = emptySet<String>()
+        // What waited when the device started a call. After that call, these need no chime of their own.
+        var offered = emptySet<String>()
         for (notice in waiting) {
             waitForIdle()
             val st = state.value
-            if (st.notices.none { it.id == notice.id } || notice.id in asked) continue
+            if (st.notices.none { it.id == notice.id } || notice.id in offered) continue
             if (st.nightDimEnabled) {
                 CallDiagnostics.record(OPERATION, "silent")
                 continue
@@ -58,10 +56,8 @@ internal class NoticeAnnouncer(
                 stopWhen({ it.notices.none { left -> left.id == notice.id } || it.callPhase != CallPhase.IDLE }) { play(chime) }
                 // The user may have closed it or started a call, or a report on a disaster may have arrived.
                 if (!calls || !idle() || !state.value.mayCallForNotice() || state.value.notices.none { it.id == notice.id }) continue
-                if (call()) {
-                    waitForIdle()
-                    asked = told()
-                } else CallDiagnostics.record(OPERATION, "unavailable")
+                val waiting = state.value.notices.mapTo(mutableSetOf()) { it.id }
+                if (call()) offered = waiting else CallDiagnostics.record(OPERATION, "unavailable")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

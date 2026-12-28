@@ -137,8 +137,9 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
         const val WAIT_US = 5_000L
         /** Low, so that a soft last syllable still counts. */
         const val AUDIBLE_RMS = 100
-        const val LOAD_MS = 15_000L
-        const val MAX_SPEECH_MS = 60_000L
+        const val LOAD_MS = 30_000L
+        /** Muse may read a long notice. */
+        const val MAX_SPEECH_MS = 300_000L
         const val MAX_BYTES = 4 * 1024 * 1024
         val httpStatus = Regex("""HTTP (\d{3})\b""")
     }

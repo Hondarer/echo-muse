@@ -4,18 +4,31 @@ import jp.nuits.muse.protocol.Command
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.Parameter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.format.DateTimeFormatter
 
 /** The notices that the user has neither closed nor dealt with in a call, oldest first. */
-internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState>) {
+internal class UnreadNotices(
+    private val state: MutableStateFlow<EchoMuseUiState>,
+    /** What the user is asked to say after each notice in a call that the device started. */
+    private val phrase: () -> String = { "I got the message" },
+) {
     /** What Muse was last told. Its numbers stay valid while notices come and go. */
     @Volatile var told = emptyList<MuseNotice>()
         private set
     private val seen = linkedSetOf<String>()
+    /** The device started the call. Muse then reads one notice at a time, and the user confirms each. */
+    @Volatile private var guided = false
+    /** Read aloud in such a call, now or earlier. Without a confirmation, they come after the new ones. */
+    private val presented = linkedSetOf<String>()
+    /** The user has said something since the notice was read. */
+    @Volatile private var answered = false
+    private val lines = mutableSetOf<String>()
 
     /** Returns true if the notice is new. One that is known only gets its new content, unless it has been read. */
     @Synchronized
@@ -32,18 +45,42 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
     fun change(id: String, change: (MuseNotice) -> MuseNotice) =
         state.update { it.copy(notices = it.notices.map { notice -> if (notice.id == id) change(notice) else notice }) }
 
-    /** Call when a call starts. Numbers from an earlier call no longer count. */
+    /** Call when a call starts. Numbers from an earlier call no longer count. Set [guide] if the device started the call. */
     @Synchronized
-    fun forgetTold() {
+    fun forgetTold(guide: Boolean = false) {
         told = emptyList()
+        guided = guide
+        answered = false
+        lines.clear()
+    }
+
+    /** The user said something. The text of a line can change later, which is not another answer. */
+    @Synchronized
+    fun heard(line: String) {
+        if (lines.add(line)) answered = true
+    }
+
+    /** What the user said until now is no answer to the notice that was just read. */
+    @Synchronized
+    fun awaitAnswer() {
+        answered = false
     }
 
     fun remove(ids: Collection<String>) =
         state.update { it.copy(notices = it.notices.filter { notice -> notice.id !in ids }) }
 
-    /** The oldest notices that fit in one message to Muse, at least one if there is any. */
+    /** The oldest notices that fit in one message to Muse, at least one if there is any. In a guided call, the current one. */
     @Synchronized
     fun tell(): List<MuseNotice> {
+        if (guided) {
+            val all = state.value.notices
+            val current = told.firstNotNullOfOrNull { old -> all.find { it.id == old.id } }
+                ?: all.firstOrNull { it.id !in presented } ?: all.firstOrNull()
+            current?.let { presented.add(it.id) }
+            presented.retainAll(all.mapTo(mutableSetOf()) { it.id })
+            told = listOfNotNull(current)
+            return told
+        }
         var chars = 0
         val list = state.value.notices.let { all ->
             all.filterIndexed { i, notice ->
@@ -65,41 +102,89 @@ internal class UnreadNotices(private val state: MutableStateFlow<EchoMuseUiState
         return JSONObject().put("unread", state.value.notices.size)
     }
 
-    fun commands(allowed: () -> Unit): List<Command> = listOf(
+    /** Marks the current notice of a guided call as read and gives the next one. Does nothing before the user has answered. */
+    suspend fun confirm(count: Int): JSONObject {
+        // The text of the user can arrive just after the command.
+        withTimeoutOrNull(ANSWER_MS) { while (!answered) delay(50) }
+        return synchronized(this) {
+            // Muse does not get the reason of a failed command.
+            if (!answered) return JSONObject().put("marked", false).put("reason", "no_answer").put("do", WAIT)
+            val result = markRead(count)
+            answered = false
+            told = emptyList()
+            val next = tell()
+            if (next.isEmpty()) guided = false
+            result.put("marked", true)
+            if (next.isEmpty()) result.put("do", DONE) else result.put("next", describe(1, next.single())).put("do", step())
+        }
+    }
+
+    private fun step() = "Tell the user this message now, without asking first. $SHOW Then ask the user to say \"${phrase()}\" " +
+        "if they got it. If the user agrees in any words, call $MARK_READ with count=1, which gives the next message. " +
+        "If the user does not want it or refuses, call $LATER. If the user asks something about it, answer and ask again. " +
+        "Never call either before the user has answered."
+
+    private fun describe(number: Int, notice: MuseNotice) =
+        JSONObject().put("number", number).put("time", TIME.format(notice.time)).put("text", notice.text)
+            .put("picture", if (notice.images.isEmpty()) NOT_HERE else HERE)
+
+    /** [leave] ends the call after Muse's next words. */
+    fun commands(allowed: () -> Unit, leave: () -> Unit = {}): List<Command> = listOf(
         Command(
             LIST,
             "List the messages you sent on your own, such as reminders, that the user has not read on this device yet. Oldest first. " +
                 "This device asks about them at the start of a call. If the user then says something short such as \"yes\", \"はい\" or \"確認して\", " +
                 "it is about these messages (お知らせ) and not about an earlier topic: call this and read them aloud. " +
-                "The picture field says what to do about a picture. Never wait for the user to ask for it.",
+                "The picture field says what to do about a picture. Never wait for the user to ask for it. If the result has a do field, follow that instead.",
         ) {
             allowed()
             val list = tell()
-            JSONObject().put("unread", state.value.notices.size).put("messages", JSONArray(list.mapIndexed { i, notice ->
-                JSONObject().put("number", i + 1).put("time", TIME.format(notice.time)).put("text", notice.text)
-                    .put("picture", if (notice.images.isEmpty()) NOT_HERE else HERE)
-            })).also { CallDiagnostics.record(LIST, "ok") }
+            JSONObject().put("unread", state.value.notices.size)
+                .put("messages", JSONArray(list.mapIndexed { i, notice -> describe(i + 1, notice) }))
+                .also { if (guided && list.isNotEmpty()) it.put("do", step()) }
+                .also { CallDiagnostics.record(LIST, "ok") }
         },
         Command(
             MARK_READ,
             "Mark unread messages on this device as read. Call it after you read them aloud, or when the user does not want to hear them. " +
-                "Do not call it while the user has not answered.",
+                "Do not call it while the user has not answered. If the result has a do field, follow it at once.",
             required = mapOf("count" to Parameter(JsonType.INTEGER, "How many to mark, counted from the oldest of those last listed.")),
         ) { args ->
             allowed()
             try {
-                markRead(args.optInt("count")).also { CallDiagnostics.record(MARK_READ, "ok") }
+                val count = args.optInt("count")
+                val result = if (guided) confirm(count) else markRead(count)
+                result.also { CallDiagnostics.record(MARK_READ, if (it.optBoolean("marked", true)) "ok" else "no_answer") }
             } catch (e: CommandFailure) {
                 CallDiagnostics.record(MARK_READ, e.code)
                 throw e
             }
+        },
+        Command(
+            LATER,
+            "Only in a call that this device started to tell the user unread messages: call it if the user refuses a message or does not " +
+                "want to hear it now. The messages stay unread, and the call ends after your next words. " +
+                "Do not call it while the user has not answered.",
+        ) {
+            allowed()
+            val ends = guided
+            if (ends) leave()
+            CallDiagnostics.record(LATER, if (ends) "ok" else "no_call")
+            JSONObject().put("ends", ends).put("do", if (ends) LEAVE else "This is a normal call, so go on with it.")
         },
     )
 
     companion object {
         const val LIST = "echo_muse.notices.list"
         const val MARK_READ = "echo_muse.notices.mark_read"
+        const val LATER = "echo_muse.notices.later"
         private const val MAX_CHARS = 4_000
+        private const val ANSWER_MS = 2_000L
+        private const val WAIT = "The user has not answered. Say nothing and wait for the answer. Do not go on to another message."
+        private const val DONE = "Say in a few words that there are no more messages. The call goes on as usual."
+        private const val LEAVE = "Answer in one short sentence that the message stays for later. Do not ask anything."
+        private const val SHOW = "If it is about a disaster, a warning or the weather, first show that on the screen with " +
+            "${Disasters.SHOW} or ${Disasters.WEATHER}. Follow the picture field."
         private const val HERE = "This screen shows it by itself while you read the text word for word. Do not send it again."
         private const val NOT_HERE =
             "If you sent a picture with this message, show it with ${MusePictures.COMMAND} right before you read the text. Otherwise just read the text."

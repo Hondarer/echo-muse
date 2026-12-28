@@ -23,16 +23,18 @@ internal class NoticeOffer(
     private val approvalDue: () -> Boolean = { false },
     private val approvalTold: () -> Unit = {},
     /**
-     * Set if the device started the call for the notices. Closes the microphone, and shows that Muse is at work,
-     * until the question begins.
+     * Set if the device started the call for the notices, in which Muse reads them one by one. Closes the microphone, and shows that Muse is at work,
+     * until Muse begins.
      */
     private val preparing: ((Boolean) -> Unit)? = null,
+    /** Muse has read a notice, and the user can answer. Only used with [preparing]. */
+    private val awaitAnswer: () -> Unit = {},
     /** The user can talk now, although there was no question. Only used with [preparing]. */
     private val ready: () -> Unit = {},
 ) : CallOpening {
     private val spoken = SpokenReply(OPERATION, state, silenceTimer, load, play)
 
-    /** Muse has begun to ask, or said something itself. */
+    /** Muse has begun to speak, or said something itself. */
     private var heard = false
 
     override fun stop() = spoken.stop()
@@ -85,6 +87,7 @@ internal class NoticeOffer(
             },
             closed = preparing != null,
         )
+        if (preparing != null) awaitAnswer()
         if (played != null) recordAnswer()
     }
 
