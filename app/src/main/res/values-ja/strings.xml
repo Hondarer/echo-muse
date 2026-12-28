@@ -264,5 +264,6 @@
     <string name="call_volume">音量 %1$d%%</string>
     <string name="notice_title">Muse からのお知らせ %1$s</string>
     <string name="notice_more">ほか %1$d 件</string>
+    <string name="notice_offer">これは端末からの自動の連絡で、利用者が話した内容ではありません。あなたから届いた未読のお知らせが %1$d 件あります。古い順に並べます。\n%2$s\n\nお知らせを確認するかどうかを、利用者に短く一言で尋ねてください。この返事では、内容はまだ話さないでください。利用者が確認すると答えたら、古い順に 1 件ずつ内容を話してください。話し終えたとき、または確認しないと答えたときは、%3$s を count=%1$d で呼び出して既読にしてください。途中でやめたときは、話し終えた件数を count にしてください。利用者が答えていない間は、呼び出さないでください。</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
 </resources>

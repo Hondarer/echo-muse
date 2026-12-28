@@ -8,11 +8,12 @@ internal object CallDiagnostics {
     private val recent = ArrayDeque<String>()
     private val shapes = ArrayDeque<String>()
     private const val MAX_SHAPE = 1_500
+    private val httpStatus = Regex("http_\\d{3}")
     private val operations = setOf(
         "control", "call", "device.guide", "audio.set_volume", MusePictures.COMMAND, MusePictures.URL_COMMAND,
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
-        NoticeAnnouncer.OPERATION,
+        NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, UnreadNotices.LIST, UnreadNotices.MARK_READ,
         StandbyMotions.COMMAND, BACKGROUND,
     )
     private val events = setOf(
@@ -31,7 +32,7 @@ internal object CallDiagnostics {
 
     internal fun message(operation: String, event: String): String? {
         if (operation !in operations) return null
-        return "$operation " + if (event in events) event else "other"
+        return "$operation " + if (event in events || httpStatus.matches(event)) event else "other"
     }
 
     @Synchronized

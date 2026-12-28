@@ -11,11 +11,14 @@ internal class CallInput(
     override val realtime = true
     // Both entry points rely on CallSilenceTimer. The independent wake guard can reject quiet speech.
     override val wakePreRollBytes: Int? get() = null
+    /** Sends silence instead, while the device itself plays something that Muse must not hear. */
+    @Volatile var muted = false
+
     override fun backlogBytes() = buffer.backlogBytes()
 
     override suspend fun nextFrame(): ByteArray? {
         while (active()) {
-            buffer.pollTriggeredFrame()?.let { return it }
+            buffer.pollTriggeredFrame()?.let { return if (muted) ByteArray(it.size) else it }
             delay(10L)
         }
         return null

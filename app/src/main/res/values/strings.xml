@@ -265,5 +265,6 @@
     <string name="call_volume">Volume %1$d%%</string>
     <string name="notice_title">Message from Muse %1$s</string>
     <string name="notice_more">%1$d more</string>
+    <string name="notice_offer">This is an automatic message from the device, not something the user said. The user has not read %1$d messages from you. Oldest first:\n%2$s\n\nAsk the user in one short sentence whether to hear them. Do not tell the content in this reply yet. If the user says yes, read them aloud one by one, oldest first. When you have finished, or when the user declines, call %3$s with count=%1$d to mark them as read. If the user stops you halfway, use the number you have read as count. Do not call it while the user has not answered.</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
 </resources>

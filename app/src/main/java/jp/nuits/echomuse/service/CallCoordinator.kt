@@ -27,6 +27,8 @@ internal class CallCoordinator(
     private val goodbye = CallFarewell()
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
+    /** The device itself plays something that Muse says. */
+    @Volatile var announcing = false
     private var replyStarted = false
     @Volatile private var speaking = false
     /** The user stopped the reply, so listen until Muse starts something new. */
@@ -62,7 +64,7 @@ internal class CallCoordinator(
     /** Muse can stay silent while a response is open, so what can be heard decides, not the library's speaking. */
     private fun showVoicePhase(rms: Int? = null) {
         val queued = speech.audible
-        val audible = speech.sounding || wasAudible && queued
+        val audible = announcing || speech.sounding || wasAudible && queued
         if (audible != wasAudible) {
             wasAudible = audible
             if (!audible) changedAt = clock()
@@ -120,6 +122,13 @@ internal class CallCoordinator(
     fun onVideoReplyLine(line: ReplyLine) {
         if (!active() || _state.value.callPhase !in talking) return
         if (line.done) silenceTimer.reply(line.text)
+        transcript.update(line.id, line.text, final = true, clock())
+        showTranscript()
+    }
+
+    /** What Muse says outside the sound of the call. */
+    fun onAnnouncement(line: ReplyLine) {
+        if (!active() || _state.value.callPhase !in talking) return
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
     }
@@ -224,14 +233,14 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (goodbye.ended(ev.micRms, ev.speaking, now)) {
+                if (goodbye.ended(ev.micRms, ev.speaking || announcing, now)) {
                     farewell()
                     return
                 }
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
-                if (ev.speaking) videoSpokeMs = now
+                if (ev.speaking || announcing) videoSpokeMs = now
                 else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < VIDEO_PAUSE_MS) return
-                audioLevel(ev.micRms, ev.speaking)
+                audioLevel(ev.micRms, ev.speaking || announcing)
             }
         }
     }

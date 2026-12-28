@@ -36,6 +36,9 @@ class CallRoutingTest {
         assertEquals(pcm.size, wake.backlogBytes())
         assertArrayEquals(pcm, wake.nextFrame())
         assertEquals(0, wake.backlogBytes())
+        wake.muted = true
+        buffer.pushFrame(pcm, 2)
+        assertArrayEquals(ByteArray(2), wake.nextFrame())
         assertNull(CallInput(buffer) { false }.nextFrame())
     }
 
