@@ -6,7 +6,7 @@
 
 対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。
 
-2026-12-28 に、Android 11 のエミュレーターで、APK によって設定値が `true` に変わることと、手順 4 のコマンドで部品が有効になることを確かめました。`system` 領域への書き込みと、スマートフォンから画像が届くことは、まだ実機で確かめていません。
+2026-12-28 に、`18.1-20261101-UNOFFICIAL-cronos` の実機で手順 1 から手順 5 の途中までを行い、スマートフォンから画像が届くことを確かめました。画像を PC に保存する操作と、「元に戻す」「起動しなくなったとき」の手順は、まだ実機で確かめていません。
 
 ## 仕組み
 
@@ -109,8 +109,8 @@ $adb = 'D:\echo-unlock\platform-tools\adb.exe'
   CoverArtManager:
     Download Scheme: thumbnail
     AA:BB:CC:DD:EE:FF:
-      Client: <AvrcpBipClient device=AA:BB:CC:DD:EE:FF psm=4101 state=CONNECTED>
-      Handles: 
+      Client: <AvrcpBipClient device=AA:BB:CC:DD:EE:FF psm=4105 state=Connected>
+      Handles:
         1000001 -> 0f8fad5b-d9cb-469f-a165-70867728950e
   CoverArtStorage:
   AA:BB:CC:DD:EE:FF (1):
