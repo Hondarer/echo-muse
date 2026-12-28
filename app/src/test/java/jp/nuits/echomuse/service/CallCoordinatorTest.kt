@@ -12,8 +12,9 @@ class CallCoordinatorTest {
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.CONNECTING))
     private var active = true
     private var chimes = 0
+    private var farewells = 0
     private var now = 0L
-    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }) { chimes++ }
+    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, farewell = { farewells++ }) { chimes++ }
 
     private val speaker = object : VoicePcmSink {
         override val queueCapacityBytes = 1920 * 8
@@ -183,6 +184,36 @@ class CallCoordinatorTest {
         send(VoiceCallEvent.ResponseStarted("r2"))
         quiet(2_000)
         assertEquals(CallPhase.THINKING, phase)
+    }
+
+    @Test fun aGoodbyeEndsAVideoCallAfterTheReply() {
+        // A line repeated before the connection belongs to an earlier call.
+        events.onVideoUserLine(UserLine("old", "バイバイ"))
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        now += 20_000
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
+        assertEquals(0, farewells)
+        events.onVideoUserLine(UserLine("new", "バイバイ"))
+        now += 1_000
+        events.onVideo(VideoCallEvent.AudioLevel(0, true))
+        now += CallFarewell.PAUSE_MS - 1
+        events.onVideo(VideoCallEvent.AudioLevel(20, false))
+        assertEquals(0, farewells)
+        now += 1
+        repeat(2) { events.onVideo(VideoCallEvent.AudioLevel(20, false)) }
+        assertEquals(1, farewells)
+    }
+
+    @Test fun videoCallsShowTheCaptionsOfTheChat() {
+        events.onVideoReplyLine(ReplyLine("old", "またね", true))
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideoUserLine(UserLine("a", "天気は?"))
+        events.onVideoReplyLine(ReplyLine("b", "晴れ", false))
+        events.onVideoReplyLine(ReplyLine("b", "晴れです。", true))
+        events.onVideoUserLine(UserLine("c", "明日は?"))
+        events.onVideoReplyLine(ReplyLine("d", "雨です。", true))
+        assertEquals("天気は?\n\n晴れです。\n\n明日は?\n\n雨です。", state.value.transcriptText)
+        assertEquals(2, state.value.transcriptUserParts.size)
     }
 
     @Test fun closedAndReplacedCallsCannotUpdateTheScreenOrPlayReady() {
