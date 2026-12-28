@@ -145,7 +145,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             val box = RectF(x - 14, y - 14, x + 14, y + 14)
             drawRoundRect(box, 6f, 6f, fill(shakingColor(place.shaking)))
             drawRoundRect(box, 6f, 6f, line(OUTLINE, 2f))
-            centered(place.shaking.label(japanese), x, y + 7, if (place.shaking.japanese.length > 1) 13f else 20f, shakingInk(place.shaking))
+            // The mark is small, so it has "5-" and "5+" in every language.
+            centered(place.shaking.english, x, y + 7, 20f, shakingInk(place.shaking))
         }
         val x = map.x(quake.longitude)
         val y = map.y(quake.latitude)
