@@ -175,8 +175,8 @@ class MusePicturesTest {
     }
 
     @Test fun picturesFitTheCaptionArea() {
-        assertEquals(698 to 349, MusePictures.fit(2000, 1000))
-        assertEquals(174 to 349, MusePictures.fit(1000, 2000))
+        assertEquals(728 to 364, MusePictures.fit(2000, 1000))
+        assertEquals(182 to 364, MusePictures.fit(1000, 2000))
         assertEquals(100 to 50, MusePictures.fit(100, 50))
         assertEquals(740 to 1, MusePictures.fit(5000, 1))
     }
