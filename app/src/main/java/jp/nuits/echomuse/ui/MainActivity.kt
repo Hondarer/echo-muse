@@ -93,6 +93,7 @@ import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
 import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
+import jp.nuits.echomuse.service.MusicLevel
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
 import jp.nuits.echomuse.service.WakeLevels
@@ -292,7 +293,9 @@ class MainActivity : Activity() {
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
     private lateinit var noticePage: NoticePage
-    private lateinit var noticeRing: MuseRingView
+    /** As thick as in a call. It takes the place of the thin rims for a notice or for music. */
+    private lateinit var standbyThickRing: MuseRingView
+    private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
@@ -492,12 +495,14 @@ class MainActivity : Activity() {
         if (EchoMuseRuntime.state.value.wakeTuning) EchoMuseRuntime.endWakeTuning()
         EchoMuseRuntime.commandPermissions.openSettings = null
         resumed = false
+        musicLevel.listen(false)
         super.onPause()
         walk.stop()
         releaseClip()
     }
 
     override fun onDestroy() {
+        musicLevel.end()
         releaseClip()
         releaseLiveVideo()
         clockJob?.cancel()
@@ -745,9 +750,12 @@ class MainActivity : Activity() {
         standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN)
         portrait.addView(standbyRing, MATCH_PARENT, MATCH_PARENT)
         // As thick as in a call, around the same circle.
-        noticeRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { visibility = View.GONE }
+        standbyThickRing = MuseRingView(context, MuseRingView.CALL_RIM).apply {
+            visibility = View.GONE
+            level = musicLevel::now
+        }
         val edge = MuseRingView.MARGIN - MuseRingView.STANDBY_MARGIN
-        portrait.place(noticeRing, -edge, -edge, 248 + 2 * edge, 248 + 2 * edge)
+        portrait.place(standbyThickRing, -edge, -edge, 248 + 2 * edge, 248 + 2 * edge)
         standbyRims = listOf(rim, standbyRing)
         standbyPrimaryCard = object : FrameLayout(context) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -840,7 +848,7 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
-        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { voiceLevel = EchoMuseRuntime.voiceLevel::now }
+        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { level = EchoMuseRuntime.voiceLevel::now }
         addView(callRing)
         place(callBodyFrame, 30, 30, CALL_AVATAR, CALL_AVATAR)
         callLiveVideoView = TextureView(context).apply {
@@ -1903,6 +1911,7 @@ class MainActivity : Activity() {
             ScreenStage.CALL -> renderCall(st)
             ScreenStage.SETUP -> renderSetup(st)
         }
+        musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyThickRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
     }
 
@@ -2005,9 +2014,12 @@ class MainActivity : Activity() {
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
         // A connection problem has a ring of its own.
-        val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
-        noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
-        noticeRing.showNotice(ring)
+        val calm = st.errorSeverity == ErrorSeverity.NONE
+        val music = calm && notice == null && st.music?.playing == true
+        val ring = calm && notice != null || music
+        standbyThickRing.visibility = if (ring) View.VISIBLE else View.GONE
+        standbyThickRing.showNotice(calm && notice != null)
+        standbyThickRing.showMusic(music)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
 

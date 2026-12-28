@@ -12,7 +12,7 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-/** Colors the double ring around Muse with the call phase, or with a connection problem on the standby screen. */
+/** Colors the double ring around Muse with the call phase. On the standby screen it shows problems, notices, and music. */
 internal class MuseRingView(context: Context, private val rim: Int, margin: Int = MARGIN) : View(context) {
     private val outer = (margin - rim).toFloat()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -22,11 +22,13 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
     private var phaseStart = 0L
     private var countdownEnd = 0L
     private var notice = false
+    var music = false
+        private set
     private var glow = 0f
     private var glowAt = 0L
 
-    /** How loud Muse's voice is from 0 to 1, or null if that is unknown. */
-    var voiceLevel: () -> Float? = { null }
+    /** How loud Muse's voice or the music is from 0 to 1, or null if that is unknown. */
+    var level: () -> Float? = { null }
 
     fun showProblem(severity: ErrorSeverity) {
         if (problem == severity) return
@@ -39,6 +41,13 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         if (notice == waiting) return
         notice = waiting
         phaseStart = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    /** Moves in gray with the loudness of the music. A notice comes first. */
+    fun showMusic(playing: Boolean) {
+        if (music == playing) return
+        music = playing
         invalidate()
     }
 
@@ -69,6 +78,11 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
             postInvalidateDelayed(FRAME_MS)
             return
         }
+        if (music) {
+            drawLevel(canvas, level() ?: 0.5f, now, MUSIC_QUIET, MUSIC, MUSIC_LOUD)
+            postInvalidateDelayed(FRAME_MS)
+            return
+        }
         if (countdownEnd != 0L) {
             val fraction = ((countdownEnd - now) / COUNTDOWN_MS).coerceIn(0f, 1f)
             drawRings(canvas, COUNTDOWN, 0.25f)
@@ -88,17 +102,19 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
                 drawRings(canvas, THINKING, 0.55f)
                 drawRings(canvas, THINKING_SWEEP, 0.95f, (t % 1.2 / 1.2 * 360).toFloat() - 90f, 80f)
             }
-            CallPhase.SPEAKING -> drawVoice(canvas, voiceLevel() ?: wave(t, 0.9, 0.25), now)
+            CallPhase.SPEAKING -> {
+                drawLevel(canvas, level() ?: wave(t, 0.9, 0.25), now, SPEAKING_QUIET, SPEAKING, SPEAKING_LOUD)
+            }
         }
         postInvalidateDelayed(FRAME_MS)
     }
 
-    /** The rings light up with the voice. They follow a louder sound at once and fade slowly, which does not flicker. */
-    private fun drawVoice(canvas: Canvas, level: Float, now: Long) {
+    /** The rings light up with the sound. They follow a louder sound at once and fade slowly, which does not flicker. */
+    private fun drawLevel(canvas: Canvas, level: Float, now: Long, quiet: Int, middle: Int, loud: Int) {
         val passed = (now - glowAt).coerceIn(0L, 1_000L)
         glowAt = now
         glow += (level - glow) * (1f - exp(-passed / if (level > glow) RISE_MS else FALL_MS))
-        val color = if (glow < .5f) mix(SPEAKING_QUIET, SPEAKING, glow * 2) else mix(SPEAKING, SPEAKING_LOUD, glow * 2 - 1)
+        val color = if (glow < .5f) mix(quiet, middle, glow * 2) else mix(middle, loud, glow * 2 - 1)
         drawRings(canvas, color, 0.95f, outerAlpha = OUTER_ALPHA + (0.9f - OUTER_ALPHA) * glow)
     }
 
@@ -155,6 +171,9 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val SPEAKING = 0x34D399
         private const val SPEAKING_QUIET = 0x11694C
         private const val SPEAKING_LOUD = 0xD6FFEE
+        private const val MUSIC_QUIET = 0x4B5563
+        private const val MUSIC = 0x9CA3AF
+        private const val MUSIC_LOUD = 0xD1D5DB
         private const val RISE_MS = 40f
         private const val FALL_MS = 180f
         /** Also the color of the notices. */
