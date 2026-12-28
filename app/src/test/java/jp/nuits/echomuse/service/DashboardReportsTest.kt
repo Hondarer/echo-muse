@@ -231,4 +231,137 @@ class DashboardReportsTest {
         assertTrue(test.events.filterIsInstance<WeekForecast>().last().let { it.days.size >= 7 && it.trend != null })
         assertEquals(1, test.events.filterIsInstance<Outlook>().size)
     }
+
+    private val kumamoto = Region("", "熊本県", "熊本市中央区", "", "", 32.803, 130.708)
+    private val aso = Region("", "熊本県", "阿蘇市", "", "", 32.952, 131.121)
+    private val sendai = Region("", "宮城県", "仙台市青葉区", "", "", 38.268, 140.872)
+
+    /** From the XML and from the JSON of AXIS. Both must give the same. */
+    private fun both(name: String, id: String, region: Region = chiyoda, channel: String = "jmx-meteorology", edit: (String) -> String = { it }): DisasterEvent? = runBlocking {
+        val place = place(region)
+        val office = lines(DisasterFeed.OFFICES).firstOrNull { it.startsWith(place.area + "\t") }?.substringAfter('\t').orEmpty()
+        val report = ReportNode.ofXml(edit(file("$name.xml")), DashboardReports.wanted(id.substringBefore('_'), place))
+        val event = HazardReports.greatQuake(report, place) ?: HazardReports.typhoon(report) ?: HazardReports.stormChance(report, place)
+            ?: HazardReports.river(report, region, place, office) ?: HazardReports.heat(report, region, office)
+        val test = Feed(region)
+        test.feed.message(axis(name, id, channel, edit))
+        assertEquals(event, test.events.singleOrNull())
+        event
+    }
+
+    @Test
+    fun readsReportsOnGreatEarthquakes() {
+        fun nankai(region: Region = chiyoda, edit: (String) -> String = { it }) = both("sample_VYSE50", "VYSE50_010000", region, "jmx-seismology", edit) as GreatQuake
+        val alert = nankai()
+        assertEquals(listOf(GreatQuake.Sea.NANKAI, GreatQuake.Stage.ALERT, true), listOf(alert.sea, alert.stage, alert.near))
+        assertTrue(alert.text.startsWith("本日") && "\n" !in alert.text)
+        assertFalse(nankai(sendai).near)
+        assertEquals(alert, GreatQuake.fromJson(JSONObject(alert.toJson().toString())))
+        for ((code, stage) in listOf("111" to GreatQuake.Stage.INVESTIGATING, "130" to GreatQuake.Stage.CAUTION, "190" to GreatQuake.Stage.OVER)) {
+            assertEquals(stage, nankai { it.replace("<Code>120</Code>", "<Code>$code</Code>") }.stage)
+        }
+        assertEquals(GreatQuake.Stage.OVER, (both("sample_VYSE50_withdrawn", "VYSE50_010000", channel = "jmx-seismology") as GreatQuake).stage)
+        // An explanation does not replace the alert.
+        val note = both("sample_VYSE51", "VYSE51_010000", channel = "jmx-seismology") as GreatQuake
+        assertTrue(note.stage == GreatQuake.Stage.NOTE && note.subject != alert.subject)
+        val north = both("sample_VYSE60", "VYSE60_010000", sendai, "jmx-seismology") as GreatQuake
+        assertEquals(listOf(GreatQuake.Sea.NORTH, GreatQuake.Stage.CAUTION, true), listOf(north.sea, north.stage, north.near))
+        // Drills are not real.
+        assertNull(both("sample_VYSE50", "VYSE50_010000", channel = "jmx-seismology") { it.replace("<Status>通常", "<Status>訓練") })
+    }
+
+    @Test
+    fun readsTheShakingOfHighBuildings() {
+        val report = report("sample_VXSE62")
+        val shaken = HazardReports.longShaking(report) { "220" }!!
+        assertEquals(3 to 3, shaken.strongest to shaken.home)
+        assertNull(HazardReports.longShaking(report) { "350" }!!.home)
+        assertEquals(shaken, LongShaking.fromJson(JSONObject(shaken.toJson().toString())))
+        assertEquals("long:" + report.text("Head", "EventID"), shaken.subject)
+    }
+
+    @Test
+    fun readsTyphoons() {
+        val typhoon = both("sample_VPTW60", "VPTW60_010000") as Typhoon
+        assertEquals(listOf("台風18号", "タリム", 5), listOf(typhoon.title(japanese = true), typhoon.kana, typhoon.points.size))
+        val now = typhoon.now
+        assertEquals(listOf("非常に強い", 45, 60), listOf(now.strength, now.wind, now.gust))
+        assertTrue(now.circle == null && now.storm!! in 50..400 && now.gale!! > now.storm!!)
+        assertEquals(listOf(70, 240, 940), typhoon.points[1].let { listOf(it.circle, it.storm, it.pressure) })
+        assertEquals(typhoon, Typhoon.fromJson(JSONObject(typhoon.toJson().toString())))
+        // It passes Kyushu after 3 days.
+        val (at, km) = typhoon.nearest(kumamoto.latitude, kumamoto.longitude, now.at)
+        assertTrue("$at $km", km < 400 && java.time.Duration.between(now.at, at).toHours() in 48..96)
+        val over = both("sample_VPTW60_over", "VPTW60_010000") as Typhoon
+        assertTrue(over.over && over.subject == typhoon.subject)
+    }
+
+    @Test
+    fun readsTheChanceOfAStorm() {
+        assertEquals(setOf("130011"), here.districts)
+        fun chance(region: Region) = both("sample_VPTA50", "VPTA50_010000", region) { it.replace("<Code>472000</Code>", "<Code>430011</Code>") } as StormChance?
+        val tokyo = chance(chiyoda)!!
+        assertEquals(5, tokyo.days.size)
+        assertEquals(tokyo.days.sorted(), tokyo.days)
+        assertEquals(tokyo.days.last() == 0, tokyo.peak == null)
+        assertEquals(tokyo, StormChance.fromJson(JSONObject(tokyo.toJson().toString())))
+        // The report lacks this place after the trimming.
+        assertNull(chance(sendai))
+    }
+
+    @Test
+    fun readsRivers() {
+        val river = both("sample_VXKO", "VXKO50_430000", kumamoto) as RiverFlood
+        assertEquals(listOf("緑川水系", 4, "レベル4氾濫危険警報", true), listOf(river.river, river.level, river.name, river.near))
+        assertEquals("緑川水系では、急激な水位の上昇により、氾濫のおそれあり", river.text)
+        val station = river.stations.first()
+        assertEquals("城南" to "熊本市", station.name to station.place)
+        assertEquals(listOf(3.63 to 1, 7.15 to 4, 7.89 to 5), station.waters.take(3).map { it.height to it.level })
+        assertEquals(river, RiverFlood.fromJson(JSONObject(river.toJson().toString())))
+        // Another city of the prefecture, and another prefecture.
+        assertFalse((both("sample_VXKO", "VXKO50_430000", aso) as RiverFlood).near)
+        assertNull(both("sample_VXKO", "VXKO50_430000", chiyoda))
+        val kitami = Region("", "北海道", "北見市", "", "", 43.803, 143.896)
+        assertEquals(0, (both("sample_VXKO_over", "VXKO50_013000", kitami) as RiverFlood).level)
+        assertEquals(0, (both("sample_VXKO", "VXKO50_430000", kumamoto) { it.replace("<InfoType>発表", "<InfoType>取消") } as RiverFlood).level)
+    }
+
+    @Test
+    fun readsAlertsAboutTheHeat() {
+        val saitama = Region("", "埼玉県", "さいたま市浦和区", "", "", 35.861, 139.645)
+        fun alert(region: Region = saitama, edit: (String) -> String = { it }) = both("sample_VPFT50", "VPFT50_110000", region, edit = edit) as HeatAlert?
+        val today = alert()!!
+        assertEquals(listOf("2024-08-11", 33, false), listOf(today.date.toString(), today.index, today.special))
+        assertTrue(today.text.startsWith("埼玉県では、今日(11日)は") && "熱中症予防のための行動＞" !in today.text)
+        assertEquals(today, HeatAlert.fromJson(JSONObject(today.toJson().toString())))
+        assertNull(alert(chiyoda))
+        // The first one comes in the evening before.
+        assertEquals("2024-08-12", alert { it.replace("は、今日（１１日）は", "は、明日（１２日）は") }!!.date.toString())
+        assertTrue(alert { it.replace("埼玉県熱中症警戒", "埼玉県熱中症特別警戒") }!!.special)
+        val obihiro = Region("", "北海道", "帯広市", "", "", 42.924, 143.196)
+        val amami = Region("", "鹿児島県", "奄美市", "", "", 28.377, 129.494)
+        val kagoshima = Region("", "鹿児島県", "鹿児島市", "", "", 31.597, 130.557)
+        fun at(area: String, region: Region) = alert(region) { it.replace("<Title>埼玉県", "<Title>$area") } != null
+        assertTrue(at("十勝地方", obihiro) && !at("宗谷地方", obihiro))
+        assertTrue(at("奄美地方", amami) && !at("鹿児島県（奄美地方除く）", amami))
+        assertTrue(at("鹿児島県（奄美地方除く）", kagoshima) && !at("奄美地方", kagoshima))
+    }
+
+    @Test
+    fun readsRareReportsFromTheFeeds() = runBlocking {
+        val test = Feed(kumamoto)
+        test.publish(DisasterFeed.WARNINGS_FEED, "20261228100000_0_VXKO50_430000", "sample_VXKO_over")
+        test.publish(DisasterFeed.WARNINGS_FEED, "20261228110000_0_VXKO50_430000", "sample_VXKO")
+        // Another prefecture, and one that is over for long.
+        test.publish(DisasterFeed.WARNINGS_FEED, "20261228110000_0_VXKO50_130000", "sample_VXKO")
+        test.publish(DisasterFeed.WARNINGS_FEED, "20261220110000_0_VPTW61_010000", "sample_VPTW60")
+        test.publish(DisasterFeed.FORECAST_FEED, "20261228110000_0_VPTW60_010000", "sample_VPTW60")
+        test.publish(DisasterFeed.QUAKES_FEED, "20261226110000_0_VYSE50_010000", "sample_VYSE50")
+        test.publish(DisasterFeed.QUAKES_FEED, "20261226120000_0_VXSE62_010000", "sample_VXSE62")
+        test.feed.refill()
+        assertEquals(1, test.events.count { it is RiverFlood })
+        assertEquals(1, test.events.count { it is Typhoon })
+        assertEquals(1, test.events.count { it is GreatQuake })
+        assertEquals(1, test.events.count { it is LongShaking })
+    }
 }

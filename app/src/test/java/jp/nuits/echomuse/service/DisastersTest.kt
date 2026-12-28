@@ -67,6 +67,7 @@ class DisastersTest {
         override fun warnings(area: String, since: Instant) = newest.filterIsInstance<RegionWarnings>().filter { it.area == area && it.reported >= since }
         override fun bulletins(now: Instant) = newest.filterIsInstance<Bulletin>().distinctBy { it.subject }.filter { it.until > now }
         override fun news(since: Instant) = newest.filterIsInstance<NewsFlash>().filter { it.reported >= since }
+        override fun <T : DisasterEvent> each(type: Class<T>): List<T> = newest.filterIsInstance(type).distinctBy { it.subject }
         override fun clearSamples() { events.removeAll { it.sample } }
     }
 
@@ -318,6 +319,69 @@ class DisastersTest {
         assertEquals(3, center.news(show).getJSONArray("news").length())
         assertTrue(shown is DisasterView.News)
         for (event in events) assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
+    }
+
+    @Test fun opensForGreatEarthquakesAndRiversNearTheUser() {
+        fun react(event: DisasterEvent, previous: DisasterEvent? = null, night: Boolean = false) = DisasterRules.react(event, previous, now, night)
+        val samples = DisasterSamples(tokyo, areas, coasts) { it.name }
+        fun great(stage: GreatQuake.Stage, near: Boolean = true, at: Instant = now) = samples.greatQuake(at).copy(stage = stage, near = near)
+        assertEquals(DisasterReaction.ANNOUNCE, react(great(GreatQuake.Stage.INVESTIGATING)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(great(GreatQuake.Stage.CAUTION), great(GreatQuake.Stage.INVESTIGATING)))
+        assertEquals(DisasterReaction.NONE, react(great(GreatQuake.Stage.CAUTION), great(GreatQuake.Stage.CAUTION)))
+        assertEquals(DisasterReaction.NONE, react(great(GreatQuake.Stage.CAUTION, near = false)))
+        // Still in force after a power cut, and long over.
+        assertEquals(DisasterReaction.ANNOUNCE, react(great(GreatQuake.Stage.CAUTION, at = now.minus(Duration.ofDays(2)))))
+        assertEquals(DisasterReaction.NONE, react(great(GreatQuake.Stage.CAUTION, at = now.minus(Duration.ofDays(8)))))
+        assertEquals(DisasterReaction.ANNOUNCE, react(great(GreatQuake.Stage.OVER), great(GreatQuake.Stage.INVESTIGATING)))
+        assertEquals(DisasterReaction.NONE, react(great(GreatQuake.Stage.OVER)))
+        assertEquals(DisasterReaction.NONE, react(great(GreatQuake.Stage.NOTE)))
+        assertEquals(DisasterReaction.SCREEN, react(great(GreatQuake.Stage.CAUTION), night = true))
+        assertEquals(DisasterReaction.ANNOUNCE, react(great(GreatQuake.Stage.ALERT), night = true))
+        fun river(level: Int, near: Boolean = true) = samples.river(now).copy(level = level, near = near)
+        assertEquals(DisasterReaction.ANNOUNCE, react(river(3)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(river(4), river(3), night = true))
+        assertEquals(DisasterReaction.NONE, react(river(3), river(4)))
+        assertEquals(DisasterReaction.NONE, react(river(2)))
+        assertEquals(DisasterReaction.NONE, react(river(5, near = false)))
+        val quiet = listOf(samples.typhoon(now), samples.stormChance(now), samples.heat(now), samples.longShaking(quake(Shaking.FOUR)))
+        for (event in quiet) assertEquals(DisasterReaction.NONE, react(event))
+    }
+
+    @Test fun showsRareReports() {
+        val store = MemoryStore()
+        val center = center(store)
+        val samples = DisasterSamples(tokyo, areas, coasts) { it.name }
+        var shown: DisasterView? = null
+        val show = { picture: Drawable -> shown = (picture as Picture).view; true }
+        for ((view, key) in listOf("typhoon" to "typhoons", "flood" to "river_floods", "great_quake" to "great_earthquake_information")) {
+            val empty = center.show(view, show)
+            assertFalse(empty.getBoolean("shown"))
+            assertEquals(Disasters.NONE_RECEIVED, empty.getString(key))
+        }
+        val quake = quake(Shaking.FOUR)
+        val events = listOf(samples.typhoon(now), samples.stormChance(now), samples.river(now), samples.greatQuake(now), samples.heat(now), samples.forecast(now), quake, samples.longShaking(quake))
+        events.forEach(store::save)
+        val typhoon = center.show("typhoon", show).getJSONArray("typhoons").getJSONObject(0)
+        assertEquals(5, typhoon.getJSONObject("storm_probability").getJSONArray("percent").length())
+        assertTrue(typhoon.getJSONObject("nearest_to_user").getInt("km") < 100)
+        assertTrue(shown is DisasterView.Typhoons)
+        assertEquals(4, center.show("flood", show).getJSONArray("river_floods").getJSONObject(0).getInt("level"))
+        assertTrue(shown is DisasterView.Rivers)
+        assertTrue(center.show("great_quake", show).getBoolean("shown") && shown is DisasterView.GreatQuakes)
+        assertEquals(3, center.show("earthquake", show).getJSONObject("long_period_ground_motion").getInt("max_class"))
+        assertEquals(3, (shown as DisasterView.Earthquake).long!!.strongest)
+        assertEquals(1, center.weather(show).getJSONArray("heat_alerts").length())
+        assertEquals(1, (shown as DisasterView.Week).heat.size)
+        val summary = center.show("summary", show)
+        for (key in listOf("typhoons", "river_floods", "great_earthquake_information", "heat_alerts")) assertEquals(1, summary.getJSONArray(key).length())
+        assertEquals(5, (shown as DisasterView.Summary).hazards.all.size)
+        // What is over is not shown.
+        store.save(samples.typhoon(now.plusSeconds(1)).copy(over = true))
+        store.save(samples.river(now.plusSeconds(1)).copy(level = 0))
+        store.save(samples.greatQuake(now.plusSeconds(1)).copy(stage = GreatQuake.Stage.OVER))
+        center.show("summary", show)
+        assertEquals(DisasterView.Hazards(chances = listOf(samples.stormChance(now)), heat = listOf(samples.heat(now))), (shown as DisasterView.Summary).hazards)
+        for (event in events) if (event != quake) assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
     }
 
     @Test fun opensAnotherViewWhenAPartIsPressed() = runBlocking {

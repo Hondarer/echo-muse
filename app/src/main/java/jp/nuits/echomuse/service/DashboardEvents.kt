@@ -6,13 +6,13 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 
-private fun <T> JSONArray.map(read: (JSONObject) -> T): List<T> = (0 until length()).map { read(getJSONObject(it)) }
+internal fun <T> JSONArray.map(read: (JSONObject) -> T): List<T> = (0 until length()).map { read(getJSONObject(it)) }
 
-private fun <T> List<T>.json(write: (T) -> JSONObject) = JSONArray(map(write))
+internal fun <T> List<T>.json(write: (T) -> JSONObject) = JSONArray(map(write))
 
-private fun JSONObject.intOrNull(name: String) = if (has(name)) getInt(name) else null
+internal fun JSONObject.intOrNull(name: String) = if (has(name)) getInt(name) else null
 
-private fun JSONObject.time(name: String): Instant = Instant.ofEpochMilli(getLong(name))
+internal fun JSONObject.time(name: String): Instant = Instant.ofEpochMilli(getLong(name))
 
 private val JAPAN = java.time.ZoneId.of("Asia/Tokyo")
 

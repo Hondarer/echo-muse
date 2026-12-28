@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -18,18 +19,23 @@ import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.EarlyWarning
 import jp.nuits.echomuse.service.EarlyWarningScreen
+import jp.nuits.echomuse.service.GreatQuake
+import jp.nuits.echomuse.service.HeatAlert
 import jp.nuits.echomuse.service.MapAreas
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.Outlook
 import jp.nuits.echomuse.service.Region
+import jp.nuits.echomuse.service.RiverFlood
 import jp.nuits.echomuse.service.RegionWarnings
 import jp.nuits.echomuse.service.Shaking
 import jp.nuits.echomuse.service.Sky
 import jp.nuits.echomuse.service.TsunamiLevel
+import jp.nuits.echomuse.service.Typhoon
 import jp.nuits.echomuse.service.Volcanoes
 import jp.nuits.echomuse.service.Warning
 import jp.nuits.echomuse.service.WeekForecast
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -53,16 +59,19 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         canvas.drawColor(BACKGROUND)
         val sample = when (view) {
             is DisasterView.Summary -> canvas.summary(view).let {
-                (listOf(view.warnings, view.quake, view.tsunami, view.outlook, view.week, view.volcanoes) + view.bulletins + view.news).any { it?.sample == true }
+                (listOf(view.warnings, view.quake, view.tsunami, view.outlook, view.week, view.volcanoes) + view.bulletins + view.news + view.hazards.all).any { it?.sample == true }
             }
             is DisasterView.Hours -> canvas.hours(view).let { view.report.sample }
             is DisasterView.Words -> canvas.words(view).let { view.report.sample }
-            is DisasterView.Week -> canvas.week(view).let { view.report.sample }
+            is DisasterView.Week -> canvas.week(view).let { view.report.sample || view.heat.any { it.sample } }
             is DisasterView.Mountains -> canvas.mountains(view).let { view.report.sample }
             is DisasterView.News -> canvas.news(view).let { view.reports.any { it.sample } }
             is DisasterView.Warnings -> canvas.warnings(view).let { view.report.sample }
             is DisasterView.Earthquake -> canvas.quake(view).let { view.report.sample }
             is DisasterView.Sea -> canvas.sea(view).let { view.report.sample }
+            is DisasterView.GreatQuakes -> canvas.greatQuake(view).let { view.reports.first().sample }
+            is DisasterView.Typhoons -> canvas.typhoon(view).let { view.reports.first().sample }
+            is DisasterView.Rivers -> canvas.river(view).let { view.reports.first().sample }
         }
         if (sample) canvas.sampleMark()
         // The shadow behind the picture needs to know that nothing shows through.
@@ -73,7 +82,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 RectF(20f, 60f, 720f, 158f) to "warnings",
                 field(0, 0) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami",
                 field(1, 0) to "weather", field(0, 1) to "volcano", field(1, 1) to "news",
-            )
+                // A little larger than what is drawn, because the marks are small.
+            ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
             is DisasterView.Warnings -> listOf(RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
             else -> emptyList()
         })
@@ -136,7 +146,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun Canvas.summary(view: DisasterView.Summary) {
         text(s(R.string.disaster_summary), 20f, 44f, 27f, bold = true)
         val title = paint(27f, true).measureText(s(R.string.disaster_summary))
-        text(view.region.fullName(japanese), 36f + title, 44f, 20f, SOFT, maxWidth = 500f - title)
+        val marks = marks(view)
+        if (marks.isEmpty()) text(view.region.fullName(japanese), 36f + title, 44f, 20f, SOFT, maxWidth = 500f - title)
+        for (mark in marks) {
+            drawRoundRect(mark.box, 9f, 9f, fill(levelColor(mark.level)))
+            text(mark.label, mark.box.left + 12, 41f, 19f, levelInk(mark.level), bold = true, maxWidth = mark.box.width() - 24)
+        }
         // What is dangerous right now stands beside the warnings, in the color of a warning.
         val report = view.warnings?.let { report -> report.copy(warnings = view.bulletins.map { Warning(it.name, if (it.severe) 5 else 3) } + report.warnings) }
         val level = report?.level ?: 0
@@ -164,7 +179,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val next = view.week?.days?.getOrNull(1)
         small(
             1, 0, skyPicture(today?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_weather), today?.let { "${weather(it)} ${range(it)}" },
-            next?.let { "${weekday(it.date)} ${weather(it)} ${range(it)}" },
+            view.hazards.heat.firstOrNull()?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: next?.let { "${weekday(it.date)} ${weather(it)} ${range(it)}" },
+            view.hazards.heat.firstOrNull()?.let(::heatColor) ?: 0,
         )
         val volcanoes = view.volcanoes
         val near = volcanoes?.main?.takeIf { it.near }
@@ -180,6 +196,31 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             1, 1, R.drawable.ic_news, s(R.string.disaster_news), news?.lines?.first() ?: s(R.string.disaster_news_none),
             news?.let { listOfNotNull(clock(it.reported), if (view.news.size > 1) s(R.string.disaster_news_more, view.news.size - 1) else null).joinToString(" / ") },
         )
+    }
+
+    private class Mark(val box: RectF, val label: String, val level: Int, val view: String)
+
+    /** What is there only now and then has no field of its own, but a mark at the top of the summary. */
+    private fun marks(view: DisasterView.Summary): List<Mark> {
+        val rivers = view.hazards.rivers
+        val typhoons = view.hazards.typhoons
+        val found = listOfNotNull(
+            view.hazards.greatQuakes.firstOrNull()?.let { Triple(it.name(japanese), greatQuakeLevel(it.stage), "great_quake") },
+            rivers.firstOrNull()?.let { Triple(s(R.string.disaster_mark, it.river, s(R.string.disaster_level, it.level)) + if (rivers.size > 1) " +${rivers.size - 1}" else "", it.level, "flood") },
+            typhoons.firstOrNull()?.let { Triple(it.title(japanese) + if (typhoons.size > 1) " +${typhoons.size - 1}" else "", 2, "typhoon") },
+        )
+        val font = paint(19f, true)
+        var x = 38f + paint(27f, true).measureText(s(R.string.disaster_summary))
+        // The mark of a sample stands in the corner.
+        var space = WIDTH - (if (view.hazards.all.any { it.sample }) 176f else 20f) - x - 8 * (found.size - 1)
+        // The short ones first, so that they leave their rest to the long ones.
+        val widths = found.map { font.measureText(it.first) + 24 }
+        val given = FloatArray(found.size)
+        widths.withIndex().sortedBy { it.value }.forEachIndexed { done, (i, width) ->
+            given[i] = minOf(width, space / (found.size - done))
+            space -= given[i]
+        }
+        return found.mapIndexed { i, (label, level, target) -> Mark(RectF(x, 17f, x + given[i], 51f), label, level, target).also { x = it.box.right + 8 } }
     }
 
     /** One of the four smaller fields of the summary. */
@@ -289,21 +330,38 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             centered(day.rain?.let { "$it%" } ?: "-", x, 230f, 16f, FAINT)
         }
         drawRoundRect(RectF(23f, 250f, 717f, 350f), 12f, 12f, fill(TILE))
-        text(s(R.string.disaster_risks), 38f, 284f, 17f, FAINT, maxWidth = 160f)
+        // With a third line, the other two move together.
+        val heat = view.heat.take(2)
+        val first = if (heat.isEmpty()) 284f else 277f
+        val second = if (heat.isEmpty()) 328f else 308f
+        if (heat.isNotEmpty()) {
+            text(s(R.string.disaster_heat_short), 38f, 339f, 17f, FAINT, maxWidth = 160f)
+            var left = 208f
+            for (alert in heat) {
+                val label = "${weekday(alert.date)} ${alert.title(japanese)}"
+                val width = paint(17f, true).measureText(label) + 20
+                drawRoundRect(RectF(left, 319f, left + width, 346f), 6f, 6f, fill(heatColor(alert)))
+                text(label, left + 10, 339f, 17f, bold = true)
+                left += width + 10
+            }
+            val index = heat.singleOrNull()?.index
+            if (index != null) text(s(R.string.disaster_heat_index, index), left, 339f, 17f, maxWidth = 706 - left)
+        }
+        text(s(R.string.disaster_risks), 38f, first, 17f, FAINT, maxWidth = 160f)
         var x = 208f
         // Only a few fit. The report has them in the order of the days.
         for (risk in report.risks.sortedWith(compareBy({ !it.high }, { it.date })).take(3).sortedBy { it.date }) {
             val name = "${weekday(risk.date)} ${risk.danger}"
             val font = paint(18f, false)
             if (x + font.measureText(name) + 40 > 710) break
-            drawText(name, x, 284f, font)
+            drawText(name, x, first, font)
             x += font.measureText(name) + 8
-            drawRoundRect(RectF(x, 264f, x + 28, 291f), 6f, 6f, fill(levelColor(if (risk.high) 3 else 2)))
-            centered(s(if (risk.high) R.string.disaster_risk_high else R.string.disaster_risk_medium), x + 14, 284f, 17f, levelInk(if (risk.high) 3 else 2))
+            drawRoundRect(RectF(x, first - 20, x + 28, first + 7), 6f, 6f, fill(levelColor(if (risk.high) 3 else 2)))
+            centered(s(if (risk.high) R.string.disaster_risk_high else R.string.disaster_risk_medium), x + 14, first, 17f, levelInk(if (risk.high) 3 else 2))
             x += 46
         }
-        if (report.risks.isEmpty()) text(s(R.string.disaster_risks_none), 208f, 284f, 18f)
-        text(s(R.string.disaster_trend), 38f, 328f, 17f, FAINT, maxWidth = 160f)
+        if (report.risks.isEmpty()) text(s(R.string.disaster_risks_none), 208f, first, 18f)
+        text(s(R.string.disaster_trend), 38f, second, 17f, FAINT, maxWidth = 160f)
         val trend = report.trend
         text(
             if (trend == null) s(R.string.disaster_not_received)
@@ -314,7 +372,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 1 -> R.string.disaster_trend_higher
                 else -> R.string.disaster_trend_much_higher
             })),
-            208f, 328f, 18f, if (trend == null) FAINT else Color.WHITE, maxWidth = 500f,
+            208f, second, 18f, if (trend == null) FAINT else Color.WHITE, maxWidth = 500f,
         )
     }
 
@@ -424,13 +482,21 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         text(s(R.string.disaster_quake_time, day(quake.occurred), clock(quake.reported)), 20f, 79f, 18f, SOFT, maxWidth = 330f)
         shaking(RectF(20f, 95f, 173f, 183f), s(R.string.disaster_strongest), quake.strongest)
         shaking(RectF(183f, 95f, 337f, 183f), view.region.shortName(japanese), quake.home)
+        val long = view.long
         val facts = listOfNotNull(
             s(R.string.disaster_epicenter) to quake.place.ifEmpty { s(R.string.disaster_epicenter_unknown) },
-            quake.magnitude?.let { s(R.string.disaster_magnitude) to "M $it" },
-            quake.depthKm?.let { s(R.string.disaster_depth) to "$it km" },
+            // Without room for one more line, the depth goes beside the magnitude.
+            quake.magnitude?.let { s(R.string.disaster_magnitude) to listOfNotNull("M $it", if (long == null) null else quake.depthKm?.let { "${s(R.string.disaster_depth)} $it km" }).joinToString(" / ") },
+            if (long != null) null else quake.depthKm?.let { s(R.string.disaster_depth) to "$it km" },
+            long?.let {
+                s(R.string.disaster_long_shaking) to s(
+                    R.string.disaster_long_shaking_line, s(R.string.disaster_long_shaking_class, it.strongest), view.region.shortName(japanese),
+                    it.home?.let { home -> s(R.string.disaster_long_shaking_class, home) } ?: s(R.string.disaster_long_shaking_none),
+                )
+            },
         )
         facts.forEachIndexed { row, (name, value) ->
-            text(name, 20f, 217f + 31 * row, 19f, FAINT)
+            text(name, 20f, 217f + 31 * row, 19f, FAINT, maxWidth = if (japanese) 48f else 94f)
             text(value, if (japanese) 72f else 120f, 217f + 31 * row, 20f, bold = true, maxWidth = if (japanese) 262f else 214f)
         }
         wrapped(if (quake.withdrawn) s(R.string.disaster_withdrawn) else quake.tsunami, 20f, 322f, 19f, 320f)
@@ -533,6 +599,142 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         credit()
     }
 
+    private fun Canvas.greatQuake(view: DisasterView.GreatQuakes) {
+        val report = view.reports.first()
+        heading(R.drawable.ic_quake, report.title(japanese), maxWidth = 366f)
+        text(s(R.string.disaster_reported, view.region.fullName(japanese), day(report.reported)), 20f, 79f, 18f, SOFT, maxWidth = 410f)
+        val level = greatQuakeLevel(report.stage)
+        drawRoundRect(RectF(20f, 95f, 430f, 159f), 12f, 12f, fill(if (report.urgent) levelColor(level) else TILE))
+        text(report.name(japanese), 38f, 139f, 34f, if (report.urgent) levelInk(level) else Color.WHITE, bold = true, maxWidth = 374f)
+        paragraph(report.text.replace("\n", " "), 20f, 190f, 18f, 410f, lines = 6)
+        text(
+            when (report.stage) {
+                GreatQuake.Stage.CAUTION, GreatQuake.Stage.ALERT -> s(R.string.disaster_great_quake_until, SHORT_DATE.format(LocalDateTime.ofInstant(report.until, ZoneId.systemDefault())))
+                GreatQuake.Stage.INVESTIGATING -> s(R.string.disaster_great_quake_result)
+                else -> s(R.string.disaster_great_quake_everyday)
+            },
+            20f, 346f, 19f, MINT, bold = true, maxWidth = 410f,
+        )
+        val color = if (report.urgent) levelColor(level) else 0xFF5B74B8.toInt()
+        val nankai = report.sea == GreatQuake.Sea.NANKAI
+        val map = map(446f, if (nankai) 33.0 else 40.4, if (nankai) 133.4 else 141.0, if (nankai) 17.5 else 11.0) { if (it.take(2) in report.sea.prefectures) color else LAND }
+        if (map.x(view.region.longitude) > 456) map.home(view.region.latitude, view.region.longitude, "")
+        outlined(s(if (report.urgent) R.string.disaster_great_quake_map else R.string.disaster_great_quake_area), 456f, 62f, size = 16f)
+    }
+
+    private fun Canvas.typhoon(view: DisasterView.Typhoons) {
+        val report = view.reports.first()
+        val region = view.region
+        val now = report.now
+        heading(R.drawable.ic_typhoon, report.title(japanese) + if (japanese && report.kana.isNotEmpty()) " (${report.kana})" else if (report.name.isNotEmpty()) " (${report.name})" else "")
+        val more = if (view.reports.size > 1) " / " + s(R.string.disaster_typhoon_more, view.reports.size - 1) else ""
+        text(s(R.string.disaster_reported, listOf(now.size, now.strength).filter { it.isNotEmpty() }.joinToString("・").ifEmpty { "-" }, day(report.reported)) + more, 20f, 79f, 18f, SOFT, maxWidth = 322f)
+        val (at, km) = report.nearest(region.latitude, region.longitude, Instant.now())
+        val rows = listOfNotNull(
+            s(R.string.disaster_typhoon_center) to listOfNotNull(report.place.ifEmpty { null }, now.pressure?.let { "$it hPa" }).joinToString(" "),
+            (s(R.string.disaster_typhoon_course) to report.course).takeIf { report.course.isNotEmpty() },
+            now.wind?.let { s(R.string.disaster_typhoon_wind) to if (now.gust == null) "$it m/s" else s(R.string.disaster_typhoon_winds, it, now.gust) },
+            s(R.string.disaster_typhoon_nearest) to s(R.string.disaster_typhoon_km, (km / 10).toInt().coerceAtLeast(1) * 10, "${weekday(LocalDateTime.ofInstant(at, ZoneId.systemDefault()).toLocalDate())} ${s(R.string.disaster_hour, LocalDateTime.ofInstant(at, ZoneId.systemDefault()).hour)}"),
+        )
+        rows.forEachIndexed { row, (name, value) ->
+            val y = 114f + 32 * row
+            text(name, 20f, y, 17f, FAINT, maxWidth = 68f)
+            text(value, 94f, y, 19f, bold = true, maxWidth = 248f)
+        }
+        val chance = view.chances.firstOrNull { it.typhoon == report.id }
+        if (chance == null) text(s(R.string.disaster_typhoon_no_chance), 20f, 256f, 17f, FAINT, maxWidth = 322f) else {
+            text(s(R.string.disaster_typhoon_chance, region.shortName(japanese)), 20f, 249f, 17f, SOFT, maxWidth = 322f)
+            val width = 322f / chance.days.size
+            chance.days.forEachIndexed { i, percent ->
+                val box = RectF(20f + width * i, 281f, 20f + width * (i + 1) - 8, 329f)
+                drawRoundRect(box, 6f, 6f, fill(TILE))
+                val high = box.height() * percent / 100
+                if (percent > 0) drawRoundRect(RectF(box.left, box.bottom - maxOf(high, 3f), box.right, box.bottom), 6f, 6f, fill(chanceColor(percent)))
+                centered("$percent%", box.centerX(), 275f, 18f, Color.WHITE, box.width())
+                centered(s(R.string.disaster_typhoon_day, 24 * (i + 1)), box.centerX(), 349f, 15f, FAINT, box.width())
+            }
+        }
+        // Later parts of the way are left out if they would make Japan too small.
+        val track = report.points.filter { it.at >= now.at }
+        val near = track.filter { it === now || MapAreas.distanceKm(region.latitude, region.longitude, it.latitude, it.longitude) < TRACK_KM }
+        val seen = near.map { it.latitude to it.longitude } + (region.latitude to region.longitude)
+        val latitude = (seen.minOf { it.first } + seen.maxOf { it.first }) / 2
+        val longitude = (seen.minOf { it.second } + seen.maxOf { it.second }) / 2
+        val degrees = maxOf(9.0, (seen.maxOf { it.second } - seen.minOf { it.second }) * 1.45, (seen.maxOf { it.first } - seen.minOf { it.first }) * 1.5 / cos(Math.toRadians(latitude)))
+        val map = map(TRACK_MAP, latitude, longitude, degrees) { LAND }
+        save()
+        clipRect(TRACK_MAP, 0f, WIDTH.toFloat(), HEIGHT.toFloat())
+        fun circle(point: Typhoon.Point, radius: Int?, paint: Paint) = radius?.let { drawCircle(map.x(point.longitude), map.y(point.latitude), it * map.pixelsPerKm, paint) }
+        circle(now, now.gale, fill(0x40F2D024))
+        circle(now, now.gale, line(0xFFF2D024.toInt(), 2f))
+        circle(now, now.storm, fill(0x80E5383B.toInt()))
+        val dashed = line(Color.WHITE, 2f).apply { pathEffect = DashPathEffect(floatArrayOf(7f, 6f), 0f) }
+        val main = track.drop(1).filter { Duration.between(now.at, it.at).toHours() >= 24 }.ifEmpty { track.drop(1) }
+        for (point in main) circle(point, point.storm, line(0xFFFF6B6E.toInt(), 1.8f))
+        for (point in main) circle(point, point.circle, dashed)
+        for ((a, b) in track.zipWithNext()) drawLine(map.x(a.longitude), map.y(a.latitude), map.x(b.longitude), map.y(b.latitude), line(Color.WHITE, 2f))
+        for (point in main) drawCircle(map.x(point.longitude), map.y(point.latitude), 4f, fill(Color.WHITE))
+        cross(map.x(now.longitude), map.y(now.latitude))
+        restore()
+        map.home(region.latitude, region.longitude, region.shortName(japanese))
+        val taken = mutableListOf<RectF>()
+        for (point in main) {
+            val time = LocalDateTime.ofInstant(point.at, ZoneId.systemDefault())
+            val label = "${if (japanese) "${time.dayOfMonth}日" else time.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) + " "}${s(R.string.disaster_hour, time.hour)}"
+            val size = paint(15f, true).measureText(label)
+            val x = (map.x(point.longitude) + 9).coerceAtMost(WIDTH - size - 6)
+            val y = map.y(point.latitude) + 20
+            val box = RectF(x, y - 15, x + size, y + 3)
+            if (x < TRACK_MAP + 6 || y !in 20f..HEIGHT - 24f || taken.any { RectF.intersects(it, box) }) continue
+            taken += box
+            outlined(label, x, y, size = 15f)
+        }
+    }
+
+    private fun Canvas.river(view: DisasterView.Rivers) {
+        val report = view.reports.first()
+        heading(R.drawable.ic_river, s(R.string.disaster_flood))
+        val title = paint(27f, true).measureText(s(R.string.disaster_flood)).coerceAtMost(270f)
+        text(
+            s(R.string.disaster_reported, s(if (report.near) R.string.disaster_flood_near else R.string.disaster_flood_prefecture), day(report.reported)),
+            80f + title, 44f, 18f, if (report.near) Color.WHITE else SOFT, maxWidth = (if (report.sample) 470f else 640f) - title,
+        )
+        drawRoundRect(RectF(20f, 60f, 720f, 116f), 12f, 12f, fill(levelColor(report.level)))
+        val ink = levelInk(report.level)
+        text(report.river, 38f, 98f, 29f, ink, bold = true, maxWidth = 320f)
+        val name = paint(27f, true).apply { while (measureText(report.name) > 320 && textSize > 16) textSize -= 1 }
+        text(report.name, 702f - name.measureText(report.name), 98f, name.textSize, ink, bold = true)
+        val stations = report.stations.filter { it.waters.isNotEmpty() }.take(STATIONS)
+        if (stations.isEmpty()) paragraph(report.text, 20f, 156f, 25f, 700f, lines = 5) else paragraph(report.text, 20f, 145f, 19f, 700f, lines = 2)
+        val others = view.reports.drop(1).joinToString { "${it.river} ${s(R.string.disaster_level, it.level)}" }
+        if (stations.isEmpty()) {
+            if (others.isNotEmpty()) text(s(R.string.disaster_flood_more, others), 20f, 346f, 17f, SOFT, maxWidth = 700f)
+            return
+        }
+        val steps = stations.maxOf { it.waters.size }.coerceAtMost(HOURS)
+        val left = 178f
+        val width = (WIDTH - 20f - left) / steps
+        val first = stations.flatMap { it.waters }.minOf { it.at }
+        for (step in 0 until steps) centered(
+            if (step == 0) s(R.string.disaster_flood_now) else s(R.string.disaster_hour, LocalDateTime.ofInstant(first.plus(Duration.ofHours(step.toLong())), ZoneId.systemDefault()).hour),
+            left + width * (step + .5f), 196f, 15f, SOFT, width - 4,
+        )
+        stations.forEachIndexed { i, station ->
+            val top = 203f + 42 * i
+            text(station.name, 20f, top + 18, 18f, bold = true, maxWidth = left - 28)
+            text(station.place, 20f, top + 35, 13f, FAINT, maxWidth = left - 28)
+            for (water in station.waters) {
+                val step = Duration.between(first, water.at).toHours().toInt()
+                if (step >= steps) continue
+                val box = RectF(left + width * step + 2, top, left + width * (step + 1) - 2, top + 37)
+                drawRoundRect(box, 7f, 7f, fill(if (water.level >= 2) levelColor(water.level) else TILE))
+                centered(if (water.unit == "m") "%.1f".format(water.height) else "%.0f".format(water.height), box.centerX(), top + 26, 18f, if (water.level >= 2) levelInk(water.level) else SOFT, box.width() - 6)
+            }
+        }
+        if (others.isNotEmpty()) text(s(R.string.disaster_flood_more, others), 20f, 351f, 16f, SOFT, maxWidth = 700f)
+        else text(s(if (stations.first().waters.first().unit == "m") R.string.disaster_flood_note else R.string.disaster_flood_flow_note), 20f, 351f, 15f, FAINT, maxWidth = 700f)
+    }
+
     private fun Canvas.shaking(box: RectF, title: String, shaking: Shaking?) {
         drawRoundRect(box, 12f, 12f, fill(shaking?.let(::shakingColor) ?: TILE))
         val ink = shaking?.let(::shakingInk) ?: Color.WHITE
@@ -596,9 +798,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         drawText(s(R.string.disaster_map_credit), right - 8 - credit.measureText(s(R.string.disaster_map_credit)), bottom - 8f, credit)
     }
 
-    private fun Canvas.heading(icon: Int, title: String) {
+    private fun Canvas.heading(icon: Int, title: String, maxWidth: Float = 270f) {
         icon(icon, 20f, 17f, 34)
-        text(title, 64f, 44f, 27f, bold = true, maxWidth = 270f)
+        text(title, 64f, 44f, 27f, bold = true, maxWidth = maxWidth)
     }
 
     private fun Canvas.icon(id: Int, x: Float, y: Float, size: Int) {
@@ -675,7 +877,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 return drawText(shown, 0, shown.length, x, y + line * size * 1.35f, font)
             }
             val fits = font.breakText(rest, true, width, null)
-            val end = if (fits >= rest.length || japanese) fits else rest.lastIndexOf(' ', fits).takeIf { it > 0 } ?: fits
+            val end = if (fits >= rest.length) fits else if (japanese) fits - (if (rest[fits] in NOT_FIRST) 1 else 0) else rest.lastIndexOf(' ', fits).takeIf { it > 0 } ?: fits
             drawText(rest, 0, end, x, y + line * size * 1.35f, font)
             start += end
         }
@@ -712,11 +914,19 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val STEPS = 10
         const val DANGERS = 5
         const val DAYS = 7
+        /** Lines and columns in the table of water levels. */
+        const val STATIONS = 3
+        const val HOURS = 7
+        /** Where the map of a typhoon begins, and how far from the user it follows the typhoon. */
+        const val TRACK_MAP = 356f
+        const val TRACK_KM = 2_600.0
         const val FAR_KM = 600.0
         const val WARM = 0xFFFFB4AB.toInt()
         const val COOL = 0xFF9CCBFF.toInt()
         /** Where the words for the weather change, such as in くもり時々晴れ. */
         val TURN = Regex("(?<=.)(?=時々|一時|のち|後)")
+        /** Must not begin a line. */
+        const val NOT_FIRST = "、。」）)・ー"
         val SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d")
         val LEVEL = Regex("""^(レベル\s?\d|Level \d)\s*(.+)$""")
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -728,6 +938,17 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             level == 3 -> RED
             else -> 0xFFF2D024.toInt()
         }
+
+        /** With the same meaning as the level of a warning. */
+        fun greatQuakeLevel(stage: GreatQuake.Stage) = when (stage) {
+            GreatQuake.Stage.ALERT -> 4
+            GreatQuake.Stage.CAUTION -> 3
+            else -> 2
+        }
+
+        fun heatColor(alert: HeatAlert) = if (alert.special) 0xFF6A1B6E.toInt() else 0xFFAA00AA.toInt()
+
+        fun chanceColor(percent: Int) = if (percent >= 50) RED else if (percent >= 20) 0xFFFF9900.toInt() else 0xFFF2D024.toInt()
 
         fun volcanoColor(level: Int) = when (level) {
             1 -> 0xFFC9D3EA
