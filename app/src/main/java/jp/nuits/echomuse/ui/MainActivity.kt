@@ -850,7 +850,10 @@ class MainActivity : Activity() {
                 }
                 false
             }
-            captionBubbles = CaptionBubbles(context)
+            captionBubbles = CaptionBubbles(context).apply {
+                // Level with the avatar while the captions are short. Later it scrolls away with the first bubble.
+                setPadding(0, 16, 0, 0)
+            }
             addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         // From the top edge of the screen down to just above the buttons.
