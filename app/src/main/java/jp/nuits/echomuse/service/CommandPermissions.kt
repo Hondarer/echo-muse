@@ -10,6 +10,20 @@ internal class CommandPermissions {
     companion object {
         const val REQUIRED = "permission_required"
         const val PENDING = "permission_pending"
+
+        /** For the descriptions of the commands that can need access. */
+        const val HINT = "On permission_required, ask the user to allow the access shown on this device and return to Echo Muse. " +
+            "The device then retries once by itself, so do not repeat the command or claim success."
+
+        private val TOLD = setOf(REQUIRED, PENDING, "unavailable", "no_active_media_session")
+
+        /**
+         * Muse saw only "device_error: unknown" for a [CommandFailure]. A refusal that it has to act on is
+         * therefore a normal result. Null for all others.
+         */
+        fun result(e: CommandFailure): JSONObject? =
+            if (e.code in TOLD) JSONObject().put("done", false).put("reason", e.code).put("message", e.message) else null
+
         private const val MAX_WAIT_MS = 120_000L
 
         fun missingAccess() = CommandFailure(REQUIRED, "Permission required")

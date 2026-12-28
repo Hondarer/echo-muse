@@ -2222,7 +2222,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         return listOf(
             Command(
                 "echo_muse.chat.current",
-                "Get the active and next voice and video call destinations on Echo Muse, including side chats.",
+                "Get the active and next voice and video call destinations on Echo Muse, including side chats. It tells the active call from the next one.",
             ) {
                 status(chat.chatsFor(owner, session))
             },
@@ -2235,7 +2235,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             },
             Command(
                 "echo_muse.chat.switch",
-                "Select a listed side chat or Main for future voice and video calls on Echo Muse. The current call stays in place.",
+                "Select a listed side chat or Main for future voice and video calls on Echo Muse. " +
+                    "Use it when the user says for example \"use the side chat Living Room from next time\". If it is not listed, create it. " +
+                    "The current call stays in its chat, and no history is copied. " +
+                    "Tell the user to end the call and say \"${_state.value.wakeWord.name}\" or tap to start the next one.",
                 required = mapOf("name" to name),
             ) {
                 status(changeChat(owner, it.getString("name"), ChatAction.SELECT, session))
@@ -2244,7 +2247,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 "echo_muse.chat.create",
                 "Create a side chat for voice and video calls on Echo Muse. " +
                     "Set select=true to use it from the next call. " +
-                    "Ask permission before sending \"$firstMsg\" to a new chat. Never retry automatically.",
+                    "First ask for a missing name and whether to use the chat for future calls. " +
+                    "Explain that this sends \"$firstMsg\" to the new chat, and call it only after explicit consent. " +
+                    "Report success only from the result. Never retry automatically.",
                 required = mapOf(
                     "name" to name,
                     "select" to Parameter(JsonType.BOOLEAN, "Use for future calls if true."),
@@ -2484,6 +2489,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         return shown
     }
 
+    /** Muse has tools of its own with similar names, and reads only the descriptions of the commands by itself. */
+    private const val PRIORITY = "For anything on this device, the echo_muse. commands take priority over other tools that do the same."
+
     internal fun buildDeviceCommands(
         session: LinkSession,
         ownerKey: String,
@@ -2493,7 +2501,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             if (store?.matchesPairing(ownerKey) != true) {
                 throw CommandFailure("unpaired", "unpaired")
             }
-            return dispatchDeviceCommand(cmdName, params, ownerKey)
+            return try {
+                dispatchDeviceCommand(cmdName, params, ownerKey)
+            } catch (e: CommandFailure) {
+                CallDiagnostics.record(cmdName, e.code)
+                CommandPermissions.result(e) ?: throw e
+            }
         }
         val percentParam = mapOf(
             "percent" to Parameter(JsonType.INTEGER, "Absolute percentage from 0 to 100 inclusive."),
@@ -2515,19 +2528,20 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             ) { params -> invokeGuarded("echo_muse.health", params) },
             Command(
                 name = "echo_muse.display.card",
-                description = "Show or clear a short text note on the Echo Show 5 ambient standby display. Leave out weather, which the display already shows.",
+                description = "Show or clear a short text note on the Echo Show 5 ambient standby display. Leave out weather, which the display already shows. $PRIORITY",
                 required = mapOf(
                     "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
             ) { params -> invokeGuarded("echo_muse.display.card", params) },
             Command(
                 name = "echo_muse.audio.set_volume",
-                description = "Set media volume to the nearest supported step. Zero mutes playback.",
+                description = "Set the volume of this Echo Show, also of your voice in a call, to the nearest supported step. Zero mutes playback. $PRIORITY",
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },
             Command(
                 name = "echo_muse.display.set_brightness",
-                description = "Set manual system brightness. Zero means minimum, not screen off. Night dim still overrides brightness outside calls.",
+                description = "Set manual system brightness. Zero means minimum, not screen off. Night dim still overrides brightness outside calls. " +
+                    CommandPermissions.HINT,
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.display.set_brightness", params) },
         ) + chatCommands(session, ownerKey) + unread.commands {

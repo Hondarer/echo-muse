@@ -28,6 +28,7 @@ internal object CallDiagnostics {
         "blocked_address", "no_image", "skipped", "reordered",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
+        "permission_required", "permission_pending", "no_active_media_session",
         "white", "black", "neither", "approval", "damaged", "no_region",
         "camera_off", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
     )
