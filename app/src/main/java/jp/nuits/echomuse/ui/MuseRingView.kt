@@ -9,6 +9,7 @@ import android.view.View
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.ErrorSeverity
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 
 /** Colors the double ring around Muse with the call phase, or with a connection problem on the standby screen. */
@@ -21,6 +22,11 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
     private var phaseStart = 0L
     private var countdownEnd = 0L
     private var notice = false
+    private var glow = 0f
+    private var glowAt = 0L
+
+    /** How loud Muse's voice is from 0 to 1, or null if that is unknown. */
+    var voiceLevel: () -> Float? = { null }
 
     fun showProblem(severity: ErrorSeverity) {
         if (problem == severity) return
@@ -82,17 +88,36 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
                 drawRings(canvas, THINKING, 0.55f)
                 drawRings(canvas, THINKING_SWEEP, 0.95f, (t % 1.2 / 1.2 * 360).toFloat() - 90f, 80f)
             }
-            CallPhase.SPEAKING -> drawRings(canvas, SPEAKING, wave(t, 0.9, 0.65))
+            CallPhase.SPEAKING -> drawVoice(canvas, voiceLevel() ?: wave(t, 0.9, 0.25), now)
         }
         postInvalidateDelayed(FRAME_MS)
+    }
+
+    /** The rings light up with the voice. They follow a louder sound at once and fade slowly, which does not flicker. */
+    private fun drawVoice(canvas: Canvas, level: Float, now: Long) {
+        val passed = (now - glowAt).coerceIn(0L, 1_000L)
+        glowAt = now
+        glow += (level - glow) * (1f - exp(-passed / if (level > glow) RISE_MS else FALL_MS))
+        val color = if (glow < .5f) mix(SPEAKING_QUIET, SPEAKING, glow * 2) else mix(SPEAKING, SPEAKING_LOUD, glow * 2 - 1)
+        drawRings(canvas, color, 0.95f, outerAlpha = OUTER_ALPHA + (0.9f - OUTER_ALPHA) * glow)
+    }
+
+    private fun mix(from: Int, to: Int, part: Float): Int {
+        fun channel(shift: Int): Int {
+            val a = from shr shift and 0xFF
+            return (a + ((to shr shift and 0xFF) - a) * part).toInt() shl shift
+        }
+        return channel(16) or channel(8) or channel(0)
     }
 
     /** Swings between [low] and 1 once per [period] seconds. */
     private fun wave(t: Double, period: Double, low: Double) =
         (low + (1 - low) * (0.5 + 0.5 * sin(t * 2 * PI / period))).toFloat()
 
-    private fun drawRings(canvas: Canvas, color: Int, alpha: Float, start: Float = 0f, sweep: Float = 360f) {
-        drawRing(canvas, color, alpha * OUTER_ALPHA, 0f, outer, start, sweep)
+    private fun drawRings(
+        canvas: Canvas, color: Int, alpha: Float, start: Float = 0f, sweep: Float = 360f, outerAlpha: Float = OUTER_ALPHA,
+    ) {
+        drawRing(canvas, color, alpha * outerAlpha, 0f, outer, start, sweep)
         // The rim reaches 1 px under the circle so that no gap shows between them.
         drawRing(canvas, color, alpha, outer, rim + 1f, start, sweep)
     }
@@ -128,6 +153,10 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD
         private const val SPEAKING = 0x34D399
+        private const val SPEAKING_QUIET = 0x11694C
+        private const val SPEAKING_LOUD = 0xD6FFEE
+        private const val RISE_MS = 40f
+        private const val FALL_MS = 180f
         /** Also the color of the notices. */
         const val COUNTDOWN = 0xFFD38A
         private const val WARNING = 0xF59E0B

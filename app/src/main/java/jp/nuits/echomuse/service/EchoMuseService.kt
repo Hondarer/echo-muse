@@ -104,6 +104,8 @@ object EchoMuseRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + runtimeExceptionHandler)
     private val _state = MutableStateFlow(EchoMuseUiState())
     val state: StateFlow<EchoMuseUiState> = _state.asStateFlow()
+    /** Not a part of [state], because it changes with every sound. */
+    internal val voiceLevel = VoiceLevel(SystemClock::uptimeMillis)
     private var autoNightDimJob: Job? = null
     private var weatherJob: Job? = null
     internal val commandPermissions = CommandPermissions()
@@ -1425,7 +1427,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
-                        val speaker = audioLog.watch(CushionedSink(createdTrack))
+                        val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()

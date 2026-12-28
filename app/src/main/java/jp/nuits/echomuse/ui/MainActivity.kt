@@ -833,7 +833,7 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
-        callRing = MuseRingView(context, MuseRingView.CALL_RIM)
+        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { voiceLevel = EchoMuseRuntime.voiceLevel::now }
         addView(callRing)
         place(callBodyFrame, 30, 30, CALL_AVATAR, CALL_AVATAR)
         callLiveVideoView = TextureView(context).apply {
