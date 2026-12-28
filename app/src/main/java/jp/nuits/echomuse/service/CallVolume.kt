@@ -32,6 +32,9 @@ internal object CallVolume {
     /** How much of its volume the music keeps during a call. 100 leaves it alone, and 0 silences it. */
     @Volatile var musicPercent = DEFAULT_PERCENT
 
+    /** How much louder than the music Muse is, in dB. Songs are usually mastered louder than speech. */
+    @Volatile var voiceBoost = 0
+
     /** Volume of each voice track. The steps of the voice stream alone are too coarse to match the music. */
     @Volatile var voiceGain = 1f
         private set
@@ -100,7 +103,7 @@ internal object CallVolume {
         return (next * 100.0 / max).roundToInt()
     }
 
-    /** Makes the voice stream as loud as the music is without a call. */
+    /** Makes the voice stream as loud as the music is without a call, plus [voiceBoost]. */
     @Synchronized
     fun matchVoice(ctx: Context) {
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
@@ -112,7 +115,7 @@ internal object CallVolume {
         val indices = audio.getStreamMinVolume(VOICE)..audio.getStreamMaxVolume(VOICE)
         val (index, gain) = try {
             val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            voiceLevel(audio.getStreamVolumeDb(MUSIC, level, speaker), indices) {
+            voiceLevel(audio.getStreamVolumeDb(MUSIC, level, speaker) + voiceBoost, indices) {
                 audio.getStreamVolumeDb(VOICE, it, speaker)
             }
         } catch (e: RuntimeException) {
