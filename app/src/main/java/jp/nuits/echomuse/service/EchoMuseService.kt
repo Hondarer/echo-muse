@@ -1208,8 +1208,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     { isCallGenActive(callGen) },
                     silenceTimer,
                     pictureRemoved = EarconPlayer::playPictureHidden,
-                    // A picture of the chat does not replace one from a command.
-                    pictureLoading = { MusePictures.loading || _state.value.callPictureFromChat && chatPictureReplacing },
+                    pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
                     reactionShown = EarconPlayer::playReaction,
                     museWords = { reading?.words(it) },
@@ -1266,7 +1265,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
-                    val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, video = useVideoCall)
+                    val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, callGen, video = useVideoCall)
+                    callPictures = monitor.pictures
                     unread.forgetTold()
                     reading = NoticeReading({ unread.told }) {
                         CallDiagnostics.record(NoticeOffer.OPERATION, "shown")
@@ -1282,6 +1282,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()
+                        if (callPictures === monitor.pictures) callPictures = null
+                        chatPictureReplacing = false
                         offering.cancel()
                         if (currentOffer === offer) currentOffer = null
                         audioWatch.cancel()
@@ -2089,6 +2091,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 
     private val webPictures = WebPictures()
     @Volatile private var chatPictureReplacing = false
+    /** Decides when to show the pictures of the current call. */
+    @Volatile private var callPictures: ChatPictures? = null
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -2108,6 +2112,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         threadId: String?,
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
+        callGen: Long,
         video: Boolean,
     ) = ChatWorkMonitor(
         threadId = threadId,
@@ -2126,11 +2131,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             isNew = ::isNewPicture,
             turn = { events.turn },
             commandLoading = { MusePictures.loading },
-            shownCommand = {
-                _state.value.let { state -> state.callPicture?.takeIf { !state.callPictureFromChat } }
-                    ?.let { ChatPictures.Shown(it, MusePictures.content(it), events.pictureTurn) }
-            },
-            show = { picture -> beginPicture(ownerKey, fromChat = true)(picture) },
+            phase = { _state.value.callPhase },
+            show = { showPicture(callGen, it, fromChat = true) },
             isShown = { it === _state.value.callPicture },
             swap = events::nextPicture,
             progress = events::progress,
@@ -2220,19 +2222,25 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     /** Ties a picture to the call it was requested in. */
-    private fun beginPicture(ownerKey: String, fromChat: Boolean = false): (Drawable) -> Boolean {
+    private fun beginPicture(ownerKey: String): (ChatPictures.Loaded) -> Boolean {
         val callGen = activeCallGen
         if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
-        return { picture ->
-            var shown = false
-            _state.update {
-                shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
-                if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
-            }
-            if (shown) EarconPlayer.playPictureShown()
-            shown
+        return { loaded ->
+            val pictures = callPictures
+            if (pictures == null) showPicture(callGen, loaded.picture, fromChat = false)
+            else isCallGenActive(callGen).also { if (it) pictures.command(loaded) }
         }
+    }
+
+    private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean): Boolean {
+        var shown = false
+        _state.update {
+            shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
+            if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
+        }
+        if (shown) EarconPlayer.playPictureShown()
+        return shown
     }
 
     internal fun buildDeviceCommands(
