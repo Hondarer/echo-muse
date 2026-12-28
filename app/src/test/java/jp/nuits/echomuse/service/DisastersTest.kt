@@ -65,6 +65,8 @@ class DisastersTest {
         override fun quakes(since: Instant, atLeast: Shaking) =
             newest.filterIsInstance<Quake>().distinctBy { it.id }.filter { it.reported >= since && it.strongest >= atLeast && !it.withdrawn }
         override fun warnings(area: String, since: Instant) = newest.filterIsInstance<RegionWarnings>().filter { it.area == area && it.reported >= since }
+        override fun bulletins(now: Instant) = newest.filterIsInstance<Bulletin>().distinctBy { it.subject }.filter { it.until > now }
+        override fun news(since: Instant) = newest.filterIsInstance<NewsFlash>().filter { it.reported >= since }
         override fun clearSamples() { events.removeAll { it.sample } }
     }
 
@@ -75,7 +77,7 @@ class DisastersTest {
     private var calling = false
 
     private fun center(store: DisasterStore = MemoryStore()) = Disasters(
-        state, store, { areas }, { coasts }, ::Picture, { calling },
+        state, store, { areas }, { coasts }, ::Picture, { "1310100" }, { calling },
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
             override suspend fun chime(sound: DisasterSound) { log += "chime" }
@@ -261,6 +263,81 @@ class DisastersTest {
         assertThrows(CommandFailure::class.java) { show("map") }
         state.update { it.copy(weather = WeatherState()) }
         assertEquals("no_region", assertThrows(CommandFailure::class.java) { show("summary") }.code)
+    }
+
+    private fun volcanoes(level: Int, near: Boolean = true, at: Instant = now, urgent: Boolean? = null) = Volcanoes(
+        at, listOf(Volcanoes.Volcano("1", "山", "Yama", 35.0, 139.0, level, true, "入山規制", near, at)),
+        listOfNotNull(urgent?.let { Volcanoes.Eruption("1", "山", "噴火", at, "", near, at, it) }),
+    )
+
+    @Test fun opensForDangerousVolcanoesAndBulletinsOnly() {
+        fun react(event: DisasterEvent, previous: DisasterEvent? = null) = DisasterRules.react(event, previous, now, night = false)
+        assertEquals(DisasterReaction.ANNOUNCE, react(volcanoes(2), volcanoes(1)))
+        assertEquals(DisasterReaction.NONE, react(volcanoes(2), volcanoes(3)))
+        assertEquals(DisasterReaction.NONE, react(volcanoes(3, near = false), volcanoes(1, near = false)))
+        // In force for months when the app starts for the first time.
+        assertEquals(DisasterReaction.NONE, react(volcanoes(3, at = now.minus(Duration.ofDays(90)))))
+        // Some volcanoes erupt every day. Only a call to protect oneself opens the screen, and only once.
+        assertEquals(DisasterReaction.NONE, react(volcanoes(1, urgent = false)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(volcanoes(1, urgent = true), volcanoes(1)))
+        assertEquals(DisasterReaction.NONE, react(volcanoes(1, urgent = true), volcanoes(1, urgent = true)))
+        val tornado = Bulletin("竜巻注意情報", now, "text", now.plusSeconds(3600))
+        assertEquals(DisasterReaction.ANNOUNCE, react(tornado))
+        assertEquals(DisasterReaction.NONE, react(tornado.copy(reported = now.plusSeconds(1800)), tornado))
+        assertEquals(DisasterReaction.NONE, react(tornado.copy(until = now)))
+        val quiet = listOf(NewsFlash("s", now, listOf("a")), Outlook("1", now, listOf(now), listOf(Outlook.Row("大雨", true, listOf(5)))), WeekForecast("130010", now, emptyList(), emptyList(), null))
+        assertEquals(quiet.map { DisasterReaction.NONE }, quiet.map { react(it) })
+        assertEquals(DisasterSound.DANGER, DisasterRules.sound(tornado.copy(name = "線状降水帯発生")))
+        assertEquals(DisasterSound.WARNING, DisasterRules.sound(tornado))
+        assertEquals(DisasterSound.DANGER, DisasterRules.sound(volcanoes(4)))
+    }
+
+    @Test fun showsEveryKindOfData() {
+        val store = MemoryStore()
+        val center = center(store)
+        val samples = DisasterSamples(tokyo, areas, coasts) { it.name }
+        var shown: DisasterView? = null
+        val show = { picture: Drawable -> shown = (picture as Picture).view; true }
+        assertEquals(Disasters.NOT_RECEIVED, center.weather(show).getString("forecast"))
+        assertFalse(center.news(show).getBoolean("shown"))
+        assertNull(shown)
+        val events = listOf(samples.outlook(now, "1310100"), samples.forecast(now), samples.volcanoes(now), samples.tornado(now), samples.warnings(now, danger = false)) + samples.news(now)
+        events.forEach(store::save)
+        val summary = center.show("summary", show)
+        val view = shown as DisasterView.Summary
+        assertEquals(listOf(3, 1, 7), listOf(view.news.size, view.bulletins.size, view.week!!.days.size))
+        assertTrue(view.outlook != null && view.volcanoes!!.main!!.level == 2)
+        assertEquals(3, summary.getInt("news"))
+        assertEquals("竜巻注意情報", summary.getJSONArray("bulletins").getJSONObject(0).getString("about"))
+        assertEquals("advisory", center.show("outlook", show).getJSONObject("next_hours").getJSONArray("dangers").getJSONObject(0).getJSONArray("expected").getJSONObject(0).getString("as_strong_as"))
+        assertTrue(shown is DisasterView.Hours)
+        assertEquals(1, center.show("volcano", show).getJSONObject("volcanoes").getJSONArray("near_region").length())
+        assertTrue(shown is DisasterView.Mountains)
+        assertEquals(7, center.weather(show).getJSONObject("forecast").getJSONArray("days").length())
+        assertTrue(shown is DisasterView.Week)
+        assertEquals(3, center.news(show).getJSONArray("news").length())
+        assertTrue(shown is DisasterView.News)
+        for (event in events) assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
+    }
+
+    @Test fun opensAnotherViewWhenAPartIsPressed() = runBlocking {
+        val store = MemoryStore()
+        val center = center(store)
+        val summary = Picture(DisasterView.News(emptyList()))
+        state.update { it.copy(alertPanel = summary) }
+        // There is no data for it.
+        center.browse("volcano") { false }
+        assertSame(summary, state.value.alertPanel)
+        store.save(volcanoes(2))
+        val running = launch { center.browse("volcano") { false } }
+        delay(50)
+        assertTrue((state.value.alertPanel as Picture).view is DisasterView.Mountains)
+        running.join()
+        assertNull(state.value.alertPanel)
+        // During a call the panel is the picture of the call.
+        var shown: Drawable? = null
+        center.browse("volcano") { shown = it; true }
+        assertTrue(shown is Picture && state.value.alertPanel == null)
     }
 
     @Test fun listsTheHistory() {

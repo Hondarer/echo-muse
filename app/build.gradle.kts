@@ -50,6 +50,7 @@ dependencies {
     implementation("com.github.nuitsjp.muse-gadget-android:wakeword:$museGadgetSdkVersion")
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("com.google.code.gson:gson:2.15.0")
 
     testImplementation("junit:junit:4.13.2")
     // Runs the bundled wake-word models on the PC during unit tests.

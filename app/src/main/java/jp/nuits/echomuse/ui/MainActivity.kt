@@ -904,6 +904,7 @@ class MainActivity : Activity() {
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
+            open = EchoMuseRuntime::openDashboard
         }
         val room = CallPictureView.ROOM
         place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)

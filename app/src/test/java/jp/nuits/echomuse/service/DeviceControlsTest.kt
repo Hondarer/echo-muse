@@ -69,6 +69,8 @@ class DeviceControlsTest {
                 "echo_muse.display.draw_url",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",
+                "echo_muse.weather.show",
+                "echo_muse.news.show",
                 "echo_muse.standby.add_motion",
                 "echo_muse.camera.capture",
                 "echo_muse.camera.record",

@@ -22,13 +22,20 @@ import java.time.Instant
 
 /** What a panel shows. */
 internal sealed interface DisasterView {
-    val region: Region
-
     /** Null means that nothing has been received, which is not the same as nothing in force. */
-    data class Summary(override val region: Region, val warnings: RegionWarnings?, val quake: Quake?, val forecast: Forecast?, val tsunami: Tsunami?) : DisasterView
-    data class Warnings(override val region: Region, val report: RegionWarnings) : DisasterView
-    data class Earthquake(override val region: Region, val report: Quake) : DisasterView
-    data class Sea(override val region: Region, val report: Tsunami) : DisasterView
+    data class Summary(
+        val region: Region, val warnings: RegionWarnings?, val quake: Quake?, val tsunami: Tsunami?,
+        val outlook: Outlook?, val bulletins: List<Bulletin>, val week: WeekForecast?, val volcanoes: Volcanoes?, val news: List<NewsFlash>,
+    ) : DisasterView
+    data class Warnings(val region: Region, val report: RegionWarnings, val outlook: Outlook? = null) : DisasterView
+    /** How the dangers change in the next hours. */
+    data class Hours(val region: Region, val report: Outlook) : DisasterView
+    data class Words(val region: Region, val report: Bulletin) : DisasterView
+    data class Earthquake(val region: Region, val report: Quake) : DisasterView
+    data class Sea(val region: Region, val report: Tsunami) : DisasterView
+    data class Week(val region: Region, val report: WeekForecast) : DisasterView
+    data class Mountains(val region: Region, val report: Volcanoes) : DisasterView
+    data class News(val reports: List<NewsFlash>) : DisasterView
 }
 
 /**
@@ -41,6 +48,8 @@ internal class Disasters(
     private val areas: () -> MapAreas,
     private val coasts: () -> MapAreas,
     private val panel: (DisasterView) -> Drawable,
+    /** The code of the city, as the reports name it. */
+    private val city: (Region) -> String,
     private val inCall: () -> Boolean,
     private val actions: Actions,
     private val japanese: () -> Boolean,
@@ -116,12 +125,41 @@ internal class Disasters(
             Sample.STRONG_QUAKE -> receive(samples.quake(now, strong = true))
             // As after a power cut: these are stored, but do not open the screen.
             Sample.HISTORY -> for (days in 1L..6) receive(samples.quake(now.minus(Duration.ofDays(days)), strong = days == 5L, id = "sample-$days"))
-            Sample.SUMMARY -> state.update { it.copy(alertPanel = panel(summary(place))) }
+            Sample.TORNADO -> receive(samples.tornado(now))
+            // Muse does not explain these by itself, so they only show the screen.
+            Sample.OUTLOOK -> samples.outlook(now, city(place)).also(store::save).let { open(DisasterView.Hours(place, it)) }
+            Sample.FORECAST -> samples.forecast(now).also(store::save).let { open(DisasterView.Week(place, it)) }
+            Sample.VOLCANO -> samples.volcanoes(now).also(store::save).let { open(DisasterView.Mountains(place, it)) }
+            Sample.NEWS -> {
+                samples.news(now).forEach(store::save)
+                open(DisasterView.News(latestNews()))
+            }
+            Sample.SUMMARY -> open(summary(place))
         }
     }
 
+    private fun open(view: DisasterView) = panel(view).let { shown -> state.update { it.copy(alertPanel = shown) } }
+
     private fun summary(region: Region) =
-        DisasterView.Summary(region, latestWarnings(region), store.latestQuake(), state.value.weather.forecast, latestTsunami())
+        DisasterView.Summary(
+            region, latestWarnings(region), store.latestQuake(), latestTsunami(), latestOutlook(region), store.bulletins(clock()),
+            latestWeek(region), latestVolcanoes(), latestNews(),
+        )
+
+    /** Null if all of it is over. */
+    private fun latestOutlook(region: Region) = (store.latest("outlook:${city(region)}") as? Outlook)?.from(clock())?.takeIf { it.times.isNotEmpty() }
+
+    private fun latestWeek(region: Region): WeekForecast? {
+        val today = clock().japaneseDate()
+        val report = (store.latest("forecast:${region.area()}") as? WeekForecast)?.from(today)?.takeIf { it.days.isNotEmpty() } ?: return null
+        // The agency leaves out what is over, so the card of the standby screen has it.
+        val now = state.value.weather.forecast ?: return report
+        return report.copy(days = report.days.map { if (it.date == today) it.copy(high = it.high ?: now.high, low = it.low ?: now.low) else it })
+    }
+
+    private fun latestVolcanoes() = (store.latest(Volcanoes.SUBJECT) as? Volcanoes)?.let { report -> report.copy(ash = report.ash.filter { it.until > clock() }) }
+
+    private fun latestNews() = store.news(clock().minus(NewsFlash.KEPT))
 
     private fun latestTsunami() = store.latest(Tsunami.SUBJECT) as? Tsunami
 
@@ -133,15 +171,42 @@ internal class Disasters(
         dismiss()
     }
 
-    enum class Sample { WARNING, DANGER, QUAKE, STRONG_QUAKE, EARLY_QUAKE, TSUNAMI, HISTORY, SUMMARY }
+    enum class Sample { WARNING, DANGER, QUAKE, STRONG_QUAKE, EARLY_QUAKE, TSUNAMI, HISTORY, TORNADO, OUTLOOK, FORECAST, VOLCANO, NEWS, SUMMARY }
+
+    /**
+     * The user pressed a part of a panel. [show] shows the next one during a call. Outside of a call it closes by itself.
+     * Nothing happens without data for it.
+     */
+    suspend fun browse(name: String, show: (Drawable) -> Boolean) {
+        var next: Drawable? = null
+        val open = { panel: Drawable ->
+            next = panel
+            if (panel is DisasterPicture && name != "summary") panel.back = "summary"
+            if (!show(panel)) state.update { if (it.alertPanel != null) it.copy(alertPanel = panel) else it }
+            true
+        }
+        when (name) {
+            "weather" -> weather(open)
+            "news" -> news(open)
+            else -> show(name, open)
+        }
+        val shown = next ?: return
+        withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
+        state.update { if (it.alertPanel === shown) it.copy(alertPanel = null) else it }
+    }
 
     fun dismiss() = state.update { it.copy(alertPanel = null) }
 
     private fun view(event: DisasterEvent): DisasterView? = region?.let {
         when (event) {
-            is RegionWarnings -> DisasterView.Warnings(it, event)
+            is RegionWarnings -> DisasterView.Warnings(it, event, latestOutlook(it))
             is Quake -> DisasterView.Earthquake(it, event)
             is Tsunami -> DisasterView.Sea(it, event)
+            is Volcanoes -> DisasterView.Mountains(it, event)
+            is Bulletin -> DisasterView.Words(it, event)
+            is Outlook -> DisasterView.Hours(it, event)
+            is WeekForecast -> DisasterView.Week(it, event)
+            is NewsFlash -> DisasterView.News(listOf(event))
         }
     }
 
@@ -167,8 +232,9 @@ internal class Disasters(
         }
         // A newer report may have arrived meanwhile, or everything may have been lifted.
         val report = runCatching { store.latest(event.subject) }.getOrNull()?.takeIf { it.reported >= event.reported } ?: event
-        if (presented[report.subject] == report.key || report is RegionWarnings && report.level < 3) return
+        if (presented[report.subject] == report.key || report is RegionWarnings && report.level < 3 || report is Bulletin && report.until <= clock()) return
         presented[report.subject] = report.key
+        val place = region ?: return
         val view = view(report) ?: return
         val shown = panel(view)
         val silent = quiet || state.value.nightDimEnabled && !DisasterRules.severe(report)
@@ -176,7 +242,7 @@ internal class Disasters(
         actions.wakeScreen()
         CallDiagnostics.record(OPERATION, if (silent) "silent" else "shown")
         if (!silent) {
-            val facts = DisasterFacts.of(report, view.region, japanese()).toString()
+            val facts = DisasterFacts.of(report, place, japanese()).toString()
             val briefing = DisasterBriefing(shown, actions.request(facts, report.sample))
             explain(briefing, DisasterRules.sound(report))
             if (briefing.heard) return dismiss()
@@ -206,17 +272,20 @@ internal class Disasters(
         ?: throw CommandFailure("no_region", "No region is set. Ask the user to choose one under Weather in the settings of this device.")
 
     fun show(name: String, show: (Drawable) -> Boolean): JSONObject {
-        if (name !in listOf("summary", "warnings", "earthquake", "tsunami")) {
-            throw CommandFailure("bad_params", "view must be summary, warnings, earthquake or tsunami")
-        }
+        if (name !in VIEWS) throw CommandFailure("bad_params", "view must be one of ${VIEWS.joinToString()}")
         val region = chosenRegion()
         fun asked(vararg names: String) = name == "summary" || name in names
-        val warnings = if (asked("warnings")) latestWarnings(region) else null
+        val warnings = if (asked("warnings", "outlook")) latestWarnings(region) else null
+        val outlook = if (asked("warnings", "outlook")) latestOutlook(region) else null
+        val bulletins = if (asked("warnings", "outlook")) store.bulletins(clock()) else emptyList()
+        val volcanoes = if (asked("volcano")) latestVolcanoes() else null
         val quake = if (asked("earthquake")) store.latestQuake() else null
         // An earthquake raises the question of a tsunami.
         val tsunami = if (asked("tsunami", "earthquake")) latestTsunami() else null
         val view = when {
-            name == "warnings" && warnings != null -> DisasterView.Warnings(region, warnings)
+            name == "warnings" && warnings != null -> DisasterView.Warnings(region, warnings, outlook)
+            name == "outlook" && outlook != null -> DisasterView.Hours(region, outlook)
+            name == "volcano" && volcanoes != null -> DisasterView.Mountains(region, volcanoes)
             name == "earthquake" && quake != null -> DisasterView.Earthquake(region, quake)
             name == "tsunami" && tsunami != null -> DisasterView.Sea(region, tsunami)
             else -> summary(region)
@@ -225,16 +294,48 @@ internal class Disasters(
             "warnings" -> warnings != null
             "earthquake" -> quake != null
             "tsunami" -> tsunami != null
+            "outlook" -> outlook != null
+            "volcano" -> volcanoes != null
             else -> true
         }
         val result = JSONObject().put("shown", received && show(panel(view)))
         fun put(key: String, event: DisasterEvent?) = result.put(key, event?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
-        if (asked("warnings")) put("warnings", warnings)
+        if (asked("warnings", "outlook")) {
+            put("warnings", warnings)
+            put("next_hours", outlook)
+            if (bulletins.isNotEmpty()) result.put("bulletins", JSONArray(bulletins.map { DisasterFacts.of(it, region, japanese()) }))
+        }
+        if (asked("volcano")) put("volcanoes", volcanoes)
         if (asked("earthquake")) put("earthquake", quake)
         if (asked("tsunami", "earthquake")) put("tsunami", tsunami)
-        problem(state.value.axis.phase)?.let { result.put("receiver", it) }
-        return result
+        if (name == "summary") {
+            put("weather", latestWeek(region))
+            result.put("news", latestNews().size)
+        }
+        return result.noted()
     }
+
+    private fun JSONObject.noted() = apply { problem(state.value.axis.phase)?.let { put("receiver", it) } }
+
+    fun weather(show: (Drawable) -> Boolean): JSONObject {
+        val region = chosenRegion()
+        val week = latestWeek(region)
+        val now = state.value.weather.forecast
+        return JSONObject().put("shown", week != null && show(panel(DisasterView.Week(region, week))))
+            .put("region", region.fullName(japanese()))
+            .put("forecast", week?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
+            .put("now", now?.let { JSONObject().put("sky", it.sky.name.lowercase()).put("temperature_c", it.temperature).put("source", "Open-Meteo") })
+            .noted()
+    }
+
+    fun news(show: (Drawable) -> Boolean): JSONObject {
+        val news = latestNews()
+        val place = region ?: SAMPLE_REGION
+        return JSONObject().put("shown", news.isNotEmpty() && show(panel(DisasterView.News(news)))).put("count_in_24_hours", news.size)
+            .put("news", JSONArray(news.take(MAX_LISTED).map { DisasterFacts.of(it, place, japanese()) }))
+            .noted()
+    }
+
 
     fun history(kind: String, days: Int, minIntensity: Int): JSONObject {
         if (days !in 1..365) throw CommandFailure("bad_params", "days must be from 1 to 365")
@@ -256,6 +357,9 @@ internal class Disasters(
         const val OPERATION = "disaster"
         const val SHOW = "echo_muse.disaster.show"
         const val HISTORY = "echo_muse.disaster.history"
+        const val WEATHER = "echo_muse.weather.show"
+        const val NEWS = "echo_muse.news.show"
+        private val VIEWS = listOf("summary", "warnings", "outlook", "earthquake", "tsunami", "volcano")
         const val NOT_RECEIVED = "not_received"
         private const val CHECK_MS = 200L
 
@@ -275,14 +379,32 @@ internal class Disasters(
             Command(
                 SHOW,
                 "Show disaster information on this device's screen and return its facts: weather warnings and advisories (警報・注意報) for the user's region, " +
-                    "the last earthquake (地震), and tsunami warnings (津波). Always call it first when the user asks about 防災情報, warnings, earthquakes, tsunami or disaster information, also in the middle of a call. " +
+                    "how they will change in the next hours, the last earthquake (地震), tsunami warnings (津波), and volcanoes (火山). " +
+                    "Always call it first when the user asks about 防災情報, まとめ, ダッシュボード, warnings, earthquakes, tsunami, volcanoes or disaster information, also in the middle of a call. " +
                     "The device receives official reports live, so do not search the web instead. Search only if the result lacks what was asked or the user asks for the web. " +
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",
-                required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\", \"earthquake\" or \"tsunami\"")),
+                required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\" or \"volcano\"")),
             ) { args ->
                 allowed()
                 answer(SHOW) { disasters().show(args.optString("view"), show) }
+            },
+            Command(
+                WEATHER,
+                "Show the weather forecast (天気予報) for the user's region on this device's screen and return it: today, the coming week, possible warnings, and the trend for two weeks. " +
+                    "Call it first when the user asks about the weather, for example \"天気を出して\", also in the middle of a call. Do not search the web instead, unless the user asks about another place or the result lacks what was asked. " +
+                    "Then answer briefly in your own words. If forecast is not_received, say so.",
+            ) {
+                allowed()
+                answer(WEATHER) { disasters().weather(show) }
+            },
+            Command(
+                NEWS,
+                "Show the news flashes (ニュース速報) of the last 24 hours on this device's screen and return them. Call it when the user asks for ニュース速報 or for news on this device. " +
+                    "The list has only what this device received, so it can be empty. For more or other news, search the web.",
+            ) {
+                allowed()
+                answer(NEWS) { disasters().news(show) }
             },
             Command(
                 HISTORY,
@@ -304,7 +426,9 @@ internal class Disasters(
             action().also { CallDiagnostics.record(name, "ok") }
         } catch (e: CommandFailure) {
             CallDiagnostics.record(name, e.code)
-            throw e
+            // Muse gets no reason with a failure, and it can help the user with this one.
+            if (e.code != "no_region") throw e
+            JSONObject().put("shown", false).put("reason", e.code).put("message", e.message)
         }
     }
 }

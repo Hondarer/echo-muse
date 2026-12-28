@@ -323,7 +323,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - `echo_muse.health` gives `sdk_version`, uptime and memory.
 - Use `echo_muse.display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When read or declined, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- For 防災情報, 警報, 注意報, 地震 or 津波, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks.
+- For 防災情報, 警報, 地震, 津波 or 火山, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, a request such as "show me" or "見せて" means show it on this screen, even if the user does not name it.
 - In a call, link cards and image links that you post in the chat appear on this screen. For a picture from the web, just post it in the chat as a card. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
@@ -966,7 +966,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 scope.launch { earlyWarnings?.sample(region, s(R.string.sample_epicenter, "")) }
             }
             "disaster_tsunami" -> sampleDisaster(Disasters.Sample.TSUNAMI)
-            // Stays until it is closed.
+            "disaster_tornado" -> sampleDisaster(Disasters.Sample.TORNADO)
+            // These stay until they are closed.
+            "disaster_outlook" -> sampleDisaster(Disasters.Sample.OUTLOOK)
+            "disaster_forecast" -> sampleDisaster(Disasters.Sample.FORECAST)
+            "disaster_volcano" -> sampleDisaster(Disasters.Sample.VOLCANO)
+            "disaster_news" -> sampleDisaster(Disasters.Sample.NEWS)
             "disaster_summary" -> sampleDisaster(Disasters.Sample.SUMMARY)
             "disaster_clear" -> scope.launch { disasters?.clearSamples() }
             "picture" -> _state.update {
@@ -1019,6 +1024,20 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    /** The user pressed a part of a panel that is on the screen. */
+    internal fun openDashboard(view: String) {
+        scope.launch {
+            try {
+                disasters?.browse(view) { panel ->
+                    val callGen = activeCallGen
+                    callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
+                }
+            } catch (e: CommandFailure) {
+                CallDiagnostics.record("dashboard", e.code)
+            }
+        }
+    }
+
     private fun sampleDisaster(kind: Disasters.Sample) {
         scope.launch {
             disasters?.sample(kind) { text ->
@@ -1030,6 +1049,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     DisasterSamples.Text.PERIOD -> R.string.sample_period
                     DisasterSamples.Text.EPICENTER -> R.string.sample_epicenter
                     DisasterSamples.Text.NO_TSUNAMI -> R.string.sample_no_tsunami
+                    DisasterSamples.Text.TORNADO -> R.string.sample_tornado
+                    DisasterSamples.Text.VOLCANO -> R.string.sample_volcano
+                    DisasterSamples.Text.VOLCANO_LABEL -> R.string.sample_volcano_label
+                    DisasterSamples.Text.NEWS_SOURCE -> R.string.sample_news_source
+                    DisasterSamples.Text.NEWS_HEADLINE -> R.string.sample_news_headline
+                    DisasterSamples.Text.NEWS_TEXT -> R.string.sample_news_text
                 }, "")
             }
         }
@@ -1658,6 +1683,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     }
 
     private fun startDisasters(ctx: Context) {
+        val lines = { name: String -> ctx.assets.open(name).bufferedReader().readLines().asSequence() }
         fun map(name: String) = lazy { ctx.assets.open(name).bufferedReader().useLines(::MapAreas) }
         val areas by map(MapAreas.ASSET)
         val coasts by map(MapAreas.COASTS)
@@ -1665,6 +1691,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         val center = Disasters(
             _state, SqliteDisasterStore(ctx), { areas }, { coasts },
             panel = { DisasterPanel(ctx, areas) { coasts }.draw(it) },
+            city = { region ->
+                ReportPlace.of(region, areas.at(region.latitude, region.longitude).code, lines(JmaReports.CITIES), lines(ReportPlace.FORECASTS)).city
+            },
             inCall = { isCallActive },
             actions = object : Disasters.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
@@ -1707,7 +1736,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         val region = MutableStateFlow(_state.value.weather.region)
         val saved = AxisLink.Preferences(ctx)
         val feed = DisasterFeed(
-            areas, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, quakeAreas, coasts, { region.value }, center::receive, center::withdraw, early::receive, saved,
+            areas, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, quakeAreas, coasts,
+            { lines(ReportPlace.FORECASTS) }, { lines(DisasterFeed.VOLCANO_LIST) }, { region.value }, center::receive, center::withdraw, early::receive, saved,
         )
         val link = AxisLink(saved, feed, region, ::isNetworkOnline)
         axis = link

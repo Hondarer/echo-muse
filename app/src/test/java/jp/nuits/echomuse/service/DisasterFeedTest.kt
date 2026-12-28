@@ -45,7 +45,7 @@ class DisasterFeedTest {
         val warnings get() = events.filterIsInstance<RegionWarnings>()
         var place = region
         val asked = mutableListOf<String>()
-        val feed = DisasterFeed({ areas }, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { quakeAreas }, { coasts }, { place }, events::add, withdrawn::add, early::add, saved, { url: HttpUrl ->
+        val feed = DisasterFeed({ areas }, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { quakeAreas }, { coasts }, { lines(ReportPlace.FORECASTS) }, { lines(DisasterFeed.VOLCANO_LIST) }, { place }, events::add, withdrawn::add, early::add, saved, { url: HttpUrl ->
             asked += url.toString()
             pages[url.toString()]?.let { WebText.Reply(200, it) } ?: WebText.Reply(404, "")
         }, { url, line ->
@@ -56,6 +56,9 @@ class DisasterFeedTest {
         fun publish(vararg names: String) = apply {
             val address = "https://www.data.jma.go.jp/developer/xml/data/"
             val (quakes, warnings) = names.partition { "VXSE" in it || "VTSE" in it }
+            pages[DisasterFeed.FORECAST_FEED] = ""
+            pages[DisasterFeed.LONG_FORECAST_FEED] = ""
+            pages[DisasterFeed.VOLCANOES] = "[]"
             pages[DisasterFeed.WARNINGS_FEED] = warnings.joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
             pages[DisasterFeed.QUAKES_FEED] = quakes.joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
             names.forEach { pages["$address$it.xml"] = file(it) }
@@ -110,7 +113,7 @@ class DisasterFeedTest {
               "Hypocenter": {"Area": {"Name": "神奈川県東部", "Coordinate": [{"valueOf_": "+35.4+139.5/"}]}}}],
              "Intensity": {"Observation": {"MaxInt": "5-", "Pref": [{"Area": [{"City": [
                {"Code": "1410100", "MaxInt": "5-"}, {"Code": "2210200", "MaxInt": "1"}, {"Code": "0920600", "MaxInt": "2"}, {"Code": "1320100", "Condition": "未入電"}]}]}]}}}}""")
-        val event = reports.quake(ReportNode.ofJson(message), Region("", "", "", "", "", 35.45, 139.63))!!
+        val event = reports.quake(ReportNode.ofJson(message.toString()), Region("", "", "", "", "", 35.45, 139.63))!!
         assertNull(event.magnitude)
         assertNull(event.depthKm)
         assertEquals(Shaking.FIVE_LOW, event.home)
@@ -248,7 +251,7 @@ class DisasterFeedTest {
         val test = Feed(nemuro).publish()
         test.feed.refill()
         test.events.clear()
-        for (channel in listOf("eew", "breaking-news", "quake-one", "jmx-volcanology")) {
+        for (channel in listOf("eew", "breaking-news", "quake-one")) {
             assertFalse(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", channel = channel)).used)
         }
         assertFalse(test.feed.message("""{"channel": "eew", "message": "text"}""").used)
@@ -261,6 +264,8 @@ class DisasterFeedTest {
     fun dropsLargeReportsUnread() = runBlocking {
         val test = Feed(nemuro)
         // Not even JSON, so reading them would throw.
+        assertEquals(DisasterFeed.Received("VPWS50"), test.feed.message("""{ "message": {"uuid_": "20261228080818_0_VPWS50_010000", """))
+        // From an office that is not the one of the user.
         assertEquals(DisasterFeed.Received("VPWP50"), test.feed.message("""{ "message": {"uuid_": "20261228080818_0_VPWP50_130000", """))
         assertEquals(DisasterFeed.Received("large"), test.feed.message("{" + "x".repeat(600_000)))
     }
