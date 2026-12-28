@@ -65,6 +65,8 @@ internal class MuseCamera(
     private val state: MutableStateFlow<EchoMuseUiState>,
     private val context: () -> Context?,
     private val inCall: (Long) -> Boolean,
+    /** Bytes of the microphone that the call has yet to send. */
+    private val unsentSound: () -> Int,
     /** Shows a picture in the call with this number. */
     private val show: (Long, Drawable) -> Boolean,
 ) {
@@ -76,7 +78,7 @@ internal class MuseCamera(
 
     /** What the microphone hears while a clip is being recorded, each with its [System.nanoTime]. */
     private val heard = ConcurrentLinkedQueue<Pair<ByteArray, Long>>()
-    /** The sound of the microphone goes to the clip. The call gets silence meanwhile, so that Muse hears it only once. */
+    /** The clip records the microphone. The call gets the same sound afterwards, so that Muse does not talk into the clip. */
     @Volatile var listening = false
         private set
     @Volatile private var museSpokeNs = 0L
@@ -110,8 +112,8 @@ internal class MuseCamera(
             description = "Watch through this device's front camera during a call: records a short clip with sound. " +
                 "Use it only when the user asks you to look or watch, such as \"look at this\", \"watch me\" or \"見て\". " +
                 TIMING + "Two files are saved: `frames_path` is one JPEG with $SHEET_FRAMES moments of the clip in reading order, each with its time, " +
-                "and `path` is the clip as an MP4 with sound. Open `frames_path` first. Open `path` too if you can watch or hear videos. " +
-                "What the user says meanwhile is only in the sound of `path` and does not reach you through the call. If you cannot hear it, tell the user so and ask what they said. The clip was on the device's screen, so do not show or post it again.",
+                "and `path` is the clip as an MP4 with sound. Open `frames_path` first. Open `path` too if you can watch videos and need more. " +
+                "What the user says meanwhile also reaches you through the call, just after the clip ends. Answer that, once and together with what you saw, and do not examine the sound of `path` for it. The clip was on the device's screen, so do not show or post it again.",
             optional = mapOf(
                 "seconds" to Parameter(JsonType.INTEGER, "Length from $MIN_SECONDS to $MAX_SECONDS seconds, $DEFAULT_SECONDS if omitted."),
             ),
@@ -137,7 +139,9 @@ internal class MuseCamera(
                 state.update { it.copy(callCamera = null) }
             }
             check(call)
-            return save(session, files)
+            val result = save(session, files)
+            if (seconds != null) awaitWords(call)
+            return result
         } finally {
             using.unlock()
         }
@@ -150,6 +154,12 @@ internal class MuseCamera(
     private fun check(call: Long) {
         if (stopped) throw CommandFailure("stopped", "The user stopped the camera. Do not use it again unless asked.")
         if (!inCall(call)) throw CommandFailure("call_ended", "The call ended before the camera was done")
+    }
+
+    /** An answer to the clip would close the microphone of the call, so the words from the clip have to get there first. */
+    private suspend fun awaitWords(call: Long) {
+        val until = SystemClock.elapsedRealtime() + WORDS_MS
+        while (inCall(call) && unsentSound() > 2 * RealtimeVoiceCall.FRAME_BYTES && SystemClock.elapsedRealtime() < until) delay(TICK_MS)
     }
 
     private suspend fun awaitScreen(call: Long): CameraScreen {
@@ -238,7 +248,7 @@ internal class MuseCamera(
                     writer?.close()
                     writer = null
                 }
-                // What the clip cannot keep is for the call.
+                // Without sound in the clip, nothing has to wait.
                 if (writer?.hasSound != true) listening = false
                 delay((at + 1_000L / FRAMES_PER_SECOND - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(1L))
             }
@@ -298,8 +308,7 @@ internal class MuseCamera(
             }
         }
         if (!result.has("path")) {
-            val lost = if (files.sound) " What the user said meanwhile is lost with it, so ask them to repeat it." else ""
-            result.put("note", "The clip itself could not be saved. Use frames_path.$lost")
+            result.put("note", "The clip itself could not be saved. Use frames_path.")
         }
         files.seconds?.let { result.put("seconds", it).put("sound", files.sound && result.has("path")) }
         files.brightness?.let {
@@ -331,6 +340,8 @@ internal class MuseCamera(
                 "So do not count down yourself, and do not ask the user to press anything. "
         private const val TIMEOUT_MS = 120_000L
         private const val TICK_MS = 50L
+        /** Catching up with the longest clip takes less than 4 seconds. */
+        private const val WORDS_MS = 6_000L
         private const val SCREEN_MS = 4_000L
         /** Muse's voice is still in the room for a moment after it ends. */
         private const val ECHO_NS = 400_000_000L

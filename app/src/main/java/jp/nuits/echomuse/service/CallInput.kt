@@ -9,8 +9,11 @@ internal class CallInput(
     private val buffer: PreRollFrameBuffer,
     /** What a call sends while [muted]: video calls need a steady stream of sound, voice calls get nothing. */
     private val silenceWhenMuted: Boolean = false,
-    /** While true, the call gets silence instead, because the sound goes elsewhere. */
-    private val diverted: () -> Boolean = { false },
+    /**
+     * While true, the call gets silence, and the sound waits. Afterwards the library catches up at 3 times the speed,
+     * so Muse hears everything, but does not answer before that.
+     */
+    private val held: () -> Boolean = { false },
     private val active: () -> Boolean,
 ) : VoicePcmSource {
     override val realtime = true
@@ -25,13 +28,15 @@ internal class CallInput(
     @Volatile var mutedRms = 0
         private set
 
-    override fun backlogBytes() = buffer.backlogBytes()
+    // The silence has to keep the normal speed.
+    override fun backlogBytes() = if (held()) 0 else buffer.backlogBytes()
 
     override suspend fun nextFrame(): ByteArray? {
         while (active()) {
+            if (held()) return ByteArray(RealtimeVoiceCall.FRAME_BYTES)
             val frame = buffer.pollTriggeredFrame()
             if (frame != null) {
-                if (!muted) return if (diverted()) ByteArray(frame.size) else frame
+                if (!muted) return frame
                 mutedRms = RealtimeVoiceCall.pcmRms(frame)
                 if (silenceWhenMuted) return ByteArray(frame.size)
                 continue
