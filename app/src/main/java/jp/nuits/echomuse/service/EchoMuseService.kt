@@ -306,7 +306,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. The selection persists. History is not copied.
 - Supports `echomuse.health` to inspect `sdk_version`, uptime, memory, and wake-word status.
 - Supports `display.card` to pin or clear a short reminder or status note on the ambient clock screen.
-- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${NoticeOffer.PREFIX}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
+- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - Supports `sound.play` to play an MP3 file stored on this VM (up to 512 KiB and 30 seconds).
 - During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
@@ -2048,7 +2048,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         ),
         onUserLine = { line ->
             when {
-                line.text.startsWith(NoticeOffer.PREFIX) -> Unit
+                line.text.startsWith(noticeOfferStart()) -> Unit
                 video -> events.onVideoUserLine(line)
                 else -> events.onUserLine(line)
             }
@@ -2056,6 +2056,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         onReplyLine = if (video) events::onVideoReplyLine else null,
         onWorking = if (video) events::onVideoWorking else { _ -> },
     )
+
+    /**
+     * Starts the message to the chat, which is not something the user said.
+     * In the language of the device from the first word, because Muse may answer in the language it sees first.
+     */
+    private fun noticeOfferStart() = s(R.string.notice_offer_start, "This is an automatic message from the device (Echo Muse),")
 
     /** Uses the control connection, like [chatWorkMonitor]. */
     private fun noticeOffer(
@@ -2070,9 +2076,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices ->
-                val text = NoticeOffer.PREFIX + " " + sf(
+                val text = noticeOfferStart() + sf(
                     R.string.notice_offer,
-                    "%1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d.",
+                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d.",
                     notices.size, UnreadNotices.lines(notices), UnreadNotices.MARK_READ,
                 )
                 controlSession(ownerKey, vmId)?.let { firstReply(it, threadId, text) }

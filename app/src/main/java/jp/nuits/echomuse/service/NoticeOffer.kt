@@ -118,8 +118,6 @@ internal class NoticeOffer(
 
     companion object {
         const val OPERATION = "notice.offer"
-        /** Starts the message to the chat, which is not something the user said. */
-        const val PREFIX = "[Echo Muse]"
         private const val TICK_MS = 100L
         private const val ANSWER_MS = 10_000L
         private const val REPLY_MS = 25_000L
