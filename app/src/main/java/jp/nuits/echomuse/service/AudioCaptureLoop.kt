@@ -47,6 +47,8 @@ internal class AudioCaptureLoop(
     private val newDetector: (WakeWord) -> WakeEngine,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
+    /** Gets everything the microphone hears during a call. The array must not be changed. */
+    private val onCallSound: (ByteArray) -> Unit,
     private val onWake: (Long) -> Unit,
     private val onOverflow: () -> Unit,
 ) {
@@ -84,6 +86,7 @@ internal class AudioCaptureLoop(
 
                         val callActive = isCallActive()
                         if (callActive) {
+                            onCallSound(pcmBytes)
                             try {
                                 preRollBuffer.pushFrame(pcmBytes, nowElapsed)
                             } catch (_: WakeWordBacklogException) {

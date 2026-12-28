@@ -39,6 +39,25 @@ class MuseCameraTest {
         assertEquals(listOf(5, 5, 4, 1, 1), listOf(5_000L, 4_001L, 4_000L, 1_000L, 1L).map(MuseCamera::secondsLeft))
     }
 
+    /** 40 ms of sound at 24 kHz are 1920 bytes. */
+    @Test fun theSoundBeginsWithTheClip() {
+        val clock = SoundClock(24_000, startNs = 1_000_000_000L)
+        assertEquals(1_920, clock.skip(1_920, 1_000_000_000L))
+        assertEquals(1_440, clock.skip(1_920, 1_010_000_000L))
+        assertEquals(0L, clock.take(480))
+        // Late or early parts still follow without a gap.
+        assertEquals(0, clock.skip(1_920, 1_090_000_000L))
+        assertEquals(10_000L, clock.take(1_920))
+        assertEquals(50_000L, clock.take(0))
+    }
+
+    @Test fun soundThatStartsLateKeepsItsPlace() {
+        val clock = SoundClock(24_000, startNs = 0L)
+        assertEquals(0, clock.skip(1_920, 100_000_000L))
+        assertEquals(60_000L, clock.take(1_920))
+        assertEquals(100_000L, clock.take(1_920))
+    }
+
     @Test fun theLengthOfAClipIsLimited() {
         assertEquals(MuseCamera.DEFAULT_SECONDS, MuseCamera.clipSeconds(JSONObject()))
         assertEquals(10, MuseCamera.clipSeconds(JSONObject().put("seconds", 10)))

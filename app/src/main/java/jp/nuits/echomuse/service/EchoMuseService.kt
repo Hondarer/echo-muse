@@ -286,6 +286,7 @@ object EchoMuseRuntime {
         },
         { isCallActive },
         { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
+        { pcm -> camera.hear(pcm) },
         { generation -> startVoiceCall(wakeGeneration = generation) },
     ) {
         hangupCall("input_overflow")
