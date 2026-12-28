@@ -47,7 +47,7 @@ class AxisLinkTest {
     private class Memory(override var token: String? = null, override var renewAfter: Instant = Instant.EPOCH, override var failures: Int = 0, override var connectAfter: Instant = Instant.EPOCH) : AxisLink.Storage
 
     private fun feed() = DisasterFeed(
-        { MapAreas(File("src/main/assets/${MapAreas.ASSET}").readLines().asSequence()) }, { emptySequence() }, { emptySequence() }, { null }, {},
+        { MapAreas(File("src/main/assets/${MapAreas.ASSET}").readLines().asSequence()) }, { emptySequence() }, { emptySequence() }, { error("not needed") }, { error("not needed") }, { null }, {}, {}, {},
         object : DisasterFeed.Mark { override var value = "" },
     )
 

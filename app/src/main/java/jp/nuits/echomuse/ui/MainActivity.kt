@@ -64,6 +64,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import jp.nuits.echomuse.service.AxisStatus
+import jp.nuits.echomuse.service.EarlyWarnings
 import jp.nuits.echomuse.service.ChatAction
 import jp.nuits.echomuse.service.ChatTargets
 import jp.nuits.muse.protocol.CommandFailure
@@ -277,6 +278,10 @@ class MainActivity : Activity() {
     private lateinit var bubbleColorButtons: List<View>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
+    private lateinit var earlyWarningView: EarlyWarningView
+    private lateinit var earlyFromBar: SeekBar
+    private lateinit var earlyFromValue: TextView
+    private lateinit var earlySoundSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
@@ -565,6 +570,11 @@ class MainActivity : Activity() {
         rootFrame.addView(noticePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        earlyWarningView = EarlyWarningView(this).apply {
+            visibility = View.GONE
+            setOnClickListener { EchoMuseRuntime.dismissEarlyWarning() }
+        }
+        rootFrame.addView(earlyWarningView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         setContentView(rootFrame)
         updateClockText()
@@ -1176,7 +1186,7 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 3)
+        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 5)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
         val regionRow = weather.row(R.string.settings_row_region, 1)
@@ -1197,6 +1207,14 @@ class MainActivity : Activity() {
         }
         axisValue = label("", 18).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         weather.row(R.string.settings_row_axis, 2).addView(axisValue)
+        weather.row(R.string.settings_row_early_from, 3).slider(R.string.settings_row_early_from, EarlyWarnings.CHOICES.lastIndex, 1) {
+            EchoMuseRuntime.setEarlyWarningFrom(EarlyWarnings.CHOICES[it])
+        }.let { (bar, value) ->
+            earlyFromBar = bar
+            earlyFromValue = value
+        }
+        earlySoundSwitch = settingSwitch(R.string.settings_row_early_sound, EchoMuseRuntime::setEarlyWarningSound)
+        weather.row(R.string.settings_row_early_sound, 4).addView(earlySoundSwitch, 80, SETTINGS_ROW)
         content.addView(label(getString(R.string.settings_weather_source), 15).apply {
             setTextColor(0xFF9FB0D0.toInt())
             gravity = Gravity.END
@@ -1822,8 +1840,9 @@ class MainActivity : Activity() {
                 lastLiveVideoH = 0
             }
         }
+        earlyWarningView.show(st.earlyWarning)
         // Disaster information without a call must not light up a dark room.
-        val applyLowBrightness = st.nightDimEnabled && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -2183,6 +2202,9 @@ class MainActivity : Activity() {
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
         regionValue.text = region?.fullName(isJapanese()) ?: getString(R.string.settings_region_unset)
         showAxis(st)
+        earlyFromBar.progress = EarlyWarnings.CHOICES.indexOf(st.earlyWarningFrom)
+        earlyFromValue.text = st.earlyWarningFrom.label(isJapanese())
+        earlySoundSwitch.isChecked = st.earlyWarningSound
         wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled
         sensitivityRow.alpha = if (st.wakeWordEnabled) 1f else 0.45f

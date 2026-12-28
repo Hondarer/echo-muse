@@ -18,6 +18,21 @@ internal class MapArea(val code: String, val name: String, val english: String, 
         inside
     }
 
+    /** How far a place is from the lines. Coasts have long straight parts, so the corners alone are not enough. */
+    fun distanceKm(latitude: Double, longitude: Double): Double = outlines.minOf { points ->
+        if (points.size == 2) MapAreas.distanceKm(latitude, longitude, points[1].toDouble(), points[0].toDouble())
+        else (0 until points.size - 2 step 2).minOf { i ->
+            val shrink = cos(Math.toRadians(latitude))
+            val x = (points[i] - longitude) * shrink
+            val y = points[i + 1] - latitude
+            val dx = (points[i + 2] - points[i]) * shrink
+            val dy = (points[i + 3] - points[i + 1]).toDouble()
+            val length = dx * dx + dy * dy
+            val along = if (length == 0.0) 0.0 else (-(x * dx + y * dy) / length).coerceIn(0.0, 1.0)
+            hypot(x + along * dx, y + along * dy) * MapAreas.KM_PER_DEGREE
+        }
+    }
+
     /** The middle of the corners of the largest outline, as latitude and longitude. Good enough to place a label. */
     val middle: Pair<Double, Double> by lazy {
         val largest = outlines.maxBy { it.size }
@@ -26,7 +41,7 @@ internal class MapArea(val code: String, val name: String, val english: String, 
     }
 }
 
-/** Reads lines of "code, name, English name, outlines", divided by tabs. Outlines are "longitude,latitude" in 1/1000 degrees. */
+/** Reads lines of "code, name, English name (empty if there is none), outlines", divided by tabs. Outlines are "longitude,latitude" in 1/1000 degrees. */
 internal class MapAreas(lines: Sequence<String>) {
     val all: List<MapArea> = lines.filter { it.isNotBlank() }.map { line ->
         val fields = line.split('\t')
@@ -43,9 +58,23 @@ internal class MapAreas(lines: Sequence<String>) {
         }
     }
 
+    /** The coasts whose tsunami warnings are for this place, nearest first. Empty far from the sea. Only for [COASTS]. */
+    fun coastsOf(latitude: Double, longitude: Double): List<MapArea> {
+        val near = all.map { it to it.distanceKm(latitude, longitude) }.sortedBy { it.second }
+        val reach = minOf(near.first().second + BORDER_KM, COAST_KM)
+        return near.filter { it.second <= reach }.map { it.first }
+    }
+
     companion object {
         const val ASSET = "disaster/areas.tsv"
-        private const val KM_PER_DEGREE = 111.2
+        /** The areas of the first reports on an earthquake. */
+        const val QUAKE_AREAS = "disaster/quake-areas.tsv"
+        /** The coasts for which tsunami warnings are given, as open lines. */
+        const val COASTS = "disaster/coasts.tsv"
+        private const val COAST_KM = 20.0
+        /** A place where two coasts meet belongs to both. */
+        private const val BORDER_KM = 3.0
+        const val KM_PER_DEGREE = 111.2
 
         fun distanceKm(latitude1: Double, longitude1: Double, latitude2: Double, longitude2: Double): Double = KM_PER_DEGREE * hypot(
             latitude1 - latitude2, (longitude1 - longitude2) * cos(Math.toRadians((latitude1 + latitude2) / 2)),

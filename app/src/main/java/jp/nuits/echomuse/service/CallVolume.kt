@@ -22,6 +22,7 @@ internal object CallVolume {
     private const val VOICE = AudioManager.STREAM_VOICE_CALL
     private const val MUSIC = AudioManager.STREAM_MUSIC
     const val DEFAULT_PERCENT = 25
+    private const val HUSH = 0.15f
     private const val TAG = "EchoMuse"
 
     /** [level] is the volume the user chose, and [lowered] the one that the call set. */
@@ -36,8 +37,12 @@ internal object CallVolume {
     @Volatile var voiceBoost = 0
 
     /** Volume of each voice track. The steps of the voice stream alone are too coarse to match the music. */
-    @Volatile var voiceGain = 1f
-        private set
+    val voiceGain get() = matchedGain * if (hushed) HUSH else 1f
+
+    @Volatile private var matchedGain = 1f
+
+    /** Makes Muse quieter while an alarm sounds. */
+    @Volatile var hushed = false
 
     /** Rounding alone never silences the music. */
     internal fun lowered(level: Int, percent: Int): Int =
@@ -109,7 +114,7 @@ internal object CallVolume {
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
         val level = level(audio)
         if (level == 0 || ducked == null && audio.isStreamMute(MUSIC)) {
-            voiceGain = 0f
+            matchedGain = 0f
             return
         }
         val indices = audio.getStreamMinVolume(VOICE)..audio.getStreamMaxVolume(VOICE)
@@ -123,7 +128,7 @@ internal object CallVolume {
             (level * indices.last / audio.getStreamMaxVolume(MUSIC).coerceAtLeast(1)).coerceIn(indices) to 1f
         }
         set(audio, VOICE, index)
-        voiceGain = gain
+        matchedGain = gain
     }
 
     private fun lower(ctx: Context, audio: AudioManager, level: Int) {

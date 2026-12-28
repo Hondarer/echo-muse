@@ -49,6 +49,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.audio.AlarmSound
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.ui.DisasterPanel
@@ -251,6 +252,7 @@ object EchoMuseRuntime {
     private var disasters: Disasters? = null
     private var disasterJob: Job? = null
     private var axis: AxisLink? = null
+    private var earlyWarnings: EarlyWarnings? = null
     private var avatarSyncJob: Job? = null
     private var avatarSyncLoopJob: Job? = null
     private val h264Decoder = AndroidH264SurfaceDecoder(
@@ -319,7 +321,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
 - `echomuse.health` gives `sdk_version`, uptime, memory and wake-word status.
 - Use `display.card` to pin or clear a short note on the clock screen.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When they are read, or the user declines, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- For 防災情報, 警報, 注意報 or 地震, always call `disaster.show` first (`disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks for it.
+- For 防災情報, 警報, 注意報, 地震 or 津波, always call `disaster.show` first (`disaster.history` for the past). This device receives official live reports. Search the web only if the result lacks what was asked or the user asks for it.
 - `sound.play` plays an MP3 file on this VM (up to 512 KiB and 30 seconds).
 - During a call, the user is looking at this screen. A request such as "show me" or "見せて" means show it here, even if the user names no device or screen.
 - During a call, link cards and image links that you post in the chat also appear on this screen automatically. For a picture from the web, just post it in the chat as a card. Do not save it to a file or send the same picture again with a command. Use `display.draw_url` only if you cannot post a card.
@@ -414,6 +416,20 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (_state.value.callMusicPercent == value) return
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("music_percent", value)?.apply()
         _state.update { it.copy(callMusicPercent = value) }
+    }
+
+    fun setEarlyWarningFrom(shaking: Shaking) {
+        appContext?.getSharedPreferences("disaster", Context.MODE_PRIVATE)?.edit()?.putInt("early_from", shaking.code)?.apply()
+        _state.update { it.copy(earlyWarningFrom = shaking) }
+    }
+
+    fun setEarlyWarningSound(enabled: Boolean) {
+        appContext?.getSharedPreferences("disaster", Context.MODE_PRIVATE)?.edit()?.putBoolean("early_sound", enabled)?.apply()
+        _state.update { it.copy(earlyWarningSound = enabled) }
+    }
+
+    fun dismissEarlyWarning() {
+        earlyWarnings?.dismiss()
     }
 
     fun setVoiceBoost(db: Int) {
@@ -942,6 +958,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             "disaster_quake" -> sampleDisaster(Disasters.Sample.QUAKE)
             "disaster_strong_quake" -> sampleDisaster(Disasters.Sample.STRONG_QUAKE)
             "disaster_history" -> sampleDisaster(Disasters.Sample.HISTORY)
+            "disaster_early_quake" -> sampleDisaster(Disasters.Sample.EARLY_QUAKE)
+            // Needs a region.
+            "disaster_early_warning" -> _state.value.weather.region?.let { region ->
+                scope.launch { earlyWarnings?.sample(region, s(R.string.sample_epicenter, "")) }
+            }
+            "disaster_tsunami" -> sampleDisaster(Disasters.Sample.TSUNAMI)
             // Stays until it is closed.
             "disaster_summary" -> sampleDisaster(Disasters.Sample.SUMMARY)
             "disaster_clear" -> scope.launch { disasters?.clearSamples() }
@@ -1618,19 +1640,19 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
     }
 
     private fun startDisasters(ctx: Context) {
-        val areas by lazy { ctx.assets.open(MapAreas.ASSET).bufferedReader().useLines(::MapAreas) }
+        fun map(name: String) = lazy { ctx.assets.open(name).bufferedReader().useLines(::MapAreas) }
+        val areas by map(MapAreas.ASSET)
+        val coasts by map(MapAreas.COASTS)
+        val quakeAreas by map(MapAreas.QUAKE_AREAS)
         val center = Disasters(
-            _state, SqliteDisasterStore(ctx), { areas },
-            panel = { DisasterPanel(ctx, areas).draw(it) },
+            _state, SqliteDisasterStore(ctx), { areas }, { coasts },
+            panel = { DisasterPanel(ctx, areas) { coasts }.draw(it) },
             inCall = { isCallActive },
             actions = object : Disasters.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
                 override suspend fun chime() = announcer.chime()
                 override suspend fun prepare(briefing: DisasterBriefing) = prepareBriefing(briefing)
                 override fun call(briefing: DisasterBriefing) = _state.value.isPaired && startVoiceCall(briefing = briefing)
-                override fun showInCall(panel: Drawable) {
-                    showPicture(activeCallGen, panel, fromChat = false)
-                }
                 override fun request(facts: String, sample: Boolean) =
                     (if (sample) s(R.string.disaster_request_sample, " a test with made-up data, not a real disaster. Begin with the words \"This is a sample\".") else "") +
                         sf(R.string.disaster_request, " (not something the user said). Facts:\n%1\$s\nThis screen shows them already. Explain them to the user in at most three short sentences.", facts)
@@ -1638,16 +1660,34 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             japanese = { java.util.Locale.getDefault().language == "ja" },
         )
         disasters = center
+        val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
+        _state.update {
+            it.copy(
+                earlyWarningFrom = Shaking.of(saved.getInt("early_from", 0))?.takeIf(EarlyWarnings.CHOICES::contains) ?: EarlyWarnings.DEFAULT,
+                earlyWarningSound = saved.getBoolean("early_sound", true),
+            )
+        }
+        val early = EarlyWarnings(
+            _state, { _state.value.weather.region }, { quakeAreas },
+            draw = { warning, region, home -> DisasterPanel(ctx, areas) { coasts }.early(warning, region, home, quakeAreas) },
+            actions = object : EarlyWarnings.Actions {
+                override fun wakeScreen() = wakeDisplayAndBringToFront()
+                override fun alarm() = AlarmSound.play(ctx)
+            },
+        )
+        earlyWarnings = early
+        scope.launch { early.run() }
+        scope.launch { state.map { it.weather.region }.distinctUntilChanged().collect { early.prepare() } }
         disasterJob = scope.launch { center.run() }
-        startAxis(ctx, center) { areas }
+        startAxis(ctx, center, early, { areas }, { quakeAreas }, { coasts })
     }
 
-    private fun startAxis(ctx: Context, center: Disasters, areas: () -> MapAreas) {
+    private fun startAxis(ctx: Context, center: Disasters, early: EarlyWarnings, areas: () -> MapAreas, quakeAreas: () -> MapAreas, coasts: () -> MapAreas) {
         val lines = { name: String -> ctx.assets.open(name).bufferedReader().readLines().asSequence() }
         val region = MutableStateFlow(_state.value.weather.region)
         val saved = AxisLink.Preferences(ctx)
         val feed = DisasterFeed(
-            areas, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { region.value }, center::receive, saved,
+            areas, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, quakeAreas, coasts, { region.value }, center::receive, center::withdraw, early::receive, saved,
         )
         val link = AxisLink(saved, feed, region, ::isNetworkOnline)
         axis = link

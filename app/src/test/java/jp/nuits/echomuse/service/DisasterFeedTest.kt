@@ -14,10 +14,15 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 
-/** The files in `resources/jma` are real reports, without the tables that the app does not read. */
+/** The files in `resources/jma` are real reports or, if named "sample", samples of the agency, without parts that the app does not read. */
 class DisasterFeedTest {
     private val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
-    private val reports = JmaReports(areas, lines(JmaReports.CITIES))
+    private val quakeAreas = File("src/main/assets/${MapAreas.QUAKE_AREAS}").useLines { MapAreas(it) }
+    private val coasts = File("src/main/assets/${MapAreas.COASTS}").useLines { MapAreas(it) }
+    private val reports = JmaReports(areas, lines(JmaReports.CITIES), { quakeAreas }, { coasts })
+    private val sendai = Region("9800000", "宮城県", "仙台市", "Miyagi", "Sendai", 38.268, 140.869)
+    private val chiyoda = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
+    private val numazu = Region("4100000", "静岡県", "沼津市", "Shizuoka", "Numazu", 35.095, 138.863)
     private val nemuro = Region("0870000", "北海道", "根室市", "Hokkaido", "Nemuro", 43.33, 145.583)
     private val akita = Region("0100000", "秋田県", "秋田市", "Akita", "Akita", 39.72, 140.103)
     private val tokai = Region("3191100", "茨城県", "那珂郡東海村", "Ibaraki", "Tokai", 36.473, 140.568)
@@ -35,9 +40,12 @@ class DisasterFeedTest {
 
     private inner class Feed(region: Region?, val pages: MutableMap<String, String> = mutableMapOf(), val saved: Saved = Saved()) {
         val events = mutableListOf<DisasterEvent>()
+        val early = mutableListOf<EarlyWarning>()
+        val withdrawn = mutableListOf<JmaReports.Withdrawal>()
+        val warnings get() = events.filterIsInstance<RegionWarnings>()
         var place = region
         val asked = mutableListOf<String>()
-        val feed = DisasterFeed({ areas }, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { place }, events::add, saved, { url: HttpUrl ->
+        val feed = DisasterFeed({ areas }, { lines(JmaReports.CITIES) }, { lines(DisasterFeed.OFFICES) }, { quakeAreas }, { coasts }, { place }, events::add, withdrawn::add, early::add, saved, { url: HttpUrl ->
             asked += url.toString()
             pages[url.toString()]?.let { WebText.Reply(200, it) } ?: WebText.Reply(404, "")
         }, { url, line ->
@@ -47,7 +55,7 @@ class DisasterFeedTest {
 
         fun publish(vararg names: String) = apply {
             val address = "https://www.data.jma.go.jp/developer/xml/data/"
-            val (quakes, warnings) = names.partition { "VXSE" in it }
+            val (quakes, warnings) = names.partition { "VXSE" in it || "VTSE" in it }
             pages[DisasterFeed.WARNINGS_FEED] = warnings.joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
             pages[DisasterFeed.QUAKES_FEED] = quakes.joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
             names.forEach { pages["$address$it.xml"] = file(it) }
@@ -83,8 +91,8 @@ class DisasterFeedTest {
         val event = reports.quake(report(quake), tokai)!!
         assertEquals("20261228000330", event.id)
         assertEquals("茨城県沖", event.place)
-        assertEquals(36.4, event.latitude, 0.0)
-        assertEquals(140.7, event.longitude, 0.0)
+        assertEquals(36.4, event.latitude!!, 0.0)
+        assertEquals(140.7, event.longitude!!, 0.0)
         assertEquals(3.8, event.magnitude!!, 0.0)
         assertEquals(50, event.depthKm)
         assertEquals(Shaking.THREE, event.strongest)
@@ -111,6 +119,87 @@ class DisasterFeedTest {
     }
 
     @Test
+    fun readsTheFirstReportOnAnEarthquake() {
+        val event = reports.earlyQuake(report("sample_VXSE51"), sendai)!!
+        assertEquals("20110311144640", event.id)
+        assertEquals(Instant.parse("2011-03-11T05:46:00Z"), event.occurred)
+        assertTrue(event.early)
+        assertEquals(Shaking.SIX_HIGH, event.strongest)
+        // 宮城県中部
+        assertEquals(Shaking.SIX_HIGH, event.home)
+        assertTrue(event.places.size > 10)
+        assertNull(reports.earlyQuake(report("sample_VXSE51"), nemuro)!!.home)
+        assertNull(reports.quake(report("sample_VXSE51"), sendai))
+        val withdrawal = reports.withdrawal(ReportNode.ofXml(file("sample_VXSE51").replace("<InfoType>発表", "<InfoType>取消")))!!
+        assertEquals("20110311144640" to true, withdrawal.id to withdrawal.early)
+        assertNull(reports.withdrawal(report(quake)))
+    }
+
+    @Test
+    fun findsTheCoastsOfAPlace() {
+        fun names(region: Region) = coasts.coastsOf(region.latitude, region.longitude).map { it.name }
+        assertEquals(listOf("東京湾内湾"), names(chiyoda))
+        assertEquals(listOf("静岡県"), names(numazu))
+        assertEquals(listOf("宮城県"), names(sendai))
+        // 九十九里 has a long straight coast.
+        assertEquals(listOf("千葉県九十九里・外房"), names(chiyoda.copy(latitude = 35.53, longitude = 140.44)))
+        assertEquals(emptyList<String>(), names(chiyoda.copy(latitude = 36.65, longitude = 138.18)))
+        assertEquals(66, coasts.all.size)
+    }
+
+    @Test
+    fun readsTsunami() {
+        val warnings = reports.tsunami(report("sample_VTSE41"), numazu)!!
+        assertEquals(Instant.parse("2016-08-31T22:13:00Z"), warnings.reported)
+        assertTrue(warnings.coasts.isNotEmpty())
+        val event = reports.tsunami(report("sample_VTSE51"), numazu)!!
+        assertEquals("静岡県", event.home!!.name)
+        assertEquals(TsunamiLevel.MAJOR, event.home!!.level)
+        assertEquals("舞阪 8.2m", event.home!!.measured)
+        assertEquals("10m超", event.home!!.height)
+        assertEquals(event, Tsunami.fromJson(JSONObject(event.toJson().toString())))
+        // Inland nothing concerns the user.
+        assertNull(reports.tsunami(report("sample_VTSE51"), sendai.copy(latitude = 36.65, longitude = 138.18))!!.home)
+        val withdrawn = reports.tsunami(report("sample_VTSE41_withdrawn"), numazu)!!
+        assertTrue(withdrawn.withdrawn && withdrawn.coasts.isEmpty())
+        assertNull(reports.tsunami(ReportNode.ofXml(file("sample_VTSE41").replace("<Status>通常</Status>", "<Status>訓練</Status>")), numazu))
+    }
+
+    @Test
+    fun readsTheFeedForATsunami() = runBlocking {
+        val warnings = "20261228081300_0_VTSE41_010000"
+        val details = "20261228083000_0_VTSE51_010000"
+        val test = Feed(numazu).publish()
+        val address = "https://www.data.jma.go.jp/developer/xml/data/"
+        // Newest first, as in the feed.
+        test.pages[DisasterFeed.QUAKES_FEED] = listOf(details, warnings).joinToString("\n") { "<entry><id>$address$it.xml</id></entry>" }
+        test.pages["$address$warnings.xml"] = file("sample_VTSE41")
+        test.pages["$address$details.xml"] = file("sample_VTSE51")
+        test.feed.refill()
+        assertEquals(listOf("", "舞阪 8.2m"), test.events.filterIsInstance<Tsunami>().map { it.home!!.measured })
+        test.events.clear()
+        // A week later.
+        test.publish().feed.refill()
+        assertEquals(emptyList<CoastTsunami>(), test.events.filterIsInstance<Tsunami>().single().coasts)
+    }
+
+    @Test
+    fun readsTheFirstReportOnlyWithoutAFullOne() = runBlocking {
+        val early = "20261227150400_0_VXSE51_010000"
+        val address = "https://www.data.jma.go.jp/developer/xml/data/"
+        val test = Feed(sendai).publish(quake)
+        val both = "<id>$address$quake.xml</id>\n<id>$address$early.xml</id>"
+        test.pages[DisasterFeed.QUAKES_FEED] = both
+        test.pages["$address$early.xml"] = file("sample_VXSE51")
+        test.feed.refill()
+        assertEquals(listOf(false), test.events.filterIsInstance<Quake>().map { it.early })
+        test.pages[DisasterFeed.QUAKES_FEED] = both.replace("20261227150400", "20261227160400")
+        test.pages["${address}20261227160400_0_VXSE51_010000.xml"] = file("sample_VXSE51")
+        test.feed.refill()
+        assertEquals(listOf(false, true), test.events.filterIsInstance<Quake>().map { it.early })
+    }
+
+    @Test
     fun ignoresDrills() {
         assertNull(reports.warnings(ReportNode.ofXml(file(storm).replace("<Status>通常</Status>", "<Status>訓練</Status>"))))
         assertNull(reports.quake(ReportNode.ofXml(file(quake).replace("<Status>通常</Status>", "<Status>試験</Status>")), tokai))
@@ -125,12 +214,12 @@ class DisasterFeedTest {
         assertEquals(DisasterFeed.Received(wind, used = true), test.feed.message(axis(wind, Triple("暴風警報", "発表", "014010"), "2026-12-28T20:00:00+09:00")))
         assertTrue(test.events.isEmpty())
         test.feed.refill()
-        assertEquals(listOf("レベル４高潮危険警報", "暴風警報"), (test.events.single() as RegionWarnings).warnings.map { it.name })
-        assertEquals(4, (test.events.single() as RegionWarnings).around["014010"])
+        assertEquals(listOf("レベル４高潮危険警報", "暴風警報"), test.warnings.single().warnings.map { it.name })
+        assertEquals(4, test.warnings.single().around["014010"])
         // Lifting one leaves the other. An older report changes nothing.
         test.feed.message(axis(wind, Triple("暴風警報", "解除", "014010"), "2026-12-28T21:00:00+09:00"))
         test.feed.message(axis(wind, Triple("暴風警報", "継続", "014010"), "2026-12-28T20:30:00+09:00"))
-        assertEquals(listOf("レベル４高潮危険警報"), (test.events.last() as RegionWarnings).warnings.map { it.name })
+        assertEquals(listOf("レベル４高潮危険警報"), test.warnings.last().warnings.map { it.name })
     }
 
     @Test
@@ -140,7 +229,7 @@ class DisasterFeedTest {
         assertTrue(test.events.isEmpty())
         test.publish(snow)
         test.feed.refill()
-        assertEquals(emptyList<Warning>(), (test.events.single() as RegionWarnings).warnings)
+        assertEquals(emptyList<Warning>(), test.warnings.single().warnings)
         // Aomori is far away.
         assertFalse(test.asked.any { snow in it })
     }
@@ -163,6 +252,7 @@ class DisasterFeedTest {
             assertFalse(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", channel = channel)).used)
         }
         assertFalse(test.feed.message("""{"channel": "eew", "message": "text"}""").used)
+        assertTrue(test.early.isEmpty())
         assertFalse(test.feed.message(axis("気象警報・注意報（Ｒ０６）（暴風）", Triple("暴風警報", "発表", "014010"), "2026-12-28T21:00:00+09:00", status = "訓練")).used)
         assertTrue(test.events.isEmpty())
     }

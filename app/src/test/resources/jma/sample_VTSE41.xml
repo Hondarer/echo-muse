@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx="http://xml.kishou.go.jp/jmaxml1/">
+<Control>
+	<Title>津波警報・注意報・予報a</Title>
+	<DateTime>2016-08-31T22:13:00Z</DateTime>
+	<Status>通常</Status>
+	<EditorialOffice>気象庁本庁</EditorialOffice>
+	<PublishingOffice>気象庁</PublishingOffice>
+</Control>
+<Head xmlns="http://xml.kishou.go.jp/jmaxml1/informationBasis1/">
+	<Title>大津波警報・津波警報・津波注意報</Title>
+	<ReportDateTime>2016-09-01T07:13:00+09:00</ReportDateTime>
+	<TargetDateTime>2016-09-01T07:13:00+09:00</TargetDateTime>
+	<EventID>20160901071000</EventID>
+	<InfoType>発表</InfoType>
+	<Serial></Serial>
+	<InfoKind>津波警報・注意報・予報</InfoKind>
+	<InfoKindVersion>1.0_1</InfoKindVersion>
+	<Headline>
+		<Text>＊＊＊これは訓練です＊＊＊
+東日本大震災クラスの津波が来襲します。
+大津波警報・津波警報を発表しました。
+ただちに避難してください。</Text>
+		
+	</Headline>
+</Head>
+<Body xmlns="http://xml.kishou.go.jp/jmaxml1/body/seismology1/" xmlns:jmx_eb="http://xml.kishou.go.jp/jmaxml1/elementBasis1/">
+	<Tsunami>
+	<Forecast>
+		<CodeDefine>
+			<Type xpath="Item/Area/Code">津波予報区</Type>
+			<Type xpath="Item/Category/Kind/Code">警報等情報要素／津波警報・注意報・予報</Type>
+			<Type xpath="Item/Category/LastKind/Code">警報等情報要素／津波警報・注意報・予報</Type>
+		</CodeDefine>
+		<Item>
+			<Area><Name>茨城県</Name><Code>300</Code></Area>
+			<Category>
+				<Kind><Name>大津波警報：発表</Name><Code>53</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T08:10:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="巨大">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>千葉県九十九里・外房</Name><Code>310</Code></Area>
+			<Category>
+				<Kind><Name>大津波警報：発表</Name><Code>53</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T07:30:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="巨大">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>北海道太平洋沿岸東部</Name><Code>100</Code></Area>
+			<Category>
+				<Kind><Name>津波警報</Name><Code>51</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T09:00:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="高い">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>北海道太平洋沿岸中部</Name><Code>101</Code></Area>
+			<Category>
+				<Kind><Name>津波警報</Name><Code>51</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T09:00:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="高い">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>青森県太平洋沿岸</Name><Code>201</Code></Area>
+			<Category>
+				<Kind><Name>津波警報</Name><Code>51</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T09:00:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="高い">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>岩手県</Name><Code>210</Code></Area>
+			<Category>
+				<Kind><Name>津波警報</Name><Code>51</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T08:40:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="高い">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>東京湾内湾</Name><Code>312</Code></Area>
+			<Category>
+				<Kind><Name>津波警報</Name><Code>51</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<ArrivalTime>2016-09-01T07:50:00+09:00</ArrivalTime>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="高い">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+		<Item>
+			<Area><Name>静岡県</Name><Code>380</Code></Area>
+			<Category>
+				<Kind><Name>大津波警報：発表</Name><Code>53</Code></Kind>
+				<LastKind><Name>津波なし</Name><Code>00</Code></LastKind>
+			</Category>
+			<FirstHeight>
+				<Condition>津波到達中と推測</Condition>
+			</FirstHeight>
+			<MaxHeight>
+				<jmx_eb:TsunamiHeight type="津波の高さ" unit="m" condition="不明" description="巨大">NaN</jmx_eb:TsunamiHeight>
+			</MaxHeight>
+		</Item>
+	</Forecast>
+	</Tsunami>
+	<Earthquake>
+		<OriginTime>2016-09-01T07:10:00+09:00</OriginTime>
+		<ArrivalTime>2016-09-01T07:10:00+09:00</ArrivalTime>
+		<Hypocenter>
+			<Area>
+				<Name>和歌山県南方沖</Name>
+				<Code type="震央地名">689</Code>
+				<jmx_eb:Coordinate description="北緯３３．２度　東経１３６．０度　深さ　１０ｋｍ">+33.2+136.0-10000/</jmx_eb:Coordinate>
+				<NameFromMark>潮岬の南東３０ｋｍ付近</NameFromMark>
+				<MarkCode type="震央補助">502</MarkCode>
+				<Direction>南東</Direction>
+				<Distance unit="km">30</Distance>
+			</Area>
+		</Hypocenter>
+		<jmx_eb:Magnitude type="Mj" condition="不明" description="Ｍ８を超える巨大地震">NaN</jmx_eb:Magnitude>
+	</Earthquake>
+	<Comments>
+		<WarningComment codeType="固定付加文">
+			<Text>東日本大震災クラスの津波が来襲します。
+　
+ただちに避難してください。
+　
+＜大津波警報＞
+大きな津波が襲い甚大な被害が発生します。
+沿岸部や川沿いにいる人はただちに高台や避難ビルなど安全な場所へ避難してください。
+津波は繰り返し襲ってきます。警報が解除されるまで安全な場所から離れないでください。
+　
+＜津波警報＞
+津波による被害が発生します。
+沿岸部や川沿いにいる人はただちに高台や避難ビルなど安全な場所へ避難してください。
+津波は繰り返し襲ってきます。警報が解除されるまで安全な場所から離れないでください。
+　
+＜津波注意報＞
+海の中や海岸付近は危険です。
+海の中にいる人はただちに海から上がって、海岸から離れてください。
+潮の流れが速い状態が続きますので、注意報が解除されるまで海に入ったり海岸に近づいたりしないようにしてください。
+　
+警報が発表された沿岸部や川沿いにいる人はただちに高台や避難ビルなど安全な場所へ避難してください。
+到達予想時刻は、予報区のなかで最も早く津波が到達する時刻です。場所によっては、この時刻よりもかなり遅れて津波が襲ってくることがあります。
+到達予想時刻から津波が最も高くなるまでに数時間以上かかることがありますので、観測された津波の高さにかかわらず、警報が解除されるまで安全な場所から離れないでください。</Text>
+			<Code>0141 0149 0121 0122 0123 0131</Code>
+		</WarningComment>
+	</Comments>
+</Body>
+</Report>

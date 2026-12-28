@@ -18,8 +18,12 @@ internal class DisasterFeed(
     private val areas: () -> MapAreas,
     private val cities: () -> Sequence<String>,
     private val offices: () -> Sequence<String>,
+    private val quakeAreas: () -> MapAreas,
+    private val coasts: () -> MapAreas,
     private val region: () -> Region?,
     private val receive: (DisasterEvent) -> Unit,
+    private val withdraw: (JmaReports.Withdrawal) -> Unit,
+    private val warn: (EarlyWarning) -> Unit,
     /** The time of the last earthquake report that a refill has read. It outlives the app. */
     private val quakesRead: Mark,
     private val get: suspend (HttpUrl) -> WebText.Reply = WebText::get,
@@ -30,7 +34,7 @@ internal class DisasterFeed(
 
     private class Entry(val reported: Instant, val warnings: List<Warning>)
 
-    private val reports by lazy { JmaReports(areas(), cities()) }
+    private val reports by lazy { JmaReports(areas(), cities(), quakeAreas, coasts) }
     private val lock = Mutex()
     /** The last report by area and kind of danger. */
     private val board = mutableMapOf<String, MutableMap<String, Entry>>()
@@ -51,6 +55,12 @@ internal class DisasterFeed(
         if (if (code == null) text.length > MAX_UNNAMED else !USED.matches(code) || code == OLD_WARNINGS && presentFormat) return Received(code ?: "large")
         val json = JSONObject(text)
         val channel = json.optString("channel")
+        if (channel == "eew") {
+            val warning = json.optJSONObject("message")?.let(EarlyWarning::of) ?: return Received(channel)
+            // Without the lock, because it cannot wait.
+            warn(warning)
+            return Received(channel, used = true)
+        }
         // Other channels have formats of their own. An early warning or news must not pass for an observed event.
         if (channel != "jmx-meteorology" && channel != "jmx-seismology") return Received(channel.take(40).ifEmpty { "other" })
         val report = ReportNode.ofJson(json.optJSONObject("message") ?: return Received(channel))
@@ -82,7 +92,10 @@ internal class DisasterFeed(
             if (place != null && filled == area(place) && filled in warnings.byArea) show(place)
             return true
         }
-        reports.quake(report, place ?: return false)?.let(receive) ?: return false
+        if (place == null) return false
+        reports.withdrawal(report)?.let(withdraw)
+            ?: (reports.quake(report, place) ?: reports.earlyQuake(report, place) ?: reports.tsunami(report, place))?.let(receive)
+            ?: return false
         true
     }
 
@@ -109,6 +122,18 @@ internal class DisasterFeed(
     /** Reads the feeds. Throws if that fails. What has arrived until then is shown all the same. */
     suspend fun refill() {
         val place = region() ?: return
+        // The rest is tried all the same if this fails.
+        val failure = try {
+            refillQuakes(place)
+            null
+        } catch (e: IOException) {
+            e
+        }
+        refillWarnings(place)
+        failure?.let { throw it }
+    }
+
+    private suspend fun refillWarnings(place: Region) {
         val home = area(place)
         var complete = false
         try {
@@ -127,10 +152,25 @@ internal class DisasterFeed(
                 }
             }
         }
+    }
+
+    private suspend fun refillQuakes(place: Region) {
         val since = quakesRead.value
-        for (file in files(QUAKES_FEED, QUAKE_FILE) { it.groupValues[1] > since }.distinctBy { it.value }.sortedBy { it.groupValues[1] }) {
+        val files = files(QUAKES_FEED, QUAKE_FILE) { true }.distinctBy { it.value }.sortedBy { it.groupValues[1] }
+        // Tsunami first. The last warnings are in force until others replace them, and one later report has the details.
+        val warnings = files.lastOrNull { it.groupValues[2] in TSUNAMI_WARNINGS }
+        val details = files.lastOrNull { it.groupValues[2] in TSUNAMI_REPORTS && it.groupValues[1] >= warnings?.groupValues?.get(1).orEmpty() }
+        if (warnings == null && details == null) lock.withLock {
+            if (region() == place) receive(reports.noTsunami(clock().truncatedTo(ChronoUnit.DAYS), place))
+        }
+        listOfNotNull(warnings, details).forEach { apply(ReportNode.ofXml(text(it.value))) }
+        val full = files.lastOrNull { it.groupValues[2] == "VXSE53" }?.groupValues?.get(1).orEmpty()
+        for (file in files) {
+            val (at, kind) = file.destructured
+            // The full report follows the first one, so that one matters only at the end.
+            if (at <= since || kind != "VXSE53" && (kind != "VXSE51" || at < full)) continue
             apply(ReportNode.ofXml(text(file.value)))
-            quakesRead.value = file.groupValues[1]
+            quakesRead.value = at
         }
     }
 
@@ -155,9 +195,11 @@ internal class DisasterFeed(
         const val QUAKES_FEED = FEEDS + "eqvol_l.xml"
         private const val FILE = """https://www\.data\.jma\.go\.jp/developer/xml/data/(\d{14})_\d+_"""
         private val WARNING_FILE = Regex(FILE + """(VPWW(?:5[5-9]|6\d))_(\d{6})\.xml""")
-        private val QUAKE_FILE = Regex(FILE + """VXSE53_\d{6}\.xml""")
+        private val QUAKE_FILE = Regex(FILE + """(VXSE5[13]|VTSE(?:4[12]|5[13]))_\d{6}\.xml""")
+        private val TSUNAMI_WARNINGS = listOf("VTSE41", "VTSE42")
+        private val TSUNAMI_REPORTS = listOf("VTSE51", "VTSE53")
         private val CODE = Regex("""_([A-Z]{4}\d\d)_""")
-        private val USED = Regex("""VPWW(5[4-9]|6\d)|VXSE53""")
+        private val USED = Regex("""VPWW(5[4-9]|6\d)|VXSE5[13]|VTSE(4[12]|5[13])""")
         private const val OLD_WARNINGS = "VPWW54"
         private const val MAX_UNNAMED = 500_000
         private const val MAX_OFFICES = 6
