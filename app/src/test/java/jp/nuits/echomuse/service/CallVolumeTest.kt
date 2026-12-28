@@ -35,6 +35,7 @@ class CallVolumeTest {
         val (lowest, quiet) = match(-44f)
         assertEquals(1, lowest)
         assertEquals(0.1f, quiet, 0.001f)
+        // A boost cannot go above the maximum.
         assertEquals(4 to 1f, match(3f))
     }
 }

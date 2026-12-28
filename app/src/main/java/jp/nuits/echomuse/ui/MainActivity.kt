@@ -249,6 +249,8 @@ class MainActivity : Activity() {
     private lateinit var sensitivityValue: TextView
     private lateinit var callMusicBar: SeekBar
     private lateinit var callMusicValue: TextView
+    private lateinit var voiceBoostBar: SeekBar
+    private lateinit var voiceBoostValue: TextView
     private lateinit var transparencyBar: SeekBar
     private lateinit var transparencyValue: TextView
     private lateinit var backgroundValue: TextView
@@ -965,10 +967,12 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
-        fun LinearLayout.percentBar(description: Int, step: Int, action: (Int) -> Unit): Pair<SeekBar, TextView> {
+        fun LinearLayout.slider(
+            description: Int, limit: Int, step: Int, released: () -> Unit = {}, action: (Int) -> Unit,
+        ): Pair<SeekBar, TextView> {
             val bar = SeekBar(context).apply {
                 contentDescription = getString(description)
-                max = 100 / step
+                max = limit / step
                 progressTintList = android.content.res.ColorStateList.valueOf(mint)
                 thumbTintList = android.content.res.ColorStateList.valueOf(mint)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -977,7 +981,7 @@ class MainActivity : Activity() {
                     }
 
                     override fun onStartTrackingTouch(bar: SeekBar) {}
-                    override fun onStopTrackingTouch(bar: SeekBar) {}
+                    override fun onStopTrackingTouch(bar: SeekBar) = released()
                 })
             }
             addView(bar, 300, SETTINGS_ROW)
@@ -985,7 +989,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 3)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 4)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -999,9 +1003,17 @@ class MainActivity : Activity() {
             }
         }
         conversation.row(R.string.settings_row_call_music, 2)
-            .percentBar(R.string.settings_row_call_music, 5, EchoMuseRuntime::setCallMusicPercent).let { (bar, value) ->
+            .slider(R.string.settings_row_call_music, 100, 5, action = EchoMuseRuntime::setCallMusicPercent).let { (bar, value) ->
                 callMusicBar = bar
                 callMusicValue = value
+            }
+        conversation.row(R.string.settings_row_voice_boost, 3)
+            .slider(
+                R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
+                EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
+            ).let { (bar, value) ->
+                voiceBoostBar = bar
+                voiceBoostValue = value
             }
         val wake = group(R.string.settings_group_wake, R.drawable.ic_wave)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
@@ -1062,7 +1074,7 @@ class MainActivity : Activity() {
         }.minWidth = 166
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 3)
         val transparency = display.row(R.string.settings_row_transparency, 0)
-        transparency.percentBar(R.string.settings_row_transparency, 10, EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
+        transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
             transparencyValue = value
         }
@@ -1985,6 +1997,8 @@ class MainActivity : Activity() {
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
         callMusicBar.progress = st.callMusicPercent / 5
         callMusicValue.text = getString(R.string.settings_transparency_percent, st.callMusicPercent)
+        voiceBoostBar.progress = st.voiceBoost / 2
+        voiceBoostValue.text = getString(R.string.settings_voice_boost_db, st.voiceBoost)
         transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
         transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         val background = st.standbyBackground

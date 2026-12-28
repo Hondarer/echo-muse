@@ -248,5 +248,7 @@
     <string name="preview_music_title">When the Snow Melts</string>
     <string name="preview_music_artist">Birch Orchestra</string>
     <string name="settings_row_call_music">Music volume during calls</string>
+    <string name="settings_row_voice_boost">Muse louder than music</string>
+    <string name="settings_voice_boost_db">+%1$d dB</string>
     <string name="call_volume">Volume %1$d%%</string>
 </resources>

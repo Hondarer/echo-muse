@@ -203,6 +203,7 @@ object EchoMuseRuntime {
     )
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
+    const val MAX_VOICE_BOOST = 20
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
     private const val CALL_AVATAR_SYNC_INTERVAL_MS = 2_000L
 
@@ -310,6 +311,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 setCallMusicPercent(
                     ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
                 )
+                setVoiceBoost(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0))
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
@@ -350,6 +352,20 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         if (_state.value.callMusicPercent == value) return
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("music_percent", value)?.apply()
         _state.update { it.copy(callMusicPercent = value) }
+    }
+
+    fun setVoiceBoost(db: Int) {
+        val value = db.coerceIn(0, MAX_VOICE_BOOST)
+        CallVolume.voiceBoost = value
+        if (_state.value.voiceBoost == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("voice_boost", value)?.apply()
+        _state.update { it.copy(voiceBoost = value) }
+    }
+
+    /** Lets the user hear the volume of Muse's voice while choosing it. */
+    fun playVoiceSample() {
+        appContext?.let(CallVolume::matchVoice)
+        EarconPlayer.playWakeChime()
     }
 
     internal fun attachStoreForTest(

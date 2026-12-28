@@ -247,5 +247,7 @@
     <string name="preview_music_title">雪がとけたら会いに行く</string>
     <string name="preview_music_artist">白樺オーケストラ</string>
     <string name="settings_row_call_music">通話中の音楽の音量</string>
+    <string name="settings_row_voice_boost">Muse の声を大きくする</string>
+    <string name="settings_voice_boost_db">+%1$d dB</string>
     <string name="call_volume">音量 %1$d%%</string>
 </resources>
