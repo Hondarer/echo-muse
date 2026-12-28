@@ -42,6 +42,15 @@ The SDK does not pass the transcript of the user's speech to the app. During a v
 - Video calls do not show what the user said.
 - `dumpsys activity service` lists the arrival as `chat.user`, never the text. `received` means a new text, `updated` a changed one, and `no_text` a message without text. `shown`, `shown_late` (put before a reply already on the screen) and `held` tell what happened to it. `call turn_started` and `call reply_started` give the times to compare with.
 
+## Ending a video call with a goodbye
+
+In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. Echo Muse therefore reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
+
+- The call ends when the user's last line is or ends with a goodbye, such as "バイバイ", "またね", "おやすみ" or "Goodbye". Questions do not count.
+- The device waits until Muse has been silent for 1.5 seconds after its reply. If Muse does not reply, the call ends after 8 seconds.
+- Speech after Muse's reply delays the end by up to 10 seconds. If its text is not a goodbye, the call goes on.
+- `dumpsys activity service` lists `call farewell_heard` and `call farewell`, never the text.
+
 ## Media playback
 
 When Echo Muse is allowed under "Notification access" in LineageOS, it can control the active MediaSession that Android gives the highest priority. Notification content is not used.

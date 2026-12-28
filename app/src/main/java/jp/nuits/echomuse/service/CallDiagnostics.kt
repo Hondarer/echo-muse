@@ -15,6 +15,7 @@ internal object CallDiagnostics {
     private val events = setOf(
         "registered", "wake", "manual", "voice_ready", "video_ready", "no_speech", "idle_timeout",
         "user_hangup", "back_button", "remote_stop", "remote_end", "overall_timeout", "input_overflow",
+        "farewell", "farewell_heard",
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",

@@ -1,0 +1,75 @@
+package jp.nuits.echomuse.service
+
+import java.text.Normalizer
+
+/**
+ * Decides when a video call ends after the user said goodbye.
+ * In voice calls Muse asks the device to end the call. Video calls have no such notice.
+ */
+internal class CallFarewell {
+    private var saidAt: Long? = null
+    private var spokeAt = 0L
+    private var micAt = 0L
+
+    /** Call for each line of the user. Anything but a goodbye keeps the call open. */
+    @Synchronized
+    fun heard(text: String, nowMs: Long): Boolean {
+        saidAt = if (isFarewell(text)) nowMs else null
+        return saidAt != null
+    }
+
+    /** Call for each sound level of the call. Returns true once, when the call can end. */
+    @Synchronized
+    fun ended(micRms: Int, speaking: Boolean, nowMs: Long): Boolean {
+        if (speaking) spokeAt = nowMs
+        if (micRms >= SPEECH_RMS) micAt = nowMs
+        val said = saidAt ?: return false
+        if (speaking) return false
+        val done = if (spokeAt < said) nowMs - said >= NO_REPLY_MS else {
+            // The user may be adding something. Its text arrives only later, but noise must not hold the call for long.
+            nowMs - maxOf(spokeAt, micAt) >= PAUSE_MS || nowMs - spokeAt >= MAX_WAIT_MS
+        }
+        if (done) saidAt = null
+        return done
+    }
+
+    companion object {
+        /** Longer than the pauses between the sentences of a reply. */
+        const val PAUSE_MS = 1_500L
+        const val NO_REPLY_MS = 8_000L
+        const val MAX_WAIT_MS = 10_000L
+        /** The library's threshold for quiet speech. */
+        const val SPEECH_RMS = 120
+
+        private val clauseEnd = Regex("""[\p{P}\p{S}\n&&[^'’〜~]]+""")
+        private const val NAME = "(もふ[こ子]|みゅう?ず|muse)(ちゃん|さん)?"
+        private val name = Regex(NAME)
+        /** Clear enough at the end of any sentence. */
+        private val atEnd = Regex(
+            ".*(ばいばい|さよう?なら|じゃあ?ね|またね|goodbye|byebye|bye|byenow|goodnight)ね?($NAME)?",
+        )
+        /** Common words that say goodbye only when they stand alone. */
+        private val alone = Regex(
+            "(ありがとう(ございました)?|もう|それでは|では|それじゃあ?|じゃあ?)*" +
+                "(おやすみ(なさい)?|お休みなさい|(では|じゃあ?)また|また(明日|あした|後で|あとで|今度|こんど|来週)|" +
+                "(ok|okay|thanks|thankyou)?seeyou(later|soon|tomorrow|again)?)ね?($NAME)?",
+        )
+
+        fun isFarewell(text: String): Boolean {
+            val normal = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase().trim()
+            if (normal.endsWith('?')) return false
+            val clauses = normal.split(clauseEnd).map(::plain).filter { it.isNotEmpty() }
+            val last = clauses.lastOrNull { !name.matches(it) } ?: return false
+            return atEnd.matches(last) || alone.matches(last)
+        }
+
+        /** Hiragana without spaces and lengthened vowels, so that spellings such as バイバ〜イ are the same. */
+        private fun plain(clause: String) = buildString {
+            for (ch in clause) when {
+                ch == 'ー' || !ch.isLetterOrDigit() -> Unit
+                ch in 'ァ'..'ヶ' -> append(ch - 0x60)
+                else -> append(ch)
+            }
+        }
+    }
+}
