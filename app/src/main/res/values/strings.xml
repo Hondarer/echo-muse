@@ -118,6 +118,11 @@
     <string name="settings_row_transparency">Background transparency</string>
     <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_row_background">Standby background</string>
+    <string name="settings_row_motions">Let Muse make new standby clips</string>
+    <string name="settings_motions_count">%1$d of %2$d</string>
+    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first, then one a day. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
+    <string name="dialog_motions_start">Start</string>
+    <string name="motion_request">Make one standby clip, using the picture of your present avatar as the reference.\n- Keep the face, fur, colors and body shape\n- Choose the pose, the gesture and any props yourself. Make it different from the clips you made in this chat before\n- Choose the framing yourself, too: a close-up of the face, the upper body or the whole body. Keep the face visible\n- Start and end in the same pose, so that the clip repeats smoothly\n- Plain white background (#FFFFFF) without shadows or a floor, fixed camera\n- The clip is shown in a circle, so keep what matters in the middle. The body and the props may be cut off only at the bottom, not at the top or the sides\n- 1:1, about 10 seconds, MP4 (H.264), up to 4 MB, no text\n\nThis is an automatic request from Echo Muse. Do not ask questions, and make only one clip. When it is ready, save it on your VM and call the command %1$s of this device with request_id=%2$s and path (where you saved it).</string>
     <string name="settings_row_auto_night">Night mode when the room is dark</string>
     <string name="background_title">Choose a background</string>
     <string name="background_back">Back</string>

@@ -1,0 +1,127 @@
+package jp.nuits.echomuse.service
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** A standby clip that Muse made. */
+data class Motion(val file: File, val addedMs: Long)
+
+/**
+ * The standby clips of one avatar, and what has been asked of Muse.
+ * Two clips are made at first. After that one is added each day, and from [MAX] on it replaces the oldest.
+ */
+internal data class MotionSet(
+    val owner: String,
+    /** Identifies the look of the avatar. Clips of an earlier look are not used. */
+    val avatar: String,
+    /** The side chat for the requests. Muse sees the earlier ones there, so it can choose something new. */
+    val thread: String,
+    val clips: List<Motion> = emptyList(),
+    val pending: Request? = null,
+    val failures: Int = 0,
+    val retryAtMs: Long = 0L,
+) {
+    data class Request(val id: String, val sentMs: Long, val rejections: Int = 0)
+
+    /** Whether Muse has not delivered in time. A clock that was set back counts, too. */
+    fun overdue(nowMs: Long) = pending != null && nowMs !in pending.sentMs..pending.sentMs + LIMIT_MS
+
+    fun due(nowMs: Long, zone: ZoneId): Boolean {
+        if (pending != null) return false
+        // After a failure, wait. The upper bound keeps a clock that was wrong from blocking this for long.
+        if (retryAtMs - nowMs in 1..MAX_WAIT_MS) return false
+        if (clips.size < INITIAL) return true
+        return day(clips.maxOf { it.addedMs }, zone) < day(nowMs, zone)
+    }
+
+    fun requested(id: String, nowMs: Long) = copy(pending = Request(id, nowMs))
+
+    /** The usage limit of Muse may be reached, so each failure doubles the wait, up to a day. */
+    fun failed(nowMs: Long) = copy(
+        pending = null,
+        failures = failures + 1,
+        retryAtMs = nowMs + (HOUR_MS shl failures.coerceIn(0, 5)).coerceAtMost(MAX_WAIT_MS),
+    )
+
+    /** Muse may correct a clip once. */
+    fun rejected(nowMs: Long) = when {
+        pending == null -> this
+        pending.rejections == 0 -> copy(pending = pending.copy(rejections = 1))
+        else -> failed(nowMs)
+    }
+
+    fun accepted(motion: Motion) = copy(
+        clips = (clips + motion).sortedBy { it.addedMs }.takeLast(MAX),
+        pending = null, failures = 0, retryAtMs = 0L,
+    )
+
+    fun save(dir: File) {
+        val list = JSONArray()
+        for (clip in clips) {
+            list.put(JSONObject().put("file", clip.file.name).put("added", clip.addedMs))
+        }
+        val data = JSONObject().put("owner", owner).put("avatar", avatar).put("thread", thread).put("clips", list)
+            .put("failures", failures).put("retry_at", retryAtMs)
+        pending?.let {
+            data.put("pending", JSONObject().put("id", it.id).put("sent", it.sentMs)
+                .put("rejections", it.rejections))
+        }
+        dir.mkdirs()
+        val temp = File.createTempFile("motions-", ".tmp", dir)
+        try {
+            temp.outputStream().use {
+                it.write(data.toString().encodeToByteArray())
+                it.fd.sync()
+            }
+            Files.move(temp.toPath(), File(dir, FILE).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    companion object {
+        const val INITIAL = 2
+        const val MAX = 20
+        private const val HOUR_MS = 3_600_000L
+        private const val LIMIT_MS = 45 * 60_000L
+        private const val MAX_WAIT_MS = 24 * HOUR_MS
+        private const val FILE = "motions.json"
+        private val clipName = Regex("motion-[a-f0-9-]{36}\\.mp4")
+
+        fun newFile(dir: File, id: String) = File(dir, "motion-$id.mp4")
+
+        private fun day(ms: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+
+        /** Null if nothing usable is saved for this owner and avatar. */
+        fun load(dir: File, owner: String, avatar: String): MotionSet? = try {
+            val data = JSONObject(File(dir, FILE).readText())
+            if (data.getString("owner") != owner || data.getString("avatar") != avatar) null
+            else {
+                val list = data.getJSONArray("clips")
+                val clips = (0 until list.length()).map { list.getJSONObject(it) }.mapNotNull { row ->
+                    val file = row.getString("file").takeIf(clipName::matches)?.let { File(dir, it) }
+                    if (file?.isFile != true) null
+                    else Motion(file, row.getLong("added"))
+                }
+                val pending = data.optJSONObject("pending")?.let {
+                    Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"))
+                }
+                MotionSet(owner, avatar, data.getString("thread"), clips, pending, data.getInt("failures"), data.getLong("retry_at"))
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        /** Removes clips that are no longer in [keep], and files left over from an interrupted transfer. */
+        fun clean(dir: File, keep: List<Motion>) {
+            val names = keep.map { it.file.name }.toSet() + FILE
+            dir.listFiles()?.filter { it.name !in names }?.forEach { it.delete() }
+        }
+    }
+}

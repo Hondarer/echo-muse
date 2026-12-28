@@ -129,6 +129,16 @@ Pictures fill the screen, so the edges of a picture with a different shape are c
 C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
 ```
 
+## New standby clips from Muse
+
+Turn on **Settings → Display → Let Muse make new standby clips** to vary how the character moves on the standby screen. This is off by default, because each clip uses some of your Muse allowance.
+
+- Muse makes 2 clips at first, one after the other, and then one a day. It chooses the pose, the props and the framing. Up to 20 clips are kept, and new ones replace the oldest.
+- Every 2 minutes the standby screen changes to another clip at random. The official clip stays in the rotation. Calls use the official clips only.
+- The requests go to a side chat of their own. Clips that do not have a plain white background or do not repeat smoothly are not used.
+- Clips are up to 4 MB each. None are requested while less than 200 MB of storage is free.
+- When you change the avatar, its clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
+
 ## Weather on the standby screen
 
 Weather for a region in Japan appears at the bottom of the standby screen. Tap **Set region** there, or open **Settings → Weather → Region**, and enter a 7-digit postal code. Turn it off with **Show weather on standby**.
