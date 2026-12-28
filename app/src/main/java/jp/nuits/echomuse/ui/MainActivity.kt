@@ -701,22 +701,25 @@ class MainActivity : Activity() {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }
             place(clockTextView, 0, 0, 440, 170)
-            dateTextView = label("", 26).apply { maxLines = 1 }
+            dateTextView = label("", 26).apply {
+                maxLines = 1
+                isFallbackLineSpacing = false
+            }
             // Three lines fit between the clock and the cards. A longer note gets smaller and then ends with "…".
             pinnedNoticeView = label("", 17).apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                gravity = Gravity.START or Gravity.TOP
                 maxLines = NOTE_LINES
                 ellipsize = TextUtils.TruncateAt.END
                 isFallbackLineSpacing = false
                 setLineSpacing(2f, 1f)
                 setAutoSizeTextTypeUniformWithConfiguration(15, 17, 1, TypedValue.COMPLEX_UNIT_PX)
             }
+            // The first line starts at the top of the date, so that the date stays in place with any number of lines.
             val dateAndNote = LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
                 addView(dateTextView, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(pinnedNoticeView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = 20 })
             }
-            place(dateAndNote, 9, 155, 451, 68)
+            place(dateAndNote, 9, 174, 451, 68)
         }
         // The clock moves 442 px to the right when Muse goes left, so a wider one would leave the screen.
         panel.place(clock, 35, 92, 460, 256)
