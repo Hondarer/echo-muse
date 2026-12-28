@@ -73,9 +73,9 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         }
         when (phase) {
             CallPhase.IDLE -> return
-            CallPhase.CONNECTING, CallPhase.WAKING_VM -> drawRings(canvas, CONNECTING, wave(t, 1.4, 0.45))
-            CallPhase.LISTENING -> {
-                drawRings(canvas, LISTENING, 0.95f)
+            // As steady as while listening. The outer ring would look thinner if it faded.
+            CallPhase.CONNECTING, CallPhase.WAKING_VM, CallPhase.LISTENING -> {
+                drawRings(canvas, if (phase == CallPhase.LISTENING) LISTENING else CONNECTING, 0.95f)
                 return
             }
             CallPhase.THINKING -> {
@@ -122,7 +122,8 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val NOTICE_SECONDS = 3.6
         private const val COUNTDOWN_MS = 5000f
 
-        private const val CONNECTING = 0x38BDF8
+        /** Gray, because the user cannot talk yet. */
+        private const val CONNECTING = 0x9CA3AF
         private const val LISTENING = 0x00D4FF
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD

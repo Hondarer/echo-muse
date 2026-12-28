@@ -48,6 +48,53 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.LISTENING, phase)
     }
 
+    /** Connects a call that does not ask the user to talk before the returned function is called. */
+    private fun connectWithoutCue(video: Boolean = false): Pair<CallCoordinator, () -> Boolean> {
+        var cue: (() -> Boolean)? = null
+        val call = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, awaitCue = { cue = it }) { chimes++ }
+        if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
+        return call to checkNotNull(cue)
+    }
+
+    @Test fun screenAsksToTalkTogetherWithTheSound() {
+        val (voice, cue) = connectWithoutCue()
+        voice.onVoice(VoiceCallEvent.AudioLevel(200, false))
+        assertEquals(CallPhase.CONNECTING, phase)
+        assertEquals(0, chimes)
+        assertTrue(cue())
+        assertEquals(CallPhase.LISTENING, phase)
+        assertEquals(1, chimes)
+
+        state.value = EchoMuseUiState(callPhase = CallPhase.WAKING_VM)
+        val (video, videoCue) = connectWithoutCue(video = true)
+        video.onVideo(VideoCallEvent.AudioLevel(200, false))
+        assertEquals(CallPhase.CONNECTING, phase)
+        assertTrue(videoCue())
+        assertEquals(CallPhase.LISTENING, phase)
+        assertEquals(2, chimes)
+    }
+
+    @Test fun answerBeforeTheSoundReplacesIt() {
+        val (voice, cue) = connectWithoutCue()
+        now += 600
+        voice.onVoice(VoiceCallEvent.WorkingChanged(true))
+        now += 500
+        voice.onVoice(VoiceCallEvent.AudioLevel(0, false))
+        assertEquals(CallPhase.THINKING, phase)
+        assertFalse(cue())
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals(0, chimes)
+    }
+
+    @Test fun videoLinesBeforeTheSoundAreKept() {
+        val (video, cue) = connectWithoutCue(video = true)
+        video.onVideoUserLine(UserLine("a", "天気は?"))
+        assertEquals("天気は?", state.value.transcriptText)
+        active = false
+        assertFalse(cue())
+        assertEquals(0, chimes)
+    }
+
     @Test fun levelsDoNotSignalReadinessOrEndThinking() {
         events.onVideo(VideoCallEvent.AudioLevel(10, false))
         assertEquals(CallPhase.CONNECTING, phase)
