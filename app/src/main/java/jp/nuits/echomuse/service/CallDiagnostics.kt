@@ -13,7 +13,6 @@ internal object CallDiagnostics {
         "chat.list", "chat.current", "chat.switch", "chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION,
-        StandbyMotions.COMMAND,
         StandbyMotions.COMMAND, BACKGROUND,
     )
     private val events = setOf(
