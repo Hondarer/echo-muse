@@ -218,6 +218,7 @@ object EchoMuseRuntime {
             sf(R.string.motion_request, "Make a standby clip. %3\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background)
         },
     )
+    private val approvals = PendingApprovals()
     internal val chatWatchLog = ChatWatchLog(
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
     )
@@ -1543,6 +1544,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             selectedThread = state.map { it.chats?.threadId },
             newSession = ::newWatchSession,
             onNotice = ::showNotice,
+            onEvent = approvals::feed,
+            onOwner = approvals::clear,
         )
         chatWatchJob = scope.launch {
             launch { announcer.run() }
@@ -2120,6 +2123,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         },
         onReplyLine = if (video) events::onVideoReplyLine else null,
         onWorking = if (video) events::onVideoWorking else { _ -> },
+        onEvent = { approvals.feed(threadId, it) },
     )
 
     /**
@@ -2140,13 +2144,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
         val speech = MuseSpeech { CallDiagnostics.record(NoticeOffer.OPERATION, it) }
         return NoticeOffer(
             state, unread, silenceTimer,
-            ask = { notices ->
-                val text = noticeOfferStart() + sf(
+            ask = { notices, approval ->
+                val approvalText = s(R.string.approval_open, "Something you want to do waits for the user's approval. Tell the user to check it in the Muse app.")
+                val text = noticeOfferStart() + if (notices.isEmpty()) s(
+                    R.string.notice_offer_unspoken, "\u0020not something the user said. ",
+                ) + approvalText else sf(
                     R.string.notice_offer,
                     " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
                     notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
                     UnreadNotices.MARK_READ, MusePictures.COMMAND,
-                )
+                ) + if (approval) "\n\n" + s(R.string.approval_first, "In this reply, say this first: ") + approvalText else ""
                 controlSession(ownerKey, vmId)?.let { firstReply(it, threadId, text) }
             },
             load = { reply -> controlSession(ownerKey, vmId)?.let { speech.load(it, reply.id) } },
@@ -2163,6 +2170,8 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
                 }
             },
+            approvalDue = { approvals.due(threadId) },
+            approvalTold = { approvals.told(threadId) },
         )
     }
 

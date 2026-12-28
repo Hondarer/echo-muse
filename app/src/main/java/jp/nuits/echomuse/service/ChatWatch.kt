@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * Listens to the chats all the time, so that messages that Muse starts arrive without a call.
@@ -26,11 +27,15 @@ internal class ChatWatch(
     /** Returns null while Muse cannot be reached. */
     private val newSession: suspend (String) -> LinkSession?,
     private val onNotice: (MuseNotice) -> Unit,
+    /** Called with the chat, or null for the main chat. */
+    private val onEvent: (String?, JSONObject) -> Unit,
+    private val onOwner: () -> Unit,
 ) {
     private val notices = MuseNotices()
 
     /** Runs until cancelled. */
     suspend fun run() = owner.distinctUntilChanged().collectLatest { key ->
+        onOwner()
         if (key.isEmpty()) return@collectLatest
         log.add("watching")
         var waitMs = MIN_WAIT_MS
@@ -77,6 +82,7 @@ internal class ChatWatch(
                 val found = notices.Subscription(threadId)
                 session.subscribeChat(threadId, onOpen = { log.add("subscribed $name") }) {
                     chat.feed(it)
+                    onEvent(threadId, it)
                     found.feed(it)?.let { notice ->
                         log.add("notice $name pictures=${notice.pictures.size}")
                         onNotice(notice)

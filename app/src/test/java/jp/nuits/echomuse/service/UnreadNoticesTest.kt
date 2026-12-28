@@ -115,13 +115,13 @@ class UnreadNoticesTest {
     }
 
     /** Runs the question in a quiet call and returns what happened. */
-    private fun offer(whileAsking: () -> Unit = {}): List<String> = runBlocking {
+    private fun offer(approval: () -> Boolean = { false }, whileAsking: () -> Unit = {}): List<String> = runBlocking {
         val log = mutableListOf<String>()
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         NoticeOffer(
             state, unread, CallSilenceTimer {},
-            ask = { notices ->
-                log += "ask " + notices.joinToString { it.id }
+            ask = { notices, open ->
+                log += "ask " + (notices.map { it.id } + listOfNotNull("approval".takeIf { open })).joinToString()
                 whileAsking()
                 delay(300)
                 ReplyLine("r", "聞きますか?", done = true)
@@ -132,6 +132,8 @@ class UnreadNoticesTest {
                 // Muse answers at once, so that the test does not wait for the user.
                 state.update { it.copy(callPhase = CallPhase.SPEAKING) }
             },
+            approvalDue = approval,
+            approvalTold = { log += "told" },
         ).run()
         log
     }
@@ -143,6 +145,12 @@ class UnreadNoticesTest {
     }
 
     @Test fun doesNotAskWithoutNotices() = assertEquals(emptyList<String>(), offer())
+
+    @Test fun tellsAboutAnOpenApproval() {
+        assertEquals(listOf("ask approval", "told", "play r"), offer({ true }))
+        unread.put(notice("a"))
+        assertEquals(listOf("ask a, approval", "told", "play r"), offer({ true }))
+    }
 
     @Test fun staysSilentIfTheNoticesWereReadMeanwhile() {
         unread.put(notice("a"))

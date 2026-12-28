@@ -27,7 +27,7 @@ internal object CallDiagnostics {
         "blocked_address", "no_image", "skipped",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
-        "white", "black", "neither",
+        "white", "black", "neither", "approval",
     )
 
     internal fun message(operation: String, event: String): String? {
