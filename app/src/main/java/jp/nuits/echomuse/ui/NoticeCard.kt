@@ -36,10 +36,10 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
 internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit) : LinearLayout(context) {
     private val title = context.text(19, true, MINT)
     private val body = context.text(LARGE, true)
-    private val count = context.text(24, true, MINT).apply {
+    private val count = context.text(16, true, MINT).apply {
         gravity = Gravity.CENTER
-        background = fill(0x24FFFFFF, 20f)
-        setPadding(18, 0, 18, 0)
+        background = fill(0x24FFFFFF, 13f)
+        setPadding(11, 0, 11, 0)
         visibility = GONE
     }
 
@@ -51,11 +51,14 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         setOnClickListener { open() }
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
-            addView(title)
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addView(count, LayoutParams(WRAP_CONTENT, 25).apply { marginStart = 12 })
+            })
             addView(body, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 3 })
         }
         addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(count, LayoutParams(WRAP_CONTENT, 40).apply { marginStart = 14 })
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
     }
 
@@ -67,10 +70,9 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         title.text = context.noticeTitle(notice, 0)
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
-        val width = TEXT_WIDTH - if (more > 0) count.paint.measureText(count.text.toString()).toInt() + 50 else 0
         val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
         body.setTextSize(TypedValue.COMPLEX_UNIT_PX, LARGE.toFloat())
-        val fits = body.paint.measureText(line) <= width
+        val fits = body.paint.measureText(line) <= TEXT_WIDTH
         if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, SMALL.toFloat())
         body.setLineSpacing(0f, if (fits) 1f else 0.9f)
         body.maxLines = if (fits) 1 else 2
