@@ -2047,6 +2047,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             isShown = { it === _state.value.callPicture },
             swap = events::nextPicture,
             progress = events::progress,
+            swapped = EarconPlayer::playPictureShown,
             replacing = { chatPictureReplacing = it },
         ),
         onUserLine = { line ->

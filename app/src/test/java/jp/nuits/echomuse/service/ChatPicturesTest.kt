@@ -120,6 +120,7 @@ class ChatPicturesTest {
         var turn = ChatPictures.Turn(1, true)
         @Volatile var command = false
         var shownCommand: ChatPictures.Shown? = null
+        @Volatile var sounds = 0
         @Volatile var now = 0L
         @Volatile var progress = ReplyProgress()
         @Volatile var current: Drawable? = null
@@ -141,6 +142,7 @@ class ChatPicturesTest {
             isShown = { it === current },
             swap = { old, next -> old === current && place(next) },
             progress = { progress },
+            swapped = { sounds++ },
             clock = { now },
         )
     }
@@ -191,6 +193,8 @@ class ChatPicturesTest {
             delay(300)
         }
         job.cancel()
+        val silent = screen.shown.count { it == commandContent && commandTurn == 1 }
+        if (commandTurn == 1) assertEquals("each new picture has a sound", screen.shown.size - silent, screen.sounds)
         screen.shown
     }
 
