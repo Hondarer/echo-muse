@@ -49,7 +49,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import jp.nuits.echomuse.R
-import jp.nuits.echomuse.audio.AlarmSound
+import jp.nuits.echomuse.audio.DisasterSound
+import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.ui.DisasterPanel
@@ -1650,7 +1651,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             inCall = { isCallActive },
             actions = object : Disasters.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
-                override suspend fun chime() = announcer.chime()
+                override suspend fun chime(sound: DisasterSound) = announcer.chime(sound)
                 override suspend fun prepare(briefing: DisasterBriefing) = prepareBriefing(briefing)
                 override fun call(briefing: DisasterBriefing) = _state.value.isPaired && startVoiceCall(briefing = briefing)
                 override fun request(facts: String, sample: Boolean) =
@@ -1672,7 +1673,9 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             draw = { warning, region, home -> DisasterPanel(ctx, areas) { coasts }.early(warning, region, home, quakeAreas) },
             actions = object : EarlyWarnings.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
-                override fun alarm() = AlarmSound.play(ctx)
+                override fun alarm() {
+                    DisasterSoundPlayer.play(ctx, DisasterSound.EARLY_WARNING)
+                }
             },
         )
         earlyWarnings = early

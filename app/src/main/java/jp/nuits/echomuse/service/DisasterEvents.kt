@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.echomuse.audio.DisasterSound
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -217,6 +218,17 @@ internal object DisasterRules {
         is RegionWarnings -> event.level >= 4
         is Quake -> !event.withdrawn && (event.home?.code ?: 0) >= Shaking.FIVE_LOW.code
         is Tsunami -> (event.home?.level ?: TsunamiLevel.FORECAST) >= TsunamiLevel.WARNING
+    }
+
+    /** The sound for the early warning is not used here, because it means that shaking is about to come. */
+    fun sound(event: DisasterEvent) = when (event) {
+        is RegionWarnings -> if (event.level >= 4) DisasterSound.DANGER else DisasterSound.WARNING
+        is Quake -> if (severe(event)) DisasterSound.WARNING else DisasterSound.INFO
+        is Tsunami -> when {
+            severe(event) -> DisasterSound.TSUNAMI
+            event.home?.level == TsunamiLevel.ADVISORY -> DisasterSound.WARNING
+            else -> DisasterSound.INFO
+        }
     }
 
     /**
