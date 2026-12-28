@@ -207,8 +207,7 @@ class MainActivity : Activity() {
     /** The clip from Muse on the standby screen, or null for the official one. */
     private var motion: Motion? = null
     private var nextMotionAt = 0L
-    /** When the standby screen appeared or was last touched. 0 while it is not shown. */
-    private var restingSince = 0L
+    private val rest = RestTimer()
     /** When music was last heard on the standby screen. */
     private var musicAt = -MUSIC_GAP_MS
     private lateinit var standbyPrimaryTitle: TextView
@@ -626,7 +625,7 @@ class MainActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             walk.touch(true)
-            restingSince = 0L
+            rest.restart()
         }
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -2013,21 +2012,21 @@ class MainActivity : Activity() {
 
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
-     * without a call or a touch, the avatar falls asleep. Listening counts as rest, so it may sleep
+     * without a call, a touch or a new notice, the avatar falls asleep. Listening counts as rest, so it may sleep
      * as soon as the music has left the screen.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
         if (!resumed || !standbyContainer.isShown) {
-            restingSince = 0L
+            rest.restart()
             if (motion?.kind != Motion.Kind.AWAKE) motion = null
             return
         }
-        if (restingSince == 0L) restingSince = now
+        val rested = rest.rested(now, st.notices.mapTo(mutableSetOf()) { it.id })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
-            rested = now - restingSince >= SLEEP_AFTER_MS,
+            rested = rested >= SLEEP_AFTER_MS,
         )
         // A change of the kind does not wait for the next turn.
         if (now < nextMotionAt && kind == (motion?.kind ?: Motion.Kind.AWAKE)) return
