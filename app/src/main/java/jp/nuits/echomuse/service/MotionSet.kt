@@ -9,12 +9,25 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** A standby clip that Muse made. */
-data class Motion(val file: File, val addedMs: Long)
+/** A standby clip that Muse made. [asleep] is what the device asked for. It does not look at the picture to find out. */
+data class Motion(val file: File, val addedMs: Long, val asleep: Boolean = false) {
+    companion object {
+        /**
+         * The clip to show after [current]. Null stands for the official one, in which the avatar is awake.
+         * While [asleep], only sleeping clips take turns. Until there is one, the others go on.
+         */
+        fun next(clips: List<Motion>, current: Motion?, asleep: Boolean): Motion? {
+            val sleeping = clips.filter { it.asleep }
+            val choices = if (asleep && sleeping.isNotEmpty()) sleeping else listOf(null) + (clips - sleeping.toSet())
+            return (choices - current).ifEmpty { choices }.random()
+        }
+    }
+}
 
 /**
  * The standby clips of one avatar, and what has been asked of Muse.
  * Two clips are made at first. After that one is added each day, and from [MAX] on it replaces the oldest.
+ * One in [SLEEP_EVERY] shows the avatar asleep.
  */
 internal data class MotionSet(
     val owner: String,
@@ -37,7 +50,7 @@ internal data class MotionSet(
         fun matches(other: Look) = clip == other.clip || revision.isNotEmpty() && revision == other.revision
     }
 
-    data class Request(val id: String, val sentMs: Long, val rejections: Int = 0)
+    data class Request(val id: String, val sentMs: Long, val rejections: Int = 0, val asleep: Boolean = false)
 
     /** Whether Muse has not delivered in time. A clock that was set back counts, too. */
     fun overdue(nowMs: Long) = pending != null && nowMs !in pending.sentMs..pending.sentMs + LIMIT_MS
@@ -50,7 +63,10 @@ internal data class MotionSet(
         return day(clips.maxOf { it.addedMs }, zone) < day(nowMs, zone)
     }
 
-    fun requested(id: String, nowMs: Long) = copy(pending = Request(id, nowMs))
+    /** The second clip is the first one asleep, so that there is one early on. */
+    val sleepIsNext get() = clips.isNotEmpty() && clips.takeLast(SLEEP_EVERY - 1).none { it.asleep }
+
+    fun requested(id: String, nowMs: Long) = copy(pending = Request(id, nowMs, asleep = sleepIsNext))
 
     /** The usage limit of Muse may be reached, so each failure doubles the wait, up to a day. */
     fun failed(nowMs: Long) = copy(
@@ -77,13 +93,13 @@ internal data class MotionSet(
     fun save(dir: File) {
         val list = JSONArray()
         for (clip in clips) {
-            list.put(JSONObject().put("file", clip.file.name).put("added", clip.addedMs))
+            list.put(JSONObject().put("file", clip.file.name).put("added", clip.addedMs).put("asleep", clip.asleep))
         }
         val data = JSONObject().put("owner", owner).put("avatar", look.clip).put("revision", look.revision).put("thread", thread).put("black", black).put("clips", list)
             .put("failures", failures).put("retry_at", retryAtMs)
         pending?.let {
             data.put("pending", JSONObject().put("id", it.id).put("sent", it.sentMs)
-                .put("rejections", it.rejections))
+                .put("rejections", it.rejections).put("asleep", it.asleep))
         }
         dir.mkdirs()
         val temp = File.createTempFile("motions-", ".tmp", dir)
@@ -101,6 +117,7 @@ internal data class MotionSet(
     companion object {
         const val INITIAL = 2
         const val MAX = 20
+        const val SLEEP_EVERY = 4
         private const val HOUR_MS = 3_600_000L
         private const val LIMIT_MS = 45 * 60_000L
         private const val MAX_WAIT_MS = 24 * HOUR_MS
@@ -125,10 +142,11 @@ internal data class MotionSet(
                 val clips = (0 until list.length()).map { list.getJSONObject(it) }.mapNotNull { row ->
                     val file = row.getString("file").takeIf(clipName::matches)?.let { File(dir, it) }
                     if (file?.isFile != true) null
-                    else Motion(file, row.getLong("added"))
+                    // Clips from before this was saved show the avatar awake.
+                    else Motion(file, row.getLong("added"), row.optBoolean("asleep", false))
                 }
                 val pending = data.optJSONObject("pending")?.let {
-                    Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"))
+                    Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), it.optBoolean("asleep", false))
                 }
                 MotionSet(owner, Look(data.getString("avatar"), data.optString("revision")), data.getString("thread"), black, clips, pending, data.getInt("failures"), data.getLong("retry_at"))
             }

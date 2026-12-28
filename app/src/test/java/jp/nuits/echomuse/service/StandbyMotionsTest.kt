@@ -32,6 +32,42 @@ class StandbyMotionsTest {
         assertFalse("A clock that was set back", two.due(noon - 24 * hour, zone))
     }
 
+    @Test fun oneClipInFourIsAsleep() {
+        var set = empty
+        repeat(MotionSet.MAX + 7) {
+            set = set.requested("a", noon)
+            set = set.accepted(clip(noon + it).copy(asleep = set.pending!!.asleep))
+            if (it == 7) assertEquals(listOf(1, 5), set.clips.indices.filter { i -> set.clips[i].asleep })
+        }
+        assertEquals(5, set.clips.count { it.asleep })
+        val old = empty.accepted(clip(noon)).accepted(clip(noon + 1))
+        assertTrue("Clips from before count as awake", old.requested("a", noon).pending!!.asleep)
+        assertTrue("A failed one is asked for again", old.requested("a", noon).failed(noon).sleepIsNext)
+    }
+
+    @Test fun sleepingClipsAreShownOnlyWhileAsleep() {
+        val awake = clip(noon)
+        val sleeping = List(2) { clip(noon + 1 + it).copy(asleep = true) }
+        val all = sleeping + awake
+        repeat(50) {
+            assertEquals(awake, Motion.next(all, null, false))
+            assertNull(Motion.next(all, awake, false))
+            assertFalse(Motion.next(all, sleeping[0], false)?.asleep == true)
+            assertEquals(sleeping[1], Motion.next(all, sleeping[0], true))
+            assertTrue(Motion.next(all, awake, true)!!.asleep)
+        }
+        assertEquals("The only one stays", sleeping[0], Motion.next(sleeping.take(1), sleeping[0], true))
+        assertEquals("None yet", awake, Motion.next(listOf(awake), null, true))
+        assertNull(Motion.next(emptyList(), null, false))
+    }
+
+    @Test fun theMarkForSleepIsSaved() {
+        val set = empty.accepted(clip(noon)).accepted(clip(noon + 1).copy(asleep = true))
+            .copy(pending = MotionSet.Request("a", noon, 0, true))
+        set.save(folder.root)
+        assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
+    }
+
     @Test fun theOldestClipIsReplacedAtTheLimit() {
         var set = empty
         repeat(MotionSet.MAX + 1) { set = set.accepted(clip(noon + it)) }
