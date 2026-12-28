@@ -1161,8 +1161,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
                     transcriptReactions = emptyList(),
-                    // The user may call to ask about the panel on the screen.
-                    callPicture = briefing?.panel ?: s.alertPanel,
+                    // The user may call to ask about the panel on the screen, or have opened another one during the chime.
+                    callPicture = s.alertPanel ?: briefing?.panel,
                     // Stays with a briefing, in case that fails.
                     alertPanel = if (briefing != null) s.alertPanel else null,
                     liveVideoActive = false,

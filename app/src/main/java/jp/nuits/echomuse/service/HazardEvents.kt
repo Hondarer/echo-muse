@@ -20,7 +20,7 @@ data class GreatQuake(
     enum class Sea(val title: String, val english: String, val prefectures: Set<String>) {
         /** From 茨城県 to 沖縄県 along the Pacific (南海トラフ地震防災対策推進地域). */
         NANKAI(
-            "南海トラフ地震臨時情報", "Nankai Trough Earthquake Information",
+            "南海トラフ地震臨時情報", "Nankai Trough Quake Information",
             "08 12 13 14 19 20 21 22 23 24 25 26 27 28 29 30 33 34 35 36 37 38 39 40 43 44 45 46 47".split(' ').toSet(),
         ),
         /** 北海道, 青森県, 岩手県, 宮城県, 福島県, 茨城県 and 千葉県. */
@@ -47,7 +47,7 @@ data class GreatQuake(
 
     /** The explanations of the Nankai Trough have a name of their own. */
     fun title(japanese: Boolean) = when {
-        sea == Sea.NANKAI && stage == Stage.NOTE -> if (japanese) "南海トラフ地震関連解説情報" else "Nankai Trough Earthquake Comment"
+        sea == Sea.NANKAI && stage == Stage.NOTE -> if (japanese) "南海トラフ地震関連解説情報" else "Nankai Trough Quake Comment"
         japanese -> sea.title
         else -> sea.english
     }
