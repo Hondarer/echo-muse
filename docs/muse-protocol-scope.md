@@ -30,6 +30,7 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 - Web access is limited to https on port 443, 3 redirects, 4 MiB per image, 1 MiB per page and 25 seconds. No cookies are sent. Addresses on the home network and other non-public addresses are refused, also after a redirect. The web server sees the public IP address of the home.
 - `dumpsys activity service` lists the results as `chat.picture`, and the field names and value types of cards as `chat.shape`. It never contains message text, file names or addresses.
 - While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. This adds at most 2 minutes per call, and the 5-minute limit still applies. Video calls carry no notice of work, so `agent.status` also shows there that Muse is working, once it lasts 2 seconds.
+- While Muse works, the call screen shows `activity_text` of `agent.status`, or its own words without one. An emoji in `activity_emoji` appears as a small badge after what the user said. The SDK does not document these fields. `dumpsys activity service` lists only the activity code, whether the text has Japanese letters, its length, and whether there was an emoji.
 
 ## Showing what the user said during a call
 

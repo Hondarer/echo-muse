@@ -510,6 +510,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 notices = if (sameOwner) prev.notices else emptyList(),
                 transcriptText = if (sameOwner) prev.transcriptText else "",
                 transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
+                transcriptReactions = if (sameOwner) prev.transcriptReactions else emptyList(),
                 linkStatusText = if (pairing == null) {
                     s(R.string.status_unpaired, "Unpaired")
                 } else if (effectiveConnected) {
@@ -883,6 +884,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     callPhase = CallPhase.SPEAKING,
                     transcriptText = question + "\n\n" + s(R.string.preview_transcript, "Good morning. It's sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you'd like to prepare?"),
                     transcriptUserParts = listOf(question.indices),
+                    transcriptReactions = emptyList(),
                 )
             }
             "music" -> _state.update {
@@ -910,12 +912,27 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             "picture" -> _state.update {
                 it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
             }
+            "working", "working_long" -> _state.update {
+                val question = s(R.string.preview_user_line, "What's on for today?")
+                val emoji = "\uD83D\uDC40"
+                it.copy(
+                    transcriptText = "$question\u00a0$emoji",
+                    transcriptUserParts = listOf(question.indices),
+                    transcriptReactions = listOf(question.length + 1..question.length + emoji.length),
+                    callPicture = null,
+                    callPhase = CallPhase.THINKING,
+                    replyQueued = false,
+                    workText = if (mode == "working") s(R.string.preview_work, "is responding")
+                    else s(R.string.preview_work_long, "is searching the web for places to walk nearby"),
+                )
+            }
             "listening" -> _state.update {
                 it.copy(
                     callPicture = null,
                     callPhase = CallPhase.LISTENING,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
+                    transcriptReactions = emptyList(),
                     micRms = 1100,
                 )
             }
@@ -928,6 +945,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         hangupSeconds = 0,
                         transcriptText = "",
                         transcriptUserParts = emptyList(),
+                        transcriptReactions = emptyList(),
                         callPicture = null,
                         notices = emptyList(),
                         setupOverrideStep = null,
@@ -1005,10 +1023,12 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             if (isCallGenActive(callGen)) {
                 s.copy(
                     callPhase = CallPhase.CONNECTING,
+                    workText = "",
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
+                    transcriptReactions = emptyList(),
                     callPicture = null,
                     liveVideoActive = false,
                     videoTransport = "",
@@ -1751,6 +1771,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     notices = if (sameOwner) prev.notices else emptyList(),
                     transcriptText = if (sameOwner) prev.transcriptText else "",
                     transcriptUserParts = if (sameOwner) prev.transcriptUserParts else emptyList(),
+                    transcriptReactions = if (sameOwner) prev.transcriptReactions else emptyList(),
                     errorSeverity = ErrorSeverity.NONE,
                     errorMessage = "",
                 )
@@ -1972,6 +1993,7 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                 notices = emptyList(),
                 transcriptText = "",
                 transcriptUserParts = emptyList(),
+                transcriptReactions = emptyList(),
                 setupOverrideStep = if (s.hasSdkToken) 2 else 1,
                 errorSeverity = ErrorSeverity.AUTH_REQUIRED,
                 pairingStatusText = message,
@@ -2119,7 +2141,11 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             }
         },
         onReplyLine = if (video) events::onVideoReplyLine else null,
-        onWorking = if (video) events::onVideoWorking else { _ -> },
+        onWork = { text ->
+            events.onChatWork(text)
+            if (video) events.onVideoWorking(text != null)
+        },
+        onReaction = events::onReaction,
     )
 
     /**

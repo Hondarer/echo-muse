@@ -64,6 +64,8 @@
     <string name="error_device_token_rejected">Device token rejected. Please pair again.</string>
     <string name="error_input_overflow">Recording buffer limit exceeded while waiting for call connection</string>
     <string name="preview_user_line">What\'s on for today?</string>
+    <string name="preview_work">is responding</string>
+    <string name="preview_work_long">is searching the web for places to walk nearby</string>
     <string name="preview_transcript">Good morning. It\'s sunny today with a high of 14°C. You have a design review scheduled at 10:00 AM. Are there any notes or items you\'d like to prepare?</string>
 
     <string name="standby_date_pattern">EEE, MMM d</string>

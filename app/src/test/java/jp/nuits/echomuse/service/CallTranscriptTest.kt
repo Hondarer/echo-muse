@@ -79,6 +79,45 @@ class CallTranscriptTest {
         assertEquals(listOf("q1"), early.parts())
     }
 
+    private fun CallTranscript.reactions() = snapshot().let { shown -> shown.reactions.map { shown.text.substring(it) } }
+
+    @Test fun aReactionFollowsWhatTheUserSaidInTheTurn() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        // The emoji can arrive before the text of the user.
+        transcript.react("👀", latest = false, 0)
+        transcript.user(UserLine("1", "q1"), 1_000)
+        transcript.update("a", "a1", true)
+        assertEquals("q1\u00a0👀\n\na1", transcript.snapshot().text)
+        transcript.react("❤️", latest = false, 1_000)
+        assertEquals(listOf("❤️"), transcript.reactions())
+        assertEquals(listOf("q1"), transcript.parts())
+        transcript.turnEnded()
+        // The next turn does not change the line of the last one.
+        transcript.turnStarted(2_000)
+        transcript.react("🔍", latest = false, 2_000)
+        transcript.user(UserLine("2", "q2"), 2_000)
+        assertEquals(listOf("❤️", "🔍"), transcript.reactions())
+        assertEquals(listOf("q1", "q2"), transcript.parts())
+        // A changed text keeps its emoji.
+        transcript.user(UserLine("2", "Q2!"), 2_000)
+        assertEquals("q1\u00a0❤️\n\na1\n\nQ2!\u00a0🔍", transcript.snapshot().text)
+    }
+
+    @Test fun aReactionWithoutItsLineIsDropped() {
+        val transcript = CallTranscript()
+        transcript.turnStarted(0)
+        transcript.react("👀", latest = false, 0)
+        transcript.user(UserLine("1", "q1"), 5_001)
+        transcript.react("👀", latest = false, 5_001)
+        transcript.turnEnded()
+        transcript.update("a", "a1", true)
+        transcript.react("🔍", latest = false, 6_000)
+        transcript.turnEnded()
+        transcript.user(UserLine("2", "q2"), 6_000)
+        assertEquals("q1\u00a0👀\n\na1\n\nq2", transcript.snapshot().text)
+    }
+
     @Test fun userPartsMatchATextThatWasCut() {
         val transcript = CallTranscript()
         transcript.turnStarted(0)

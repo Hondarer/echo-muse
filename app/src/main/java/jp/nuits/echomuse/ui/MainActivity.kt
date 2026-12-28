@@ -285,6 +285,7 @@ class MainActivity : Activity() {
     private var lastAutoScrollResetJob: Job? = null
     private var lastRenderedTranscript = ""
     private var lastRenderedUserParts = emptyList<IntRange>()
+    private var lastRenderedReactions = emptyList<IntRange>()
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
@@ -1920,7 +1921,7 @@ class MainActivity : Activity() {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
             CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
-            CallPhase.THINKING -> getString(R.string.call_phase_thinking)
+            CallPhase.THINKING -> workLine(st.workText, st.museName) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> ""
         }
@@ -1960,10 +1961,12 @@ class MainActivity : Activity() {
         val transcript = st.transcriptText.ifBlank {
             if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
-        if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts) {
+        if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
+            st.transcriptReactions != lastRenderedReactions) {
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
-            captionTextView.text = captionText(transcript, st.transcriptUserParts)
+            lastRenderedReactions = st.transcriptReactions
+            captionTextView.text = captionText(transcript, st.transcriptUserParts, st.transcriptReactions)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture)

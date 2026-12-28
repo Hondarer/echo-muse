@@ -87,6 +87,45 @@ class CallCoordinatorTest {
         assertEquals(CallPhase.LISTENING, phase)
     }
 
+    @Test fun theWorkTextStaysUntilTheReplyIsHeard() {
+        fun text() = state.value.workText
+        fun video(ms: Long, speaking: Boolean = false) {
+            now += ms
+            events.onVideo(VideoCallEvent.AudioLevel(0, speaking))
+        }
+        fun work(text: String?) {
+            events.onChatWork(text)
+            events.onVideoWorking(text != null)
+        }
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        work("a")
+        video(2_000)
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals("a", text())
+        work("b")
+        assertEquals("b", text())
+        work(null)
+        video(1_200)
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals("b", text())
+        video(0, speaking = true)
+        assertEquals("", text())
+        work("")
+        video(2_000)
+        assertEquals(CallPhase.THINKING, phase)
+        assertEquals("", text())
+    }
+
+    @Test fun videoCallsPutAReactionAfterTheLastLineOfTheUser() {
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        events.onVideoUserLine(UserLine("1", "hi"))
+        events.onVideoReplyLine(ReplyLine("a", "wait", done = false))
+        events.onReaction("👀")
+        assertEquals("hi\u00a0👀\n\nwait", state.value.transcriptText)
+        assertEquals(listOf(0..1), state.value.transcriptUserParts)
+        assertEquals(listOf(3..4), state.value.transcriptReactions)
+    }
+
     @Test fun videoCallsKeepSpeakingWhileTheReplyIsUnfinished() {
         fun video(ms: Long, speaking: Boolean = false) {
             now += ms

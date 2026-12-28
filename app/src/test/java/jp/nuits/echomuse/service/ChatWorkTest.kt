@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +37,33 @@ class ChatWorkTest {
         work.feed(event("agent.status", """{"activity_code":"working"}"""))
         work.reset()
         assertFalse(work.working)
+    }
+
+    @Test fun theTextTellsWhatMuseIsDoing() {
+        val work = ChatWork()
+        fun text(payload: String): String? {
+            work.feed(event("agent.status", payload))
+            return work.text
+        }
+        assertNull(work.text)
+        assertEquals("は応答中です", text("""{"activity_code":"responding","activity_text":" は応答中です\n"}"""))
+        assertEquals("探しています", text("""{"activity_code":"working","activity_text":"探しています","activity_emoji":"🔍"}"""))
+        assertEquals("", text("""{"activity_code":"working","activity_emoji":"🔍"}"""))
+        assertEquals("", text("""{"activity_code":"working","activity_text":null}"""))
+        assertNull(text("""{"activity_code":"online","activity_text":"オンライン"}"""))
+    }
+
+    @Test fun anEmojiIsReportedOnceAndOnlyWhileMuseWorks() {
+        val work = ChatWork()
+        fun emoji(code: String, value: String): String? {
+            work.feed(event("agent.status", """{"activity_code":"$code","activity_emoji":"$value"}"""))
+            return work.takeEmoji()
+        }
+        assertEquals("❤️", emoji("working", "❤️"))
+        assertNull(work.takeEmoji())
+        assertEquals("👩‍💻", emoji("working", "👩‍💻"))
+        for (value in listOf("", "eyes", ":eyes:", "調", "👀 x")) assertNull(value, emoji("working", value))
+        assertNull(emoji("online", "👀"))
     }
 
     @Test fun holdingTheCallHasATotalLimit() {

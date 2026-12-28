@@ -40,6 +40,8 @@ internal class CallCoordinator(
     @Volatile private var video = false
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
+    /** What Muse is doing according to the chat, or null while it does not work there. */
+    @Volatile private var chatWork: String? = null
     /** The device itself plays something that Muse says. */
     @Volatile private var announcing = false
     private var replyStarted = false
@@ -56,10 +58,14 @@ internal class CallCoordinator(
         _state.update { if (active() && it.callPhase != CallPhase.IDLE) change(it) else it }
     }
 
+    /** The chat reports the end of the work before the reply is heard, so the text stays as long as the work is shown. */
+    private fun EchoMuseUiState.inPhase(phase: CallPhase) =
+        copy(callPhase = phase, workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "")
+
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
         playReady()
-        updateCall { it.copy(callPhase = CallPhase.LISTENING, videoTransport = transport ?: it.videoTransport) }
+        updateCall { it.inPhase(CallPhase.LISTENING).copy(videoTransport = transport ?: it.videoTransport) }
     }
 
     private fun showVideoPhase(rms: Int, speaking: Boolean, working: Boolean) {
@@ -71,7 +77,7 @@ internal class CallCoordinator(
                 else -> CallPhase.LISTENING
             }
             if (state.micRms == rms && state.callPhase == phase) state
-            else state.copy(micRms = rms, callPhase = phase)
+            else state.inPhase(phase).copy(micRms = rms)
         }
         recordPhase()
     }
@@ -109,7 +115,7 @@ internal class CallCoordinator(
             }
             val level = rms ?: state.micRms
             if (state.micRms == level && state.callPhase == phase && state.replyQueued == queued) state
-            else state.copy(micRms = level, callPhase = phase, replyQueued = queued)
+            else state.inPhase(phase).copy(micRms = level, replyQueued = queued)
         }
         recordPhase()
     }
@@ -117,7 +123,7 @@ internal class CallCoordinator(
     /** Reads the captions inside the update, so that the two connections cannot bring back older ones. */
     private fun showTranscript(change: (EchoMuseUiState) -> EchoMuseUiState = { it }) = updateCall {
         val shown = transcript.snapshot()
-        change(it).copy(transcriptText = shown.text, transcriptUserParts = shown.userParts)
+        change(it).copy(transcriptText = shown.text, transcriptUserParts = shown.userParts, transcriptReactions = shown.reactions)
     }
 
     /** What the user said in a voice call. It arrives from the chat, not from the call. */
@@ -147,6 +153,21 @@ internal class CallCoordinator(
         videoWorkMs = if (working) clock() else null
     }
 
+    /** What Muse is doing according to the chat, empty if it does not say, or null while it does not work. */
+    fun onChatWork(text: String?) {
+        if (text == chatWork) return
+        chatWork = text
+        updateCall { it.inPhase(it.callPhase) }
+    }
+
+    /** Muse gave an emoji to what the user said. */
+    fun onReaction(emoji: String) {
+        if (!active() || _state.value.callPhase !in talking) return
+        // In a video call, everything comes in the order of the chat.
+        transcript.react(emoji, latest = video, clock())
+        showTranscript()
+    }
+
     /** What Muse replied in a video call. The text can arrive at another time than the voice. */
     fun onVideoReplyLine(line: ReplyLine) {
         if (!active() || _state.value.callPhase !in talking) return
@@ -163,7 +184,7 @@ internal class CallCoordinator(
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
     fun announcing(on: Boolean) {
         announcing = on
-        updateCall { it.copy(callPhase = if (on) CallPhase.SPEAKING else CallPhase.LISTENING, micRms = 0) }
+        updateCall { it.inPhase(if (on) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
     }
 
     /** What Muse says outside the sound of the call. */
@@ -334,8 +355,11 @@ internal class CallCoordinator(
 
 /** The captions of a call, oldest first. Muse's replies and the user's lines arrive on different connections. */
 internal class CallTranscript {
-    private class Entry(val key: String, val user: Boolean, var text: String)
-    data class Snapshot(val text: String, val userParts: List<IntRange>)
+    private class Entry(val key: String, val user: Boolean, var text: String) {
+        var reaction: String? = null
+        val shown get() = reaction?.let { "$text$REACTION_GAP$it" } ?: text
+    }
+    data class Snapshot(val text: String, val userParts: List<IntRange>, val reactions: List<IntRange>)
 
     private val entries = mutableListOf<Entry>()
     private var anonymous = 0L
@@ -346,6 +370,8 @@ internal class CallTranscript {
     private var begun = false
     /** What arrived before the first turn, with the time. */
     private var held: Pair<UserLine, Long>? = null
+    /** A reaction that arrived before the line it belongs to, with the time. */
+    private var early: Pair<String, Long>? = null
 
     /** Call when Muse starts to work on what the user said. */
     @Synchronized
@@ -361,6 +387,7 @@ internal class CallTranscript {
     @Synchronized
     fun turnEnded() {
         turnOpen = false
+        early = null
     }
 
     /** Returns true if a held line is shown now. */
@@ -370,7 +397,7 @@ internal class CallTranscript {
         val (line, atMs) = held ?: return false
         held = null
         if (nowMs - atMs > HOLD_MS) return false
-        addUser(line)
+        addUser(line, nowMs)
         return true
     }
 
@@ -397,11 +424,11 @@ internal class CallTranscript {
             held = line to nowMs
             return "held"
         }
-        return if (addUser(line)) "shown_late" else "shown"
+        return if (addUser(line, nowMs)) "shown_late" else "shown"
     }
 
     /** Returns true if the line was put before a reply that is already on the screen. */
-    private fun addUser(line: UserLine): Boolean {
+    private fun addUser(line: UserLine, nowMs: Long): Boolean {
         val key = "user:${line.id}"
         entries.find { it.key == key }?.let {
             it.text = line.text
@@ -411,34 +438,48 @@ internal class CallTranscript {
         // The text of the user can also arrive after the reply to it has begun.
         val late = if (!turnOpen || turnHasUser) -1 else entries.indexOf(turnReply)
         val entry = Entry(key, user = true, text = line.text)
+        early?.let { (emoji, atMs) -> if (nowMs - atMs <= HOLD_MS) entry.reaction = emoji }
+        early = null
         if (late >= 0) entries.add(late, entry) else entries.add(entry)
         turnHasUser = true
         trim()
         return late >= 0
     }
 
+    /** Puts [emoji] after what the user said in this turn, or with [latest] after the last line of the user. */
+    @Synchronized
+    fun react(emoji: String, latest: Boolean, nowMs: Long) {
+        val known = latest || turnOpen && turnHasUser || entries.lastOrNull()?.user == true
+        val entry = if (known) entries.lastOrNull { it.user } else null
+        if (entry != null) entry.reaction = emoji else early = emoji to nowMs
+    }
+
     private fun trim() {
-        while (entries.size > 1 && entries.drop(1).sumOf { it.text.length + SEPARATOR.length } >= MAX_CHARS) entries.removeAt(0)
+        while (entries.size > 1 && entries.drop(1).sumOf { it.shown.length + SEPARATOR.length } >= MAX_CHARS) entries.removeAt(0)
     }
 
     @Synchronized
     fun snapshot(): Snapshot {
-        val full = entries.joinToString(SEPARATOR) { it.text }
+        val full = entries.joinToString(SEPARATOR) { it.shown }
         val cut = maxOf(0, full.length - MAX_CHARS)
         var start = -cut
-        val parts = buildList {
-            for (entry in entries) {
-                val end = start + entry.text.length
-                if (entry.user && end > 0) add(maxOf(0, start) until end)
-                start = end + SEPARATOR.length
-            }
+        val parts = mutableListOf<IntRange>()
+        val reactions = mutableListOf<IntRange>()
+        for (entry in entries) {
+            val end = start + entry.text.length
+            val shownEnd = start + entry.shown.length
+            if (entry.user && end > 0) parts.add(maxOf(0, start) until end)
+            entry.reaction?.let { if (shownEnd - it.length >= 0) reactions.add(shownEnd - it.length until shownEnd) }
+            start = shownEnd + SEPARATOR.length
         }
-        return Snapshot(full.substring(cut), parts)
+        return Snapshot(full.substring(cut), parts, reactions)
     }
 
     private companion object {
         const val MAX_CHARS = 2400
         const val SEPARATOR = "\n\n"
+        /** Does not break, so that the emoji never stands alone on a line. */
+        const val REACTION_GAP = "\u00a0"
         const val HOLD_MS = 5_000L
     }
 }

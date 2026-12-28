@@ -24,8 +24,10 @@ internal class ChatWorkMonitor(
     private val onUserLine: (UserLine) -> Unit = {},
     /** Only for calls that do not carry the text of the replies. */
     private val onReplyLine: ((ReplyLine) -> Unit)? = null,
-    /** Whether Muse is working. Often called without a change. */
-    private val onWorking: (Boolean) -> Unit = {},
+    /** What Muse is doing, see [ChatWork.text], or null while it does not work. Often called without a change. */
+    private val onWork: (String?) -> Unit = {},
+    /** An emoji that Muse gives to what the user said. */
+    private val onReaction: (String) -> Unit = {},
 ) {
     private val work = ChatWork()
     private val userLines = ChatUserLines()
@@ -43,8 +45,9 @@ internal class ChatWorkMonitor(
                 link.subscribeChat(threadId, onOpen = { CallDiagnostics.record("chat.events", "started") }) { event ->
                     if (!ofThisChat(event)) return@subscribeChat
                     work.feed(event)
-                    onWorking(work.working)
+                    onWork(work.text)
                     userLines.feed(event)?.let(onUserLine)
+                    work.takeEmoji()?.let(onReaction)
                     if (onReplyLine != null) replyLines.feed(event)?.let(onReplyLine)
                     try {
                         pictures.feed(event)
@@ -61,7 +64,7 @@ internal class ChatWorkMonitor(
             }
             // Without a subscription there is no notice of the end of the work.
             work.reset()
-            onWorking(false)
+            onWork(null)
             delay(RETRY_MS)
         }
     }
@@ -77,7 +80,7 @@ internal class ChatWorkMonitor(
             held = true
             if (work.exhausted) {
                 CallDiagnostics.record("chat.work", "limit")
-                onWorking(false)
+                onWork(null)
             }
         }
     }
@@ -98,10 +101,18 @@ private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf { it.is
 internal class ChatWork {
     private val tasks = mutableSetOf<String>()
     private var active = false
+    private var words = ""
+    private var emoji: String? = null
     private var leftMs = MAX_HOLD_MS
     val exhausted @Synchronized get() = leftMs <= 0
     /** Tasks can go on in the background after Muse has answered, so they do not count here. */
     val working @Synchronized get() = active && leftMs > 0
+    /** How the chat words what Muse is doing, empty if it does not say, or null while Muse does not work. */
+    val text @Synchronized get() = if (working) words else null
+
+    /** The emoji of the last status, only once. */
+    @Synchronized
+    fun takeEmoji() = emoji.also { emoji = null }
 
     @Synchronized
     fun feed(event: JSONObject) {
@@ -116,7 +127,9 @@ internal class ChatWork {
                 val activity = payload.opt("activity_code") as? String ?: status ?: return
                 val code = activity.lowercase()
                 active = code !in quiet && code !in finished
-                CallTimeline.record("agent " + code.filter { it in 'a'..'z' || it == '_' }.take(32))
+                words = oneLine(payload.text("activity_text"))
+                emoji = if (active) emojiOf(payload.text("activity_emoji")) else null
+                CallTimeline.record("agent " + code.filter { it in 'a'..'z' || it == '_' }.take(32) + " ${textShape(words)} emoji=${if (emoji == null) "no" else "yes"}")
             }
         }
     }
@@ -141,5 +154,22 @@ internal class ChatWork {
         const val MAX_HOLD_MS = 120_000L
         private val quiet = setOf("", "idle", "online", "listening", "speaking")
         private val finished = setOf("completed", "failed", "errored", "cancelled", "canceled")
+        private const val MAX_TEXT = 80
+        private const val MAX_EMOJI = 16
+        private val blanks = Regex("\\s+")
+
+        /** One emoji can be made of many characters. Names like "eyes" and other text are left out. */
+        private fun emojiOf(raw: String?): String? = oneLine(raw).takeIf { text ->
+            text.length in 1..MAX_EMOJI && text.none { it.isLetter() || it.isWhitespace() } && text.any { it.code >= 0x2000 }
+        }
+
+        private fun oneLine(raw: String?) = sanitizeDisplayText(raw.orEmpty()).replace(blanks, " ").trim().take(MAX_TEXT)
+
+        /** The text can tell what the chat is about, so only its kind and length are recorded. */
+        private fun textShape(text: String) = when {
+            text.isEmpty() -> "text=none"
+            text.any { it in '\u3040'..'\u30ff' || it in '\u4e00'..'\u9fff' } -> "text=ja length=${text.length}"
+            else -> "text=other length=${text.length}"
+        }
     }
 }
