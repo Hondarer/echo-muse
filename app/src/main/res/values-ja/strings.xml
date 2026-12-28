@@ -122,7 +122,7 @@
     <string name="settings_row_background">待機画面の背景</string>
     <string name="settings_row_motions">Muse に新しい動きを作ってもらう</string>
     <string name="settings_motions_count">%1$d / %2$d 本</string>
-    <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、待機画面が 20 分続くと表示します。別の 1 本は音楽を楽しむ姿で、Bluetooth で曲を再生している間に表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
+    <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に通常、眠る姿、音楽を楽しむ姿の %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、待機画面が 20 分続くと表示します。別の 1 本は音楽を楽しむ姿で、Bluetooth で曲を再生している間に表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
     <string name="dialog_motions_start">始める</string>
     <string name="settings_row_avatar_color">キャラクターの背景色</string>
     <string name="settings_avatar_white">白</string>
@@ -137,6 +137,7 @@
     <string name="dialog_avatar_color_change">消して変える</string>
     <string name="motion_request_white">背景は影も床もない純白 (#FFFFFF)、カメラは固定</string>
     <string name="motion_request_black">背景は床も光のにじみも濃淡もない真っ黒 (#000000)、カメラは固定。黒は後で透明にするので、黒い物や暗い色の物が背景に接しないようにする</string>
+    <string name="motion_any_pose">おまかせ</string>
     <string name="motion_request_pose">- 姿勢としぐさ: %1$s</string>
     <string name="motion_request_prop">- 持ち物: %1$s</string>
     <string name="motion_request_mood">- 表情: %1$s</string>

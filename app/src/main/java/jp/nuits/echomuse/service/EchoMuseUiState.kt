@@ -105,6 +105,8 @@ data class EchoMuseUiState(
     val bubbleColor: BubbleColor = BubbleColor.BROWN,
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
+    /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */
+    val orderedMotion: Motion? = null,
     val weather: WeatherState = WeatherState(),
     /** The connection that brings disaster information. */
     val axis: AxisStatus = AxisStatus(),
