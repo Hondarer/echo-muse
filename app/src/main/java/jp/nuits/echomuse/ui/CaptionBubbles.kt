@@ -147,13 +147,13 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val GAP_OTHER = 10
         const val LARGE = 20f
         const val SMALL = 5f
-        const val BADGE_SIZE = 34f
-        const val BADGE_EMOJI = 18f
+        const val BADGE_SIZE = 44f
+        const val BADGE_EMOJI = 26f
         const val BADGE_RIGHT = 5f
         /** How much of the badge is below the edge of the bubble. */
         const val BADGE_HANG = 9
         /** From the end of the last line to the right edge of a bubble with a badge. */
-        const val BADGE_ROOM = 35
+        const val BADGE_ROOM = 45
         const val USER_TEXT = 0xFF14110E.toInt()
         /** The color of the Muse app. */
         const val REPLY_BUBBLE = 0xFF1F1F1F.toInt()
