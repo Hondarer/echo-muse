@@ -61,7 +61,10 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
                 addView(count, LayoutParams(WRAP_CONTENT, 25).apply { marginStart = 12 })
             }, LayoutParams(MATCH_PARENT, 25).apply { topMargin = 9 })
             // The heading stays in place, and the text is centered below it.
-            addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply { bottomMargin = 6 })
+            addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
+                marginStart = 16
+                bottomMargin = 6
+            })
         }
         addView(texts, LayoutParams(0, MATCH_PARENT, 1f))
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
@@ -89,7 +92,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         const val LARGE = 30
         const val SMALL = 22
         /** The card without its padding and the button. */
-        const val TEXT_WIDTH = WeatherCard.WIDE - 98
+        const val TEXT_WIDTH = WeatherCard.WIDE - 114
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 650
     }
