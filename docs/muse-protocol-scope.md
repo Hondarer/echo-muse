@@ -132,13 +132,14 @@ If there are unread notices when a call starts, Muse asks whether the user wants
 - `dumpsys activity service` lists what happened to a notice as `chat.notice`, the loading of its pictures as `notice.picture`, and the arrival of all messages as `chat.watch`. `user=` is the time since the last message of the user, `parent=` tells whether Muse's message names the one it answers, and `device=` whether it has a device ID.
 - `shape` lines list the field names and value types of each new kind of event. For a few fields that may say who started a message, such as `source`, a single lowercase word is recorded, too. Message text, IDs and addresses are never recorded. The last 400 lines are kept in the app's private storage.
 
-## Ending a video call with a goodbye
+## Ending a call with a goodbye
 
-In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. Echo Muse therefore reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
+In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. In voice calls, the stop can come late when Muse works on something after its goodbye, as with a reaction. Echo Muse therefore also reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
 
 - The call ends when the user's last line is or ends with a goodbye, such as "バイバイ", "またね", "おやすみ" or "Goodbye". Questions do not count.
 - The device waits until Muse has been silent for 1.5 seconds after its reply. If Muse does not reply, the call ends after 8 seconds.
 - Speech after Muse's reply delays the end by up to 10 seconds. If its text is not a goodbye, the call goes on.
+- After a goodbye, `echo_muse.display.react` shows nothing and tells Muse to end the call. The 📞 of `activity_emoji` can still appear.
 - `dumpsys activity service` lists `call farewell_heard` and `call farewell`, never the text.
 
 ## Media playback

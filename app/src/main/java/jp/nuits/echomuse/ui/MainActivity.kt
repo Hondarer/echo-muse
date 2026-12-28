@@ -303,6 +303,7 @@ class MainActivity : Activity() {
     private var lastRenderedUserParts = emptyList<IntRange>()
     private var lastRenderedReactions = emptyList<IntRange>()
     private var lastRenderedBubbleColor: BubbleColor? = null
+    private var lastRenderedThinking = false
 
     companion object {
         private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
@@ -832,7 +833,7 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(210f)
             clipToOutline = true
         }
-        callRing = MuseRingView(context, MuseRingView.CALL_RIM)
+        callRing = MuseRingView(context, MuseRingView.CALL_RIM).apply { voiceLevel = EchoMuseRuntime.voiceLevel::now }
         addView(callRing)
         place(callBodyFrame, 30, 30, CALL_AVATAR, CALL_AVATAR)
         callLiveVideoView = TextureView(context).apply {
@@ -885,6 +886,8 @@ class MainActivity : Activity() {
             setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
             isVerticalScrollBarEnabled = true
+            // Lets a hint stand in the middle.
+            isFillViewport = true
             setOnTouchListener { _, ev ->
                 if (ev.action == MotionEvent.ACTION_MOVE || ev.action == MotionEvent.ACTION_DOWN) {
                     userScrolledUp = true
@@ -894,13 +897,13 @@ class MainActivity : Activity() {
                 false
             }
             captionBubbles = CaptionBubbles(context).apply {
-                // Level with the avatar while the captions are short. Later it scrolls away with the first bubble.
+                // Some room at the top while the captions are short. Later it scrolls away with the first bubble.
                 setPadding(0, 16, 0, 0)
             }
             addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        // From the top edge of the screen down to just above the buttons.
-        place(captionScrollView, 404, 0, 540, 396)
+        // From the top edge of the screen. The last bubble ends 12 px above the buttons.
+        place(captionScrollView, 302, 0, 642, 392)
         callPictureView = CallPictureView(context).apply {
             contentDescription = getString(R.string.cd_call_picture)
             visibility = View.GONE
@@ -950,11 +953,11 @@ class MainActivity : Activity() {
         arrangeCall(picture = false)
     }
 
-    /** A picture takes the place of the captions. It needs more room, so the avatar shrinks. */
+    /** The avatar is just above the state of the call. A picture takes the place of the captions and needs more room, so the avatar shrinks. */
     private fun arrangeCall(picture: Boolean) {
-        val size = if (picture) 150 else 336
-        val centerX = if (picture) 107 else 198
-        val centerY = if (picture) 291 else 198
+        val size = if (picture) 150 else 234
+        val centerX = if (picture) 107 else 147
+        val centerY = if (picture) 291 else 249
         // Scaling keeps the parts of the avatar, including live video, in step. The ring is resized to keep its width.
         callBodyFrame.scaleX = size / CALL_AVATAR.toFloat()
         callBodyFrame.scaleY = callBodyFrame.scaleX
@@ -2083,15 +2086,18 @@ class MainActivity : Activity() {
         val transcript = st.transcriptText.ifBlank {
             if (st.callPhase == CallPhase.LISTENING) getString(R.string.call_prompt_speak) else ""
         }
-        if (transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
+        // The words of the reply can come before its sound, while the call still shows the work.
+        val thinking = st.callPhase == CallPhase.THINKING && !st.replyQueued
+        if (thinking != lastRenderedThinking || transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
             st.transcriptReactions != lastRenderedReactions || st.bubbleColor != lastRenderedBubbleColor) {
+            lastRenderedThinking = thinking
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
             lastRenderedReactions = st.transcriptReactions
             lastRenderedBubbleColor = st.bubbleColor
             val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions)
                 else if (transcript.isEmpty()) emptyList() else listOf(CaptionMessage(transcript, user = false, plain = true))
-            captionBubbles.show(messages, st.bubbleColor.argb)
+            captionBubbles.show(messages, st.bubbleColor.argb, thinking)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed })
