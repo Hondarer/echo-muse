@@ -24,6 +24,7 @@ internal object MuseReactions {
             "In a call, always use this command instead of `$CHAT_TOOL`, which fails there with reaction_target_missing. " +
             "Use it whenever the user asks for a reaction in a call, such as \"リアクションして\". It needs no message ID. " +
             "Also do it by yourself for roughly half of what the user says, without being asked, also in small talk. No need to count: react when it feels natural. " +
+            "Never use it when the user says goodbye, such as \"バイバイ\" or \"またね\": answer briefly and end the call at once. " +
             "Choose any emoji that fits the words, the mood or what you do about them, and vary it. " +
             "For example, 🔍 when you search for information (検索する), 🔦 when you look for something (探す), " +
             "👀 when you have checked or seen something (確認した), and 🐇 or 🐰 for boasting (自慢) or thanks (お礼). " +
@@ -45,4 +46,6 @@ internal object MuseReactions {
     }
 
     fun noCall() = CommandFailure("no_call", "No call is active. Reactions are shown only during a voice or video call.")
+
+    fun goodbye() = CommandFailure("goodbye", "The user said goodbye. Do not react, and end the call now.")
 }
