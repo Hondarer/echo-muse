@@ -168,7 +168,7 @@ internal class ChatWork {
         private val blanks = Regex("\\s+")
 
         /** One emoji can be made of many characters. Names like "eyes" and other text are left out. */
-        private fun emojiOf(raw: String?): String? = oneLine(raw).takeIf { text ->
+        fun emojiOf(raw: String?): String? = oneLine(raw).takeIf { text ->
             text.length in 1..MAX_EMOJI && text.none { it.isLetter() || it.isWhitespace() } && text.any { it.code >= 0x2000 }
         }
 

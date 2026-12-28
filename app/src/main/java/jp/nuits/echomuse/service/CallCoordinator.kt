@@ -171,6 +171,13 @@ internal class CallCoordinator(
         showTranscript()
     }
 
+    /** Muse chose an emoji for what the user said, see [MuseReactions]. */
+    fun onChosenReaction(emoji: String) {
+        if (!active() || _state.value.callPhase !in talking) throw MuseReactions.noCall()
+        transcript.choose(emoji, latest = video, clock())
+        showTranscript()
+    }
+
     /** What Muse replied in a video call. The text can arrive at another time than the voice. */
     fun onVideoReplyLine(line: ReplyLine) {
         if (!active() || _state.value.callPhase !in talking) return
@@ -365,6 +372,8 @@ internal class CallCoordinator(
 internal class CallTranscript {
     private class Entry(val key: String, val user: Boolean, var text: String) {
         var reaction: String? = null
+        /** Muse chose [reaction] itself. The emoji of its work does not replace it. */
+        var chosen = false
         val shown get() = reaction?.let { "$text$REACTION_GAP$it" } ?: text
     }
     data class Snapshot(val text: String, val userParts: List<IntRange>, val reactions: List<IntRange>)
@@ -378,8 +387,9 @@ internal class CallTranscript {
     private var begun = false
     /** What arrived before the first turn, with the time. */
     private var held: Pair<UserLine, Long>? = null
-    /** A reaction that arrived before the line it belongs to, with the time. */
-    private var early: Pair<String, Long>? = null
+    /** A reaction that arrived before the line it belongs to. */
+    private class Early(val emoji: String, val chosen: Boolean, val atMs: Long)
+    private var early: Early? = null
     private var newReaction = false
 
     /** Call when Muse starts to work on what the user said. */
@@ -447,7 +457,7 @@ internal class CallTranscript {
         // The text of the user can also arrive after the reply to it has begun.
         val late = if (!turnOpen || turnHasUser) -1 else entries.indexOf(turnReply)
         val entry = Entry(key, user = true, text = line.text)
-        early?.let { (emoji, atMs) -> if (nowMs - atMs <= HOLD_MS) entry.give(emoji) }
+        early?.let { if (nowMs - it.atMs <= HOLD_MS) entry.give(it.emoji, it.chosen) }
         early = null
         if (late >= 0) entries.add(late, entry) else entries.add(entry)
         turnHasUser = true
@@ -460,10 +470,25 @@ internal class CallTranscript {
     fun react(emoji: String, latest: Boolean, nowMs: Long) {
         val known = latest || turnOpen && turnHasUser || entries.lastOrNull()?.user == true
         val entry = if (known) entries.lastOrNull { it.user } else null
-        if (entry != null) entry.give(emoji) else early = emoji to nowMs
+        if (entry != null) entry.give(emoji, chosen = false)
+        else if (early?.let { it.chosen && nowMs - it.atMs <= HOLD_MS } != true) early = Early(emoji, chosen = false, nowMs)
     }
 
-    private fun Entry.give(emoji: String) {
+    /**
+     * Like [react] for an emoji that Muse chose. It can arrive after the reply has begun or even ended,
+     * and then still belongs to the last line of the user.
+     */
+    @Synchronized
+    fun choose(emoji: String, latest: Boolean, nowMs: Long) {
+        // The text of the user is still to come if a turn has none yet.
+        val missing = !latest && turnOpen && !turnHasUser && entries.lastOrNull()?.user != true
+        val entry = if (missing) null else entries.lastOrNull { it.user }
+        if (entry != null) entry.give(emoji, chosen = true) else early = Early(emoji, chosen = true, nowMs)
+    }
+
+    private fun Entry.give(emoji: String, chosen: Boolean) {
+        if (this.chosen && !chosen) return
+        this.chosen = chosen
         if (reaction == null) newReaction = true
         reaction = emoji
     }
