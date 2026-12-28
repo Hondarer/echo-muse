@@ -32,8 +32,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
-import android.text.SpannableString
-import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.LruCache
@@ -660,8 +658,7 @@ class MainActivity : Activity() {
         panel.place(gear, 424, 28, 54, 54)
         val clock = FrameLayout(context).apply {
             clockTextView = label("", 144).apply {
-                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                letterSpacing = -0.02f
+                typeface = resources.getFont(R.font.clock)
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
             }
             place(clockTextView, 0, 0, 440, 170)
@@ -1711,10 +1708,7 @@ class MainActivity : Activity() {
         val timeText = TIME_FMT.format(now)
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
-            clockTextView.text = SpannableString(timeText).apply {
-                val colon = timeText.indexOf(':')
-                setSpan(ClockColonSpan(), colon, colon + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+            clockTextView.text = timeText
             if (::weatherCard.isInitialized) weatherCard.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
