@@ -39,16 +39,26 @@ internal class ChatPictures(
     /** [together] is how many pictures arrived at once. A [prompt] one belongs to what Muse says at that time. */
     private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long, val together: Int, val prompt: Boolean = false)
 
-    /** The pictures of one reply. */
-    private class Group(first: Loaded, val turn: Turn, val atMs: Long, val prompt: Boolean = false, val command: Boolean = false) {
+    /** [key] is null for the picture of a command. */
+    private class Entry(val loaded: Loaded, val key: String?, var place: PicturePlace)
+
+    /** The pictures of one reply, in the order of the chat. */
+    private class Group(first: Entry, val turn: Turn, val atMs: Long, val prompt: Boolean = false, val command: Boolean = false) {
         val pictures = mutableListOf(first)
-        val contents = mutableSetOf(first.content)
+        val contents = mutableSetOf(first.loaded.content)
+        /** When it should have appeared, if it still waits for pictures before it. */
+        var dueMs: Long? = null
     }
 
     private val arrivals = Channel<Arrival>(16)
     private var replies = LiveReplies(threadId)
     private val slides = PictureSlides(clock)
     private val cue = PictureCue()
+    private val order = PictureOrder()
+    /** By key, for the pictures of this call. */
+    private val places = mutableMapOf<String, PicturePlace>()
+    /** Keys of pictures that have arrived, but are not loaded yet. */
+    private val coming = mutableSetOf<String>()
     /** Pictures that wait until Muse speaks about them. */
     private var held: Group? = null
     private var shown: Group? = null
@@ -65,29 +75,59 @@ internal class ChatPictures(
 
     fun feed(event: JSONObject) {
         for (shape in ChatPicture.shapes(event)) CallDiagnostics.shape(shape)
-        val found = ChatPicture.inEvent(event) + replies.feed(event)?.takeIf { it.done }?.let { reply ->
+        val inText = replies.feed(event)?.takeIf { it.done }?.let { reply ->
             ChatPicture.textShape(reply.text)?.let(CallDiagnostics::shape)
             ChatPicture.inText(reply.messageId, reply.text)
         }.orEmpty()
-        val new = found.distinct().filter { isNew(it.key) }
+        val new = synchronized(slides) {
+            order.feed(event)
+            val found = inText.mapIndexed { i, picture -> picture to order.ofText(picture.messageId, i) } +
+                ChatPicture.inEvent(event).map { it to order.ofCard(event) }
+            found.distinctBy { it.first.key }.filter { (picture, place) ->
+                isNew(picture.key).also { if (it) expect(picture, place) else move(picture, place) }
+            }.map { it.first }
+        }
         for (picture in new) {
             CallDiagnostics.record(OPERATION, "received")
-            arrivals.trySend(Arrival(picture, turn(), clock(), new.size))
+            send(Arrival(picture, turn(), clock(), new.size))
         }
     }
 
     /** Shows pictures that did not arrive during the call, but that Muse speaks about now. */
     fun add(pictures: List<ChatPicture>) {
-        for (picture in pictures) arrivals.trySend(Arrival(picture, turn(), clock(), pictures.size, prompt = true))
+        for (picture in pictures) {
+            synchronized(slides) { expect(picture, order.next()) }
+            send(Arrival(picture, turn(), clock(), pictures.size, prompt = true))
+        }
+    }
+
+    private fun send(arrival: Arrival) {
+        if (arrivals.trySend(arrival).isFailure) synchronized(slides) { coming.remove(arrival.picture.key) }
+    }
+
+    private fun expect(picture: ChatPicture, place: PicturePlace) {
+        places[picture.key] = place
+        coming.add(picture.key)
+    }
+
+    /** The text of a message can name a picture that has already arrived as a card. */
+    private fun move(picture: ChatPicture, place: PicturePlace) {
+        if (places[picture.key]?.let { place < it } != true) return
+        places[picture.key] = place
+        for (group in listOfNotNull(held, shown)) {
+            val entry = group.pictures.find { it.key == picture.key } ?: continue
+            entry.place = minOf(entry.place, place)
+            group.arrange()
+        }
     }
 
     /** Takes a picture that Muse sent with a command. */
     fun command(loaded: Loaded) = synchronized(slides) {
-        val group = Group(loaded, turn(), clock(), command = true)
+        val group = Group(Entry(loaded, null, PicturePlace.FIRST), turn(), clock(), command = true)
         val current = held ?: visible()
         when {
             current?.turn?.number != group.turn.number -> hold(group)
-            current === held -> current.add(loaded)
+            current === held -> current.add(Entry(loaded, null, order.next()))
             loaded.content !in current.contents -> hold(group)
         }
     }
@@ -104,7 +144,14 @@ internal class ChatPictures(
                 delay(TICK_MS)
             }
         }
-        for (arrival in arrivals) CallDiagnostics.record(OPERATION, handle(arrival))
+        for (arrival in arrivals) {
+            val result = try {
+                handle(arrival)
+            } finally {
+                synchronized(slides) { coming.remove(arrival.picture.key) }
+            }
+            CallDiagnostics.record(OPERATION, result)
+        }
     }
 
     private suspend fun handle(arrival: Arrival): String {
@@ -130,7 +177,7 @@ internal class ChatPictures(
         }
         if (joins) return synchronized(slides) {
             last = arrival
-            if ((held ?: visible())?.add(loaded) == true) "ok" else "skipped"
+            if ((held ?: visible())?.add(entry(arrival, loaded)) == true) "ok" else "skipped"
         }
         // A picture that Muse is about to show with a command comes first.
         val waitUntil = clock() + WAIT_MS
@@ -141,13 +188,13 @@ internal class ChatPictures(
         if (outdated(arrival.turn)) return "skipped"
         return synchronized(slides) {
             last = arrival
-            val group = Group(loaded, arrival.turn, arrival.atMs, prompt = arrival.prompt)
+            val group = Group(entry(arrival, loaded), arrival.turn, arrival.atMs, prompt = arrival.prompt)
             val command = (held ?: visible())?.takeIf { it.command && it.turn.number == arrival.turn.number }
             when {
                 command == null -> hold(group)
                 // Muse often shows one picture with a command and then posts all of them, in the order it speaks about them.
                 // A single picture follows the one of the command instead, unless it is the same.
-                arrival.together == 1 -> command.add(loaded)
+                arrival.together == 1 -> command.add(entry(arrival, loaded))
                 else -> hold(group)
             }
             "ok"
@@ -171,18 +218,43 @@ internal class ChatPictures(
 
     private fun tellReplacing() = replacing(loadingNext || held != null)
 
-    private fun Group.add(next: Loaded): Boolean {
-        if (!contents.add(next.content)) return false
-        pictures.add(next)
-        if (this === shown) slides.add(next.picture)
-        return true
+    private fun entry(arrival: Arrival, loaded: Loaded) =
+        Entry(loaded, arrival.picture.key, places.getValue(arrival.picture.key))
+
+    private fun Group.add(next: Entry): Boolean {
+        val new = contents.add(next.loaded.content)
+        if (new) {
+            pictures.add(next)
+        } else {
+            // The chat tells where the picture of a command belongs.
+            val same = pictures.first { it.loaded.content == next.loaded.content }
+            same.place = if (same.key == null && next.key != null) next.place else minOf(same.place, next.place)
+        }
+        arrange()
+        return new
+    }
+
+    private fun Group.arrange() {
+        val before = pictures.toList()
+        pictures.sortBy { it.place }
+        if (pictures != before) CallDiagnostics.record(OPERATION, "reordered")
+        if (this === shown) slides.arrange(pictures.map { it.loaded.picture })
+    }
+
+    /** Whether [group] should wait a little for pictures that stand before its first one in the chat. */
+    private fun incomplete(group: Group): Boolean {
+        val first = group.pictures.first().place
+        val now = clock()
+        if (order.isOpen(first) && now - group.atMs < UNFINISHED_MS) return true
+        val due = group.dueMs ?: now.also { group.dueMs = it }
+        return now - due < LOADING_MS && coming.any { places.getValue(it) < first }
     }
 
     private fun revealInTime(group: Group) {
         if (outdated(group.turn)) {
             held = null
             CallDiagnostics.record(OPERATION, "dropped")
-        } else if (cue.due(if (group.prompt) 0 else group.atMs, clock())) {
+        } else if ((group.dueMs != null || cue.due(if (group.prompt) 0 else group.atMs, clock())) && !incomplete(group)) {
             held = null
             reveal(group, visible()?.takeIf { it.turn.number == group.turn.number }?.let { slides.current })
         }
@@ -191,12 +263,12 @@ internal class ChatPictures(
 
     /** Shows [group], in the place of [before] if that is a picture of the same turn. */
     private fun reveal(group: Group, before: Drawable?) {
-        val first = group.pictures.first()
+        val first = group.pictures.first().loaded
         val known = before != null && shown?.contents?.contains(first.content) == true
         if (!(if (before == null) show(first.picture) else swap(before, first.picture))) return
         shown = group
         slides.start(first.picture, progress())
-        group.pictures.drop(1).forEach { slides.add(it.picture) }
+        slides.arrange(group.pictures.map { it.loaded.picture })
         if (before != null && !known) swapped()
         CallDiagnostics.record(OPERATION, "shown")
         CallTimeline.record("picture")
@@ -218,6 +290,8 @@ internal class ChatPictures(
         const val OPERATION = "chat.picture"
         private const val TOGETHER_MS = 5_000L
         private const val WAIT_MS = 20_000L
+        private const val UNFINISHED_MS = 3_000L
+        private const val LOADING_MS = 5_000L
         private const val TICK_MS = 100L
         private const val MAX_TOGETHER = 8
     }
@@ -295,10 +369,12 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
 
         /** Pictures named in the text of a finished reply. The official app shows links as cards, too. */
         fun inText(id: String, text: String): List<ChatPicture> {
-            val files = fileInText.findAll(text).map { it.value } + vmImageInText.findAll(text).map { it.groupValues[1] }
-            val images = files.mapNotNull(::vmPath).map { ChatPicture(id, it, web = false) } +
-                imageInText.findAll(text).map { ChatPicture(id, it.groupValues[1], web = true) } +
-                addressInText.findAll(text).map { it.value }.filter(webImageFile::matches).map { ChatPicture(id, it, web = true) }
+            val files = fileInText.findAll(text).map { it.range.first to it.value } +
+                vmImageInText.findAll(text).map { it.range.first to it.groupValues[1] }
+            val addresses = imageInText.findAll(text).map { it.range.first to it.groupValues[1] } +
+                addressInText.findAll(text).map { it.range.first to it.value }.filter { webImageFile.matches(it.second) }
+            val images = (files.mapNotNull { (at, file) -> vmPath(file)?.let { at to ChatPicture(id, it, web = false) } } +
+                addresses.map { (at, address) -> at to ChatPicture(id, address, web = true) }).sortedBy { it.first }.map { it.second }
             val pages = text.lineSequence().mapNotNull { line ->
                 linkLine.matchEntire(line)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
             }.map { ChatPicture(id, it, web = true, page = true) }

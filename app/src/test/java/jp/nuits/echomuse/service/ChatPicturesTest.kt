@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -79,6 +80,11 @@ class ChatPicturesTest {
         assertEquals(listOf("workspace/cat.jpg" to false), text("Here: ![cat](sandbox://workspace/cat.jpg)"))
         // A link within a sentence is a reference, not a card.
         assertEquals(emptyList<Any>(), text("According to [a page](https://example.com/news), yes."))
+        assertEquals(
+            "in the order of the text",
+            listOf("https://img.example.com/1.png" to true, "a.png" to false, "https://img.example.com/2" to true, "https://img.example.com/3.jpg" to true),
+            text("https://img.example.com/1.png\n![a](a.png)\n![b](https://img.example.com/2)\n[c](https://img.example.com/3.jpg)"),
+        )
         // Pictures come before pages, and a long list is cut.
         assertEquals(image, text("https://example.com/1\nhttps://example.com/2\n![t]($image)\nhttps://example.com/3").first().first)
         assertEquals(1, text("https://example.com/1\n![t]($image)").size)
@@ -120,6 +126,8 @@ class ChatPicturesTest {
         val byAddress = mutableMapOf<Drawable, String>()
         var turn = ChatPictures.Turn(1, true)
         @Volatile var command = false
+        /** Pictures named slow wait for it. */
+        var loading: CompletableDeferred<Unit>? = null
         /** Muse speaks after so many looks at the phase. */
         @Volatile var quietTicks = 1
         @Volatile var sounds = 0
@@ -134,6 +142,7 @@ class ChatPicturesTest {
         val pictures = ChatPictures(
             threadId = null,
             load = { picture ->
+                loading?.takeIf { "slow" in picture.address }?.await()
                 if ("bad" in picture.address) throw CommandFailure("no_image", "none")
                 ChatPictures.Loaded(MusePicturesTest.Picture().also { byAddress[it] = picture.address }, picture.address.removeSuffix("-copy").hashCode())
             },
@@ -259,5 +268,72 @@ class ChatPicturesTest {
         screen.pictures.feed(event("delta.message_done", """{"message_id":"m1"}""").put("seq", 3))
         withTimeoutOrNull(300) { screen.pictures.run() }
         assertEquals(listOf("a.jpg"), screen.shown)
+    }
+
+    private val start = event("delta.message_start", """{"message_id":"m1"}""")
+    private fun done(vararg names: String) = event(
+        "delta.message_done",
+        JSONObject().put("message_id", "m1").put("display_text", names.joinToString("\n") { "Next:\n[$it](https://img.example.com/$it.jpg)" }).toString(),
+    )
+
+    /** Lets Muse speak for the time of [count] pictures. */
+    private suspend fun Screen.speak(count: Int) {
+        for (i in 1 until count) {
+            progress = ReplyProgress(1, true, i * 10_000L, (count - i) * 10_000L)
+            now += 10_000
+            delay(300)
+        }
+    }
+
+    @Test fun aCardThatArrivesBeforeTheTextAboveItIsShownAfterThePicturesOfTheText() = runBlocking<Unit> {
+        for (id in listOf("m1", "c1")) {
+            val screen = Screen()
+            screen.pictures.feed(start)
+            screen.pictures.feed(event("delta.presentation", """{"message_id":"$id","kind":"image","image_path":"last.png"}"""))
+            val job = launch { screen.pictures.run() }
+            delay(300)
+            assertEquals("the text is not finished", emptyList<String>(), screen.shown)
+            screen.pictures.feed(done("one", "two"))
+            delay(300)
+            screen.speak(3)
+            job.cancel()
+            assertEquals(id, listOf("one.jpg", "two.jpg", "last.png"), screen.shown)
+        }
+    }
+
+    @Test fun aPictureWaitsForSlowOnesBeforeItOnlyForAWhile() = runBlocking<Unit> {
+        for (late in listOf(true, false)) {
+            val screen = Screen()
+            screen.loading = CompletableDeferred()
+            screen.pictures.feed(start)
+            screen.pictures.feed(files("last"))
+            screen.pictures.feed(done("slow", "two"))
+            val job = launch { screen.pictures.run() }
+            delay(300)
+            assertEquals(emptyList<String>(), screen.shown)
+            if (late) screen.now = 5_000
+            delay(300)
+            screen.progress = ReplyProgress(1, true, 0)
+            screen.loading?.complete(Unit)
+            delay(300)
+            screen.speak(3)
+            job.cancel()
+            assertEquals((if (late) listOf("last.png") else emptyList()) + listOf("slow.jpg", "two.jpg", "last.png"), screen.shown)
+        }
+    }
+
+    @Test fun thePictureOfACommandTakesItsPlaceInTheChat() = runBlocking<Unit> {
+        val screen = Screen()
+        val command = MusePicturesTest.Picture()
+        screen.byAddress[command] = "command"
+        screen.pictures.command(ChatPictures.Loaded(command, "workspace/last.png".hashCode()))
+        screen.pictures.feed(start)
+        screen.pictures.feed(files("last"))
+        screen.pictures.feed(done("one", "two"))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        screen.speak(3)
+        job.cancel()
+        assertEquals(listOf("one.jpg", "two.jpg", "command"), screen.shown)
     }
 }
