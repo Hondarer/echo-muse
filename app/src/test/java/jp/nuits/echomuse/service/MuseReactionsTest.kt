@@ -3,7 +3,8 @@ package jp.nuits.echomuse.service
 import jp.nuits.muse.protocol.CommandFailure
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MuseReactionsTest {
@@ -13,15 +14,24 @@ class MuseReactionsTest {
         MuseReactions.run(JSONObject().put("emoji", emoji), react)
 
     @Test fun showsOneEmoji() {
-        assertEquals("ok", call(" 😊 ").getString("result"))
+        assertTrue(call(" 😊 ").getBoolean("shown"))
         assertEquals(listOf("😊"), shown)
     }
 
-    @Test fun refusesTextAndCallsThatHaveEnded() {
+    @Test fun saysWhyNothingIsShown() {
         for (text in listOf("", "smile", "いいね", ":+1:")) {
-            assertEquals("bad_params", assertThrows(CommandFailure::class.java) { call(text) }.code)
+            val result = call(text)
+            assertFalse(result.getBoolean("shown"))
+            assertEquals("Send one emoji.", result.getString("reason"))
         }
-        assertEquals("no_call", assertThrows(CommandFailure::class.java) { call("😊") { throw MuseReactions.noCall() } }.code)
+        val result = call("😊") { throw MuseReactions.noCall() }
+        assertFalse(result.getBoolean("shown"))
+        assertTrue(result.getString("reason").startsWith("No call is active."))
         assertEquals(emptyList<String>(), shown)
+    }
+
+    @Test fun namesTheChatReactionThatFailsInCalls() {
+        val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
+        assertTrue(guide.contains("Never use `muse.react_to_user_message` in a call"))
     }
 }

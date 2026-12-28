@@ -325,8 +325,8 @@ internal class MuseCamera(
     )
 
     companion object {
-        const val CAPTURE = "camera.capture"
-        const val RECORD = "camera.record"
+        const val CAPTURE = "echo_muse.camera.capture"
+        const val RECORD = "echo_muse.camera.record"
         const val MIN_SECONDS = 2
         const val MAX_SECONDS = 10
         const val DEFAULT_SECONDS = 5

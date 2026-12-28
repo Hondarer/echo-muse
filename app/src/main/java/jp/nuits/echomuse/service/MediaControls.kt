@@ -17,13 +17,13 @@ class MediaAccessService : NotificationListenerService()
 
 internal object MediaControls {
     val descriptions = mapOf(
-        "media.play" to "Play or resume music on the phone connected over Bluetooth, or in the active Android player. " +
+        "echo_muse.media.play" to "Play or resume music on the phone connected over Bluetooth, or in the active Android player. " +
             "Use this before Spotify or other services. It continues what was paused and cannot choose a song.",
-        "media.pause" to "Pause the music of the phone connected over Bluetooth, or of the active Android player.",
-        "media.next" to "Skip to the next track on the phone connected over Bluetooth, or in the active Android player.",
-        "media.previous" to "Go back to the previous track on the phone connected over Bluetooth, or in the active " +
+        "echo_muse.media.pause" to "Pause the music of the phone connected over Bluetooth, or of the active Android player.",
+        "echo_muse.media.next" to "Skip to the next track on the phone connected over Bluetooth, or in the active Android player.",
+        "echo_muse.media.previous" to "Go back to the previous track on the phone connected over Bluetooth, or in the active " +
             "Android player. Many players return to the start of the current track first.",
-        "media.now_playing" to "Get playback state, track title and artist from the phone connected over Bluetooth, " +
+        "echo_muse.media.now_playing" to "Get playback state, track title and artist from the phone connected over Bluetooth, " +
             "or from the active Android player, when available.",
     )
 
@@ -65,7 +65,7 @@ internal object MediaControls {
         val state = controller.playbackState
         val payload = JSONObject().put("package", controller.packageName)
         if (isPhone) payload.put("source", "bluetooth_phone")
-        if (name == "media.now_playing") {
+        if (name == "echo_muse.media.now_playing") {
             val metadata = controller.metadata
             val status = when (state?.state) {
                 PlaybackState.STATE_PLAYING -> "playing"
@@ -85,14 +85,14 @@ internal object MediaControls {
         }
         if (state == null) throw CommandFailure("unavailable", "playback state unavailable")
         // A phone can report an old state or too few actions, so it gets every command, as from the buttons on the screen.
-        if (!isPhone && ((name == "media.play" && state.state == PlaybackState.STATE_PLAYING) ||
-            (name == "media.pause" && state.state == PlaybackState.STATE_PAUSED))
+        if (!isPhone && ((name == "echo_muse.media.play" && state.state == PlaybackState.STATE_PLAYING) ||
+            (name == "echo_muse.media.pause" && state.state == PlaybackState.STATE_PAUSED))
         ) return payload.put("result", "already in requested state")
         val action = when (name) {
-            "media.play" -> PlaybackState.ACTION_PLAY
-            "media.pause" -> PlaybackState.ACTION_PAUSE
-            "media.next" -> PlaybackState.ACTION_SKIP_TO_NEXT
-            "media.previous" -> PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            "echo_muse.media.play" -> PlaybackState.ACTION_PLAY
+            "echo_muse.media.pause" -> PlaybackState.ACTION_PAUSE
+            "echo_muse.media.next" -> PlaybackState.ACTION_SKIP_TO_NEXT
+            "echo_muse.media.previous" -> PlaybackState.ACTION_SKIP_TO_PREVIOUS
             else -> throw CommandFailure("unsupported", "unknown media command")
         }
         if (!isPhone && state.actions and action == 0L) throw CommandFailure("unsupported", "player does not support $name")

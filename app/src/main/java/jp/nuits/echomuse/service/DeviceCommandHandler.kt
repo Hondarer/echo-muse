@@ -34,7 +34,7 @@ internal class DeviceCommandHandler(
                 val ctx = appContext() ?: throw CommandFailure("unavailable", "device unavailable")
                 MediaControls.execute(ctx, name)
             }
-            "audio.set_volume", "display.set_brightness" -> {
+            "echo_muse.audio.set_volume", "echo_muse.display.set_brightness" -> {
                 val value = (params.opt("percent") as? Number)?.toDouble()
                 if (value == null || value !in 0.0..100.0 || value % 1.0 != 0.0) {
                     throw CommandFailure("invalid_params", "percent must be an integer from 0 to 100")
@@ -44,7 +44,7 @@ internal class DeviceCommandHandler(
                 }
                 val ctx = appContext() ?: throw CommandFailure("unavailable", "device unavailable")
                 val payload = JSONObject()
-                if (name == "audio.set_volume") {
+                if (name == "echo_muse.audio.set_volume") {
                     val audio = ctx.getSystemService(AudioManager::class.java)
                         ?: throw CommandFailure("unavailable", "audio unavailable")
                     if (audio.isVolumeFixed) throw CommandFailure("unsupported", "volume is fixed")
@@ -69,7 +69,7 @@ internal class DeviceCommandHandler(
                 }
                 payload
             }
-            "echomuse.health" -> {
+            "echo_muse.health" -> {
                 val rt = Runtime.getRuntime()
                 val s = _state.value
                 JSONObject()
@@ -81,7 +81,7 @@ internal class DeviceCommandHandler(
                     .put("wake_listening_active", s.wakeListeningActive)
                     .put("hardware_mic_muted", s.hardwareMicMuted)
             }
-            "display.card" -> {
+            "echo_muse.display.card" -> {
                 val st = store()
                 if (ownerKey != null && st != null && !st.matchesPairing(ownerKey)) {
                     throw CommandFailure("unpaired", "unpaired")

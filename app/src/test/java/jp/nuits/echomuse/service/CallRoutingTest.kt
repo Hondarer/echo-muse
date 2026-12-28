@@ -63,9 +63,9 @@ class CallRoutingTest {
 
     @Test fun commandDiagnosticsExcludeArbitraryNamesAndValues() {
         assertNull(CallDiagnostics.message("private.name", "received"))
-        assertEquals("chat.create other", CallDiagnostics.message("chat.create", "private detail"))
-        assertEquals("chat.switch invalid_params", CallDiagnostics.message("chat.switch", "invalid_params"))
-        assertEquals("audio.set_volume started", CallDiagnostics.message("audio.set_volume", "started"))
+        assertEquals("echo_muse.chat.create other", CallDiagnostics.message("echo_muse.chat.create", "private detail"))
+        assertEquals("echo_muse.chat.switch invalid_params", CallDiagnostics.message("echo_muse.chat.switch", "invalid_params"))
+        assertEquals("echo_muse.audio.set_volume started", CallDiagnostics.message("echo_muse.audio.set_volume", "started"))
     }
 
     @Test fun cleanupIsBoundToBothOwnerAndVmAndPreservesTheOriginalThreadBody() {

@@ -17,7 +17,7 @@ internal class CommandPermissions {
     }
 
     class Pending(val name: String, val percent: Int?, val ownerKey: String, val started: Long) {
-        val brightness get() = name == "display.set_brightness"
+        val brightness get() = name == "echo_muse.display.set_brightness"
         fun expired(now: Long) = now - started >= MAX_WAIT_MS
 
         fun retry(
@@ -41,21 +41,21 @@ internal class CommandPermissions {
                 return AppStrings.get(context, R.string.perm_failed, "Could not complete the action. Please try again")
             }
             if (payload.optString("result") == "already in requested state") {
-                return if (name == "media.play") {
+                return if (name == "echo_muse.media.play") {
                     AppStrings.get(context, R.string.perm_already_playing, "Already playing")
                 } else {
                     AppStrings.get(context, R.string.perm_already_paused, "Already paused")
                 }
             }
             return when (name) {
-                "display.set_brightness" -> AppStrings.format(context, R.string.perm_brightness_set, "Screen brightness set to %1\$d%%", percent ?: 0)
-                "media.now_playing" -> listOf(payload.optString("title"), payload.optString("artist"))
+                "echo_muse.display.set_brightness" -> AppStrings.format(context, R.string.perm_brightness_set, "Screen brightness set to %1\$d%%", percent ?: 0)
+                "echo_muse.media.now_playing" -> listOf(payload.optString("title"), payload.optString("artist"))
                     .filter { it.isNotBlank() }.joinToString("  /  ")
                     .ifEmpty { AppStrings.get(context, R.string.perm_no_track_info, "No track title or artist information") }
-                "media.play" -> AppStrings.get(context, R.string.perm_play_sent, "Requested playback")
-                "media.pause" -> AppStrings.get(context, R.string.perm_pause_sent, "Requested pause")
-                "media.next" -> AppStrings.get(context, R.string.perm_next_sent, "Requested next track")
-                "media.previous" -> AppStrings.get(context, R.string.perm_previous_sent, "Requested previous track")
+                "echo_muse.media.play" -> AppStrings.get(context, R.string.perm_play_sent, "Requested playback")
+                "echo_muse.media.pause" -> AppStrings.get(context, R.string.perm_pause_sent, "Requested pause")
+                "echo_muse.media.next" -> AppStrings.get(context, R.string.perm_next_sent, "Requested next track")
+                "echo_muse.media.previous" -> AppStrings.get(context, R.string.perm_previous_sent, "Requested previous track")
                 else -> error("Unexpected command: $name")
             }
         }
@@ -69,7 +69,7 @@ internal class CommandPermissions {
 
     fun request(name: String, params: JSONObject, ownerKey: String, now: Long): CommandFailure {
         if (pending?.let { it.ownerKey == ownerKey && !it.expired(now) } == true) return pendingError()
-        val percent = if (name == "display.set_brightness") params.getInt("percent") else null
+        val percent = if (name == "echo_muse.display.set_brightness") params.getInt("percent") else null
         val command = Pending(name, percent, ownerKey, now)
         val access = if (command.brightness) "Modify system settings" else "Notification access"
         val open = openSettings ?: return CommandFailure("unavailable", "Open Echo Muse on the device and ask again. $access is required.")

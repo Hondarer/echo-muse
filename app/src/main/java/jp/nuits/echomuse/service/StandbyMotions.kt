@@ -217,7 +217,7 @@ internal class StandbyMotions(
     }
 
     companion object {
-        const val COMMAND = "standby.add_motion"
+        const val COMMAND = "echo_muse.standby.add_motion"
         private const val TAG = "EchoMuse"
         private const val CHECK_MS = 60_000L
         private const val MAX_BYTES = 4 * 1024 * 1024
