@@ -55,7 +55,7 @@ None of these commands take arguments. If there is no active session, they retur
 
 Both commands take an integer from 0 to 100 in `percent`.
 
-- `audio.set_volume` rounds the media volume to the nearest available step and returns the resulting volume. 0 mutes the audio.
+- `audio.set_volume` rounds the media volume to the nearest available step and returns the resulting volume. 0 mutes the audio. During a call, it sets the volume of Muse's voice and the volume that the music returns to.
 - `display.set_brightness` switches brightness for the entire device to manual. 0 represents the minimum brightness. While night dimming is active, the dimmed display takes precedence except during calls.
 
 ## Permissions required for actions and responses to Muse
