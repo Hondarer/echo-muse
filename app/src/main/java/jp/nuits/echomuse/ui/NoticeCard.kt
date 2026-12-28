@@ -97,7 +97,8 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
 @SuppressLint("ViewConstructor")
 internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(context) {
     private val title = context.text(26, true, ORANGE).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val body = context.text(34, true).apply {
+    private val body = context.text(0, true).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
         maxLines = Int.MAX_VALUE
         ellipsize = null
         setLineSpacing(0f, 1.3f)

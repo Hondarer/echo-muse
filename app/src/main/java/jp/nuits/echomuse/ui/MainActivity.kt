@@ -841,7 +841,7 @@ class MainActivity : Activity() {
                 false
             }
             captionTextView = TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
                 setTextColor(0xFFFFFFFF.toInt())
             }
             addView(captionTextView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
