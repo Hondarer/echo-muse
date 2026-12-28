@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -1186,18 +1187,22 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                     if (threadId == null && destination != null) {
                         check(chats?.vmId == session.vmId) { "Call aborted because chat destination Muse changed" }
                     }
+                    var videoCall: RealtimeVideoCall? = null
+                    val audioLog = CallAudioLog(
+                        SystemClock::elapsedRealtime, { videoCall?.stats }, ::callSurroundings, CallTimeline::audio,
+                    )
                     val call: RealtimeCall = if (useVideoCall) {
                         RealtimeVideoCall(
                             session = session,
                             deviceId = pairing.nodeId,
-                            videoSink = h264Decoder,
+                            videoSink = audioLog.watch(h264Decoder),
                             threadId = destination,
                             halfDuplex = true,
                             silenceTimer = silenceTimer,
                             overallTimeoutSec = 300.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVideo,
-                        )
+                        ).also { videoCall = it }
                     } else {
                         RealtimeVoiceCall(
                             session = session,
@@ -1216,11 +1221,14 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
                         currentCall = call
                     }
                     val chatWork = launch { chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, video = useVideoCall).run() }
+                    val audioWatch = launch { audioLog.observe() }
                     val reason = try {
-                        val speaker = CushionedSink(createdTrack)
+                        val speaker = audioLog.watch(CushionedSink(createdTrack))
                         call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
                     } finally {
                         chatWork.cancel()
+                        audioWatch.cancel()
+                        audioLog.end()
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
@@ -1342,6 +1350,16 @@ A bedside and desk smart display running Echo Muse on LineageOS 18.1 with a 960x
             ctx.startActivity(launch)
         } catch (_: Exception) {
         }
+    }
+
+    private fun callSurroundings(): String {
+        val wifi = runCatching {
+            @Suppress("DEPRECATION")
+            (appContext?.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.connectionInfo
+        }.getOrNull()
+        val state = _state.value
+        return "wifi=${wifi?.rssi}dBm/${wifi?.frequency}MHz bluetoothMusic=${state.music?.playing == true} " +
+            "transparency=${state.avatarTransparency}"
     }
 
     fun bargeInCall() {
@@ -2117,6 +2135,7 @@ class EchoMuseService : Service() {
         CallDiagnostics.snapshot().forEach { writer.println(it) }
         CallTimeline.snapshot().forEach { writer.println(it) }
         EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
+        CallTimeline.audioSnapshot().forEach { writer.println(it) }
     }
 
     companion object {
