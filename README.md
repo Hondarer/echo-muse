@@ -138,7 +138,7 @@ C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
 
 Turn on **Settings → Display → Let Muse make new standby clips** to vary how the character moves on the standby screen. This is off by default, because each clip uses some of your Muse allowance.
 
-- Muse makes 2 clips at first, one after the other, and then one a day. It chooses the pose, the props and the framing. Up to 20 clips are kept, and new ones replace the oldest.
+- Muse makes 2 clips at first, one after the other, and then one a day. The app picks an idea for the pose, the mood and something to hold at random, and does not repeat the main idea of a clip that it still keeps. The look always comes from your avatar. Muse chooses the details and the framing. Up to 20 clips are kept, and new ones replace the oldest.
 - One clip in four shows the character asleep. After 20 minutes on the standby screen, in night mode or not, without a call or a touch, only these clips take turns. A call or a touch wakes the character up.
 - Every 2 minutes the standby screen changes to another clip at random. The official clip stays in the rotation. Calls use the official clips only.
 - The requests go to a side chat of their own. Clips that do not have a plain background in the chosen color or do not repeat smoothly are not used.

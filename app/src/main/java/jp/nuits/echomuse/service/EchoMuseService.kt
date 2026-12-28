@@ -217,8 +217,20 @@ object EchoMuseRuntime {
         session = { owner -> activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session },
         matchesOwner = { owner -> store?.matchesPairing(owner) == true },
         parentDir = { storeDir },
-        message = { id, black, asleep ->
-            val scene = if (asleep) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the pose yourself")
+        scenes = {
+            appContext?.resources?.let {
+                fun list(id: Int) = it.getStringArray(id).toList()
+                MotionScenes(list(R.array.motion_gestures), list(R.array.motion_postures), list(R.array.motion_props),
+                    list(R.array.motion_moods), list(R.array.motion_sleeping), list(R.array.motion_bedding))
+            }
+        },
+        message = { id, black, asleep, idea ->
+            val scene = listOfNotNull(
+                sf(R.string.motion_request_pose, "- Pose: %1\$s", idea.pose),
+                idea.prop?.let { sf(R.string.motion_request_prop, "- Prop: %1\$s", it) },
+                idea.mood?.let { sf(R.string.motion_request_mood, "- Mood: %1\$s", it) },
+                if (asleep) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the details yourself"),
+            ).joinToString("\n")
             val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
             sf(R.string.motion_request, "Make a standby clip. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene)
         },

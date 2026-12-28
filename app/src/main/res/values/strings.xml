@@ -138,9 +138,206 @@
     <string name="dialog_avatar_color_change">Delete and change</string>
     <string name="motion_request_white">Plain white background (#FFFFFF) without shadows or a floor, fixed camera</string>
     <string name="motion_request_black">Plain black background (#000000) without a floor, glow or gradient, fixed camera. The black is removed later, so nothing black or very dark may touch the background</string>
-    <string name="motion_request_awake">- Choose the pose, the gesture and any props yourself. Make it different from the clips you made in this chat before\n- Choose the framing yourself, too: a close-up of the face, the upper body or the whole body. Keep the face visible</string>
-    <string name="motion_request_asleep">- Show the avatar fast asleep. Its eyes stay closed from start to end, and its body moves slowly with its breath\n- Choose the sleeping position and any props yourself, such as a pillow or a blanket. Make it different from the sleeping clips you made in this chat before\n- Show the whole body, or at least the upper body. Keep the sleeping face visible</string>
-    <string name="motion_request">Make one standby clip, using the picture of your present avatar as the reference.\n- Keep the face, fur, colors and body shape\n%4$s\n- Start and end in the same pose, so that the clip repeats smoothly\n- %3$s\n- The clip is shown in a circle, so keep what matters in the middle. The body and the props may be cut off only at the bottom, not at the top or the sides\n- 1:1, about 10 seconds, MP4 (H.264), up to 4 MB, no text\n\nThis is an automatic request from Echo Muse. Do not ask questions, and make only one clip. When it is ready, save it on your VM and call the command %1$s of this device with request_id=%2$s and path (where you saved it).</string>
+    <string name="motion_request_pose">- Pose and gesture: %1$s</string>
+    <string name="motion_request_prop">- Prop: %1$s</string>
+    <string name="motion_request_mood">- Mood: %1$s</string>
+    <string name="motion_request_awake">- Choose all other details yourself. If the combination does not work, keep the pose and adapt the rest\n- Choose the framing yourself, too: a close-up of the face, the upper body or the whole body. Keep the face visible, and the prop if there is one\n- Props must differ in color from the background. Nothing may float apart from the body, such as hearts, music notes, steam or confetti</string>
+    <string name="motion_request_asleep">- Show the avatar fast asleep. Its eyes stay closed from start to end, and its body moves slowly with its breath\n- Choose all other details yourself. If the combination does not work, keep the pose and adapt the rest\n- Show the whole body, or at least the upper body. If the pose is wide, show it at an angle from the front or smaller, so that it does not touch the sides. Keep the sleeping face visible\n- Props must differ in color from the background. Nothing may float apart from the body, such as the letter Z or a moon</string>
+    <!-- Ideas for the clips. A clip is saved with the index of its idea, so add new ones at the end, in both languages. -->
+    <string-array name="motion_gestures">
+        <item>One hand up, waving cheerfully</item>
+        <item>A polite bow with the head down</item>
+        <item>A small bow with both hands together in front</item>
+        <item>A thumbs-up with one hand</item>
+        <item>Both hands up high, full of energy</item>
+        <item>Cheering with both arms in the air</item>
+        <item>Both hands on the cheeks, enchanted</item>
+        <item>Head tilted, wondering about something</item>
+        <item>Startled, leaning back a little</item>
+        <item>Noticing a mistake, one hand behind the head</item>
+        <item>Having an idea, one hand going up</item>
+        <item>Both hands together, as before a meal</item>
+        <item>Wiping its eyes with both hands, sobbing a little</item>
+        <item>Flat on the floor, downhearted</item>
+        <item>Looking out from the bottom edge, staring at the viewer</item>
+        <item>Leaning to one side for a quick peek at the viewer</item>
+        <item>Dancing to music with arms and legs</item>
+        <item>Walking on the spot</item>
+        <item>Turned away a little, then looking back and waving</item>
+        <item>Lying down lazily, kicking its feet</item>
+        <item>On its belly, having a big stretch</item>
+        <item>On its back, showing its belly and rocking from side to side</item>
+        <item>On its belly, chin down, doing nothing at all</item>
+        <item>Lying down with a full stomach, rubbing its belly</item>
+        <item>A big yawn with a hand at its mouth</item>
+        <item>A long stretch upward, then letting go</item>
+        <item>Washing its face with both hands</item>
+        <item>Scratching its head with one hand</item>
+        <item>Arms folded, deep in thought</item>
+        <item>Hands on its hips, chest out</item>
+        <item>Covering its eyes and peeking through</item>
+        <item>A finger at its mouth, asking for silence</item>
+        <item>Blowing a kiss</item>
+        <item>Making a small heart shape with its hands</item>
+        <item>Hopping lightly on the spot</item>
+        <item>Turning around once, slowly, on the spot</item>
+        <item>Balancing on one foot, wobbling</item>
+        <item>Swinging its arms in big circles, as in morning exercises</item>
+        <item>Sitting as in meditation, breathing deeply</item>
+        <item>Sitting with hands on its knees, dangling its feet</item>
+        <item>A smart salute</item>
+        <item>Listening closely to a sound far away</item>
+    </string-array>
+    <string-array name="motion_postures">
+        <item>Standing</item>
+        <item>Sitting neatly</item>
+        <item>Sitting with its legs stretched out</item>
+        <item>Relaxing on its belly</item>
+        <item>Lying down, propped up on its elbows</item>
+        <item>Swaying a little from side to side</item>
+        <item>Kneeling neatly</item>
+        <item>Turned a little to one side</item>
+        <item>Sitting with one knee up</item>
+        <item>Leaning forward</item>
+        <item>Leaning back comfortably</item>
+        <item>Lying on its back</item>
+    </string-array>
+    <string-array name="motion_props">
+        <item>A mug of beer, raised for a toast</item>
+        <item>A mug of beer. It takes a sip and sighs happily</item>
+        <item>A glass of red wine, swirled slowly</item>
+        <item>A glass of white wine, raised a little</item>
+        <item>A small cup of sake to sip from, with the bottle at its side</item>
+        <item>A mug with a hot drink, held in both hands</item>
+        <item>A big piece of sushi in its arms</item>
+        <item>A bowl of ramen, eaten with chopsticks</item>
+        <item>A rice ball, held in both hands and eaten</item>
+        <item>A slice of bread to nibble on</item>
+        <item>A piece of strawberry cake to admire</item>
+        <item>A wobbly custard pudding on a plate, poked with a spoon</item>
+        <item>Green soybeans, eaten one by one</item>
+        <item>A big piece of fried chicken to bite into</item>
+        <item>French fries, eaten one by one</item>
+        <item>A takoyaki ball on a pick, blown on to cool it</item>
+        <item>A giant strawberry in its arms</item>
+        <item>A soft-serve ice cream to lick</item>
+        <item>A carrot to munch on</item>
+        <item>A fork and a spoon, waiting for a second helping</item>
+        <item>An open book, turning a page</item>
+        <item>A smartphone to look at</item>
+        <item>A big heart-shaped cushion to hug</item>
+        <item>A party popper, celebrating</item>
+        <item>A small stuffed toy, lifted up high</item>
+        <item>A big pillow to lean on</item>
+        <item>A Japanese teacup to sip from</item>
+        <item>A glass of juice with a straw</item>
+        <item>Bubble tea to sip and chew</item>
+        <item>A plate of curry and rice, eaten with a spoon</item>
+        <item>A big hamburger to bite into</item>
+        <item>A slice of pizza with stretching cheese</item>
+        <item>A stack of pancakes, pouring syrup over it</item>
+        <item>A doughnut to nibble on and look through</item>
+        <item>A taiyaki, eaten from the head</item>
+        <item>Rice dumplings on a skewer</item>
+        <item>A slice of watermelon to bite into</item>
+        <item>A mandarin orange to peel</item>
+        <item>An apple, polished and then bitten</item>
+        <item>A baked sweet potato, broken in half</item>
+        <item>A rice cracker to crunch on</item>
+        <item>Cotton candy to pull apart and eat</item>
+        <item>A bouquet to smell</item>
+        <item>A single flower, offered gently</item>
+        <item>A watering can, pretending to water plants</item>
+        <item>A small potted plant, held with care</item>
+        <item>A guitar to strum</item>
+        <item>A tambourine to shake</item>
+        <item>A microphone to sing into</item>
+        <item>Headphones, held with both hands while enjoying music</item>
+        <item>A sketchbook to draw in</item>
+        <item>A letter that makes it happy</item>
+        <item>A camera to take pictures with</item>
+        <item>A magnifying glass to look through at the viewer</item>
+        <item>A game console it cannot put down</item>
+        <item>A ball to roll between its hands</item>
+        <item>A kendama to practice with</item>
+        <item>A ball of yarn and needles to knit with</item>
+        <item>A paper fan to cool down with</item>
+        <item>An open umbrella to twirl</item>
+        <item>A balloon on a string, held tight</item>
+        <item>A present with a ribbon, opened with excitement</item>
+        <item>A broom to sweep the floor with</item>
+        <item>A whisk and a bowl for baking</item>
+        <item>A small dumbbell to work out with</item>
+        <item>Pom-poms to cheer with</item>
+        <item>A map to plan a journey with</item>
+        <item>A telescope to look for stars</item>
+    </string-array>
+    <string-array name="motion_moods">
+        <item>A happy smile</item>
+        <item>Eyes narrowed in bliss</item>
+        <item>A little blush, feeling shy</item>
+        <item>Excited, with shining eyes</item>
+        <item>Relaxed and a little sleepy</item>
+        <item>Proud of itself</item>
+        <item>Curious, looking here and there</item>
+        <item>Puzzled</item>
+        <item>Enchanted</item>
+        <item>Serious and focused</item>
+        <item>A mischievous grin</item>
+        <item>Relieved</item>
+        <item>Surprised at first, then smiling</item>
+        <item>A gentle smile</item>
+        <item>Eager and full of energy</item>
+        <item>A little worried, then at ease</item>
+    </string-array>
+    <string-array name="motion_sleeping">
+        <item>Lying down, with the face to the front</item>
+        <item>Curled up small</item>
+        <item>On its belly, with the face turned a little to the side</item>
+        <item>Flat on its belly, with the chin resting in front</item>
+        <item>Both hands folded under the head as a pillow</item>
+        <item>Ears hanging down and wrapped around the head. If its ears are short, both hands on its cheeks</item>
+        <item>Flopped over on its side, completely limp</item>
+        <item>Snoring, with its back rising and sinking a lot</item>
+        <item>On its side with arms and legs stretched out, deep asleep</item>
+        <item>On its back, showing its belly with arms and legs spread</item>
+        <item>On its belly, with arms and legs stretched out to the front and back</item>
+        <item>Stirring, about to roll over, and settling back into the same position</item>
+        <item>Sitting up and nodding off</item>
+        <item>Sitting with its arms around its knees, head down</item>
+        <item>On its side, with both hands under its cheek</item>
+        <item>Half twisted, with one arm flung out</item>
+        <item>On its back, with both hands folded on its belly</item>
+        <item>On its belly, with its bottom raised a little</item>
+        <item>With both hands over its eyes</item>
+        <item>With its head on its arms, as if asleep at a desk</item>
+        <item>Moving its mouth as if eating in a dream</item>
+        <item>Twitching its arms and legs as if running in a dream</item>
+        <item>Smiling now and then in a dream</item>
+    </string-array>
+    <string-array name="motion_bedding">
+        <item>A soft blanket over it</item>
+        <item>A big pillow under its head</item>
+        <item>A fluffy pillow to hug</item>
+        <item>A nightcap with a pompom</item>
+        <item>A small stuffed toy in its arms</item>
+        <item>A heart-shaped cushion in its arms</item>
+        <item>A small friend that snuggles up from the side and sleeps, too</item>
+        <item>A second one that looks just the same, asleep close beside it</item>
+        <item>Wrapped in a striped towel blanket</item>
+        <item>Inside a sleeping bag, with only its face showing</item>
+        <item>In a round pet bed</item>
+        <item>Sunk into a big bean bag</item>
+        <item>Curled up in a basket</item>
+        <item>Swaying in a small hammock</item>
+        <item>A half-read book on its chest</item>
+        <item>An eye mask pushed up on its forehead</item>
+        <item>A half-empty mug at its side</item>
+        <item>Leaning on a fluffy toy sheep</item>
+        <item>On a cloud-shaped cushion</item>
+        <item>A crescent-shaped cushion in its arms</item>
+    </string-array>
+    <string name="motion_request">Make one standby clip, using the picture of your present avatar as the reference.\n- Take over the look of your present avatar as it is: the face, fur, colors, body shape, texture and anything it wears\n- The pose, mood and prop below are only ideas for the motion. Do not turn it into another character or another art style\n%4$s\n- Start and end in the same pose, so that the clip repeats smoothly\n- %3$s\n- The clip is shown in a circle, so keep what matters in the middle. The body and the props may be cut off only at the bottom, not at the top or the sides\n- 1:1, about 10 seconds, MP4 (H.264), up to 4 MB, no text\n\nThis is an automatic request from Echo Muse. Do not ask questions, and make only one clip. When it is ready, save it on your VM and call the command %1$s of this device with request_id=%2$s and path (where you saved it).</string>
     <string name="settings_row_auto_night">Night mode when the room is dark</string>
     <string name="background_title">Choose a background</string>
     <string name="background_back">Back</string>

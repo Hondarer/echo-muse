@@ -101,6 +101,7 @@ The implementation is in [StandbyMotions.kt](../app/src/main/java/jp/nuits/echom
 
 - Echo Muse sends a request with `send_chat` to a side chat that it creates for this purpose. Muse saves the video on the VM and calls `echo_muse.standby.add_motion` with the `request_id` of the request and the `path`. The device reads the file via `/fs/raw/` (up to 4 MiB).
 - The device accepts square H.264 clips of 4 to 30 seconds. It checks 7 frames: the chosen background color, white or black, along the top and the upper part of the sides, a visible character, and a first and last frame that match. If a clip fails, the error says what to correct, and Muse may deliver it once more.
+- The device rolls the pose, the mood and the prop of each request from lists in the strings ([MotionScenes.kt](../app/src/main/java/jp/nuits/echomuse/service/MotionScenes.kt)). It saves the main idea with the clip, so that kept clips do not show the same one twice.
 - One request in four asks for a sleeping avatar. The device keeps this with the `request_id` and marks the clip that arrives for it. Muse sends no mark, and the device does not check the picture. Clips from before this was added count as awake.
 - Only one request is open at a time. After 45 minutes without a clip, or after a failure, the device waits 1 hour before it asks again, and twice as long after each further failure, up to 24 hours.
 - A clip that arrives during a call is checked after the call.

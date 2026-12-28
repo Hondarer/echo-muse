@@ -61,9 +61,41 @@ class StandbyMotionsTest {
         assertNull(Motion.next(emptyList(), null, false))
     }
 
+    /** The lists as they are in the app. */
+    private fun ideas(folder: String, name: String) = File("src/main/res/$folder/strings.xml").readText()
+        .substringAfter("name=\"motion_$name\">").substringBefore("</string-array>")
+        .let { Regex("<item>(.*)</item>").findAll(it).map { row -> row.groupValues[1] }.toList() }
+
+    private fun scenes(folder: String) = MotionScenes(ideas(folder, "gestures"), ideas(folder, "postures"),
+        ideas(folder, "props"), ideas(folder, "moods"), ideas(folder, "sleeping"), ideas(folder, "bedding"))
+
+    @Test fun keptClipsDoNotRepeatAnIdea() {
+        val scenes = scenes("values-ja")
+        repeat(20) {
+            var set = empty
+            repeat(2 * MotionSet.MAX) {
+                val scene = scenes.roll(set.sleepIsNext, set.clips.map { clip -> clip.scene }.toSet())
+                assertEquals(set.sleepIsNext, scene.key.startsWith("sleep:"))
+                set = set.requested("a", noon, scene.key)
+                set = set.accepted(clip(noon + it).copy(asleep = set.pending!!.asleep, scene = set.pending!!.scene))
+                assertEquals(set.clips.size, set.clips.map { clip -> clip.scene }.toSet().size)
+            }
+        }
+        val used = ideas("values-ja", "sleeping").indices.map { "sleep:$it" }.toSet()
+        assertTrue("All are taken", scenes.roll(true, used).key in used)
+    }
+
+    @Test fun ideasAreTheSameInBothLanguagesAndNameNoCharacter() {
+        for (name in listOf("gestures", "postures", "props", "moods", "sleeping", "bedding")) {
+            assertTrue(ideas("values", name).isNotEmpty())
+            assertEquals(name, ideas("values", name).size, ideas("values-ja", name).size)
+            assertTrue((ideas("values-ja", name) + ideas("values", name)).none { "もふこ" in it || "mofuko" in it.lowercase() })
+        }
+    }
+
     @Test fun theMarkForSleepIsSaved() {
-        val set = empty.accepted(clip(noon)).accepted(clip(noon + 1).copy(asleep = true))
-            .copy(pending = MotionSet.Request("a", noon, 0, true))
+        val set = empty.accepted(clip(noon)).accepted(clip(noon + 1).copy(asleep = true, scene = "sleep:3"))
+            .copy(pending = MotionSet.Request("a", noon, 0, true, "sleep:4"))
         set.save(folder.root)
         assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
     }

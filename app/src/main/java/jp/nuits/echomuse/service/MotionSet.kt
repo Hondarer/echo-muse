@@ -9,8 +9,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** A standby clip that Muse made. [asleep] is what the device asked for. It does not look at the picture to find out. */
-data class Motion(val file: File, val addedMs: Long, val asleep: Boolean = false) {
+/**
+ * A standby clip that Muse made. [asleep] and [scene] are what the device asked for. It does not look at the picture
+ * to find out. [scene] is a key of [MotionScenes].
+ */
+data class Motion(val file: File, val addedMs: Long, val asleep: Boolean = false, val scene: String = "") {
     companion object {
         /**
          * The clip to show after [current]. Null stands for the official one, in which the avatar is awake.
@@ -50,7 +53,7 @@ internal data class MotionSet(
         fun matches(other: Look) = clip == other.clip || revision.isNotEmpty() && revision == other.revision
     }
 
-    data class Request(val id: String, val sentMs: Long, val rejections: Int = 0, val asleep: Boolean = false)
+    data class Request(val id: String, val sentMs: Long, val rejections: Int = 0, val asleep: Boolean = false, val scene: String = "")
 
     /** Whether Muse has not delivered in time. A clock that was set back counts, too. */
     fun overdue(nowMs: Long) = pending != null && nowMs !in pending.sentMs..pending.sentMs + LIMIT_MS
@@ -66,7 +69,8 @@ internal data class MotionSet(
     /** The second clip is the first one asleep, so that there is one early on. */
     val sleepIsNext get() = clips.isNotEmpty() && clips.takeLast(SLEEP_EVERY - 1).none { it.asleep }
 
-    fun requested(id: String, nowMs: Long) = copy(pending = Request(id, nowMs, asleep = sleepIsNext))
+    fun requested(id: String, nowMs: Long, scene: String = "") =
+        copy(pending = Request(id, nowMs, asleep = sleepIsNext, scene = scene))
 
     /** The usage limit of Muse may be reached, so each failure doubles the wait, up to a day. */
     fun failed(nowMs: Long) = copy(
@@ -93,13 +97,13 @@ internal data class MotionSet(
     fun save(dir: File) {
         val list = JSONArray()
         for (clip in clips) {
-            list.put(JSONObject().put("file", clip.file.name).put("added", clip.addedMs).put("asleep", clip.asleep))
+            list.put(JSONObject().put("file", clip.file.name).put("added", clip.addedMs).put("asleep", clip.asleep).put("scene", clip.scene))
         }
         val data = JSONObject().put("owner", owner).put("avatar", look.clip).put("revision", look.revision).put("thread", thread).put("black", black).put("clips", list)
             .put("failures", failures).put("retry_at", retryAtMs)
         pending?.let {
             data.put("pending", JSONObject().put("id", it.id).put("sent", it.sentMs)
-                .put("rejections", it.rejections).put("asleep", it.asleep))
+                .put("rejections", it.rejections).put("asleep", it.asleep).put("scene", it.scene))
         }
         dir.mkdirs()
         val temp = File.createTempFile("motions-", ".tmp", dir)
@@ -143,10 +147,10 @@ internal data class MotionSet(
                     val file = row.getString("file").takeIf(clipName::matches)?.let { File(dir, it) }
                     if (file?.isFile != true) null
                     // Clips from before this was saved show the avatar awake.
-                    else Motion(file, row.getLong("added"), row.optBoolean("asleep", false))
+                    else Motion(file, row.getLong("added"), row.optBoolean("asleep", false), row.optString("scene"))
                 }
                 val pending = data.optJSONObject("pending")?.let {
-                    Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), it.optBoolean("asleep", false))
+                    Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), it.optBoolean("asleep", false), it.optString("scene"))
                 }
                 MotionSet(owner, Look(data.getString("avatar"), data.optString("revision")), data.getString("thread"), black, clips, pending, data.getInt("failures"), data.getLong("retry_at"))
             }
