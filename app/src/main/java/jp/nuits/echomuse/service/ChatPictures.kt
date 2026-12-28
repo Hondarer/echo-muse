@@ -21,8 +21,7 @@ internal class ChatPictures(
     private val isNew: (String) -> Boolean,
     private val turn: () -> Turn,
     private val commandLoading: () -> Boolean,
-    /** The picture that Muse shows with a command, if any. */
-    private val shownCommand: () -> Shown?,
+    private val phase: () -> CallPhase,
     private val show: (Drawable) -> Boolean,
     private val isShown: (Drawable) -> Boolean,
     /** Puts the second picture in the place of the first one, if that is still shown. */
@@ -30,22 +29,31 @@ internal class ChatPictures(
     private val progress: () -> ReplyProgress,
     /** Called when another picture has taken the place of one. */
     private val swapped: () -> Unit = {},
-    /** Told whether a picture is loading that will take the place of the shown ones. */
+    /** Told whether a picture is loading or waiting that will take the place of the shown ones. */
     private val replacing: (Boolean) -> Unit = {},
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     data class Turn(val number: Int, val working: Boolean)
     /** [content] is the same for the same picture. */
     class Loaded(val picture: Drawable, val content: Int)
-    class Shown(val picture: Drawable, val content: Int?, val turn: Int)
-    /** [together] is how many pictures arrived at once. */
-    private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long, val together: Int)
+    /** [together] is how many pictures arrived at once. A [prompt] one belongs to what Muse says at that time. */
+    private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long, val together: Int, val prompt: Boolean = false)
+
+    /** The pictures of one reply. */
+    private class Group(first: Loaded, val turn: Turn, val atMs: Long, val prompt: Boolean = false, val command: Boolean = false) {
+        val pictures = mutableListOf(first)
+        val contents = mutableSetOf(first.content)
+    }
 
     private val arrivals = Channel<Arrival>(16)
     private var replies = LiveReplies(threadId)
     private val slides = PictureSlides(clock)
-    private val contents = mutableSetOf<Int?>()
-    /** The latest arrival that belongs to the shown pictures. */
+    private val cue = PictureCue()
+    /** Pictures that wait until Muse speaks about them. */
+    private var held: Group? = null
+    private var shown: Group? = null
+    @Volatile private var loadingNext = false
+    /** The latest arrival that belongs to these pictures. */
     private var last: Arrival? = null
     @Volatile var loading = false
         private set
@@ -68,30 +76,46 @@ internal class ChatPictures(
         }
     }
 
-    /** Shows pictures that did not arrive during the call. */
+    /** Shows pictures that did not arrive during the call, but that Muse speaks about now. */
     fun add(pictures: List<ChatPicture>) {
-        for (picture in pictures) arrivals.trySend(Arrival(picture, turn(), clock(), pictures.size))
+        for (picture in pictures) arrivals.trySend(Arrival(picture, turn(), clock(), pictures.size, prompt = true))
+    }
+
+    /** Takes a picture that Muse sent with a command. */
+    fun command(loaded: Loaded) = synchronized(slides) {
+        val group = Group(loaded, turn(), clock(), command = true)
+        val current = held ?: visible()
+        when {
+            current?.turn?.number != group.turn.number -> hold(group)
+            current === held -> current.add(loaded)
+            loaded.content !in current.contents -> hold(group)
+        }
     }
 
     /** Runs until cancelled. */
     suspend fun run() = coroutineScope<Unit> {
         launch {
             while (true) {
+                cue.sample(phase(), clock())
+                synchronized(slides) {
+                    held?.let(::revealInTime)
+                    turnPage()
+                }
                 delay(TICK_MS)
-                turnPage()
             }
         }
         for (arrival in arrivals) CallDiagnostics.record(OPERATION, handle(arrival))
     }
 
     private suspend fun handle(arrival: Arrival): String {
-        val joins = synchronized(slides) { last?.let { together(it, arrival) } == true }
+        val joins = last?.let { together(it, arrival) } == true
         // The page behind a picture has the same picture or one that says less.
         val source = arrival.picture.page && last?.picture?.page == false
-        if (joins && (source || synchronized(slides) { slides.size } >= MAX_TOGETHER)) return "skipped"
+        if (joins && (source || synchronized(slides) { (held ?: shown)?.pictures?.size ?: 0 } >= MAX_TOGETHER)) return "skipped"
         val loaded = try {
             loading = true
-            replacing(!joins)
+            loadingNext = !joins
+            tellReplacing()
             load(arrival.picture)
         } catch (e: CancellationException) {
             throw e
@@ -101,14 +125,12 @@ internal class ChatPictures(
             return "failed"
         } finally {
             loading = false
-            replacing(false)
+            loadingNext = false
+            tellReplacing()
         }
         if (joins) return synchronized(slides) {
             last = arrival
-            when {
-                slides.current?.let(isShown) != true || !contents.add(loaded.content) -> "skipped"
-                else -> "ok".also { slides.add(loaded.picture) }
-            }
+            if ((held ?: visible())?.add(loaded) == true) "ok" else "skipped"
         }
         // A picture that Muse is about to show with a command comes first.
         val waitUntil = clock() + WAIT_MS
@@ -116,41 +138,76 @@ internal class ChatPictures(
             if (clock() >= waitUntil) return "skipped"
             delay(TICK_MS)
         }
-        // The user has moved on. A picture from between turns still belongs to the turn it opened.
-        if (turn().number != arrival.turn.number && arrival.turn.working) return "skipped"
-        val command = shownCommand()?.takeIf { it.turn == arrival.turn.number }
+        if (outdated(arrival.turn)) return "skipped"
         return synchronized(slides) {
-            // Muse often shows one picture with a command and then posts all of them, in the order it speaks about them.
-            // A single picture follows the one of the command instead, unless it is the same.
-            val follows = command != null && arrival.together == 1
-            val shown = when {
-                command == null -> show(loaded.picture)
-                follows -> isShown(command.picture)
-                else -> swap(command.picture, loaded.picture).also { if (it && loaded.content != command.content) swapped() }
-            }
-            if (!shown) return@synchronized "call_ended"
-            contents.clear()
-            if (follows) {
-                slides.start(command.picture, progress())
-                if (contents.add(command.content) && loaded.content != command.content) slides.add(loaded.picture)
-            } else slides.start(loaded.picture, progress())
-            contents.add(loaded.content)
             last = arrival
+            val group = Group(loaded, arrival.turn, arrival.atMs, prompt = arrival.prompt)
+            val command = (held ?: visible())?.takeIf { it.command && it.turn.number == arrival.turn.number }
+            when {
+                command == null -> hold(group)
+                // Muse often shows one picture with a command and then posts all of them, in the order it speaks about them.
+                // A single picture follows the one of the command instead, unless it is the same.
+                arrival.together == 1 -> command.add(loaded)
+                else -> hold(group)
+            }
             "ok"
         }
     }
+
+    /** The user has moved on. A picture from between turns still belongs to the turn it opened. */
+    private fun outdated(arrived: Turn) = arrived.working && turn().number != arrived.number
 
     /** Whether both belong to one reply. Muse can also look for pictures one by one while it works on a turn. */
     private fun together(before: Arrival, next: Arrival) = next.atMs - before.atMs < TOGETHER_MS ||
         before.turn.working && next.turn == before.turn
 
+    /** The next reply can have removed the pictures, or something else replaced them. */
+    private fun visible(): Group? = shown?.takeIf { slides.current?.let(isShown) == true }
+
+    private fun hold(group: Group) {
+        held = group
+        tellReplacing()
+    }
+
+    private fun tellReplacing() = replacing(loadingNext || held != null)
+
+    private fun Group.add(next: Loaded): Boolean {
+        if (!contents.add(next.content)) return false
+        pictures.add(next)
+        if (this === shown) slides.add(next.picture)
+        return true
+    }
+
+    private fun revealInTime(group: Group) {
+        if (outdated(group.turn)) {
+            held = null
+            CallDiagnostics.record(OPERATION, "dropped")
+        } else if (cue.due(if (group.prompt) 0 else group.atMs, clock())) {
+            held = null
+            reveal(group, visible()?.takeIf { it.turn.number == group.turn.number }?.let { slides.current })
+        }
+        tellReplacing()
+    }
+
+    /** Shows [group], in the place of [before] if that is a picture of the same turn. */
+    private fun reveal(group: Group, before: Drawable?) {
+        val first = group.pictures.first()
+        val known = before != null && shown?.contents?.contains(first.content) == true
+        if (!(if (before == null) show(first.picture) else swap(before, first.picture))) return
+        shown = group
+        slides.start(first.picture, progress())
+        group.pictures.drop(1).forEach { slides.add(it.picture) }
+        if (before != null && !known) swapped()
+        CallDiagnostics.record(OPERATION, "shown")
+        CallTimeline.record("picture")
+    }
+
     /** Changes to the next picture of the reply when its time has come. */
-    private fun turnPage() = synchronized(slides) {
-        val shown = slides.current ?: return
-        // The next reply removed the picture, or a command replaced it.
-        if (!isShown(shown)) return
+    private fun turnPage() {
+        if (visible() == null) return
+        val current = slides.current ?: return
         val next = slides.next(progress()) ?: return
-        if (swap(shown, next)) {
+        if (swap(current, next)) {
             CallDiagnostics.record(OPERATION, "shown")
             CallTimeline.record("next picture")
             swapped()
@@ -161,7 +218,7 @@ internal class ChatPictures(
         const val OPERATION = "chat.picture"
         private const val TOGETHER_MS = 5_000L
         private const val WAIT_MS = 20_000L
-        private const val TICK_MS = 200L
+        private const val TICK_MS = 100L
         private const val MAX_TOGETHER = 8
     }
 }

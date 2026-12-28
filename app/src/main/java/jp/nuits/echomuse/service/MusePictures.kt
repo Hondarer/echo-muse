@@ -54,7 +54,7 @@ internal object MusePictures {
      * [beginShow] refuses when no picture can be shown now. The function it returns shows the picture,
      * or returns false if the call it was meant for has ended.
      */
-    fun command(session: LinkSession, beginShow: () -> (Drawable) -> Boolean) = Command(
+    fun command(session: LinkSession, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
         name = COMMAND,
         description = "Show an image file from this VM on the screen during a voice or video call. " +
             "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
@@ -63,7 +63,8 @@ internal object MusePictures {
             "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
             "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
-            "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is shown.",
+            "The area is ${WIDTH}x$HEIGHT pixels: landscape images with large details work best. Replies when the image is ready. " +
+            "It appears as soon as you speak, so talk about it next.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
         timeoutMs = 55_000,
     ) { args ->
@@ -71,7 +72,7 @@ internal object MusePictures {
         run(beginShow) { download(session, path) }
     }
 
-    fun urlCommand(web: WebPictures, beginShow: () -> (Drawable) -> Boolean) = Command(
+    fun urlCommand(web: WebPictures, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
         name = URL_COMMAND,
         description = "Show a picture from the web on the screen during a voice or video call. " +
             "This is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically, " +
@@ -85,19 +86,13 @@ internal object MusePictures {
     private val running = AtomicInteger()
     /** Whether a command is loading a picture now. */
     val loading get() = running.get() > 0
-    /** The latest picture of a command with the hash of its file. */
-    @Volatile private var latest: Pair<Drawable, Int>? = null
 
-    fun content(shown: Drawable): Int? = latest?.takeIf { it.first === shown }?.second
-
-    private suspend fun run(beginShow: () -> (Drawable) -> Boolean, load: suspend () -> ByteArray): JSONObject {
+    private suspend fun run(beginShow: () -> (ChatPictures.Loaded) -> Boolean, load: suspend () -> ByteArray): JSONObject {
         val show = beginShow()
         running.incrementAndGet()
         try {
             val bytes = load()
-            val picture = picture(bytes)
-            latest = picture to bytes.contentHashCode()
-            if (!show(picture)) throw callEnded()
+            if (!show(ChatPictures.Loaded(picture(bytes), bytes.contentHashCode()))) throw callEnded()
             return JSONObject().put("shown", true).put("bytes", bytes.size)
         } finally {
             running.decrementAndGet()

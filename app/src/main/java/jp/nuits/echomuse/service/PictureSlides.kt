@@ -120,3 +120,35 @@ internal class PictureSlides(private val clock: () -> Long) {
         const val AFTER_MS = 4_000L
     }
 }
+
+/**
+ * Tells when to show a picture: once Muse speaks about it, which is usually the next thing it says.
+ * What it says while the picture arrives still announces the search for it.
+ */
+internal class PictureCue {
+    private var speaking = false
+    private var quietMs: Long? = null
+    private var idleSinceMs: Long? = null
+
+    /** Call often. */
+    @Synchronized
+    fun sample(phase: CallPhase, nowMs: Long) {
+        speaking = phase == CallPhase.SPEAKING
+        if (!speaking) quietMs = nowMs
+        idleSinceMs = if (phase == CallPhase.LISTENING) idleSinceMs ?: nowMs else null
+    }
+
+    @Synchronized
+    fun due(arrivedMs: Long, nowMs: Long): Boolean {
+        val waitedMs = nowMs - arrivedMs
+        if (speaking) return quietMs?.let { it >= arrivedMs } == true || waitedMs >= SPEAKING_MS
+        // Muse can also show a picture without a word.
+        return waitedMs >= MAX_MS || idleSinceMs?.let { nowMs - maxOf(it, arrivedMs) >= IDLE_MS } == true
+    }
+
+    private companion object {
+        const val SPEAKING_MS = 4_000L
+        const val IDLE_MS = 4_000L
+        const val MAX_MS = 30_000L
+    }
+}

@@ -25,10 +25,6 @@ internal class CallCoordinator(
     private val transcript = CallTranscript()
     private val pictureTurns = PictureTurns()
     val turn get() = pictureTurns.turnAt(clock())
-    @Volatile private var noticed: Drawable? = null
-    /** The turn in which the shown picture appeared. */
-    @Volatile var pictureTurn = 0
-        private set
     @Volatile private var videoSpokeMs = 0L
     /** Since when Muse works in a video call, or null. */
     @Volatile private var videoWorkMs: Long? = null
@@ -231,10 +227,6 @@ internal class CallCoordinator(
 
     private fun noticePicture(): Drawable? {
         val current = _state.value
-        if (current.callPicture !== noticed) {
-            noticed = current.callPicture
-            pictureTurn = turn.number
-        }
         pictureTurns.notice(current.callPicture, current.callPictureFromChat)
         return current.callPicture
     }
