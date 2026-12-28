@@ -152,10 +152,14 @@ internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(con
         scroll.layoutParams = at(40, 104, if (drawables.isEmpty()) 880 else 880 - IMAGE_WIDTH - 24, 352)
     }
 
-    /** Closes the page when its notice is gone, and keeps the number of the others right. */
+    /** Goes on to the next notice when the shown one is gone, or closes the page after the last. Keeps the number of the others right. */
     fun keep(name: String, notices: List<MuseNotice>) {
         val before = current ?: return
-        val notice = notices.firstOrNull { it.id == before.id } ?: return hide()
+        val notice = notices.firstOrNull { it.id == before.id }
+        if (notice == null) {
+            val next = notices.firstOrNull() ?: return hide()
+            return open(name, next, notices.size - 1)
+        }
         if (notice.images != before.images) showImages(notice.images)
         shown = notice
         val text = context.noticeTitle(name, notice, notices.size - 1)
