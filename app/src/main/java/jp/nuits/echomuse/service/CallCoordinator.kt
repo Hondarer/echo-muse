@@ -32,6 +32,8 @@ internal class CallCoordinator(
     private val goodbye = CallFarewell()
     private val speech = SpeechTrack(clock)
     @Volatile private var working = false
+    /** The device itself plays something that Muse says. */
+    @Volatile private var announcing = false
     private var replyStarted = false
     @Volatile private var speaking = false
     /** The user stopped the reply, so listen until Muse starts something new. */
@@ -78,7 +80,7 @@ internal class CallCoordinator(
     /** Muse can stay silent while a response is open, so what can be heard decides, not the library's speaking. */
     private fun showVoicePhase(rms: Int? = null) {
         val queued = speech.audible
-        val audible = speech.sounding || wasAudible && queued
+        val audible = announcing || speech.sounding || wasAudible && queued
         if (audible != wasAudible) {
             wasAudible = audible
             if (!audible) changedAt = clock()
@@ -141,6 +143,19 @@ internal class CallCoordinator(
         if (!active() || _state.value.callPhase !in talking) return
         videoReplyOpen = !line.done
         if (line.done) silenceTimer.reply(line.text)
+        transcript.update(line.id, line.text, final = true, clock())
+        showTranscript()
+    }
+
+    /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
+    fun announcing(on: Boolean) {
+        announcing = on
+        updateCall { it.copy(callPhase = if (on) CallPhase.SPEAKING else CallPhase.LISTENING, micRms = 0) }
+    }
+
+    /** What Muse says outside the sound of the call. */
+    fun onAnnouncement(line: ReplyLine) {
+        if (!active() || _state.value.callPhase !in talking) return
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
     }
@@ -245,19 +260,19 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (goodbye.ended(ev.micRms, ev.speaking, now)) {
+                if (goodbye.ended(ev.micRms, ev.speaking || announcing, now)) {
                     farewell()
                     return
                 }
                 if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
-                if (ev.speaking) videoSpokeMs = now
+                if (ev.speaking || announcing) videoSpokeMs = now
                 else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < pause) return
                 // Muse also counts as working just before a quick reply.
                 // The work ends before the reply to it is heard, so work on the screen stays for a moment.
                 val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS }
                     ?: (_state.value.callPhase == CallPhase.THINKING && now - videoWorkEndMs < VIDEO_REPLY_WAIT_MS)
-                showVideoPhase(ev.micRms, ev.speaking, working)
+                showVideoPhase(ev.micRms, ev.speaking || announcing, working)
             }
         }
     }

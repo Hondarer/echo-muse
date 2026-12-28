@@ -1,0 +1,56 @@
+package jp.nuits.echomuse.service
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDateTime
+
+class MuseNoticesTest {
+    private var now = LocalDateTime.of(2026, 12, 28, 13, 0)
+    private val notices = MuseNotices { now }
+    private val chat = notices.Subscription(null)
+
+    private fun MuseNotices.Subscription.send(name: String, payload: String) =
+        feed(JSONObject().put("type", "event").put("event", name).put("payload", JSONObject(payload)))
+
+    private val phone = """"chat_context":{"device_id":"phone","chat_kind":"dm"}"""
+    private val nobody = """"chat_context":{"chat_kind":"dm"}"""
+
+    /** The order of events that the device recorded for a reminder. */
+    private fun MuseNotices.Subscription.reminder(id: String, text: String = "お茶の時間です"): MuseNotice? {
+        assertNull(send("delta.message_start", """{"message_id":"$id",$nobody,"reply_to_message_id":"x"}"""))
+        assertNull(send("delta.text_append", """{"message_id":"$id","text":"お茶"}"""))
+        return send("delta.message_done", """{"message_id":"$id",$nobody,"display_text":"$text"}""")
+    }
+
+    @Test fun aReminderIsANoticeOnce() {
+        assertEquals(MuseNotice("assistant-msg-r", "お茶の時間です", now), chat.reminder("assistant-msg-r"))
+        assertNull(chat.send("message.assistant", """{"message_id":"assistant-msg-r",$nobody,"content":"お茶の時間です"}"""))
+        assertNull(notices.Subscription(null).reminder("assistant-msg-r"))
+    }
+
+    @Test fun repliesAreNotNotices() {
+        chat.send("message.user", """{"message_id":"u","reply_to_message_id":"v",$phone,"display_text":"5 分後に"}""")
+        assertNull(chat.send("message.assistant", """{"message_id":"a",$phone,"content":"了解"}"""))
+        assertNull(chat.send("message.assistant", """{"message_id":"b",$nobody,"reply_to_message_id":"v","content":"了解"}"""))
+        assertNull(chat.send("message.assistant", """{"message_id":"c","content":"印のない返事"}"""))
+        assertNotNull(chat.reminder("r"))
+    }
+
+    @Test fun anAnswerToAnUnnamedDeviceIsNotTakenForAReminder() {
+        chat.send("message.user", """{"message_id":"u",$nobody,"display_text":"天気は?"}""")
+        assertNull(chat.reminder("a"))
+        now = now.plusMinutes(11)
+        assertNotNull(chat.reminder("r"))
+    }
+
+    @Test fun otherChatsAreIgnoredInTheMainChat() {
+        assertNull(chat.send("message.assistant", """{"message_id":"a",$nobody,"is_thread":true,"content":"別の話"}"""))
+    }
+
+    @Test fun marksAreRemovedFromTheText() {
+        assertEquals("予定\n会議は 10 時です。資料", MuseNotices.plain("## 予定\n**会議**は `10 時`です。[資料](https://example.com)![](x.png)"))
+    }
+}
