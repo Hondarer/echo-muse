@@ -886,6 +886,8 @@ class MainActivity : Activity() {
             setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
             isVerticalScrollBarEnabled = true
+            // Lets a hint stand in the middle.
+            isFillViewport = true
             setOnTouchListener { _, ev ->
                 if (ev.action == MotionEvent.ACTION_MOVE || ev.action == MotionEvent.ACTION_DOWN) {
                     userScrolledUp = true

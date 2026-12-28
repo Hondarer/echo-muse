@@ -22,7 +22,7 @@ internal const val CAPTION_SP = 19f
 /** From one line to the next in a bubble, as a part of the text size. Chat apps use about the same. */
 private const val CAPTION_LINE = 1.42f
 
-/** One bubble, with the emoji that Muse gave it. A hint of the app itself is [plain] text without a bubble. */
+/** One bubble, with the emoji that Muse gave it. A hint of the app itself is [plain] text in the middle, without a bubble. */
 internal data class CaptionMessage(
     val text: String, val user: Boolean, val reaction: String? = null, val plain: Boolean = false,
 )
@@ -63,6 +63,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         if (messages == shown && color == userColor && thinking == this.thinking) return
         userColor = color
         shown = messages
+        gravity = if (messages.any { it.plain }) Gravity.CENTER else Gravity.TOP
         removeView(dots)
         while (childCount > messages.size) removeViewAt(childCount - 1)
         for ((i, message) in messages.withIndex()) {
@@ -91,11 +92,12 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             else floatArrayOf(top, top, LARGE, LARGE, LARGE, LARGE, bottom, bottom)
         }, 0, 0, 0, hang)
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            gravity = if (message.user) Gravity.END else Gravity.START
+            gravity = if (message.plain) Gravity.CENTER_HORIZONTAL else if (message.user) Gravity.END else Gravity.START
             // The badge of the bubble above hangs into the gap and does not widen it.
             topMargin = if (before == null) 0
                 else (if (joined) GAP_SAME else GAP_OTHER) - if (before.reaction != null) BADGE_HANG + BADGE_EDGE else 0
-            if (message.user) leftMargin = INDENT else rightMargin = INDENT
+            if (message.plain) bottomMargin = this@CaptionBubbles.paddingTop
+            else if (message.user) leftMargin = INDENT else rightMargin = INDENT
         }
         return hang
     }
@@ -109,10 +111,8 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         }
 
         init {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
             // The Japanese font would otherwise set its own line height.
             isFallbackLineSpacing = false
-            lineHeight = (textSize * CAPTION_LINE).roundToInt()
             outlineProvider = null
         }
 
@@ -120,6 +120,9 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             text = message.text
             reaction = message.reaction
             contentDescription = message.reaction?.let { "${message.text} $it" }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (message.plain) CAPTION_SP * HINT else CAPTION_SP)
+            lineHeight = (textSize * CAPTION_LINE).roundToInt()
+            alpha = if (message.plain) HINT else 1f
             setTextColor(if (message.user) USER_TEXT else REPLY_TEXT)
             val hang = settle(message, before, after)
             // A new background brings its own padding, so this comes after it.
@@ -207,6 +210,8 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val DOT_STEP = 15f
         const val DOT_RISE = 5f
         const val DOT_RADIUS = 4.5f
+        /** The size and the brightness of a hint, as a part of those of the captions. */
+        const val HINT = 0.8f
         const val PADDING_X = 12
         const val PADDING_Y = 8
         const val INDENT = 8
