@@ -231,7 +231,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 ### If you cannot change the chat destination by voice
 
-"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting.
+"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation.
 
 In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 
@@ -243,7 +243,7 @@ adb shell dumpsys activity service jp.nuits.echomuse/.service.EchoMuseService
 
 To watch entries as you use the device, run `adb logcat -T 1 -s EchoMuseChat:I` and press Ctrl+C to stop.
 
-- `call wake` means a call started by the wake word, and `call manual` means one started by a tap or an admin command. `call idle_timeout` indicates the silence timer, and `call remote_stop` indicates a stop instruction from Muse.
+- `call wake` means a call started by the wake word, and `call manual` means one started by a tap or an admin command. `call idle_timeout` indicates the silence timer, `call overall_timeout` indicates the 15-minute limit, and `call remote_stop` indicates a stop instruction from Muse.
 - `control registered` means that control connection registration is complete. For chat destination and volume operations, `received` means the request was received, `started` means execution began after argument validation, and `ok` means processing succeeded on the device. If `invalid_params` appears before `started`, the SDK rejected the arguments. `echo_muse.chat.create confirmation_required` means creation was not attempted because approval to send the first message was not specified.
 - Lines with `audio gap` appear when Muse's voice ran out during a call. In a video call, long `noAudio` and `noVideo` values together point to the network, and a long `decode` or `timer` value points to a busy device. `audio end` closes each call. These lines use local time.
 - These diagnostics do not record conversation content, local names, IDs, credentials, or operation arguments. Chat destination changes made from the Settings screen are not included in the voice operation entries.
