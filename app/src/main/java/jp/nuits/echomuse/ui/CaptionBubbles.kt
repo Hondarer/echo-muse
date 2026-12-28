@@ -10,9 +10,20 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** The text size of the captions in sp, also for the whole text of a notice. */
 internal const val CAPTION_SP = 19f
+
+/** From one line to the next, as a part of the text size. Chat apps use about the same. */
+private const val CAPTION_LINE = 1.42f
+
+/** The size and the line height of the captions. The Japanese font would otherwise set its own line height. */
+internal fun TextView.captionText() {
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
+    isFallbackLineSpacing = false
+    lineHeight = (textSize * CAPTION_LINE).roundToInt()
+}
 
 /** One bubble, with the emoji that Muse gave it. A hint of the app itself is [plain] text without a bubble. */
 internal data class CaptionMessage(
@@ -71,7 +82,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         }
 
         init {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
+            captionText()
             outlineProvider = null
         }
 
@@ -142,7 +153,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
 
     private companion object {
         const val PADDING_X = 12
-        const val PADDING_Y = 6
+        const val PADDING_Y = 8
         const val INDENT = 8
         const val GAP_SAME = 4
         const val GAP_OTHER = 10

@@ -103,10 +103,9 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
 internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(context) {
     private val title = context.text(26, true, ORANGE).apply { gravity = Gravity.CENTER_VERTICAL }
     private val body = context.text(0, true).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
+        captionText()
         maxLines = Int.MAX_VALUE
         ellipsize = null
-        setLineSpacing(0f, 1.3f)
     }
     private val scroll = ScrollView(context).apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
     private val images = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
