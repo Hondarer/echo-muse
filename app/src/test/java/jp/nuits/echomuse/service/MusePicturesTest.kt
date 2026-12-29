@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusePicturesTest {
@@ -33,6 +34,11 @@ class MusePicturesTest {
         state.value = state.value.copy(callPicture = next)
         events.onVoice(VoiceCallEvent.AudioLevel(20, false))
     }
+    @Test fun aRecommendedCropFillsThePictureArea() {
+        val (width, height) = MusePictures.fit(MusePictures.CROP_WIDTH * 1_000, MusePictures.CROP_HEIGHT * 1_000)
+        assertTrue("${width}x$height", width * height >= 0.98 * MusePictures.WIDTH * MusePictures.HEIGHT)
+    }
+
     @Test fun theShapeOfAPictureIsRecorded() {
         for ((width, shape) in listOf(740 to "landscape", 273 to "portrait", 364 to "square")) {
             assertEquals(shape, MusePictures.shape(width, 364))
