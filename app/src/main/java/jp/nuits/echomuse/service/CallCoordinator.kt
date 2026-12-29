@@ -22,10 +22,8 @@ internal class CallCoordinator(
     private val reactionShown: () -> Unit = {},
     /** Muse went off to work, which the screen shows, or still works. */
     private val workGoesOn: () -> Unit = {},
-    /** The reply after short work is about to be heard. */
+    /** The reply after the work is about to be heard. */
     private val workEntered: () -> Unit = {},
-    /** The reply after longer work is about to be heard. */
-    private val workFinished: () -> Unit = {},
     /** Told what Muse has said so far in a reply. */
     private val museWords: (String) -> Unit = {},
     /** Waits until Muse reliably hears the user, then calls the function it gets. That returns whether the user was asked to talk. */
@@ -45,7 +43,7 @@ internal class CallCoordinator(
     private val replyClock = ReplyClock()
     @Volatile private var video = false
     private val speech = SpeechTrack(clock)
-    private val workSounds = WorkSounds(clock, workGoesOn, workEntered, workFinished)
+    private val workSounds = WorkSounds(clock, workGoesOn, workEntered)
     @Volatile private var working = false
     /** What Muse is doing according to the chat, or null while it does not work there. */
     @Volatile private var chatWork: String? = null

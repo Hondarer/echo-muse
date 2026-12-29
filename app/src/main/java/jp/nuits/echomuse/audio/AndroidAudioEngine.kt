@@ -20,7 +20,6 @@ object EarconPlayer {
     private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
     private const val TYPING_MS = 680
     private const val ENTER_MS = 150
-    private const val DONE_AFTER_MS = 120
     private const val TYPING_GAIN = 0.087
 
     private data class ToneSpec(
@@ -119,29 +118,6 @@ object EarconPlayer {
     /** The heavier key that ends the work. */
     internal val enterPcm get() = strokes.second
 
-    /** Three crisp beeps of one pitch, like a computer that has its result. As loud as [pictureShownPcm]. */
-    internal val workDonePcm: ByteArray by lazy {
-        synthesize(
-            totalDurationMs = 230,
-            tones = listOf(0, 85, 170).map { ToneSpec(freqHz = 2093.00, durationMs = 52, startOffsetMs = it, amplitude = 0.092, decayRate = 2.0) },
-        )
-    }
-
-    /** The Enter key and then [workDonePcm], together about as long as the pause before the reply is heard. */
-    internal val longWorkDonePcm: ByteArray by lazy {
-        val from = SAMPLE_RATE * DONE_AFTER_MS / 1000
-        val done = samples(workDonePcm)
-        val mix = DoubleArray(from + done.size)
-        samples(enterPcm).forEachIndexed { i, sample -> mix[i] += sample }
-        done.forEachIndexed { i, sample -> mix[from + i] += sample }
-        toPcm(mix) { it }
-    }
-
-    private fun samples(pcm: ByteArray): List<Double> {
-        val shorts = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        return List(shorts.remaining()) { shorts[it] / 32767.0 }
-    }
-
     /** Two clicks, like the shutter of a camera. */
     internal val shutterPcm: ByteArray by lazy {
         synthesize(
@@ -200,12 +176,6 @@ object EarconPlayer {
         typingTurn.incrementAndGet()
         playPcmAsync(enterPcm)
         return ENTER_MS.toLong()
-    }
-    /** Cuts the typing short. Returns how many ms it takes. */
-    fun playWorkDone(): Long {
-        typingTurn.incrementAndGet()
-        playPcmAsync(longWorkDonePcm)
-        return longWorkDonePcm.size * 1000L / 2 / SAMPLE_RATE
     }
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)

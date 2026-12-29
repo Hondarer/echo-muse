@@ -1399,7 +1399,6 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     reactionShown = EarconPlayer::playReaction,
                     workGoesOn = { pcmSource.cover(EarconPlayer.playTyping() + ECHO_MS, keepSpeech = true) },
                     workEntered = { pcmSource.cover(EarconPlayer.playEnter() + ECHO_MS) },
-                    workFinished = { pcmSource.cover(EarconPlayer.playWorkDone() + ECHO_MS) },
                     museWords = { reading?.words(it) },
                     awaitCue = { listen ->
                         val connectedMs = SystemClock.elapsedRealtime()

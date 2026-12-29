@@ -2,13 +2,12 @@ package jp.nuits.echomuse.service
 
 /**
  * Decides when a call makes the sounds of Muse's work: typing as it begins and again every [REPEAT_MS],
- * then the Enter key before the reply. After longer work, another sound follows the key.
+ * then the Enter key before the reply.
  */
 internal class WorkSounds(
     private val clock: () -> Long,
     private val typing: () -> Unit,
     private val entered: () -> Unit,
-    private val finished: () -> Unit,
 ) {
     private var since: Long? = null
     private var pausedAt: Long? = null
@@ -33,9 +32,8 @@ internal class WorkSounds(
             from == null -> return
             replies -> {
                 since = null
-                val worked = (pausedAt ?: now) - from
                 pausedAt = null
-                if (!muted && !silent) if (worked >= LONG_MS) finished() else entered()
+                if (!muted && !silent) entered()
             }
             // The work can end a moment before its reply arrives, or go on.
             else -> {
@@ -62,7 +60,6 @@ internal class WorkSounds(
 
     companion object {
         const val REPEAT_MS = 4_000L
-        const val LONG_MS = 2_000L
         const val REPLY_WAIT_MS = 3_000L
     }
 }
