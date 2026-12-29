@@ -167,7 +167,7 @@ Turn on **Settings → Standby cards → Show cards in turn** to show the summar
 
 - The summary, the weather, and the light and noise of the last 24 hours are always among the cards. The rain radar comes while it rains or is expected to within the hour, hazards while warnings or the like are in force or for a day after an earthquake, and news flashes for 24 hours. Each kind can be turned off, and **Change every** sets the time for each card.
 - Touch a card to keep it for a minute, or one of its fields to open more.
-- The note of Muse and the music are below the card. A message from Muse covers them until you close it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
+- The note of Muse and the music are below the card. The weather of the next hours stands in for a missing note or missing music if **Show weather on standby** is on. A message from Muse covers them until you close it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
 - Turning off **Hazards** here only takes them out of the cards. Warnings still open the screen by themselves.
 - In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
 

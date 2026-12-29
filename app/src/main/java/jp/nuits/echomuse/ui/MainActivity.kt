@@ -1965,6 +1965,7 @@ class MainActivity : Activity() {
         if (clockTextView.text.toString() != timeText) {
             clockTextView.text = timeText
             if (::weatherCard.isInitialized) weatherCard.refresh()
+            if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
             dateTextView.text = dateText
@@ -2130,7 +2131,7 @@ class MainActivity : Activity() {
         showNotice(st)
         val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         pinnedNoticeView.text = note
-        standbyDeck.showRow(note, st.music.takeIf { besideCard })
+        standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE

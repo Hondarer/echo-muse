@@ -528,6 +528,8 @@
     <string name="settings_row_early_sound">Sound of earthquake warnings</string>
     <string name="settings_region_unset">Not set</string>
     <string name="settings_weather_source">Weather data by Open-Meteo.com (CC BY 4.0)\nCity positions: based on Geolonia Japanese addresses (CC BY 4.0)</string>
+    <string name="hours_title">Hourly</string>
+    <string name="hours_credit" translatable="false">Open-Meteo.com</string>
     <string name="weather_credit">Weather data by Open-Meteo.com</string>
     <string name="region_title">Region by postal code</string>
     <string name="region_hint">Enter the 7 digits of a Japanese postal code to see the region.</string>

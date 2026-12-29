@@ -10,9 +10,10 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
+import jp.nuits.echomuse.service.WeatherState
 
 /**
- * The card of the standby screen, with the memo and the music below it. The card has the size and place of the panels in a call.
+ * The card of the standby screen, with the memo, and the music or the weather below it. The card has the size and place of the panels in a call.
  * The lower row keeps its order on both sides of the screen, so that the memo is always on its left.
  */
 @SuppressLint("ViewConstructor")
@@ -38,6 +39,7 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
         addView(memoText, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     }
     private val music = MusicCard(context, compact = true)
+    private val hours = HourStrip(context)
     private val notice = NoticeCard(context, openNotice, closeNotice, compact = true)
     private var shown: Drawable? = null
     private var upper = false
@@ -48,6 +50,7 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
         for (picture in pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         place(memo, 0, ROW, MEMO, ROW_HEIGHT)
         place(music, 0, ROW, WIDTH, ROW_HEIGHT)
+        place(hours, 0, ROW, WIDTH, ROW_HEIGHT)
         place(notice, 0, ROW, WIDTH, ROW_HEIGHT)
     }
 
@@ -82,13 +85,22 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
         setImageDrawable(null)
     }
 
-    /** An empty [note] leaves its room to the music. */
-    fun showRow(note: String, playing: NowPlaying?) {
+    /** The weather fills the place of an empty [note] or of the music. If there is none, the music has the whole width. */
+    fun showRow(note: String, playing: NowPlaying?, weather: WeatherState) {
         memo.visibility = if (note.isEmpty()) GONE else VISIBLE
         if (memoText.text.toString() != note) memoText.text = note
-        val left = if (note.isEmpty()) 0 else MEMO + WeatherCard.GAP
+        val beside = MEMO + WeatherCard.GAP
+        val hourly = when {
+            note.isEmpty() -> hours.show(weather, 0, if (playing == null) WIDTH else MEMO)
+            playing == null -> hours.show(weather, beside, WIDTH - beside)
+            else -> hours.show(WeatherState(), 0, MEMO)
+        }
+        val left = if (note.isEmpty() && !hourly) 0 else beside
         music.show(playing, left, WIDTH - left)
     }
+
+    /** Call it when the time changes. */
+    fun refresh() = hours.refresh()
 
     /** It covers the memo and the music. */
     fun showNotice(name: String, first: MuseNotice?, more: Int) = notice.show(name, first, more)
