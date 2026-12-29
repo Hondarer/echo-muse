@@ -26,6 +26,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -208,6 +209,9 @@ class MainActivity : Activity() {
     /** The clip from Muse on the standby screen, or null for the official one. */
     private var motion: Motion? = null
     private var nextMotionAt = 0L
+    /** The start of the clip that comes after a call, so that the avatar of the call is not seen until it plays. */
+    private var poster: Poster? = null
+    private var posterJob: Job? = null
     private val rest = RestTimer()
     /** The clip asked for with adb that has had its turn, and the end of that turn. */
     private var shownOrder: Motion? = null
@@ -1973,13 +1977,16 @@ class MainActivity : Activity() {
         if (hasAvatar) {
             val shown = motion?.takeIf { it in st.standbyMotions && it.file.isFile }
             val file = shown?.file ?: st.avatarAssets.idleClip
-            if (loadedStillBitmap != null && !covered(standbyAvatarVideo, file) && !covered(standbyAvatarVideoTop, file)) {
-                standbyAvatarImage.setImageBitmap(loadedStillBitmap)
+            showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
+            // The official picture shows the avatar as in calls, so it does not stand in for another clip.
+            val picture = poster?.takeIf { it.file == file && it.keyed == avatarTransparency(st) > 0 }?.picture
+                ?: loadedStillBitmap?.takeIf { shown == null }
+            if (picture != null && standbyWaits()) {
+                standbyAvatarImage.setImageBitmap(picture)
                 standbyAvatarImage.visibility = View.VISIBLE
             } else {
                 standbyAvatarImage.visibility = View.GONE
             }
-            showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
             standbyPrimaryCard.setOnClickListener {
                 EchoMuseRuntime.startVoiceCall()
             }
@@ -2038,7 +2045,7 @@ class MainActivity : Activity() {
         if (!resumed || !standbyContainer.isShown) {
             rest.restart()
             orderUntil = 0L
-            if (motion?.kind != Motion.Kind.AWAKE) motion = null
+            chooseReturn(st, now)
             return
         }
         val rested = rest.rested(now, st.notices.mapTo(mutableSetOf()) { it.id })
@@ -2063,6 +2070,38 @@ class MainActivity : Activity() {
         if (next == motion) return
         motion = next
         renderState(st)
+    }
+
+    /** Chooses the clip for the return to the standby screen, so that it does not have to change right after it. */
+    private fun chooseReturn(st: EchoMuseUiState, now: Long) {
+        if (st.music?.playing == true) musicAt = now
+        val kind = Motion.wanted(st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null, rested = false)
+        // The official clip is the one of the calls, so another one is better here.
+        if (motion?.kind != kind || motion !in st.standbyMotions) motion = Motion.next(st.standbyMotions, null, kind)
+        nextMotionAt = now + MOTION_INTERVAL_MS
+        val file = motion?.file ?: return
+        val keyed = avatarTransparency(st) > 0
+        if (posterJob?.isActive == true || poster?.let { it.file == file && it.keyed == keyed } == true) return
+        posterJob = uiScope.launch {
+            val picture = withContext(Dispatchers.IO) { firstFrame(file)?.let { if (keyed) removeWhite(it) else it } }
+            // Without a picture, the circle stays empty until the clip plays.
+            poster = Poster(file, keyed, picture)
+            if (standbyContainer.isShown) renderState(EchoMuseRuntime.state.value)
+        }
+    }
+
+    private class Poster(val file: File, val keyed: Boolean, val picture: Bitmap?)
+
+    private fun firstFrame(file: File): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.getFrameAtTime(0)
+        } catch (_: RuntimeException) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun renderCall(st: EchoMuseUiState) {
@@ -2310,6 +2349,10 @@ class MainActivity : Activity() {
     // With a transparent clip, the still picture behind it would show through as a second character.
     private fun covered(video: TextureView, clip: File?) = clip != null && video.visibility == View.VISIBLE && video.tag == true
 
+    /** Whether the standby screen has no picture of its clip yet. An old one is hidden, see [showClip]. */
+    private fun standbyWaits() = fadingClip == null && clip?.drawn != true &&
+        listOf(standbyAvatarVideo, standbyAvatarVideoTop).all { it.visibility != View.VISIBLE || it.alpha == HIDDEN }
+
     private fun ensureStillBitmapLoaded(assets: AvatarAssets, keyed: Boolean) {
         val key = stillCacheKey(assets)?.let { "$it|$keyed" }
         if (key == loadedStillKey) return
@@ -2430,9 +2473,12 @@ class MainActivity : Activity() {
                 return
             }
         }
-        // Without a fade, the last frame stays until the new clip is drawn.
+        // Without a fade, the last frame stays until the new clip is drawn. On the standby screen,
+        // a frame from before a call may show another clip, so it is hidden.
         val target = current?.view ?: view
+        val outdated = top === standbyAvatarVideoTop && current?.drawn != true
         releaseClip()
+        if (outdated) target.alpha = HIDDEN
         view.visibility = if (file != null && target === view) View.VISIBLE else View.GONE
         top?.visibility = if (file != null && target === top) View.VISIBLE else View.GONE
         if (!resumed || file == null || target.surfaceTexture == null) return
@@ -2477,7 +2523,9 @@ class MainActivity : Activity() {
     private fun onClipDrawn(drawn: Clip) {
         if (drawn !== clip) return
         if (drawn.file == drawn.assets.workingClip) CallTimeline.record("working clip drawn")
-        if (fadingClip != null) crossfade()
+        if (fadingClip != null) return crossfade()
+        drawn.view.alpha = 1f
+        if (drawn.view === standbyAvatarVideo || drawn.view === standbyAvatarVideoTop) standbyAvatarImage.visibility = View.GONE
     }
 
     private fun crossfade() {
