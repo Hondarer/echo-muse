@@ -48,8 +48,8 @@ internal class AudioCaptureLoop(
     private val newDetector: (WakeWord) -> WakeEngine,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
-    /** Gets everything the microphone hears during a call. The array must not be changed. */
-    private val onCallSound: (ByteArray) -> Unit,
+    /** Gets everything the microphone hears. The array must not be changed. */
+    private val onSound: (ByteArray) -> Unit,
     private val onWake: (Long) -> Unit,
     private val onOverflow: () -> Unit,
 ) {
@@ -88,8 +88,8 @@ internal class AudioCaptureLoop(
                         val callActive = isCallActive()
                         if (callActive || hwMuted) room.forget()
                         else room.hear(RealtimeVoiceCall.pcmRms(pcmBytes), pcmBytes.size / 2 * 1000 / RealtimeVoiceCall.SAMPLE_RATE, nowElapsed)
+                        onSound(pcmBytes)
                         if (callActive) {
-                            onCallSound(pcmBytes)
                             try {
                                 preRollBuffer.pushFrame(pcmBytes, nowElapsed)
                             } catch (_: WakeWordBacklogException) {
@@ -127,7 +127,7 @@ internal class AudioCaptureLoop(
                             curState.wakeWordEnabled &&
                             curState.suspendedVmId == null &&
                             curState.isPaired &&
-                            (curState.effectiveStage == ScreenStage.STANDBY || curState.alertPanel != null) &&
+                            (curState.effectiveStage == ScreenStage.STANDBY || curState.alertPanel != null || curState.callCamera != null) &&
                             !hwMuted
 
                         var woke = false

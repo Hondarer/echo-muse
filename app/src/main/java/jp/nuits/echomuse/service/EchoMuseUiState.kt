@@ -69,7 +69,7 @@ data class EchoMuseUiState(
     val callPicture: Drawable? = null,
     /** The picture comes from the chat, not from a command. */
     val callPictureFromChat: Boolean = false,
-    /** Disaster information that opened the call screen by itself. A call and its pictures cover it. */
+    /** Disaster information that opened the call screen by itself, or a picture just taken without a call. A call and its pictures cover it. */
     val alertPanel: Drawable? = null,
     /** An earthquake early warning. It covers everything. */
     val earlyWarning: EarlyWarningScreen? = null,
@@ -93,8 +93,10 @@ data class EchoMuseUiState(
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
-    /** Muse may use the camera during a call when the user asks for it. */
+    /** Muse may use the camera when the user asks for it. */
     val cameraEnabled: Boolean = false,
+    /** Muse may also use it without a call, when the user asks in the chat. Counts only with [cameraEnabled]. */
+    val remoteCameraEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
     /** How much louder than the music Muse's voice and the chimes are, in dB. */
@@ -141,7 +143,7 @@ data class EchoMuseUiState(
 
     val effectiveStage: ScreenStage
         get() = when {
-            callPhase != CallPhase.IDLE || alertPanel != null -> ScreenStage.CALL
+            callPhase != CallPhase.IDLE || alertPanel != null || callCamera?.remote == true -> ScreenStage.CALL
             setupOverrideStep != null -> ScreenStage.SETUP
             !hasSdkToken || !isPaired -> ScreenStage.SETUP
             else -> ScreenStage.STANDBY

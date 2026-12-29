@@ -15,7 +15,7 @@ internal object CallDiagnostics {
         "echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.switch", "echo_muse.chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, DeviceLog.COMMAND,
-        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, MuseReactions.COMMAND,
+        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, MuseReactions.COMMAND,
         Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, Disasters.RAIN, RainRadar.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(
@@ -31,7 +31,7 @@ internal object CallDiagnostics {
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
         "permission_required", "permission_pending", "no_active_media_session",
         "white", "black", "neither", "approval", "no_answer", "damaged", "no_region",
-        "camera_off", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
+        "camera_off", "remote_off", "call_started", "warning", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
     )
 
     internal fun message(operation: String, event: String): String? {

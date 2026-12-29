@@ -63,6 +63,7 @@ internal object AutoCalls {
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
         "report_on_screen".takeIf { st.alertPanel != null || st.earlyWarning != null },
+        "camera_in_use".takeIf { st.callPhase == CallPhase.IDLE && st.callCamera != null },
         "microphone_muted".takeIf { st.hardwareMicMuted },
         // During a call the device does not listen for this.
         "room_not_quiet_for_30_seconds".takeIf { st.callPhase == CallPhase.IDLE && !st.hardwareMicMuted && !quiet },
