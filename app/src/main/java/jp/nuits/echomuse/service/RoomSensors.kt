@@ -25,7 +25,7 @@ internal object RoomSensors {
         name = COMMAND,
         description = "Read the light sensor (明るさ) of this Echo Show and how loud it is around it (周囲の音量), in a call or from the chat. " +
             "Use it when the user asks for example \"is it dark at home?\", \"部屋の電気ついてる?\" or \"うちは今静か?\". " +
-            "light.lux is the present brightness at the device in lux, about 0 in the dark. " +
+            "light.level is the present value of the light sensor as it is, about 0 in the dark and higher the brighter it is. It has no known unit: call it a level (レベル), NOT lux. " +
             "sound covers the last sound.seconds seconds, at most ${RoomNoise.WINDOW_MS / 1_000}: median is the usual level and max the loudest moment. " +
             "The levels are those of the microphone, NOT decibels: ${RoomNoise.LOUD_RMS} and above counts as noise such as speech. " +
             "loud_seconds is how long there was noise, noises how many times, and quiet whether there was almost none. " +
@@ -44,7 +44,7 @@ internal object RoomSensors {
 
     fun describe(lux: Float?, sound: RoomNoise.Reading?, st: EchoMuseUiState): JSONObject {
         val light = JSONObject().put("available", lux != null)
-        if (lux != null) light.put("lux", (lux * 10).roundToInt() / 10.0) else light.put("reason", "no_answer")
+        if (lux != null) light.put("level", (lux * 10).roundToInt() / 10.0) else light.put("reason", "no_answer")
         val inCall = st.callPhase != CallPhase.IDLE
         val room = JSONObject().put("available", sound != null && !inCall)
         if (sound == null || inCall) room.put(

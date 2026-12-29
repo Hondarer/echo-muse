@@ -11,7 +11,7 @@ class RoomSensorsTest {
 
     @Test fun tellsLightAndSound() {
         val result = RoomSensors.describe(12.34f, heard, standby)
-        assertEquals(12.3, result.getJSONObject("light").getDouble("lux"), 0.0)
+        assertEquals(12.3, result.getJSONObject("light").getDouble("level"), 0.0)
         val sound = result.getJSONObject("sound")
         assertTrue(sound.getBoolean("available") && sound.getBoolean("quiet"))
         assertEquals(listOf(30, 30, 300, 1), listOf("seconds", "median", "max", "noises").map(sound::getInt))
@@ -28,9 +28,9 @@ class RoomSensorsTest {
         assertEquals("no_answer", RoomSensors.describe(null, heard, standby).getJSONObject("light").getString("reason"))
     }
 
-    @Test fun zeroLuxIsAValue() {
+    @Test fun zeroLightIsAValue() {
         val light = RoomSensors.describe(0f, heard, standby).getJSONObject("light")
         assertTrue(light.getBoolean("available"))
-        assertEquals(0.0, light.getDouble("lux"), 0.0)
+        assertEquals(0.0, light.getDouble("level"), 0.0)
     }
 }
