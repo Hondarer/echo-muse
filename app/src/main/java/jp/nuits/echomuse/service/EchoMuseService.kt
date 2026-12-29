@@ -259,6 +259,8 @@ object EchoMuseRuntime {
     private const val ECHO_MS = 250L
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
+    /** Enough for what the device itself still plays when the call ends. */
+    private const val MAX_LINGER_MS = 10_000L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. [CallTimer] turns red before. */
     const val MAX_CALL_MS = 900_000L
@@ -1480,7 +1482,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
                         val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
-                        call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker)))
+                        call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker))).also {
+                            // Muse ended the call. The library has played its last words, and the microphone is closed.
+                            withTimeoutOrNull(MAX_LINGER_MS) {
+                                while (isCallGenActive(callGen) && events.lingerMs() > 0) delay(minOf(events.lingerMs(), 50L))
+                            }
+                        }
                     } finally {
                         chatWork.cancel()
                         if (callPictures === monitor.pictures) {
@@ -2513,20 +2520,23 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
+                val count = if (started) _state.value.notices.size else notices.size
+                val opening = if (count > 1) sf(R.string.notice_opening_many, "Begin by saying that there are %1\$d messages.", count)
+                    else s(R.string.notice_opening_one, "Begin by saying that there is a message, without the number.")
                 val approvalText = s(R.string.approval_open, "Something you want to do waits for the user's approval. Tell the user to check it in the Muse app.")
                 val text = noticeOfferStart() + if (notices.isEmpty()) s(
                     R.string.notice_offer_unspoken, "\u0020not something the user said. ",
                 ) + approvalText else if (started) sf(
                     R.string.notice_guide,
-                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\nAsk the user to say \"%3\$s\". Then call %4\$s with count=1, or %5\$s if they refuse.",
-                    _state.value.notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
+                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\n%9\$s Ask the user to say \"%3\$s\". Then call %4\$s with count=1, or %5\$s if they refuse.",
+                    count, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
                     s(R.string.notice_phrase, "I got the message"), UnreadNotices.MARK_READ, UnreadNotices.LATER, MusePictures.COMMAND,
-                    Disasters.SHOW, Disasters.WEATHER,
+                    Disasters.SHOW, Disasters.WEATHER, opening,
                 ) else sf(
                     R.string.notice_offer,
-                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
+                    " %1\$d unread messages from you:\n%2\$s\n%5\$s Ask the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
                     notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
-                    UnreadNotices.MARK_READ, MusePictures.COMMAND,
+                    UnreadNotices.MARK_READ, MusePictures.COMMAND, opening,
                 ) + if (approval) "\n\n" + s(R.string.approval_first, "In this reply, say this first: ") + approvalText else ""
                 controlSession(ownerKey, vmId)?.let { firstReply(NoticeOffer.OPERATION, it, threadId, text) }
             },

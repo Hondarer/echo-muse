@@ -44,6 +44,7 @@ internal class CallCoordinator(
     @Volatile private var chatWork: String? = null
     /** The device itself plays something that Muse says. */
     @Volatile private var announcing = false
+    @Volatile private var announcedMs = 0L
     /** The device gets something ready that Muse will say first. The user is not asked to talk before. */
     @Volatile private var preparing = false
     /** The call's own voice is not heard, see [quiet]. */
@@ -168,6 +169,8 @@ internal class CallCoordinator(
             val phase = when {
                 state.callPhase !in talking && !awaitingCue -> state.callPhase
                 audible -> CallPhase.SPEAKING
+                // The call is about to end, so the user is not asked to talk again.
+                goodbye.answered && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
                 working && !stopped -> if (lasting) CallPhase.THINKING else state.callPhase
                 state.callPhase !in talking -> state.callPhase
                 speaking && state.callPhase == CallPhase.SPEAKING -> CallPhase.SPEAKING
@@ -274,6 +277,7 @@ internal class CallCoordinator(
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
     fun announcing(on: Boolean) {
         announcing = on
+        if (!on) announcedMs = clock()
         // What was prepared is heard now. The screen goes straight to it.
         if (on) preparing = false
         updateCall { it.inPhase(if (on) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
@@ -302,6 +306,12 @@ internal class CallCoordinator(
         if (!removed) return
         CallDiagnostics.record(PICTURE, "removed")
         pictureRemoved()
+    }
+
+    /** How long the call screen should still stay when the call itself is over, so that it does not vanish with the last word. */
+    fun lingerMs(): Long {
+        if (announcing) return CallFarewell.LINGER_MS
+        return (maxOf(speech.lastSoundMs, videoSpokeMs, announcedMs) + CallFarewell.LINGER_MS - clock()).coerceAtLeast(0)
     }
 
     /** How far Muse is with its reply. A video call tells nothing about the sound to come. */
@@ -371,8 +381,9 @@ internal class CallCoordinator(
                 // Levels keep arriving during the whole call, so they also notice when the sound ends.
                 speaking = ev.speaking
                 rms = ev.micRms
-                // Muse usually ends the call itself. This is for when it still works on something after its goodbye.
-                if (goodbye.ended(ev.micRms, ev.speaking || announcing || speech.audible, clock())) {
+                // Muse can end the call itself, too, but works on something first at times.
+                // The library's speaking also goes on for a moment after the last sound.
+                if (goodbye.ended(speech.audible || announcing || ev.speaking && responseOpen, clock())) {
                     farewell()
                     return
                 }
@@ -416,7 +427,7 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (goodbye.ended(ev.micRms, speaking || announcing, now)) {
+                if (goodbye.ended(speaking || announcing, now)) {
                     farewell()
                     return
                 }
@@ -424,7 +435,7 @@ internal class CallCoordinator(
                 if (speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
                 if (speaking || announcing) videoSpokeMs = now
-                else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < pause) return
+                else if (_state.value.callPhase == CallPhase.SPEAKING && (goodbye.answered || now - videoSpokeMs < pause)) return
                 // Muse also counts as working just before a quick reply.
                 // The work ends before the reply to it is heard, so work on the screen stays for a moment.
                 val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS }
