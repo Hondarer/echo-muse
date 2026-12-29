@@ -40,33 +40,40 @@ data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val
 /** One card that can be shown now. [name] tells several cards of a kind apart. */
 internal class StandbyCard(val kind: CardKind, val name: String = "", val draw: () -> Drawable)
 
-/** Shows the cards of the standby screen one after another. */
+/** Shows the cards of the standby screen one after another. Whenever the user returns to that screen, it first has no card for the time of one. */
 internal class StandbyDeck(
     private val state: MutableStateFlow<EchoMuseUiState>,
     /** All cards that there are now, in the order of [CardKind]. */
     private val cards: (Set<CardKind>) -> List<StandbyCard>,
     private val clock: () -> Long,
 ) {
-    private data class Turn(val settings: CardSettings, val region: Region?, val visible: Boolean)
+    private data class Turn(val settings: CardSettings, val region: Region?)
 
     private var last: Pair<CardKind, String>? = null
     @Volatile private var until = 0L
+    /** The user has just returned, so the screen without a card comes first. */
+    private var returned = true
 
     /** Runs until cancelled. */
     suspend fun run() = state.map { turn(it) }.distinctUntilChanged().collectLatest { turn ->
         if (turn == null) {
-            until = 0L
+            returned = true
+            last = null
             state.update { it.copy(standbyCard = null) }
-        } else if (turn.visible) while (true) {
-            // A touch in the meantime can move the end.
-            while (state.value.standbyCard != null && clock() < until) delay(until - clock())
-            if (!show(turn.settings)) delay(EMPTY_MS)
+        } else {
+            if (returned) until = clock() + turn.settings.seconds * 1_000L
+            returned = false
+            while (true) {
+                // A touch in the meantime can move the end.
+                while (clock() < until) delay(until - clock())
+                if (!show(turn.settings)) delay(EMPTY_MS)
+            }
         }
     }
 
-    /** Null while there are no cards at all. */
+    /** Null while there are no cards at all, or something else is on the screen. */
     private fun turn(st: EchoMuseUiState) =
-        if (!shown(st)) null else Turn(st.cards, st.weather.region, st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null)
+        if (shown(st) && st.standbyInFront && st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null) Turn(st.cards, st.weather.region) else null
 
     private suspend fun show(settings: CardSettings): Boolean {
         val all = cards(settings.kinds)
@@ -102,7 +109,7 @@ internal class StandbyDeck(
 
     /** The user touched the card, so it stays for a while. */
     fun hold() {
-        until = clock() + HOLD_MS
+        if (state.value.standbyCard != null) until = clock() + HOLD_MS
     }
 
     /** Shows what the user opened from a card. */

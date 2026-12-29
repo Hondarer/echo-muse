@@ -746,6 +746,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         _state.update { it.copy(cards = cards) }
     }
 
+    /** Whether the app is on the screen without its settings. */
+    fun setStandbyInFront(front: Boolean) = _state.update { it.copy(standbyInFront = front) }
+
     fun setMotionsEnabled(enabled: Boolean) {
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putBoolean("motions", enabled)?.apply()

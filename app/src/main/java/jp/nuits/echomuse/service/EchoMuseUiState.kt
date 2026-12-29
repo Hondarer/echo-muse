@@ -119,6 +119,8 @@ data class EchoMuseUiState(
     val cards: CardSettings = CardSettings(),
     /** The card on the standby screen. Without one, the screen has the large clock. */
     val standbyCard: Drawable? = null,
+    /** The app is on the screen, and the settings are not over it. */
+    val standbyInFront: Boolean = false,
     /** The connection that brings disaster information. */
     val axis: AxisStatus = AxisStatus(),
     /** Music of a phone that plays through this device over Bluetooth. */

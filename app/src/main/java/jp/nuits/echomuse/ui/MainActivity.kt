@@ -255,6 +255,7 @@ class MainActivity : Activity() {
     private var liveKeyed = false
     private var keyingFailed = false
     private var resumed = false
+    private var started = false
     private var callLiveSurface: Surface? = null
     private var lastLiveVideoW: Int = 0
     private var lastLiveVideoH: Int = 0
@@ -407,6 +408,21 @@ class MainActivity : Activity() {
         getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        tellStandby()
+    }
+
+    override fun onStop() {
+        started = false
+        tellStandby()
+        super.onStop()
+    }
+
+    /** The cards begin again after the user returns to the standby screen. */
+    private fun tellStandby() = EchoMuseRuntime.setStandbyInFront(started && settingsOverlay.visibility != View.VISIBLE)
 
     override fun onResume() {
         super.onResume()
@@ -591,7 +607,12 @@ class MainActivity : Activity() {
         tuning = WakeTuning()
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
-        settingsOverlay = FrameLayout(this).apply {
+        settingsOverlay = object : FrameLayout(this) {
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, visibility)
+                tellStandby()
+            }
+        }.apply {
             visibility = View.GONE
             addView(settingsList, MATCH_PARENT, MATCH_PARENT)
             addView(tuning, MATCH_PARENT, MATCH_PARENT)

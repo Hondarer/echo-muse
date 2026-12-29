@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Test
 
 class StandbyDeckTest {
@@ -22,7 +21,7 @@ class StandbyDeckTest {
         override fun getOpacity() = 0
     }
 
-    private val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, cards = CardSettings(enabled = true, seconds = 10)))
+    private val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true, cards = CardSettings(enabled = true, seconds = 10)))
     private var there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "")
     private var broken = emptySet<CardKind>()
     // The time stands still unless the test moves it on. Waiting for less than a turn takes no real time.
@@ -47,7 +46,8 @@ class StandbyDeckTest {
     }
 
     @Test fun showsTheCardsInTurn() = runBlocking {
-        assertEquals("summary", after(0))
+        assertNull(after(0))
+        assertEquals("summary", after(10_000))
         assertEquals("summary", after(9_000))
         assertEquals("weather", after(1_000))
         // Hazards come between the others, and each has its own turn.
@@ -62,13 +62,15 @@ class StandbyDeckTest {
 
     @Test fun leavesOutWhatIsOffOrFails() = runBlocking {
         broken = setOf(CardKind.SUMMARY)
-        assertEquals("weather", after(0))
+        assertNull(after(0))
+        assertEquals("weather", after(10_000))
         state.update { it.copy(cards = it.cards.copy(kinds = setOf(CardKind.SUMMARY))) }
         assertNull(after(10_000))
     }
 
     @Test fun aTouchHoldsTheCard() = runBlocking {
-        assertEquals("summary", after(0))
+        assertNull(after(0))
+        assertEquals("summary", after(10_000))
         val opened = Picture("opened")
         deck.open(opened)
         assertEquals("opened", after(59_000))
@@ -77,19 +79,31 @@ class StandbyDeckTest {
         assertEquals("weather", after(1_000))
     }
 
-    @Test fun restsDuringACallAndAtNight() = runBlocking {
-        assertEquals("summary", after(0))
-        val card = state.value.standbyCard
-        state.update { it.copy(callPhase = CallPhase.LISTENING) }
-        after(60_000)
-        assertSame(card, state.value.standbyCard)
-        state.update { it.copy(callPhase = CallPhase.IDLE, nightDimEnabled = true) }
-        assertNull(after(0))
-        deck.open(Picture("late"))
-        assertNull(shown)
-        state.update { it.copy(nightDimEnabled = false) }
-        assertEquals("weather", after(0))
+    @Test fun beginsAgainWithoutACard() = runBlocking {
+        val away = listOf<Pair<(EchoMuseUiState) -> EchoMuseUiState, (EchoMuseUiState) -> EchoMuseUiState>>(
+            { st: EchoMuseUiState -> st.copy(callPhase = CallPhase.LISTENING) } to { it.copy(callPhase = CallPhase.IDLE) },
+            // The settings, or another app.
+            { st: EchoMuseUiState -> st.copy(standbyInFront = false) } to { it.copy(standbyInFront = true) },
+            { st: EchoMuseUiState -> st.copy(nightDimEnabled = true) } to { it.copy(nightDimEnabled = false) },
+        )
+        for ((leave, comeBack) in away) {
+            assertNull(after(0))
+            assertEquals("summary", after(10_000))
+            assertEquals("weather", after(10_000))
+            state.update(leave)
+            assertNull(after(60_000))
+            // What was asked for before comes too late.
+            deck.open(Picture("late"))
+            assertNull(shown)
+            state.update(comeBack)
+            assertNull(after(0))
+            assertNull(after(9_000))
+            assertEquals("summary", after(1_000))
+            state.update(leave)
+            after(0)
+            state.update(comeBack)
+        }
         state.update { it.copy(cards = CardSettings(enabled = false)) }
-        assertNull(after(0))
+        assertNull(after(10_000))
     }
 }
