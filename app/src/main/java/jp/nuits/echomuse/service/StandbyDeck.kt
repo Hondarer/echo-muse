@@ -20,6 +20,9 @@ enum class CardKind(val key: String, val always: Boolean) {
 
 /** What the user chose for the standby cards. It has no effect on warnings that open the screen by themselves. */
 data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val kinds: Set<CardKind> = CardKind.entries.toSet()) {
+    /** How long the screen stays that the user returned to or opened by hand. */
+    val restSeconds get() = maxOf(30, 2 * seconds)
+
     fun save(saved: SharedPreferences) = saved.edit().putBoolean("cards", enabled).putInt("card_seconds", seconds)
         // What is off, so that a kind of a later version starts as on.
         .putStringSet("cards_off", CardKind.entries.filter { it !in kinds }.map { it.key }.toSet()).apply()
@@ -40,7 +43,7 @@ data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val
 /** One card that can be shown now. [name] tells several cards of a kind apart. */
 internal class StandbyCard(val kind: CardKind, val name: String = "", val draw: () -> Drawable)
 
-/** Shows the cards of the standby screen one after another. Whenever the user returns to that screen, it first has no card for the time of one. */
+/** Shows the cards of the standby screen one after another. Whenever the user returns to that screen, it first has no card for a while. */
 internal class StandbyDeck(
     private val state: MutableStateFlow<EchoMuseUiState>,
     /** All cards that there are now, in the order of [CardKind]. */
@@ -51,6 +54,8 @@ internal class StandbyDeck(
 
     private var last: Pair<CardKind, String>? = null
     @Volatile private var until = 0L
+    /** The user opened what is shown. */
+    @Volatile private var opened = false
     /** The user has just returned, so the screen without a card comes first. */
     private var returned = true
 
@@ -61,7 +66,7 @@ internal class StandbyDeck(
             last = null
             state.update { it.copy(standbyCard = null) }
         } else {
-            if (returned) until = clock() + turn.settings.seconds * 1_000L
+            if (returned) until = clock() + turn.settings.restSeconds * 1_000L
             returned = false
             while (true) {
                 // A touch in the meantime can move the end.
@@ -85,6 +90,7 @@ internal class StandbyDeck(
         // Drawing takes a moment, and the user may have touched the card before.
         if (state.value.standbyCard != null && clock() < until) return true
         last = card.kind to card.name
+        opened = false
         until = clock() + settings.seconds * 1_000L
         state.update { if (shown(it)) it.copy(standbyCard = picture) else it }
         return true
@@ -107,20 +113,21 @@ internal class StandbyDeck(
         null
     }
 
-    /** The user touched the card, so it stays for a while. */
+    /** The user touched the card, so the time for it begins again. */
     fun hold() {
-        if (state.value.standbyCard != null) until = clock() + HOLD_MS
+        val st = state.value
+        if (st.standbyCard != null) until = clock() + (if (opened) st.cards.restSeconds else st.cards.seconds) * 1_000L
     }
 
-    /** Shows what the user opened from a card. */
+    /** Shows what the user opened from a card. The next card is still the one after the last that came by itself. */
     fun open(picture: Drawable) {
+        opened = true
         hold()
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }
 
     companion object {
         const val OPERATION = "standby_card"
-        const val HOLD_MS = 60_000L
         private const val EMPTY_MS = 10_000L
 
         /** At night, the large clock takes the place of the cards. */

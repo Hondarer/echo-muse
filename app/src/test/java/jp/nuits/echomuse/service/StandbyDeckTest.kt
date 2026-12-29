@@ -47,7 +47,7 @@ class StandbyDeckTest {
 
     @Test fun showsTheCardsInTurn() = runBlocking {
         assertNull(after(0))
-        assertEquals("summary", after(10_000))
+        assertEquals("summary", after(30_000))
         assertEquals("summary", after(9_000))
         assertEquals("weather", after(1_000))
         // Hazards come between the others, and each has its own turn.
@@ -63,20 +63,44 @@ class StandbyDeckTest {
     @Test fun leavesOutWhatIsOffOrFails() = runBlocking {
         broken = setOf(CardKind.SUMMARY)
         assertNull(after(0))
-        assertEquals("weather", after(10_000))
+        assertEquals("weather", after(30_000))
         state.update { it.copy(cards = it.cards.copy(kinds = setOf(CardKind.SUMMARY))) }
         assertNull(after(10_000))
     }
 
-    @Test fun aTouchHoldsTheCard() = runBlocking {
+    @Test fun whatTheUserOpensStaysLongerButKeepsTheOrder() = runBlocking {
         assertNull(after(0))
-        assertEquals("summary", after(10_000))
-        val opened = Picture("opened")
-        deck.open(opened)
-        assertEquals("opened", after(59_000))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(9_000))
+        // A touch that opens nothing.
         deck.hold()
-        assertEquals("opened", after(59_000))
+        assertEquals("summary", after(9_000))
+        // Even if it is the picture of a later card.
+        deck.open(Picture("weather by hand"))
+        assertEquals("weather by hand", after(29_000))
+        deck.hold()
+        assertEquals("weather by hand", after(29_000))
         assertEquals("weather", after(1_000))
+        assertEquals("weather", after(9_000))
+        assertEquals("summary", after(1_000))
+        deck.open(Picture("not a card"))
+        assertEquals("not a card", after(29_000))
+        assertEquals("weather", after(1_000))
+    }
+
+    @Test fun returnsToTheOnlyCard() = runBlocking {
+        state.update { it.copy(cards = it.cards.copy(kinds = setOf(CardKind.SUMMARY))) }
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(10_000))
+        deck.open(Picture("weather by hand"))
+        assertEquals("weather by hand", after(29_000))
+        assertEquals("summary", after(1_000))
+        assertEquals("summary", after(10_000))
+    }
+
+    @Test fun restsForTwiceTheTimeOfACard() {
+        assertEquals(listOf(30, 40, 60, 120), CardSettings.SECONDS.map { CardSettings(seconds = it).restSeconds })
     }
 
     @Test fun beginsAgainWithoutACard() = runBlocking {
@@ -88,7 +112,7 @@ class StandbyDeckTest {
         )
         for ((leave, comeBack) in away) {
             assertNull(after(0))
-            assertEquals("summary", after(10_000))
+            assertEquals("summary", after(30_000))
             assertEquals("weather", after(10_000))
             state.update(leave)
             assertNull(after(60_000))
@@ -97,7 +121,7 @@ class StandbyDeckTest {
             assertNull(shown)
             state.update(comeBack)
             assertNull(after(0))
-            assertNull(after(9_000))
+            assertNull(after(29_000))
             assertEquals("summary", after(1_000))
             state.update(leave)
             after(0)

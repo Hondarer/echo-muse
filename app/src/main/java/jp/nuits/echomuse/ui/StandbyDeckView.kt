@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
@@ -63,9 +64,12 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
 
     fun show(card: Drawable?) {
         if (shown === card) return
-        val first = shown == null
+        val before = shown
+        val first = before == null
         shown = card
         val (lower, top) = pictures
+        // With only one kind of card, the same one comes again and again. Nothing should move then.
+        if (before is BitmapDrawable && card is BitmapDrawable && before.bitmap.sameAs(card.bitmap)) return (if (upper) top else lower).setImageDrawable(card)
         pictures.forEach { it.animate().cancel() }
         if (card == null) return pictures.forEach { it.clear() }
         upper = !upper

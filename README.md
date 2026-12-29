@@ -166,8 +166,8 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 Turn on **Settings → Standby cards → Show cards in turn** to show the summary, the weather and other cards one after another, with a smaller clock and avatar beside them. This is off by default. All but the light and noise and the news need a region under **Settings → Weather → Region**.
 
 - The summary, the weather, and the light and noise of the last 24 hours are always among the cards. The rain radar comes while it rains or is expected to within the hour, hazards while warnings or the like are in force or for a day after an earthquake, and news flashes for 24 hours. Each kind can be turned off, and **Change every** sets the time for each card.
-- When the app starts, and after the settings or a call, the screen first has the large clock without a card. The first card comes after the time set under **Change every**.
-- Touch a card to keep it for a minute, or one of its fields to open more.
+- When the app starts, and after the settings or a call, the screen first has the large clock without a card. The first card comes after twice the time set under **Change every**, but at least 30 seconds.
+- Touch one of the fields of a card to open more. What you opened stays for the same time, counted from your last touch, and the order of the cards stays the same. To see only the summary and open the rest when you need it, turn off the other cards.
 - The note of Muse and the music are below the card, with the note always next to the avatar. The weather of the next hours stands in for a missing note or missing music if **Show weather on standby** is on. A message from Muse covers them until you close it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
 - Turning off **Hazards** here only takes them out of the cards. Warnings still open the screen by themselves.
 - In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
