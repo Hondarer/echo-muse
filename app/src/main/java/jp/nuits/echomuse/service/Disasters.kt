@@ -306,16 +306,16 @@ internal class Disasters(
 
     /** Muse needs some seconds for the explanation, so it works on it during the chime and while the call connects. */
     private suspend fun explain(briefing: DisasterBriefing, sound: DisasterSound) = coroutineScope {
-        val voice = async { actions.prepare(briefing) }
+        val voice = if (state.value.autoCalls) async { actions.prepare(briefing) } else null
         briefing.early = voice
         actions.chime(sound)
-        // The user may have closed it, or started a call.
-        if (state.value.alertPanel === briefing.panel && idle()) {
+        // The user may have closed it, started a call, or turned such calls off.
+        if (voice != null && state.value.autoCalls && state.value.alertPanel === briefing.panel && idle()) {
             if (actions.call(briefing)) {
                 while (inCall()) delay(CHECK_MS)
             } else CallDiagnostics.record(OPERATION, "unavailable")
         }
-        voice.cancel()
+        voice?.cancel()
     }
 
     private fun idle() = state.value.let { it.callPhase == CallPhase.IDLE && !it.wakeTuning } && !inCall()

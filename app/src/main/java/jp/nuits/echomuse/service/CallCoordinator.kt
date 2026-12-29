@@ -20,6 +20,10 @@ internal class CallCoordinator(
     private val farewell: () -> Unit = {},
     /** An emoji appeared after what the user said. */
     private val reactionShown: () -> Unit = {},
+    /** Muse went off to work, which the screen shows, or still works. */
+    private val workGoesOn: () -> Unit = {},
+    /** The reply after the work is about to be heard. */
+    private val workEntered: () -> Unit = {},
     /** Told what Muse has said so far in a reply. */
     private val museWords: (String) -> Unit = {},
     /** Waits until Muse reliably hears the user, then calls the function it gets. That returns whether the user was asked to talk. */
@@ -39,6 +43,7 @@ internal class CallCoordinator(
     private val replyClock = ReplyClock()
     @Volatile private var video = false
     private val speech = SpeechTrack(clock)
+    private val workSounds = WorkSounds(clock, workGoesOn, workEntered)
     @Volatile private var working = false
     /** What Muse is doing according to the chat, or null while it does not work there. */
     @Volatile private var chatWork: String? = null
@@ -116,8 +121,16 @@ internal class CallCoordinator(
         recordPhase()
     }
 
+    /** The device prepares something itself, the call is about to end, or the camera would record the sound. */
+    private val workIsSilent get() = preparing || goodbye.pending || _state.value.callCamera != null
+
+    /** Call regularly during the call. The sounds of long work repeat, but not while the user [talks]. */
+    fun tickWork(talks: Boolean) = workSounds.tick(workIsSilent, talks)
+
     private fun recordPhase() {
-        val phase = _state.value.callPhase
+        val state = _state.value
+        val phase = state.callPhase
+        workSounds.show(phase, state.replyQueued, workIsSilent)
         if (phase == shownPhase) return
         shownPhase = phase
         CallTimeline.record("screen ${phase.name}")
@@ -281,6 +294,7 @@ internal class CallCoordinator(
         // What was prepared is heard now. The screen goes straight to it.
         if (on) preparing = false
         updateCall { it.inPhase(if (on) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
+        recordPhase()
     }
 
     /** What Muse says outside the sound of the call. */

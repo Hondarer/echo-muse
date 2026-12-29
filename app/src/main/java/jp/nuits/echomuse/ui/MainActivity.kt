@@ -26,6 +26,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -199,6 +200,7 @@ class MainActivity : Activity() {
     private lateinit var dateTextView: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
+    private lateinit var standbyAutoCallBtn: TextView
     private lateinit var standbyRing: MuseRingView
     private lateinit var standbyPrimaryCard: FrameLayout
     private lateinit var standbyAvatarImage: ImageView
@@ -208,6 +210,9 @@ class MainActivity : Activity() {
     /** The clip from Muse on the standby screen, or null for the official one. */
     private var motion: Motion? = null
     private var nextMotionAt = 0L
+    /** The start of the clip that comes after a call, so that the avatar of the call is not seen until it plays. */
+    private var poster: Poster? = null
+    private var posterJob: Job? = null
     private val rest = RestTimer()
     /** The clip asked for with adb that has had its turn, and the end of that turn. */
     private var shownOrder: Motion? = null
@@ -262,7 +267,7 @@ class MainActivity : Activity() {
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
     private lateinit var autoNightSwitch: android.widget.Switch
-    private lateinit var noticeCallsSwitch: android.widget.Switch
+    private lateinit var autoCallsSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -321,6 +326,8 @@ class MainActivity : Activity() {
         private const val SCENERY_WIDTH = 1094
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
+        /** What the icon and the margins leave of the 300 px button. */
+        private const val TALK_ROOM = 232f
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
@@ -700,7 +707,9 @@ class MainActivity : Activity() {
             micState = label("", 17, true).apply { setPadding(12, 0, 0, 0) }
             addView(micState)
         }
-        panel.place(brand, 40, 28, 300, 54)
+        panel.place(brand, 40, 28, 232, 54)
+        standbyAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }
+        panel.place(standbyAutoCallBtn, 288, 28, 54, 54)
         standbyNightBtn = roundButton(R.drawable.ic_moon, getString(R.string.cd_night_mode)) { EchoMuseRuntime.toggleNightDim() }
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
@@ -766,7 +775,6 @@ class MainActivity : Activity() {
             background = roundedBg(Color.WHITE, 116f)
             outlineProvider = roundedOutline(116f)
             clipToOutline = true
-            contentDescription = getString(R.string.cd_talk_with_muse)
         }
         portrait.place(standbyPrimaryCard, 8, 8, 232, 232)
         standbyAvatarImage = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -794,10 +802,10 @@ class MainActivity : Activity() {
         panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, open = {
             val st = EchoMuseRuntime.state.value
-            st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
+            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
         }, close = ::closeNotice)
         panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
-        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
+        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, brand))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
@@ -1183,8 +1191,8 @@ class MainActivity : Activity() {
             } else EchoMuseRuntime.setCameraEnabled(on)
         }
         conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
-        noticeCallsSwitch = settingSwitch(R.string.settings_row_notice_calls, EchoMuseRuntime::setNoticeCalls)
-        conversation.row(R.string.settings_row_notice_calls, 5).addView(noticeCallsSwitch, 80, SETTINGS_ROW)
+        autoCallsSwitch = settingSwitch(R.string.settings_row_auto_calls, EchoMuseRuntime::setAutoCalls)
+        conversation.row(R.string.settings_row_auto_calls, 5).addView(autoCallsSwitch, 80, SETTINGS_ROW)
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -1925,6 +1933,23 @@ class MainActivity : Activity() {
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
     }
 
+    /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
+    private fun fitTalk(name: String): String {
+        val text = getString(R.string.standby_action_talk, name)
+        if (talk.paint.measureText(text) <= TALK_ROOM) return text
+        talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f)
+        val paint = talk.paint
+        val before = text.substringBefore(name).trim()
+        val after = text.substringAfterLast(name).trim()
+        if (paint.measureText(name) <= TALK_ROOM) return listOf(before, name, after).filter { it.isNotEmpty() }.joinToString("\n")
+        val words = listOf(before, name).filter { it.isNotEmpty() }.joinToString(" ")
+        val fits = paint.breakText(words, true, TALK_ROOM, null)
+        val cut = words.lastIndexOf(' ', fits).takeIf { it > before.length } ?: fits
+        val end = if (after.isEmpty()) "" else " $after"
+        val rest = TextUtils.ellipsize(words.substring(cut).trim(), paint, TALK_ROOM - paint.measureText(end), TextUtils.TruncateAt.END)
+        return "${words.substring(0, cut).trim()}\n$rest$end"
+    }
+
     private fun renderStandby(st: EchoMuseUiState) {
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
@@ -1939,14 +1964,16 @@ class MainActivity : Activity() {
         val action = when (st.errorSeverity) {
             ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
-            else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_tap_to_talk)
+            else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
         }
-        if (talk.text != action) {
-            talk.text = action
+        if (talk.tag != action) {
+            talk.tag = action
+            standbyPrimaryCard.contentDescription = action
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
             talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (blocked) 20f else 24f)
+            talk.text = if (plain) action else fitTalk(st.museName)
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
-            val inset = if (plain) 12 else ((300 - 40 - talk.paint.measureText(action)) / 2).toInt().coerceAtLeast(12)
+            val inset = if (plain) 12 else ((300 - 40 - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(12)
             talk.setPadding(inset, 0, inset, 0)
             talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
@@ -1955,13 +1982,18 @@ class MainActivity : Activity() {
         }
         if (micState.tag != muted) {
             micState.tag = muted
-            micState.text = if (muted) getString(R.string.standby_mic_off) else ""
             micState.contentDescription = if (muted) getString(R.string.cd_mic_off) else getString(R.string.cd_mic_on)
-            micState.setTextColor(0xFFFF949A.toInt())
             micState.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 25,
                 if (muted) 0xFFFF949A.toInt() else mint)
-            // The icon has its own margin, so less space keeps it together with the text.
-            micState.compoundDrawablePadding = 4
+            micState.compoundDrawablePadding = 0
+        }
+        if (standbyAutoCallBtn.tag != st.autoCalls) {
+            standbyAutoCallBtn.tag = st.autoCalls
+            // Yellow rather than the red of the muted microphone.
+            if (st.autoCalls) standbyAutoCallBtn.icon(R.drawable.ic_auto_call, 26)
+            else standbyAutoCallBtn.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
+            standbyAutoCallBtn.background = if (st.autoCalls) roundedBg(0x12FFFFFF, 27f, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, 27f, 0x99FFCF87.toInt(), 1)
+            standbyAutoCallBtn.contentDescription = getString(if (st.autoCalls) R.string.cd_auto_calls_on else R.string.cd_auto_calls_off)
         }
         if (standbyNightBtn.tag != st.nightDimEnabled) {
             standbyNightBtn.tag = st.nightDimEnabled
@@ -1982,13 +2014,16 @@ class MainActivity : Activity() {
         if (hasAvatar) {
             val shown = motion?.takeIf { it in st.standbyMotions && it.file.isFile }
             val file = shown?.file ?: st.avatarAssets.idleClip
-            if (loadedStillBitmap != null && !covered(standbyAvatarVideo, file) && !covered(standbyAvatarVideoTop, file)) {
-                standbyAvatarImage.setImageBitmap(loadedStillBitmap)
+            showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
+            // The official picture shows the avatar as in calls, so it does not stand in for another clip.
+            val picture = poster?.takeIf { it.file == file && it.keyed == avatarTransparency(st) > 0 }?.picture
+                ?: loadedStillBitmap?.takeIf { shown == null }
+            if (picture != null && standbyWaits()) {
+                standbyAvatarImage.setImageBitmap(picture)
                 standbyAvatarImage.visibility = View.VISIBLE
             } else {
                 standbyAvatarImage.visibility = View.GONE
             }
-            showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
             standbyPrimaryCard.setOnClickListener {
                 EchoMuseRuntime.startVoiceCall()
             }
@@ -2018,9 +2053,10 @@ class MainActivity : Activity() {
     }
 
     private fun showNotice(st: EchoMuseUiState) {
-        val notice = st.notices.firstOrNull()
-        noticeCard.show(st.museName, notice, st.notices.size - 1)
-        noticePage.keep(st.museName, st.notices)
+        val notices = st.standbyNotices
+        val notice = notices.firstOrNull()
+        noticeCard.show(st.museName, notice, notices.size - 1)
+        noticePage.keep(st.museName, notices)
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
         // A connection problem has a ring of its own.
@@ -2033,7 +2069,7 @@ class MainActivity : Activity() {
 
     /** The page shows the notice it was opened with, even if a newer one has arrived. */
     private fun closeNotice() {
-        val notice = noticePage.current ?: EchoMuseRuntime.state.value.notices.firstOrNull() ?: return
+        val notice = noticePage.current ?: EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
@@ -2047,10 +2083,10 @@ class MainActivity : Activity() {
         if (!resumed || !standbyContainer.isShown) {
             rest.restart()
             orderUntil = 0L
-            if (motion?.kind != Motion.Kind.AWAKE) motion = null
+            chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.notices.mapTo(mutableSetOf()) { it.id })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2072,6 +2108,38 @@ class MainActivity : Activity() {
         if (next == motion) return
         motion = next
         renderState(st)
+    }
+
+    /** Chooses the clip for the return to the standby screen, so that it does not have to change right after it. */
+    private fun chooseReturn(st: EchoMuseUiState, now: Long) {
+        if (st.music?.playing == true) musicAt = now
+        val kind = Motion.wanted(st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null, rested = false)
+        // The official clip is the one of the calls, so another one is better here.
+        if (motion?.kind != kind || motion !in st.standbyMotions) motion = Motion.next(st.standbyMotions, null, kind)
+        nextMotionAt = now + MOTION_INTERVAL_MS
+        val file = motion?.file ?: return
+        val keyed = avatarTransparency(st) > 0
+        if (posterJob?.isActive == true || poster?.let { it.file == file && it.keyed == keyed } == true) return
+        posterJob = uiScope.launch {
+            val picture = withContext(Dispatchers.IO) { firstFrame(file)?.let { if (keyed) removeWhite(it) else it } }
+            // Without a picture, the circle stays empty until the clip plays.
+            poster = Poster(file, keyed, picture)
+            if (standbyContainer.isShown) renderState(EchoMuseRuntime.state.value)
+        }
+    }
+
+    private class Poster(val file: File, val keyed: Boolean, val picture: Bitmap?)
+
+    private fun firstFrame(file: File): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.getFrameAtTime(0)
+        } catch (_: RuntimeException) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun renderCall(st: EchoMuseUiState) {
@@ -2235,7 +2303,7 @@ class MainActivity : Activity() {
                 setupSecondaryBtn.visibility = View.GONE
 
                 setupHelpTitle.text = getString(R.string.setup_step3_help_title)
-                setupHelp.text = getString(R.string.setup_step3_help_body, st.wakeWord.name)
+                setupHelp.text = getString(R.string.setup_step3_help_body, st.wakeWord.name, st.museName)
             }
         }
     }
@@ -2266,7 +2334,7 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         cameraSwitch.isChecked = st.cameraEnabled
-        noticeCallsSwitch.isChecked = st.noticeCalls
+        autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
@@ -2317,6 +2385,10 @@ class MainActivity : Activity() {
 
     // With a transparent clip, the still picture behind it would show through as a second character.
     private fun covered(video: TextureView, clip: File?) = clip != null && video.visibility == View.VISIBLE && video.tag == true
+
+    /** Whether the standby screen has no picture of its clip yet. An old one is hidden, see [showClip]. */
+    private fun standbyWaits() = fadingClip == null && clip?.drawn != true &&
+        listOf(standbyAvatarVideo, standbyAvatarVideoTop).all { it.visibility != View.VISIBLE || it.alpha == HIDDEN }
 
     private fun ensureStillBitmapLoaded(assets: AvatarAssets, keyed: Boolean) {
         val key = stillCacheKey(assets)?.let { "$it|$keyed" }
@@ -2438,9 +2510,12 @@ class MainActivity : Activity() {
                 return
             }
         }
-        // Without a fade, the last frame stays until the new clip is drawn.
+        // Without a fade, the last frame stays until the new clip is drawn. On the standby screen,
+        // a frame from before a call may show another clip, so it is hidden.
         val target = current?.view ?: view
+        val outdated = top === standbyAvatarVideoTop && current?.drawn != true
         releaseClip()
+        if (outdated) target.alpha = HIDDEN
         view.visibility = if (file != null && target === view) View.VISIBLE else View.GONE
         top?.visibility = if (file != null && target === top) View.VISIBLE else View.GONE
         if (!resumed || file == null || target.surfaceTexture == null) return
@@ -2485,7 +2560,9 @@ class MainActivity : Activity() {
     private fun onClipDrawn(drawn: Clip) {
         if (drawn !== clip) return
         if (drawn.file == drawn.assets.workingClip) CallTimeline.record("working clip drawn")
-        if (fadingClip != null) crossfade()
+        if (fadingClip != null) return crossfade()
+        drawn.view.alpha = 1f
+        if (drawn.view === standbyAvatarVideo || drawn.view === standbyAvatarVideoTop) standbyAvatarImage.visibility = View.GONE
     }
 
     private fun crossfade() {

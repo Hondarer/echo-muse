@@ -19,13 +19,19 @@ class NoticeAnnouncerTest {
     private val log = mutableListOf<String>()
     private var quiet = true
     private var inCall = false
+    private var callStarts = true
+    private var shownDuringChime: List<String>? = null
     private lateinit var announcer: NoticeAnnouncer
+
+    /** On the standby screen. */
+    private fun shown() = state.value.standbyNotices.map { it.id }
 
     /** Announces the notices and returns what happened. A call lasts for a moment. */
     private fun announce(vararg ids: String, duringCall: () -> Unit = {}, duringChime: () -> Unit = {}): List<String> = runBlocking {
         val announcer = NoticeAnnouncer(
             { ContextWrapper(null) }, state, { inCall }, wakeScreen = {}, roomQuiet = { quiet },
             call = {
+                if (!callStarts) return@NoticeAnnouncer false
                 log += "call"
                 duringCall()
                 inCall = true
@@ -39,15 +45,17 @@ class NoticeAnnouncerTest {
                 }
                 true
             },
+            show = unread::show,
             chime = {
                 log += "chime"
+                shownDuringChime = shown()
                 duringChime()
             },
         )
         this@NoticeAnnouncerTest.announcer = announcer
         ids.forEach {
             val notice = MuseNotice(it, it, LocalDateTime.of(2026, 12, 28, 13, 10))
-            unread.put(notice)
+            unread.put(notice, held = announcer.leadsToCall())
             announcer.announce(notice)
         }
         val run = launch { announcer.run() }
@@ -80,6 +88,36 @@ class NoticeAnnouncerTest {
         }),
     )
 
+    @Test fun aNoticeIsShownOnlyAfterTheCallAndIfStillUnread() {
+        var duringCall: List<String>? = null
+        announce("a", "b", duringCall = {
+            duringCall = shown()
+            unread.remove(listOf("a"))
+        })
+        assertEquals(emptyList<String>(), shownDuringChime)
+        assertEquals(emptyList<String>(), duringCall)
+        assertEquals(listOf("b"), shown())
+    }
+
+    @Test fun aNoticeWithoutACallIsShownAtOnce() {
+        quiet = false
+        announce("a")
+        assertEquals(listOf("a"), shownDuringChime)
+        assertEquals(listOf("a"), shown())
+    }
+
+    @Test fun aNoticeIsShownIfTheCallCannotStart() {
+        callStarts = false
+        announce("a", "b")
+        assertEquals(listOf("a", "b"), shown())
+    }
+
+    @Test fun aNoticeIsShownIfTheDeviceMayNoLongerCall() {
+        announce("a") { state.update { it.copy(autoCalls = false) } }
+        assertEquals(emptyList<String>(), shownDuringChime)
+        assertEquals(listOf("a"), shown())
+    }
+
     @Test fun nightModeIsSilent() {
         state.update { it.copy(nightDimEnabled = true) }
         assertEquals(emptyList<String>(), announce("a"))
@@ -87,7 +125,7 @@ class NoticeAnnouncerTest {
 
     @Test fun musicAndTheSettingKeepTheDeviceFromCalling() {
         assertTrue(ready.mayCallForNotice())
-        assertFalse(ready.copy(noticeCalls = false).mayCallForNotice())
+        assertFalse(ready.copy(autoCalls = false).mayCallForNotice())
         assertFalse(ready.copy(music = NowPlaying("a", "b", playing = true)).mayCallForNotice())
         assertTrue(ready.copy(music = NowPlaying("a", "b", playing = false)).mayCallForNotice())
         assertFalse(ready.copy(wakeTuning = true).mayCallForNotice())

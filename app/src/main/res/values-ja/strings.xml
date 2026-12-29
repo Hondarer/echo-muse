@@ -69,9 +69,10 @@
 
     <string name="standby_date_pattern">M月d日　EEEE</string>
     <string name="cd_settings">設定</string>
+    <string name="cd_auto_calls_on">自動会話ON</string>
+    <string name="cd_auto_calls_off">自動会話OFF</string>
     <string name="cd_night_mode">夜間モード</string>
     <string name="cd_normal_brightness">通常の明るさ</string>
-    <string name="cd_talk_with_muse">Muse と話す</string>
     <string name="cd_back_to_standby">待機へ戻る</string>
     <string name="cd_close">閉じる</string>
     <string name="cd_call_picture">Muse が見せている画像</string>
@@ -87,8 +88,7 @@
     <string name="standby_action_repair">再ペアリングを開始</string>
     <string name="standby_action_reconnect">再接続</string>
     <string name="standby_action_unmute_top">本体上部のボタンで\nマイクをON</string>
-    <string name="standby_action_tap_to_talk">タップして話す</string>
-    <string name="standby_mic_off">マイクOFF</string>
+    <string name="standby_action_talk">%1$s と話す</string>
     <string name="standby_long_press_wifi">\n長押しでWi-Fi設定</string>
 
     <string name="call_jump_latest">↓ 最新へ</string>
@@ -140,6 +140,7 @@
     <string name="motion_any_pose">おまかせ</string>
     <string name="motion_request_pose">- 姿勢としぐさ: %1$s</string>
     <string name="motion_request_prop">- 持ち物: %1$s</string>
+    <string name="motion_request_earwear">- 耳に着ける物: %1$s (色: %2$s)。いつもの見た目に、これだけを足す。ほかの案と合わないときも外さず、最初から最後まで見えるようにする</string>
     <string name="motion_request_mood">- 表情: %1$s</string>
     <string name="motion_request_music">- 曲を聞いて、または演奏して、音楽を楽しんでいる姿にする。一定のゆったりした拍子で体を動かし、目を閉じる場合も眠っているようには見せない</string>
     <string name="motion_request_awake">- 上に書いていない細かい所はおまかせ。組み合わせに無理があれば、姿勢を優先して自然に直す\n- 寄り引きもおまかせ。顔のアップ、上半身、全身のどれでもよい。顔はいつも見えるようにし、持ち物があればそれも見せる\n- 持ち物は背景と同じ色を避ける。ハート、音符、湯気、紙吹雪など、体から離れて浮かぶ物は入れない</string>
@@ -363,8 +364,8 @@
         <item>あごを両手にのせて、にこにこ聞く</item>
     </string-array>
     <string-array name="motion_music_props">
-        <item>大きなヘッドホンを着けて、耳当てに手をそえる</item>
-        <item>小さなイヤホンを着けて、目を閉じて聞く</item>
+        <item>タンバリンを、しゃんしゃん鳴らす</item>
+        <item>オルゴールの音に、じっと聞き入る</item>
         <item>スマートフォンを持って、流れる曲を楽しむ</item>
         <item>小さなスピーカーを抱えて、耳を寄せる</item>
         <item>レトロなラジオの横で、体をゆらす</item>
@@ -389,6 +390,27 @@
         <item>トランペットを、元気に吹く</item>
         <item>指揮棒をふって、オーケストラの指揮をする</item>
         <item>温かい飲み物を片手に、曲をゆっくり味わう</item>
+    </string-array>
+    <string-array name="motion_earwear">
+        <item>大きな丸いヘッドホン</item>
+        <item>細くて軽いヘッドホン</item>
+        <item>耳当てがふかふかのヘッドホン</item>
+        <item>細い金属のバンドの、レトロなヘッドホン</item>
+        <item>バンドに小さな動物の耳が付いたヘッドホン</item>
+        <item>ヘッドホン。首を少しかしげて、片手を耳当てにそえる</item>
+        <item>コードがよく見えるイヤホン</item>
+        <item>丸くて小さなワイヤレスイヤホン</item>
+        <item>耳にかけるイヤホン</item>
+    </string-array>
+    <string-array name="motion_earwear_colors">
+        <item>赤</item>
+        <item>水色</item>
+        <item>黄色</item>
+        <item>ピンク</item>
+        <item>ミントグリーン</item>
+        <item>オレンジ</item>
+        <item>紫</item>
+        <item>淡い色の 2 色づかい</item>
     </string-array>
     <string name="motion_request">今のあなたのアバターの画像を参照して、待ち受け用の動画を 1 本作ってください。\n- 見た目は今のアバターをそのまま受け継ぐ。顔立ち、毛並み、色、体形、質感、身に着けている物を変えない\n- 下の姿勢、表情、持ち物は動きの参考。別のキャラクターや別の絵柄にはしない\n%4$s\n- 最初と最後を同じ姿勢にして、繰り返しても自然につながるようにする\n- %3$s\n- 円の中に表示するので、大事なものは中央に置く。体や持ち物が切れてよいのは下の端だけで、上と左右の端には触れさせない\n- 1:1、約 10 秒、MP4 (H.264)、4 MB 以下、文字なし\n\nこれは Echo Muse からの自動の依頼です。質問や確認はせず、作るのは 1 本だけにしてください。できたら動画をあなたの VM に保存し、この端末のコマンド %1$s を request_id=%2$s と path (保存した場所) を付けて呼んでください。</string>
     <string name="settings_row_auto_night">部屋が暗いとき夜間モードにする</string>
@@ -480,7 +502,7 @@
     <string name="setup_step3_status">ノードID: %1$s\n状態: %2$s</string>
     <string name="setup_step3_start">スマートディスプレイを開始 ▶</string>
     <string name="setup_step3_help_title">使い方</string>
-    <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
+    <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「%2$s と話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
 
     <string name="settings_group_weather">天気</string>
     <string name="settings_row_weather">待機画面に天気を出す</string>
@@ -549,7 +571,7 @@
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
-    <string name="settings_row_notice_calls">静かなときお知らせを声で伝える</string>
+    <string name="settings_row_auto_calls">お知らせや災害情報で会話を始める</string>
     <string name="cd_camera">カメラの映像。タップで中止します</string>
     <string name="camera_soon">まもなく撮影　タップで中止</string>
     <string name="camera_photo_in">%1$d 秒後に撮影　タップで中止</string>

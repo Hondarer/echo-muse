@@ -8,14 +8,19 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 object EarconPlayer {
     private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
+    private const val TYPING_MS = 680
+    private const val ENTER_MS = 150
+    private const val TYPING_GAIN = 0.087
 
     private data class ToneSpec(
         val freqHz: Double,
@@ -25,9 +30,11 @@ object EarconPlayer {
         val decayRate: Double = 7.5,
     )
 
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "echomuse-earcon").apply { isDaemon = true }
-    }
+    private fun soundThread(name: String) = Executors.newSingleThreadExecutor { r -> Thread(r, name).apply { isDaemon = true } }
+
+    private val executor = soundThread("echomuse-earcon")
+    private val typingExecutor by lazy { soundThread("echomuse-typing") }
+    private val typingTurn = AtomicInteger()
 
     private val wakeChimePcm: ByteArray by lazy {
         synthesize(
@@ -89,6 +96,28 @@ object EarconPlayer {
         )
     }
 
+    /** The keys and the Enter key, at a third of the amplitude that would make Enter as loud as [pictureShownPcm]. */
+    private val strokes: Pair<ByteArray, ByteArray> by lazy {
+        val random = Random(7)
+        val keys = DoubleArray(SAMPLE_RATE * TYPING_MS / 1000)
+        for (startMs in listOf(0, 124, 220, 362, 459, 564)) {
+            val pitch = 0.9 + 0.25 * random.nextDouble()
+            val strength = 0.7 + 0.3 * random.nextDouble()
+            addKey(keys, startMs, pitch, strength, random)
+            // The key comes back up, softer and higher.
+            addKey(keys, startMs + 62, pitch * 1.3, strength * 0.35, random)
+        }
+        val enter = DoubleArray(SAMPLE_RATE * ENTER_MS / 1000)
+        addKey(enter, 0, 0.72, 1.25, random)
+        addKey(enter, 95, 0.72 * 1.3, 1.25 * 0.35, random)
+        toPcm(keys) { it * TYPING_GAIN } to toPcm(enter) { it * TYPING_GAIN }
+    }
+
+    /** A few unhurried keys. */
+    internal val typingPcm get() = strokes.first
+    /** The heavier key that ends the work. */
+    internal val enterPcm get() = strokes.second
+
     /** Two clicks, like the shutter of a camera. */
     internal val shutterPcm: ByteArray by lazy {
         synthesize(
@@ -136,6 +165,18 @@ object EarconPlayer {
     fun playPictureShown() = playPcmAsync(pictureShownPcm)
     fun playPictureHidden() = playPcmAsync(pictureHiddenPcm)
     fun playReaction() = playPcmAsync(reactionPcm)
+    /** Returns how many ms it takes. It has its own thread, so that no other sound waits for it. */
+    fun playTyping(): Long {
+        val turn = typingTurn.incrementAndGet()
+        typingExecutor.execute { playPcm(typingPcm, CallVolume.VOICE_USAGE) { typingTurn.get() == turn } }
+        return TYPING_MS.toLong()
+    }
+    /** Cuts the typing short. Returns how many ms it takes. */
+    fun playEnter(): Long {
+        typingTurn.incrementAndGet()
+        playPcmAsync(enterPcm)
+        return ENTER_MS.toLong()
+    }
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
@@ -184,10 +225,31 @@ object EarconPlayer {
                 mix[outIdx] += tone.amplitude * env * wave
             }
         }
-        val bytes = ByteArray(totalSamples * 2)
+        return toPcm(mix) { it }
+    }
+
+    /** One stroke: a short hiss from the switch and a low knock from the case. */
+    private fun addKey(mix: DoubleArray, startMs: Int, pitch: Double, strength: Double, random: Random) {
+        val start = SAMPLE_RATE * startMs / 1000
+        var last = 0.0
+        for (i in 0 until SAMPLE_RATE * 45 / 1000) {
+            if (start + i >= mix.size) return
+            val t = i.toDouble() / SAMPLE_RATE
+            val noise = random.nextDouble() * 2 - 1
+            // The difference of two samples keeps the high part of the noise.
+            val hiss = (noise - last) / 2 * exp(-t * 420)
+            last = noise
+            val ring = sin(2 * PI * 2600 * pitch * t) * exp(-t * 260) * 0.45
+            val knock = sin(2 * PI * 330 * pitch * t) * exp(-t * 120) * 0.6
+            mix[start + i] += strength * (hiss + ring + knock) * (1 - exp(-t * 6000))
+        }
+    }
+
+    private fun toPcm(mix: DoubleArray, gain: (Double) -> Double): ByteArray {
+        val bytes = ByteArray(mix.size * 2)
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until totalSamples) {
-            val clamped = mix[i].coerceIn(-0.95, 0.95)
+        for (sample in mix) {
+            val clamped = gain(sample).coerceIn(-0.95, 0.95)
             bb.putShort((clamped * 32767.0).roundToInt().toShort())
         }
         return bytes
@@ -195,7 +257,8 @@ object EarconPlayer {
 
     private fun playPcmAsync(pcm: ByteArray) = executor.execute { playPcm(pcm, CallVolume.VOICE_USAGE) }
 
-    private fun playPcm(pcm: ByteArray, usage: Int) {
+    private fun playPcm(pcm: ByteArray, usage: Int, wanted: () -> Boolean = { true }) {
+        if (!wanted()) return
         var track: AudioTrack? = null
         try {
             track = AudioTrack.Builder()
@@ -219,7 +282,12 @@ object EarconPlayer {
             track.setVolume(if (usage == CallVolume.VOICE_USAGE) CallVolume.voiceGain else 1f)
             track.play()
             val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
-            Thread.sleep(durationMs + 90L)
+            val end = System.nanoTime() + (durationMs + 90L) * 1_000_000
+            while (wanted()) {
+                val restMs = (end - System.nanoTime()) / 1_000_000
+                if (restMs <= 0) break
+                Thread.sleep(if (pcm === typingPcm) minOf(restMs, 10L) else restMs)
+            }
         } catch (_: Exception) {
         } finally {
             try {
