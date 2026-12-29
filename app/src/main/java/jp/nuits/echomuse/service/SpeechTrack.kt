@@ -14,12 +14,16 @@ internal class SpeechTrack(private val clock: () -> Long) {
     private var waitingBytes = 0L
     private var audibleFrom = 0L
     private var audibleUntil = 0L
+    private var endedAt = 0L
 
     /** Whether a reply is playing or about to play. */
     val audible: Boolean @Synchronized get() = waiting > 0 || clock() < audibleUntil
 
     /** Whether a reply has reached the speaker. Audio written earlier, such as a cushion of silence, plays first. */
     val sounding: Boolean @Synchronized get() = clock() in audibleFrom until audibleUntil
+
+    /** When the last sound of a reply ended or will end. The library flushes the output at the end of a call. */
+    val lastSoundMs: Long @Synchronized get() = maxOf(audibleUntil, endedAt)
 
     /** How long the audio received so far still plays. */
     val leftMs: Long @Synchronized get() = waitingBytes / BYTES_PER_MS + maxOf(0, audibleUntil - clock())
@@ -55,6 +59,7 @@ internal class SpeechTrack(private val clock: () -> Long) {
             synchronized(this@SpeechTrack) {
                 waiting = 0
                 waitingBytes = 0
+                endedAt = maxOf(endedAt, minOf(clock(), audibleUntil))
                 audibleUntil = 0
             }
             return output.flushPcm()

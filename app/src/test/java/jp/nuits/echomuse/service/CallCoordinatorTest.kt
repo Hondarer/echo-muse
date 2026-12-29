@@ -442,11 +442,32 @@ class CallCoordinatorTest {
         events.onUserLine(UserLine("new", "じゃあね、バイバイ。"))
         assertEquals("goodbye", assertThrows(CommandFailure::class.java) { events.onChosenReaction("👋") }.code)
         now += 1_000
+        sink.writePcm(sound)
         level(speaking = true)
-        quiet(CallFarewell.PAUSE_MS - 1)
+        quiet(39)
+        level(speaking = true)
+        quiet(CallFarewell.LINGER_MS - 1)
         assertEquals(0, farewells)
         repeat(2) { quiet(1) }
         assertEquals(1, farewells)
+    }
+
+    @Test fun theScreenStaysForASecondAfterTheLastWordOfMuse() {
+        now = 60_000
+        send(VoiceCallEvent.Ready)
+        assertEquals(0L, events.lingerMs())
+        events.onUserLine(UserLine("a", "バイバイ"))
+        sink.writePcm(sound)
+        level(speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        assertEquals(40 + CallFarewell.LINGER_MS, events.lingerMs())
+        now += 240
+        sink.flushPcm()
+        quiet(0)
+        assertEquals(CallPhase.SPEAKING, phase)
+        assertEquals(CallFarewell.LINGER_MS - 200, events.lingerMs())
+        now += 800
+        assertEquals(0L, events.lingerMs())
     }
 
     @Test fun moreWordsAfterAGoodbyeKeepAVoiceCallOpen() {
