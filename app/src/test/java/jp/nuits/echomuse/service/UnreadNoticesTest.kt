@@ -122,6 +122,18 @@ class UnreadNoticesTest {
         assertEquals(listOf("a", "b", "c"), read)
     }
 
+    private fun list() = unread.listed()
+
+    @Test fun theNumberIsSaidOnlyForSeveralNotices() {
+        assertFalse(list().has("opening"))
+        unread.put(notice("a"))
+        assertTrue("Do not say the number" in list().getString("opening"))
+        listOf("b", "c").forEach { unread.put(notice(it)) }
+        assertTrue("there are 3 messages" in list().getString("opening"))
+        unread.forgetTold(guide = true)
+        assertFalse("Its first message has said it", list().has("opening"))
+    }
+
     @Test fun aNoticeThatWasNotConfirmedComesAfterTheNewOnes() {
         unread.put(notice("a"))
         unread.forgetTold(guide = true)

@@ -2508,20 +2508,23 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
+                val count = if (started) _state.value.notices.size else notices.size
+                val opening = if (count > 1) sf(R.string.notice_opening_many, "Begin by saying that there are %1\$d messages.", count)
+                    else s(R.string.notice_opening_one, "Begin by saying that there is a message, without the number.")
                 val approvalText = s(R.string.approval_open, "Something you want to do waits for the user's approval. Tell the user to check it in the Muse app.")
                 val text = noticeOfferStart() + if (notices.isEmpty()) s(
                     R.string.notice_offer_unspoken, "\u0020not something the user said. ",
                 ) + approvalText else if (started) sf(
                     R.string.notice_guide,
-                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\nAsk the user to say \"%3\$s\". Then call %4\$s with count=1, or %5\$s if they refuse.",
-                    _state.value.notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
+                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\n%9\$s Ask the user to say \"%3\$s\". Then call %4\$s with count=1, or %5\$s if they refuse.",
+                    count, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
                     s(R.string.notice_phrase, "I got the message"), UnreadNotices.MARK_READ, UnreadNotices.LATER, MusePictures.COMMAND,
-                    Disasters.SHOW, Disasters.WEATHER,
+                    Disasters.SHOW, Disasters.WEATHER, opening,
                 ) else sf(
                     R.string.notice_offer,
-                    " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
+                    " %1\$d unread messages from you:\n%2\$s\n%5\$s Ask the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
                     notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
-                    UnreadNotices.MARK_READ, MusePictures.COMMAND,
+                    UnreadNotices.MARK_READ, MusePictures.COMMAND, opening,
                 ) + if (approval) "\n\n" + s(R.string.approval_first, "In this reply, say this first: ") + approvalText else ""
                 controlSession(ownerKey, vmId)?.let { firstReply(NoticeOffer.OPERATION, it, threadId, text) }
             },
