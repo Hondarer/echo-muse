@@ -66,6 +66,8 @@ class RoomHistoryTest {
         assertNull(RoomHistory.parse("300,1.0,1.0"))
         val json = RoomHistory.describe(RoomHistory.Trend(0, 600, 300, listOf(record)), 300, tokyo)
         assertTrue(json.getJSONArray("points").getJSONArray(0).isNull(1))
+        val lit = RoomHistory.describe(RoomHistory.Trend(0, 600, 300, listOf(record.copy(lux = 43.0, luxMin = 0.0, luxMax = 500.0))), 300, tokyo)
+        assertEquals(listOf(41, 0, 67), (1..3).map(lit.getJSONArray("points").getJSONArray(0)::getInt))
         assertEquals("Nothing", RoomHistory.describe(RoomHistory.Trend(0, 600, 300, emptyList()), null, tokyo).getString("note").take(7))
     }
 }

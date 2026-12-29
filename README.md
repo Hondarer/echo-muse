@@ -283,7 +283,7 @@ A message that Muse sends on its own, such as a reminder, comes with a chime and
 
 Turn on **Settings → Display → Night mode when the room is dark** to dim the screen from the ambient light sensor. It is off by default and unavailable on devices without a light sensor.
 
-- Night mode starts after about 10 seconds at a light sensor level of 5 or less and ends after about 3 seconds at 15 or more. Levels in between keep the current mode.
+- Night mode starts after about 10 seconds at a light sensor value of 5 or less and ends after about 3 seconds at 15 or more. Values in between keep the current mode.
 - The moon button on the standby screen still works. Your choice stays until the room next changes between dark and light.
 - The screen returns to normal brightness during calls, as it does with manual night mode.
 

@@ -11,13 +11,13 @@ import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.RoomHistory
+import jp.nuits.echomuse.service.RoomSensors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.floor
-import kotlin.math.log10
 
 /** Draws the brightness and the noise around the device over time, one chart above the other, as a picture of the call screen. */
 internal class RoomChart(private val context: Context, private val zone: ZoneId = ZoneId.systemDefault()) {
@@ -48,17 +48,14 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
             canvas.drawRect(left, 58f, left + 13, 71f, paint(GAP))
         }
 
-        // Each step is ten times as bright, as the eye takes it.
-        val brightest = trend.points.maxOfOrNull { it.lux ?: 0.0 } ?: 0.0
-        val top = listOf(100, 1_000, 10_000, 100_000).first { it >= brightest || it == 100_000 }
-        val luxY = { lux: Double -> light.bottom - (light.bottom - light.top) * (log10(1 + lux) / log10(1.0 + top)).toFloat().coerceIn(0f, 1f) }
-        for (tick in listOf(0, 10, 100, 1_000, 10_000, 100_000).filter { it <= top }) canvas.grid(luxY(tick.toDouble()), "%,d".format(tick))
+        val lightY = { level: Double -> light.bottom - (light.bottom - light.top) * (level / 100).toFloat() }
+        for (tick in listOf(0, 50, 100)) canvas.grid(lightY(tick.toDouble()), "$tick")
         val most = trend.points.maxOfOrNull { it.noisePercent ?: 0.0 } ?: 0.0
         val limit = listOf(20, 50, 100).first { it >= most }
         val noiseY = { percent: Double -> noise.bottom - (noise.bottom - noise.top) * (percent / limit).toFloat() }
         for (tick in listOf(0, limit / 2, limit)) canvas.grid(noiseY(tick.toDouble()), "$tick")
 
-        canvas.light(trend, light) { p -> (x(p.at) + x(end(p))) / 2 to p.lux?.let(luxY) }
+        canvas.light(trend, light) { p -> (x(p.at) + x(end(p))) / 2 to p.lux?.let { lightY(RoomSensors.level(it)) } }
         for (p in trend.points) {
             val percent = p.noisePercent ?: continue
             if (percent <= 0) continue
