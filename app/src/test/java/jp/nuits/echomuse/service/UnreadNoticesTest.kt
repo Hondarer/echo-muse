@@ -105,7 +105,21 @@ class UnreadNoticesTest {
         val last = confirm()
         assertEquals(0, last.getInt("unread"))
         assertFalse(last.has("next"))
+        for (result in listOf(next, last)) assertTrue("Do not end the call" in result.getString("do"))
         assertTrue(ids.isEmpty())
+    }
+
+    @Test fun aNoticeThatArrivesWhileTheCallConnectsHasItsTurn() {
+        listOf("a", "b").forEach { unread.put(notice(it)) }
+        unread.forgetTold(guide = true)
+        unread.put(notice("c"))
+        val read = mutableListOf(unread.tell().single().text)
+        repeat(2) {
+            unread.awaitAnswer()
+            unread.heard("answer $it")
+            read += confirm().getJSONObject("next").getString("text")
+        }
+        assertEquals(listOf("a", "b", "c"), read)
     }
 
     @Test fun aNoticeThatWasNotConfirmedComesAfterTheNewOnes() {

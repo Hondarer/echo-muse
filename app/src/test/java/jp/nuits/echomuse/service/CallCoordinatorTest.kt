@@ -70,6 +70,35 @@ class CallCoordinatorTest {
         return call to checkNotNull(cue)
     }
 
+    @Test fun nothingIsHeardOrShownWhileTheCallIsQuiet() {
+        state.value = EchoMuseUiState(callPhase = CallPhase.CONNECTING)
+        val written = mutableListOf<ByteArray>()
+        val output = object : VoicePcmSink by speaker {
+            override fun writePcm(pcm: ByteArray): Int = speaker.writePcm(pcm).also { written += pcm }
+        }
+        val gate = events.gate(events.watch(output))
+        events.preparing(true)
+        events.quiet(true)
+        events.onVoice(VoiceCallEvent.Ready)
+        events.onVoice(VoiceCallEvent.TranscriptDelta("a", "もう一つのお知らせ"))
+        events.onVoice(VoiceCallEvent.AudioChunk(null, 0, sound))
+        gate.writePcm(sound)
+        assertEquals(CallPhase.THINKING, phase)
+        assertFalse(state.value.replyQueued)
+        assertTrue(written.single().size == sound.size && written.single().all { it == 0.toByte() })
+        assertTrue("The rest has to be stopped", events.quiet(false))
+        events.preparing(false)
+        events.onVoice(VoiceCallEvent.TranscriptDone("a", "もう一つのお知らせです"))
+        assertEquals("", state.value.transcriptText)
+        events.onVoice(VoiceCallEvent.AudioChunk(null, 0, sound))
+        gate.writePcm(sound)
+        assertSame(sound, written.last())
+        events.onVoice(VoiceCallEvent.TranscriptDone("b", "返事"))
+        assertEquals("返事", state.value.transcriptText)
+        events.quiet(true)
+        assertFalse("There was nothing", events.quiet(false))
+    }
+
     @Test fun explanationStartsWithoutAskingTheUserToTalk() {
         for (video in listOf(false, true)) {
             state.value = EchoMuseUiState(callPhase = CallPhase.CONNECTING)

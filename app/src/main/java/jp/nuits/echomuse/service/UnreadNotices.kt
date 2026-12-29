@@ -122,7 +122,7 @@ internal class UnreadNotices(
     private fun step() = "Tell the user this message now, without asking first. $SHOW Then ask the user to say \"${phrase()}\" " +
         "if they got it. If the user agrees in any words, call $MARK_READ with count=1, which gives the next message. " +
         "If the user does not want it or refuses, call $LATER. If the user asks something about it, answer and ask again. " +
-        "Never call either before the user has answered."
+        "Never call either before the user has answered. $STAY"
 
     private fun describe(number: Int, notice: MuseNotice) =
         JSONObject().put("number", number).put("time", TIME.format(notice.time)).put("text", notice.text)
@@ -147,7 +147,9 @@ internal class UnreadNotices(
         Command(
             MARK_READ,
             "Mark unread messages on this device as read. Call it after you read them aloud, or when the user does not want to hear them. " +
-                "Do not call it while the user has not answered. If the result has a do field, follow it at once.",
+                "Do not call it while the user has not answered. When the user says that they got a message, such as \"分かった\" or \"ありがとう\", " +
+                "call this first and only then answer. If the result has a do field, follow it at once. " +
+                "The answer of the user to a message is not a goodbye, so do not end the call after this.",
             required = mapOf("count" to Parameter(JsonType.INTEGER, "How many to mark, counted from the oldest of those last listed.")),
         ) { args ->
             allowed()
@@ -181,7 +183,9 @@ internal class UnreadNotices(
         private const val MAX_CHARS = 4_000
         private const val ANSWER_MS = 2_000L
         private const val WAIT = "The user has not answered. Say nothing and wait for the answer. Do not go on to another message."
-        private const val DONE = "Say in a few words that there are no more messages. The call goes on as usual."
+        /** Muse once ended the call by itself right after the last message was confirmed. */
+        private const val STAY = "Do not end the call: the user has confirmed a message and not said goodbye."
+        private const val DONE = "Say in a few words that there are no more messages, and ask whether there is anything else. $STAY"
         private const val LEAVE = "Answer in one short sentence that the message stays for later. Do not ask anything."
         private const val SHOW = "If it is about a disaster, a warning or the weather, first show that on the screen with " +
             "${Disasters.SHOW} or ${Disasters.WEATHER}. Follow the picture field."
