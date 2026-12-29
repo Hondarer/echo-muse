@@ -102,6 +102,11 @@ class DeviceControlsTest {
         assertTrue(requireNotNull(description.guide).contains("Leave out weather, which is already shown there"))
     }
 
+    @Test fun guideAsksForANoteWithoutBeingAsked() {
+        val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
+        assertTrue(guide.contains("In every call, write there unasked what is worth remembering"))
+    }
+
     @Test fun guidePrefersDisasterReportsOverTheWeb() {
         val description = EchoMuseRuntime.buildDeviceDescription("test")
         assertTrue(requireNotNull(description.guide).contains("always call `echo_muse.disaster.show` first"))

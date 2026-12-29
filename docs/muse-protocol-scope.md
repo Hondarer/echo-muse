@@ -34,6 +34,16 @@ The command name and its `path` argument follow the ESP32 version of Meta's `mus
 - While the call's chat reports that Muse is working (`agent.status`, `task.status`), or a picture of the chat is loading, silence does not end the call. `needs_approval` does not count as work, because Muse then waits for the user, possibly for a request from before the call. This adds at most 2 minutes per call, and the 5-minute limit still applies. Video calls carry no notice of work, so `agent.status` also shows there that Muse is working, once it lasts 2 seconds.
 - While Muse works, the call screen shows `activity_text` of `agent.status`, or its own words without one. The text arrived only in English, always with the code `working`, and the SDK offers no choice of language. It seems to be worded to fit the task ("Creating illustration"), so it is shown as it is. Only "Responding" is translated. An emoji in `activity_emoji` appears in a wide badge with the color of the bubbles of Muse on the lower right edge of the bubble with what the user said, with a soft sound. The SDK does not document these fields. `dumpsys activity service` lists only the activity code, whether the text has Japanese letters, its length, and whether there was an emoji.
 
+## Note of the last call on the standby screen (`echo_muse.display.card`)
+
+The note is next to the date. Muse can write it at any time, also from the chat. The rules for calls are in [CallNote.kt](../app/src/main/java/jp/nuits/echomuse/service/CallNote.kt).
+
+- `device.guide` and the description of the command ask Muse to note, without being asked, what is worth remembering from a call, such as a reminder it set. It should do so as soon as that comes up, not at the goodbye, because the device does not wait for a command before it ends the call. Whether Muse does it is up to Muse.
+- When a call ends by talking or after silence, the note stays if Muse wrote it during that call. Otherwise it is removed, as long as the user said something. A call that starts by itself and gets no answer leaves the note alone.
+- When the user ends the call with the button, the note is removed, even if Muse wrote it during that call. Before the user could talk, it stays.
+- When a call fails, the note stays, because Muse may not have had the time to write.
+- A note that arrives after the end of a call is shown as usual.
+
 ## Emoji reactions chosen by Muse (`echo_muse.display.react`)
 
 `activity_emoji` arrives only while Muse works, so a quick reply has none. `echo_muse.display.react` is a command of Echo Muse that lets Muse react to what the user said at any time in a call. The implementation is in [MuseReactions.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseReactions.kt).
