@@ -326,6 +326,8 @@ class MainActivity : Activity() {
         private const val SCENERY_WIDTH = 1094
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
+        /** What the icon and the margins leave of the 300 px button. */
+        private const val TALK_ROOM = 232f
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
@@ -773,7 +775,6 @@ class MainActivity : Activity() {
             background = roundedBg(Color.WHITE, 116f)
             outlineProvider = roundedOutline(116f)
             clipToOutline = true
-            contentDescription = getString(R.string.cd_talk_with_muse)
         }
         portrait.place(standbyPrimaryCard, 8, 8, 232, 232)
         standbyAvatarImage = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -1923,6 +1924,23 @@ class MainActivity : Activity() {
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
     }
 
+    /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
+    private fun fitTalk(name: String): String {
+        val text = getString(R.string.standby_action_talk, name)
+        if (talk.paint.measureText(text) <= TALK_ROOM) return text
+        talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f)
+        val paint = talk.paint
+        val before = text.substringBefore(name).trim()
+        val after = text.substringAfterLast(name).trim()
+        if (paint.measureText(name) <= TALK_ROOM) return listOf(before, name, after).filter { it.isNotEmpty() }.joinToString("\n")
+        val words = listOf(before, name).filter { it.isNotEmpty() }.joinToString(" ")
+        val fits = paint.breakText(words, true, TALK_ROOM, null)
+        val cut = words.lastIndexOf(' ', fits).takeIf { it > before.length } ?: fits
+        val end = if (after.isEmpty()) "" else " $after"
+        val rest = TextUtils.ellipsize(words.substring(cut).trim(), paint, TALK_ROOM - paint.measureText(end), TextUtils.TruncateAt.END)
+        return "${words.substring(0, cut).trim()}\n$rest$end"
+    }
+
     private fun renderStandby(st: EchoMuseUiState) {
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
@@ -1937,14 +1955,16 @@ class MainActivity : Activity() {
         val action = when (st.errorSeverity) {
             ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
-            else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_tap_to_talk)
+            else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
         }
-        if (talk.text != action) {
-            talk.text = action
+        if (talk.tag != action) {
+            talk.tag = action
+            standbyPrimaryCard.contentDescription = action
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
             talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (blocked) 20f else 24f)
+            talk.text = if (plain) action else fitTalk(st.museName)
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
-            val inset = if (plain) 12 else ((300 - 40 - talk.paint.measureText(action)) / 2).toInt().coerceAtLeast(12)
+            val inset = if (plain) 12 else ((300 - 40 - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(12)
             talk.setPadding(inset, 0, inset, 0)
             talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
@@ -2275,7 +2295,7 @@ class MainActivity : Activity() {
                 setupSecondaryBtn.visibility = View.GONE
 
                 setupHelpTitle.text = getString(R.string.setup_step3_help_title)
-                setupHelp.text = getString(R.string.setup_step3_help_body, st.wakeWord.name)
+                setupHelp.text = getString(R.string.setup_step3_help_body, st.wakeWord.name, st.museName)
             }
         }
     }

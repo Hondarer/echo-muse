@@ -74,7 +74,6 @@
     <string name="cd_auto_calls_off">Calls by itself: off</string>
     <string name="cd_night_mode">Night mode</string>
     <string name="cd_normal_brightness">Normal brightness</string>
-    <string name="cd_talk_with_muse">Talk with Muse</string>
     <string name="cd_back_to_standby">Back to standby</string>
     <string name="cd_close">Close</string>
     <string name="cd_call_picture">Picture shown by Muse</string>
@@ -90,7 +89,7 @@
     <string name="standby_action_repair">Start re-pairing</string>
     <string name="standby_action_reconnect">Reconnect</string>
     <string name="standby_action_unmute_top">Turn on mic\nwith top button</string>
-    <string name="standby_action_tap_to_talk">Tap to talk</string>
+    <string name="standby_action_talk">Talk with %1$s</string>
     <string name="standby_long_press_wifi">\nLong-press for Wi-Fi settings</string>
 
     <string name="call_jump_latest">↓ Latest</string>
@@ -142,6 +141,7 @@
     <string name="motion_any_pose">your choice</string>
     <string name="motion_request_pose">- Pose and gesture: %1$s</string>
     <string name="motion_request_prop">- Prop: %1$s</string>
+    <string name="motion_request_earwear">- On its ears: %1$s (color: %2$s). Add only this to its usual look. Keep it on and in view from start to end, even if it does not fit the other ideas</string>
     <string name="motion_request_mood">- Mood: %1$s</string>
     <string name="motion_request_music">- Show the avatar enjoying music, listening or playing. It moves to a steady, relaxed beat. Even with closed eyes, it must not look asleep</string>
     <string name="motion_request_awake">- Choose all other details yourself. If the combination does not work, keep the pose and adapt the rest\n- Choose the framing yourself, too: a close-up of the face, the upper body or the whole body. Keep the face visible, and the prop if there is one\n- Props must differ in color from the background. Nothing may float apart from the body, such as hearts, music notes, steam or confetti</string>
@@ -365,8 +365,8 @@
         <item>Chin in both hands, listening with a smile</item>
     </string-array>
     <string-array name="motion_music_props">
-        <item>Big headphones, with its hands on the ear cups</item>
-        <item>Small earphones, listening with its eyes closed</item>
+        <item>A tambourine, shaken to the beat</item>
+        <item>A music box, listened to with care</item>
         <item>A smartphone that plays its song</item>
         <item>A small speaker held close to its ear</item>
         <item>A retro radio beside it, swaying along</item>
@@ -391,6 +391,27 @@
         <item>A trumpet, played brightly</item>
         <item>A baton, conducting an orchestra</item>
         <item>A warm drink in one hand while enjoying the song</item>
+    </string-array>
+    <string-array name="motion_earwear">
+        <item>Big round headphones</item>
+        <item>Slim, light headphones</item>
+        <item>Headphones with thick, soft ear cushions</item>
+        <item>Retro headphones with a thin metal band</item>
+        <item>Headphones with small animal ears on the band</item>
+        <item>Headphones worn over a slightly tilted head, one hand on an ear cup</item>
+        <item>Earphones with a cord that is easy to see</item>
+        <item>Small round wireless earphones</item>
+        <item>Earphones with hooks around the ears</item>
+    </string-array>
+    <string-array name="motion_earwear_colors">
+        <item>red</item>
+        <item>sky blue</item>
+        <item>yellow</item>
+        <item>pink</item>
+        <item>mint green</item>
+        <item>orange</item>
+        <item>purple</item>
+        <item>a pastel mix of two colors</item>
     </string-array>
     <string name="motion_request">Make one standby clip, using the picture of your present avatar as the reference.\n- Take over the look of your present avatar as it is: the face, fur, colors, body shape, texture and anything it wears\n- The pose, mood and prop below are only ideas for the motion. Do not turn it into another character or another art style\n%4$s\n- Start and end in the same pose, so that the clip repeats smoothly\n- %3$s\n- The clip is shown in a circle, so keep what matters in the middle. The body and the props may be cut off only at the bottom, not at the top or the sides\n- 1:1, about 10 seconds, MP4 (H.264), up to 4 MB, no text\n\nThis is an automatic request from Echo Muse. Do not ask questions, and make only one clip. When it is ready, save it on your VM and call the command %1$s of this device with request_id=%2$s and path (where you saved it).</string>
     <string name="settings_row_auto_night">Night mode when the room is dark</string>
@@ -482,7 +503,7 @@
     <string name="setup_step3_status">Node ID: %1$s\nStatus: %2$s</string>
     <string name="setup_step3_start">Start Smart Display ▶</string>
     <string name="setup_step3_help_title">How to use</string>
-    <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
+    <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Talk with %2$s\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 
     <string name="settings_group_weather">Weather</string>
     <string name="settings_row_weather">Show weather on standby</string>
