@@ -26,6 +26,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
@@ -291,6 +292,7 @@ class MainActivity : Activity() {
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
+    private lateinit var phonePanel: PhonePanel
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var earlySoundSwitch: android.widget.Switch
@@ -471,6 +473,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (phonePanel.visibility == View.VISIBLE) return phonePanel.hide()
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
@@ -591,6 +594,8 @@ class MainActivity : Activity() {
         rootFrame.addView(noticePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        phonePanel = PhonePanel(this) { EchoMuseRuntime.phone }
+        rootFrame.addView(phonePanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         earlyWarningView = EarlyWarningView(this).apply {
             visibility = View.GONE
             setOnClickListener { EchoMuseRuntime.dismissEarlyWarning() }
@@ -1900,8 +1905,11 @@ class MainActivity : Activity() {
             }
         }
         earlyWarningView.show(st.earlyWarning)
+        phonePanel.show(st.phone)
+        // The volume keys change how loud the caller is.
+        volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
         // Disaster information without a call must not light up a dark room.
-        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && st.phone == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness

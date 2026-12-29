@@ -718,4 +718,18 @@
     <string name="disaster_mark">%1$s %2$s</string>
     <string name="disaster_heat_short">Heat</string>
     <string name="disaster_great_quake_area">Regions where it would strike</string>
+    <string name="phone_ringing">iPhone is ringing</string>
+    <string name="phone_dialing">Calling on the iPhone</string>
+    <string name="phone_active">On the phone</string>
+    <string name="phone_on_iphone">On the phone on the iPhone</string>
+    <string name="phone_unknown">Unknown number</string>
+    <string name="phone_answer">Answer</string>
+    <string name="phone_decline">Decline</string>
+    <string name="phone_hang_up">End</string>
+    <string name="phone_mute">Mute</string>
+    <string name="phone_unmute">Unmute</string>
+    <string name="phone_to_iphone">Talk on iPhone</string>
+    <string name="phone_to_echo">Talk here</string>
+    <string name="phone_hide">Hide</string>
+    <string name="phone_sample_name">Hanako Yamada</string>
 </resources>

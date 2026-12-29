@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.muse.audio.AndroidMic24kCapture
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.wakeword.PreRollFrameBuffer
@@ -45,6 +46,7 @@ internal class AudioCaptureLoop(
     private val preRollBuffer: PreRollFrameBuffer,
     private val wakeCalls: WakeCallGuard,
     private val room: RoomNoise,
+    private val loan: MicLoan,
     private val newDetector: (WakeWord) -> WakeEngine,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
@@ -64,6 +66,11 @@ internal class AudioCaptureLoop(
                     delay(2000L)
                     continue
                 }
+                if (!loan.hold()) {
+                    _state.update { it.copy(wakeListeningActive = false) }
+                    delay(LOAN_LOOK_MS)
+                    continue
+                }
                 var record: AndroidMic24kCapture? = null
                 var detector: WakeEngine? = null
                 try {
@@ -76,7 +83,7 @@ internal class AudioCaptureLoop(
                     var detectorWord: WakeWord? = null
                     var measurement: WakeMeasurement? = null
 
-                    while (isActive && _state.value.hasMicPermission) {
+                    while (isActive && _state.value.hasMicPermission && !loan.wanted) {
                         val generation = wakeCalls.generation
                         val pcmBytes = record.nextFrame()
                         val nowElapsed = SystemClock.elapsedRealtime()
@@ -185,6 +192,7 @@ internal class AudioCaptureLoop(
                         record?.close()
                     } catch (_: Exception) {
                     }
+                    loan.release()
                     try {
                         detector?.close()
                     } catch (_: Exception) {
@@ -192,5 +200,9 @@ internal class AudioCaptureLoop(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val LOAN_LOOK_MS = 100L
     }
 }

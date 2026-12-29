@@ -20,3 +20,6 @@ dependencyResolutionManagement {
 rootProject.name = "echo-muse"
 include(":app")
 include(":bt-cover-art-overlay")
+include(":phone-calls:bluetooth-overlay")
+include(":phone-calls:android-overlay")
+include(":phone-calls:contacts-helper")

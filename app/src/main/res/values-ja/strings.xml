@@ -717,4 +717,18 @@
     <string name="disaster_mark">%1$s %2$s</string>
     <string name="disaster_heat_short">熱中症</string>
     <string name="disaster_great_quake_area">対策を進めている地域</string>
+    <string name="phone_ringing">iPhone に着信</string>
+    <string name="phone_dialing">iPhone で発信中</string>
+    <string name="phone_active">通話中</string>
+    <string name="phone_on_iphone">iPhone で通話中</string>
+    <string name="phone_unknown">番号不明</string>
+    <string name="phone_answer">応答</string>
+    <string name="phone_decline">拒否</string>
+    <string name="phone_hang_up">終了</string>
+    <string name="phone_mute">消音</string>
+    <string name="phone_unmute">消音を解除</string>
+    <string name="phone_to_iphone">iPhone で話す</string>
+    <string name="phone_to_echo">Echo で話す</string>
+    <string name="phone_hide">閉じる</string>
+    <string name="phone_sample_name">山田花子</string>
 </resources>

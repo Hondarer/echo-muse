@@ -177,7 +177,7 @@ The Apache License 2.0 is at <http://www.apache.org/licenses/LICENSE-2.0>. The M
 ## 8. `muserooms/android`
 
 - **Repository**: <https://github.com/muserooms/android>
-- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream), `BluetoothMusic.kt` (reading the track of a phone from the Bluetooth media browser service), and `bt-cover-art-overlay` with `docs/bluetooth-cover-art.md` (turning on cover art in the Bluetooth app)
+- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream), `BluetoothMusic.kt` (reading the track of a phone from the Bluetooth media browser service), `bt-cover-art-overlay` with `docs/bluetooth-cover-art.md` (turning on cover art in the Bluetooth app), and the `phone` package with its tests and `phone-calls/contacts-helper` (phone calls and contacts of an iPhone)
 - **License**: MIT License
 
 ```text
@@ -348,3 +348,35 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **Repository**: <https://android.googlesource.com/platform/packages/apps/CellBroadcastReceiver/> (branch `android11-release`, `res/raw`)
 - **Used in**: `etws_default.ogg`, `etws_earthquake.ogg`, `etws_other_disaster.ogg`, `etws_tsunami.ogg` and `info.ogg` in `app/src/main/res/raw` (the sounds of disaster reports), unchanged
 - **License**: Apache License 2.0 (<http://www.apache.org/licenses/LICENSE-2.0>), Copyright (c) 2005-2008, The Android Open Source Project
+
+---
+
+## 15. `muserooms/echo`
+
+- **Repository**: <https://github.com/muserooms/echo>
+- **Used in**: `phone-calls/callaudio`, `phone-calls/bluetooth-overlay`, `phone-calls/android-overlay`, `scripts/phone-calls-device.sh`, and `scripts/setup-phone-calls.ps1` (the sound of phone calls and the setup of the system)
+- **License**: MIT License
+
+```text
+MIT License
+
+Copyright (c) 2026 Tsuyoshi Tsurushima
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

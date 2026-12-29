@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -55,6 +56,9 @@ import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.VoiceTrack
+import jp.nuits.echomuse.phone.EchoPhone
+import jp.nuits.echomuse.phone.MicLoan
+import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -156,7 +160,7 @@ object EchoMuseRuntime {
         override val interruptions get() = soundInterruptions.get()
         override val state: SoundPlayer.State
             get() {
-                if (isCallActive) return SoundPlayer.State.BUSY
+                if (isCallActive || onPhone) return SoundPlayer.State.BUSY
                 if (isMediaMuted()) return SoundPlayer.State.MUTED
                 return synchronized(soundPlayerLock) {
                     soundPlayer?.state?.takeIf { it != SoundPlayer.State.CLOSED } ?: SoundPlayer.State.IDLE
@@ -165,7 +169,7 @@ object EchoMuseRuntime {
 
         override suspend fun play(mp3: ByteArray, limitMs: Int, beforeStart: () -> Unit): Int =
             obtainSoundPlayer().play(mp3, limitMs) {
-                if (isCallActive) throw CommandFailure("interrupted", "Call started")
+                if (isCallActive || onPhone) throw CommandFailure("interrupted", "Call started")
                 if (isMediaMuted()) throw CommandFailure("muted", "Sound is muted")
                 beforeStart()
             }
@@ -260,7 +264,7 @@ object EchoMuseRuntime {
     private val unread = UnreadNotices(_state) { s(R.string.notice_phrase, "I got the message") }
     private val room = RoomNoise()
     private val announcer = NoticeAnnouncer(
-        { appContext }, state, { isCallActive },
+        { appContext }, state, { isCallActive || onPhone },
         wakeScreen = ::wakeDisplayAndBringToFront,
         roomQuiet = { room.quiet(SystemClock.elapsedRealtime()) },
         call = { startVoiceCall(forNotices = true) },
@@ -321,14 +325,19 @@ object EchoMuseRuntime {
         ctx?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.getInt(wakeThresholdKey(word), word.threshold)
             ?: word.threshold
 
+    /** Lends the microphone to calls of the iPhone. */
+    private val micLoan = MicLoan()
+    internal var phone: EchoPhone? = null
+        private set
+
     private val capture = AudioCaptureLoop(
-        scope, _state, preRollBuffer, wakeCalls, room,
+        scope, _state, preRollBuffer, wakeCalls, room, micLoan,
         { word ->
             if (word.model == null) HeyMuseEngine()
             else CustomWakeWordDetector(checkNotNull(appContext).assets.open(word.model).use { it.readBytes() })
         },
         { isCallActive },
-        { closingCallJob?.isCompleted != false && !pendingEndCalls.paused },
+        { closingCallJob?.isCompleted != false && !pendingEndCalls.paused && !onPhone },
         { pcm -> camera.hear(pcm) },
         { generation -> startVoiceCall(wakeGeneration = generation) },
     ) {
@@ -343,6 +352,18 @@ object EchoMuseRuntime {
 
     private val isCallActive: Boolean
         get() = activeCallGen != 0L
+
+    /** The iPhone rings or is in a call. Muse must not hear it, wherever its sound is. */
+    private val onPhone: Boolean
+        get() = _state.value.phone != null
+
+    private fun phoneChanged(call: PhoneCall?) {
+        val before = _state.getAndUpdate { it.copy(phone = call) }.phone
+        if (call == null || before != null) return
+        closeSoundPlayer()
+        if (isCallActive) hangupCall("phone_call")
+        wakeDisplayAndBringToFront()
+    }
 
     private fun isCallGenActive(gen: Long): Boolean =
         gen != 0L && activeCallGen == gen
@@ -404,6 +425,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
+                phone = EchoPhone.install(ctx, micLoan, ::phoneChanged)
                 scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
@@ -997,6 +1019,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     )
                 }
             }
+            // Without a real call the buttons do nothing. "reset" removes it.
+            "phone_ringing" -> _state.update {
+                it.copy(phone = PhoneCall(PhoneCall.Stage.RINGING, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada")))
+            }
+            "phone_talking" -> _state.update {
+                it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada"), soundHere = true))
+            }
             "speaking" -> _state.update {
                 val question = s(R.string.preview_user_line, "What's on for today?")
                 it.copy(
@@ -1097,6 +1126,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         errorSeverity = ErrorSeverity.NONE,
                         errorMessage = "",
                         music = BluetoothMusic.state.value,
+                        phone = null,
                     )
                 }
                 refreshStateFromDisk()
@@ -1156,7 +1186,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         threadId: String? = null, wakeGeneration: Long? = null, briefing: DisasterBriefing? = null, forNotices: Boolean = false,
     ): Boolean {
         if (threadId != null && threadId.isBlank()) return false
-        if (_state.value.suspendedVmId != null) return false
+        if (_state.value.suspendedVmId != null || onPhone) return false
         val nowElapsed = SystemClock.elapsedRealtime()
         if (nowElapsed < _state.value.postHangupGuardUntilElapsedMs) {
             return false
@@ -1188,7 +1218,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         val destination = threadId ?: chats?.threadId
         val callGen: Long
         synchronized(callLock) {
-            if (_state.value.wakeTuning || activeCallGen != 0L || closingCallJob?.isCompleted == false) {
+            if (_state.value.wakeTuning || onPhone || activeCallGen != 0L || closingCallJob?.isCompleted == false) {
                 return false
             }
             if (SystemClock.elapsedRealtime() < _state.value.postHangupGuardUntilElapsedMs) {
@@ -2813,6 +2843,7 @@ class EchoMuseService : Service() {
         EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
         CallTimeline.audioSnapshot().forEach { writer.println(it) }
         writer.println(EchoMuseRuntime.roomNoise())
+        writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
     }
 
     companion object {

@@ -1,0 +1,76 @@
+// Based on https://github.com/muserooms/android (MIT License), see THIRD_PARTY_NOTICES.md.
+package jp.nuits.echomuse.phone
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import jp.nuits.echomuse.service.CallVolume
+
+/** Phone calls on the Echo Show: the calls of the iPhone and their sound. See docs/phone-calls.md. */
+internal class EchoPhone private constructor(
+    private val context: Context,
+    mic: MicLoan,
+    /** The call, or null after it. Comes from other threads. */
+    private val onChange: (PhoneCall?) -> Unit,
+) {
+    private val hands = HandsFree(context, ::follow)
+    private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
+    private val main = Handler(Looper.getMainLooper())
+    private val level = Runnable { CallVolume.matchVoice(context) }
+    private var call: PhoneCall? = null
+    @Volatile private var lastSound = "none"
+
+    fun answer() = hands.answer()
+    fun decline() = hands.decline()
+    fun hangUp() = hands.hangUp()
+    fun moveToPhone() = hands.moveToPhone()
+    fun moveHere() = hands.moveHere()
+
+    @Synchronized
+    fun mute(on: Boolean) {
+        val now = call ?: return
+        voice.muted = on
+        call = now.copy(muted = on)
+        onChange(call)
+    }
+
+    @Synchronized
+    private fun follow(next: PhoneCall?) {
+        note("phone: $next")
+        if (call == null) voice.muted = false
+        call = next?.copy(muted = voice.muted)
+        if (PhoneCall.talksHere(next)) {
+            if (!voice.running) {
+                voice.start()
+                level.run()
+                // Android sets the call volume to what the iPhone last had, also shortly after the answer.
+                main.postDelayed(level, AFTER_PHONE_MS)
+            }
+        } else {
+            main.removeCallbacks(level)
+            voice.stop()
+        }
+        onChange(call)
+    }
+
+    /** Nobody can talk here, and a call on the iPhone is better than a silent one. */
+    private fun noSound() = hands.moveToPhone()
+
+    private fun note(text: String) {
+        Log.i(TAG, text)
+        if (!text.startsWith("phone:")) lastSound = text
+    }
+
+    /** For dumpsys. It holds no names or numbers. */
+    fun report(): String = "phone ${hands.problem.ifEmpty { "ready" }}; call=$call; contacts=${hands.contacts() ?: "not allowed"}; sound: $lastSound"
+
+    companion object {
+        private const val TAG = "EchoMusePhone"
+        private const val AFTER_PHONE_MS = 1_000L
+
+        /** Null on a device without callaudio, which scripts/setup-phone-calls.ps1 installs. */
+        fun install(context: Context, mic: MicLoan, onChange: (PhoneCall?) -> Unit): EchoPhone? =
+            if (CallAudioSocket.installed()) EchoPhone(context, mic, onChange).also { it.hands.start() } else null
+    }
+}
