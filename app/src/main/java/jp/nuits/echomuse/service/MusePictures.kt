@@ -24,6 +24,9 @@ internal object MusePictures {
     /** Picture area of the call screen in pixels. */
     const val WIDTH = 740
     const val HEIGHT = 364
+    /** Width to height of a crop that fills the area, in numbers that are easy to follow. */
+    const val CROP_WIDTH = 2
+    const val CROP_HEIGHT = 1
     const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_PIXELS = 50_000_000L
     private const val PART_BYTES = 256 * 1024
@@ -65,7 +68,10 @@ internal object MusePictures {
             "which often cuts off the top and bottom of an upright photo. " +
             "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
             "It stays until you answer the user's next request, or the call ends. JPEG, PNG, WebP or GIF, up to 4 MiB. " +
-            "The area is ${WIDTH}x$HEIGHT pixels. The device fits the whole image into it, so send a photo as it is, also an upright one: never crop, stretch or pad it. " +
+            "The area is ${WIDTH}x$HEIGHT pixels. The device fits the whole image into it, so send a photo as it is, also an upright one: never stretch or pad it, and do not crop it on your own. " +
+            "Only when the user asks to crop it, or to see it larger by cutting off the edges, crop it to $CROP_WIDTH:$CROP_HEIGHT (width:height). " +
+            "That fills the area in voice and video calls. Keep the main subject inside and the result at least $WIDTH pixels wide if the original allows it. " +
+            "To crop a picture from the web, save it on this VM first and show the result with this command. " +
             "For a drawing or chart that you make for this screen, use landscape with large details. Replies when the image is ready. " +
             "It appears as soon as you speak, so talk about it next.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
