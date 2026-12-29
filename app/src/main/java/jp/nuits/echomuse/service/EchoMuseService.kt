@@ -406,6 +406,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 _state.update {
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true))
                 }
+                LastLux.load(ctx)
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
@@ -1826,6 +1827,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             launch { ctx.ambientLux().collect { lux = it } }
             while (isActive) {
                 delay(RoomHistory.SAMPLE_MS)
+                LastLux.save(ctx)
                 roomHistory.sample(Instant.now(), lux, room.read(SystemClock.elapsedRealtime()))
             }
         }

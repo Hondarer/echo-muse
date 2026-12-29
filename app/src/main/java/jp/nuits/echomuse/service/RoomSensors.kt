@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
 internal object RoomSensors {
     const val COMMAND = "echo_muse.sensors.read"
 
-    /** The sensor reports its present value soon after it is asked. */
-    private const val LUX_MS = 2_000L
+    /** Longer than [ambientLux] waits for the sensor before it takes the last value. */
+    private const val LUX_MS = 3_000L
 
     fun command(
         allowed: () -> Unit,

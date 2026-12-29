@@ -87,6 +87,7 @@ The implementation is in [RoomSensors.kt](../app/src/main/java/jp/nuits/echomuse
 
 - `light` has the present value of the light sensor in lux. `sound` has the levels that [RoomNoise.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomNoise.kt) measures for the last 30 seconds. They are not decibels, and no sound leaves the device.
 - During a call and while the microphone is turned off, there are no levels, and `reason` says so. The light can always be read.
+- The light sensor of the Echo Show reports only changes, also after a start of the app. If it stays silent for 2 seconds, the last value holds. The app keeps that value, so night mode by brightness also starts in a room that is already dark.
 - [RoomHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomHistory.kt) samples both every 30 seconds and keeps one record for every 5 minutes, for 48 hours, in `room-history.csv` in the private storage of the app. It always runs, and nothing leaves the device until Muse asks.
 - `echo_muse.sensors.history` returns 1 to 48 hours (24 by default) as at most 96 points, with steps from 5 to 30 minutes. A step without a record has no point.
 - The device draws the same data as a graph ([RoomChart.kt](../app/src/main/java/jp/nuits/echomuse/ui/RoomChart.kt)). In a call it takes the place of a picture. Otherwise it is saved as a PNG in `workspace/devices/sensors/`, and `do` asks Muse to post it in the chat.

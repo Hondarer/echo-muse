@@ -39,4 +39,19 @@ class AutoNightDimTest {
         assertEquals(emptyList<Boolean>(), changes(10f to 400L))
         assertEquals(listOf(true), changes(5f to 500L, 14f to 300L, 5f to 500L))
     }
+
+    private fun lux(first: Long, last: Float?) = runBlocking {
+        flow {
+            delay(first)
+            emit(43f)
+            delay(200)
+        }.orLast(waitMs = 100) { last }.toList()
+    }
+
+    @Test
+    fun aSilentSensorStillHasItsLastValue() {
+        assertEquals(listOf(0f, 43f), lux(first = 300, last = 0f))
+        assertEquals(listOf(43f), lux(first = 0, last = 0f))
+        assertEquals(listOf(43f), lux(first = 300, last = null))
+    }
 }
