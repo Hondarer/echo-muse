@@ -105,6 +105,7 @@ class UnreadNoticesTest {
         val last = confirm()
         assertEquals(0, last.getInt("unread"))
         assertFalse(last.has("next"))
+        for (result in listOf(next, last)) assertTrue("Do not end the call" in result.getString("do"))
         assertTrue(ids.isEmpty())
     }
 
