@@ -59,8 +59,8 @@ class CaptionBubblesTest {
     fun movementStartsEmptyAndComesToRest() {
         assertEquals(0f, popScale(0f), 1e-3f)
         assertEquals(1f, popScale(1f), 0f)
-        assertEquals(0f, popSway(0f), 0f)
-        assertEquals(0f, popSway(1f), 0f)
+        assertEquals(0f, popTilt(0f), 0f)
+        assertEquals(0f, popTilt(1f), 0f)
         val scales = (0..100).map { popScale(it / 100f) }
         assertTrue(scales.min() > -1e-3f && scales.max() in 1.05f..1.2f)
     }

@@ -12,7 +12,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -66,19 +65,18 @@ internal fun badgePop(before: List<CaptionMessage>, after: List<CaptionMessage>)
 
 /** The size of what pops up, from 0 to 1. It grows a little too large on the way. [t] goes from 0 to 1. */
 internal fun popScale(t: Float): Float {
-    val left = (t / POP_GROWN).coerceIn(0f, 1f) - 1f
+    val left = t - 1f
     return 1f + (POP_OVER + 1f) * left * left * left + POP_OVER * left * left
 }
 
-/** How far the emoji sways, from -1 to 1. It starts while the badge still grows, and comes to rest. */
-internal fun popSway(t: Float): Float {
-    val sway = ((t - POP_SWAY_FROM) / (1f - POP_SWAY_FROM)).coerceIn(0f, 1f)
-    return sin(sway * 3 * PI).toFloat() * (1f - sway)
+/** How far the emoji is tilted, from 0 to 1. It tilts once while the badge grows, and is upright again at the end. */
+internal fun popTilt(t: Float): Float {
+    if (t <= POP_TILT_FROM || t >= 1f) return 0f
+    return sin((t - POP_TILT_FROM) / (1f - POP_TILT_FROM) * PI).toFloat()
 }
 
-private const val POP_GROWN = .5f
 private const val POP_OVER = 1.9f
-private const val POP_SWAY_FROM = .25f
+private const val POP_TILT_FROM = .25f
 
 /** The captions of a call as bubbles, the user on the right and Muse on the left. */
 internal class CaptionBubbles(context: Context) : LinearLayout(context) {
@@ -198,7 +196,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         /**
          * The emoji on the lower right edge of the bubble, in a wide frame with the color of Muse's bubbles.
          * A dark edge sets the frame off from the bubbles, like in the Muse app.
-         * A new badge pops up from its lower edge, and the emoji hops and sways once.
+         * A new badge pops up from its lower edge, and the emoji hops and tilts once.
          */
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -209,7 +207,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             val middle = right - BADGE_WIDTH / 2
             val t = if (popping && pop != BadgePop.NONE) ((SystemClock.uptimeMillis() - popAtMs) / POP_MS).coerceIn(0f, 1f) else 1f
             val scale = popScale(t)
-            val sway = popSway(t)
+            val tilt = popTilt(t)
             val saved = canvas.save()
             // From the lower edge, since the view ends there and would cut off what grows beyond it.
             if (pop == BadgePop.BADGE) canvas.scale(scale, scale, middle, height.toFloat())
@@ -221,8 +219,8 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             frame(0, REPLY_BUBBLE)
             val font = emoji.fontMetrics
             if (pop == BadgePop.EMOJI) canvas.scale(scale, scale, middle, top + BADGE_HEIGHT / 2)
-            canvas.translate(0f, -POP_HOP * abs(sway))
-            canvas.rotate(POP_ANGLE * sway, middle, bottom)
+            canvas.translate(0f, -POP_HOP * tilt)
+            canvas.rotate(POP_ANGLE * tilt, middle, bottom)
             canvas.drawText(text, middle, top + (BADGE_HEIGHT - font.ascent - font.descent) / 2, emoji)
             canvas.restoreToCount(saved)
             if (t < 1f) postInvalidateOnAnimation()
@@ -285,9 +283,9 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val BADGE_HANG = 9
         /** From the end of the last line to the right edge of a bubble with a badge. */
         const val BADGE_ROOM = 69
-        const val POP_MS = 600f
+        const val POP_MS = 300f
         const val POP_HOP = 4f
-        const val POP_ANGLE = 14f
+        const val POP_ANGLE = 12f
         const val USER_TEXT = 0xFF14110E.toInt()
         /** The color of the Muse app. */
         const val REPLY_BUBBLE = 0xFF1F1F1F.toInt()
