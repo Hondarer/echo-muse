@@ -29,6 +29,13 @@ class RoomSensorsTest {
         assertEquals("no_answer", RoomSensors.describe(null, heard, standby).getJSONObject("light").getString("reason"))
     }
 
+    @Test fun tellsWhetherTheMicrophoneIsOff() {
+        fun microphone(st: EchoMuseUiState) = RoomSensors.describe(null, null, st).getJSONObject("microphone")
+        assertFalse(microphone(standby).getBoolean("off"))
+        assertTrue(microphone(standby.copy(hardwareMicMuted = true)).getBoolean("off"))
+        assertFalse(microphone(EchoMuseUiState()).has("off"))
+    }
+
     @Test fun zeroLightIsAValue() {
         val light = RoomSensors.describe(0f, heard, standby).getJSONObject("light")
         assertTrue(light.getBoolean("available"))

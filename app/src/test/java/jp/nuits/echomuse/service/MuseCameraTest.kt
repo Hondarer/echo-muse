@@ -96,6 +96,15 @@ class MuseCameraTest {
         assertNull(MuseFiles.savedPath(ByteArray(0)))
     }
 
+    @Test fun aBlackPictureInALitRoomMeansAClosedCover() {
+        assertTrue(MuseCamera.coverClosed(3, 43f, 60f))
+        assertFalse(MuseCamera.coverClosed(80, 43f, 60f))
+        // Dark before the screen lit the room.
+        assertFalse(MuseCamera.coverClosed(3, 0f, 60f))
+        assertFalse(MuseCamera.coverClosed(3, null, 60f))
+        assertFalse(MuseCamera.coverClosed(null, 43f, 60f))
+    }
+
     @Test fun museLearnsWhyNothingWasTaken(): Unit = runBlocking {
         val refused = MuseCamera.answer(MuseCamera.CAPTURE) { throw CommandFailure("remote_off", "Turned off") }
         assertFalse(refused.getBoolean("taken"))

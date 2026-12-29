@@ -136,6 +136,7 @@ internal class MuseCamera(
             val remote = call == REMOTE
             if (remote) mayStart(ctx)
             stopped = false
+            val light = LastLux.value
             // Without Muse's voice, only this tells the people in the room before the countdown.
             if (remote) {
                 wakeScreen()
@@ -147,6 +148,8 @@ internal class MuseCamera(
                 Lens.open(screen.texture).use { lens ->
                     if (!remote) waitForCue(call)
                     countDown(call, video = seconds != null)
+                    // The light of the screen itself must not make a dark room look lit, so the light from before counts, too.
+                    if (coverClosed(screen.frame(Lens.WIDTH, Lens.HEIGHT)?.let(::brightness), light, LastLux.value)) throw covered()
                     if (seconds == null) photo(call, screen, lens) else clip(ctx, call, screen, lens, seconds)
                 }
             } finally {
@@ -352,6 +355,12 @@ internal class MuseCamera(
         if (now.wakeTuning) throw CommandFailure("busy", "Someone is changing the settings of the device. Try again later.")
     }
 
+    private fun covered() = CommandFailure(
+        "cover_closed",
+        "The live picture was black although the room is lit, so the slider on top of the device seems to cover the lens. Nothing was saved. " +
+            "Someone at the device has to open it. Ask again after that, not by yourself.",
+    )
+
     private fun warning() = CommandFailure("warning", "An earthquake early warning is on the screen, which comes first.")
 
     private fun off(ctx: Context) = CommandFailure(
@@ -400,6 +409,13 @@ internal class MuseCamera(
         /** Out of 255. */
         private const val DARK = 12
         private val NAME_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss'Z'").withZone(ZoneOffset.UTC)
+
+        /**
+         * The device has no usable switch for the slider over the lens. A black picture in a lit room shows it.
+         * In a dark room nobody can tell, and the picture is taken with a hint.
+         */
+        fun coverClosed(brightness: Int?, vararg light: Float?): Boolean =
+            brightness != null && brightness < DARK && light.all { it != null && it >= LIGHT_LUX }
 
         fun allowed(context: Context) =
             context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
