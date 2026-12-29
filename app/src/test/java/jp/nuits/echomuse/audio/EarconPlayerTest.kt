@@ -12,9 +12,9 @@ class EarconPlayerTest {
         return 20 * log10((0..pcm.size - window step 480).maxOf { RealtimeVoiceCall.pcmRms(pcm.copyOfRange(it, it + window)) }.toDouble())
     }
 
-    @Test fun theSoundsOfWorkAreAsLoudAsThatOfAPicture() {
+    @Test fun theEndOfWorkIsAsLoudAsAPictureAndTypingHasAThirdOfThat() {
         val picture = loudness(EarconPlayer.pictureShownPcm)
-        assertEquals(picture, loudness(EarconPlayer.typingPcm), 1.0)
+        assertEquals(picture + 20 * log10(0.33), loudness(EarconPlayer.typingPcm), 1.0)
         assertEquals(picture, loudness(EarconPlayer.workDonePcm), 1.0)
     }
 }

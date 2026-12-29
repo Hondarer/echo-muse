@@ -17,8 +17,8 @@ import kotlin.random.Random
 
 object EarconPlayer {
     private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
-    private const val TYPING_MS = 760
-    private const val TYPING_GAIN = 0.264
+    private const val TYPING_MS = 970
+    private const val TYPING_GAIN = 0.087
 
     private data class ToneSpec(
         val freqHz: Double,
@@ -93,11 +93,11 @@ object EarconPlayer {
         )
     }
 
-    /** A few quick keys and the heavier Enter key. As loud as [pictureShownPcm]. */
+    /** A few unhurried keys and the heavier Enter key. A third of the amplitude that would be as loud as [pictureShownPcm]. */
     internal val typingPcm: ByteArray by lazy {
         val random = Random(7)
         val mix = DoubleArray(SAMPLE_RATE * TYPING_MS / 1000)
-        for ((i, startMs) in listOf(0, 92, 163, 268, 340, 418, 590).withIndex()) {
+        for ((i, startMs) in listOf(0, 124, 220, 362, 459, 564, 797).withIndex()) {
             val enter = i == 6
             val pitch = if (enter) 0.72 else 0.9 + 0.25 * random.nextDouble()
             val strength = if (enter) 1.25 else 0.7 + 0.3 * random.nextDouble()
@@ -108,15 +108,11 @@ object EarconPlayer {
         toPcm(mix) { it * TYPING_GAIN }
     }
 
-    /** Three quick rising blips, like a computer that has its result. As loud as [pictureShownPcm]. */
+    /** Three crisp beeps of one pitch, like a computer that has its result. As loud as [pictureShownPcm]. */
     internal val workDonePcm: ByteArray by lazy {
         synthesize(
-            totalDurationMs = 250,
-            tones = listOf(
-                ToneSpec(freqHz = 1174.66, durationMs = 55, startOffsetMs = 0, amplitude = 0.083, decayRate = 10.0),
-                ToneSpec(freqHz = 1567.98, durationMs = 55, startOffsetMs = 55, amplitude = 0.083, decayRate = 10.0),
-                ToneSpec(freqHz = 2349.32, durationMs = 140, startOffsetMs = 110, amplitude = 0.10, decayRate = 14.0),
-            ),
+            totalDurationMs = 230,
+            tones = listOf(0, 85, 170).map { ToneSpec(freqHz = 2093.00, durationMs = 52, startOffsetMs = it, amplitude = 0.092, decayRate = 2.0) },
         )
     }
 
