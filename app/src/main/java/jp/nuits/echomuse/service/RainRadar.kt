@@ -23,7 +23,9 @@ import kotlin.math.asinh
 import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.sin
 import kotlin.math.sinh
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /** The steps of the rain radar of the weather agency, from [from] mm/h, with its colors. */
@@ -44,9 +46,14 @@ internal enum class RainLevel(val from: Int, val color: Int) {
         fun of(mmPerHour: Double): RainLevel? = if (mmPerHour < DRY) null else entries.last { it.from <= mmPerHour }
 
         /** Null for a pixel without rain. */
-        fun of(pixel: Int): RainLevel? = if (pixel ushr 24 < 128) null else entries.minBy { level ->
-            listOf(16, 8, 0).sumOf { shift -> ((pixel shr shift and 0xFF) - (level.color shr shift and 0xFF)).let { it * it } }
+        fun of(pixel: Int): RainLevel? {
+            if (pixel ushr 24 < 128) return null
+            // The device is slow, and a wet day has more than a million pixels. All of them have one of these colors.
+            for (level in entries) if (level.color == pixel) return level
+            return entries.minBy { level -> far(pixel, level.color, 16) + far(pixel, level.color, 8) + far(pixel, level.color, 0) }
         }
+
+        private fun far(a: Int, b: Int, shift: Int) = ((a shr shift and 0xFF) - (b shr shift and 0xFF)).let { it * it }
     }
 }
 
@@ -63,11 +70,22 @@ internal object RainTiles {
     fun latitude(y: Double): Double = Math.toDegrees(atan(sinh(PI * (1 - 2 * y / WORLD))))
 }
 
-/** The rain at one time. [tiles] have one byte for each pixel: 0 without rain, otherwise the place in [RainLevel] plus 1. */
-internal class RainFrame(val minutes: Int, val at: Instant, private val tiles: Map<Pair<Int, Int>, ByteArray>) {
+/** The rain at one time. The tiles have one byte for each pixel: 0 without rain, otherwise the place in [RainLevel] plus 1. */
+internal class RainFrame(val minutes: Int, val at: Instant, tiles: Map<Pair<Int, Int>, ByteArray>) {
+    // The map asks for each of its points, so finding a tile must not create objects.
+    private val left = tiles.keys.minOfOrNull { it.first } ?: 0
+    private val top = tiles.keys.minOfOrNull { it.second } ?: 0
+    private val columns = (tiles.keys.maxOfOrNull { it.first } ?: -1) - left + 1
+    private val rows = (tiles.keys.maxOfOrNull { it.second } ?: -1) - top + 1
+    private val grid = Array(columns * rows) { tiles[left + it % columns to top + it / columns] }
+
     fun at(x: Int, y: Int): RainLevel? {
-        val tile = tiles[Math.floorDiv(x, RainTiles.SIZE) to Math.floorDiv(y, RainTiles.SIZE)] ?: return null
-        return tile[Math.floorMod(y, RainTiles.SIZE) * RainTiles.SIZE + Math.floorMod(x, RainTiles.SIZE)].toInt().takeIf { it > 0 }?.let { RainLevel.entries[it - 1] }
+        val column = Math.floorDiv(x, RainTiles.SIZE) - left
+        val row = Math.floorDiv(y, RainTiles.SIZE) - top
+        if (column !in 0 until columns || row !in 0 until rows) return null
+        val tile = grid[row * columns + column] ?: return null
+        val level = tile[Math.floorMod(y, RainTiles.SIZE) * RainTiles.SIZE + Math.floorMod(x, RainTiles.SIZE)].toInt()
+        return if (level > 0) RainLevel.entries[level - 1] else null
     }
 
     /**
@@ -227,25 +245,44 @@ internal class RainRadar(
 
         /** Made-up rain that comes from the west and reaches the user in about 20 minutes. */
         fun sample(region: Region, now: Instant): Rain {
-            val homeX = RainTiles.x(region.longitude)
-            val homeY = RainTiles.y(region.latitude)
-            // Place and size in pixels, and how strong the middle is.
-            val clouds = listOf(
-                listOf(-75.0, 5.0, 52.0, 7.6), listOf(-45.0, -30.0, 26.0, 4.6), listOf(-112.0, 48.0, 44.0, 5.6), listOf(-150.0, -62.0, 40.0, 4.2), listOf(18.0, -112.0, 26.0, 3.2),
-            )
-            val (x, y) = tile(region.latitude, region.longitude)
+            val home = tile(region.latitude, region.longitude)
+            val (x, y) = home
+            val all = (x - 1..x + 1).flatMap { tx -> (y - 1..y + 1).map { tx to it } }
             return Rain(region, (0..60 step STEP).map { minutes ->
-                val tiles = (x - 1..x + 1).flatMap { tx -> (y - 1..y + 1).map { tx to it } }.associateWith { (tx, ty) ->
-                    ByteArray(RainTiles.SIZE * RainTiles.SIZE) { i ->
-                        val px = tx * RainTiles.SIZE + i % RainTiles.SIZE - homeX - minutes * 1.5
-                        val py = ty * RainTiles.SIZE + i / RainTiles.SIZE - homeY + minutes * .3
-                        // Uneven edges, so that it looks like rain.
-                        val rough = 1 + .16 * kotlin.math.sin(px / 7 + kotlin.math.sin(py / 11) * 2) + .14 * kotlin.math.sin(py / 6 + px / 17)
-                        clouds.maxOf { (cx, cy, size, peak) -> peak * (1 - hypot((px - cx) / 1.0, (py - cy) / .8) / size * rough) + .6 }.toInt().coerceIn(0, 8).toByte()
-                    }
+                val tiles = (if (minutes in MAPS) all else listOf(home)).associateWith { (tx, ty) ->
+                    cloudy(tx * RainTiles.SIZE - RainTiles.x(region.longitude) - minutes * 1.5, ty * RainTiles.SIZE - RainTiles.y(region.latitude) + minutes * .3)
                 }
                 RainFrame(minutes, now.plus(Duration.ofMinutes(minutes.toLong())), tiles)
             }, sample = true)
+        }
+
+        /** Place and size in pixels, and how strong the middle is. */
+        private val CLOUDS = arrayOf(
+            doubleArrayOf(-75.0, 5.0, 52.0, 7.6), doubleArrayOf(-45.0, -30.0, 26.0, 4.6), doubleArrayOf(-112.0, 48.0, 44.0, 5.6),
+            doubleArrayOf(-150.0, -62.0, 40.0, 4.2), doubleArrayOf(18.0, -112.0, 26.0, 3.2),
+        )
+
+        /** One tile of the sample, from its corner as seen from the clouds. Works on blocks of 2 pixels, because the device is slow. */
+        private fun cloudy(left: Double, top: Double): ByteArray {
+            val tile = ByteArray(RainTiles.SIZE * RainTiles.SIZE)
+            for (row in 0 until RainTiles.SIZE step 2) for (column in 0 until RainTiles.SIZE step 2) {
+                val px = left + column
+                val py = top + row
+                var strongest = 0.0
+                for (cloud in CLOUDS) {
+                    val dx = px - cloud[0]
+                    val dy = (py - cloud[1]) / .8
+                    val far = sqrt(dx * dx + dy * dy) / cloud[2]
+                    // The edges below move by a third at most.
+                    if (far > 2) continue
+                    // Uneven edges, so that it looks like rain.
+                    val rough = 1 + .16 * sin(px / 7 + sin(py / 11) * 2) + .14 * sin(py / 6 + px / 17)
+                    strongest = maxOf(strongest, cloud[3] * (1 - far * rough) + .6)
+                }
+                val level = strongest.toInt().coerceIn(0, 8).toByte()
+                if (level > 0) for (at in intArrayOf(0, 1, RainTiles.SIZE, RainTiles.SIZE + 1)) tile[row * RainTiles.SIZE + column + at] = level
+            }
+            return tile
         }
     }
 }

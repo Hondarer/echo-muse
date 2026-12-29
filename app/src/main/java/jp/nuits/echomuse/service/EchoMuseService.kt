@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1061,7 +1062,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     CallDiagnostics.record(RainRadar.OPERATION, e.code)
                 }
             }
-            "disaster_clear" -> scope.launch { disasters?.clearSamples() }
+            "disaster_clear" -> scope.launch {
+                // A sample that is still being drawn would open after this.
+                sampleJobs.toList().joinAll()
+                disasters?.clearSamples()
+            }
             "picture" -> _state.update {
                 it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
             }
@@ -1127,8 +1132,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    private val sampleJobs = java.util.concurrent.ConcurrentLinkedQueue<Job>()
+
     private fun sampleDisaster(kind: Disasters.Sample) {
-        scope.launch {
+        sampleJobs.removeAll { it.isCompleted }
+        sampleJobs += scope.launch {
             disasters?.sample(kind) { text ->
                 s(when (text) {
                     DisasterSamples.Text.HEAVY_RAIN -> R.string.sample_heavy_rain

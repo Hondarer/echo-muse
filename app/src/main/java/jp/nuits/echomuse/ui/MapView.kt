@@ -38,11 +38,27 @@ internal class MapView(
         for (area in shapes.all) {
             val inside = color?.let { fill(it(area.code)) }
             for (points in area.outlines) {
+                if (!visible(points)) continue
                 val path = path(points).apply { close() }
                 if (inside != null) canvas.drawPath(path, inside)
                 canvas.drawPath(path, border)
             }
         }
+    }
+
+    /** Most of the country is outside, and drawing it takes time all the same. */
+    private fun visible(points: FloatArray): Boolean {
+        var west = Float.MAX_VALUE
+        var east = -Float.MAX_VALUE
+        var south = Float.MAX_VALUE
+        var north = -Float.MAX_VALUE
+        for (i in points.indices step 2) {
+            west = minOf(west, points[i])
+            east = maxOf(east, points[i])
+            south = minOf(south, points[i + 1])
+            north = maxOf(north, points[i + 1])
+        }
+        return x(east.toDouble()) >= left - 2 && x(west.toDouble()) <= right + 2 && y(south.toDouble()) >= -2 && y(north.toDouble()) <= bottom + 2
     }
 
     fun home(latitude: Double, longitude: Double, name: String) {
