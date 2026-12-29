@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 /**
  * Plays a chime for each notice. Silent in night mode, and waits for the end of a call.
  * Muse does not provide the sound of these messages, so it reads them in the next call. See [NoticeOffer].
- * In a quiet room, the device starts that call itself.
+ * In a quiet room, the device starts that call itself. The standby screen then does not show the notice before.
  */
 internal class NoticeAnnouncer(
     private val context: () -> Context?,
@@ -26,6 +26,8 @@ internal class NoticeAnnouncer(
     private val roomQuiet: () -> Boolean,
     /** Starts a call in which Muse reads the notices. Returns false if that is not possible. */
     private val call: () -> Boolean,
+    /** Shows held notices on the standby screen, all of them for null. */
+    private val show: (Set<String>?) -> Unit,
     private val chime: suspend (Context) -> Unit = {
         EarconPlayer.playNoticeChime()
         delay(CHIME_MS)
@@ -33,35 +35,60 @@ internal class NoticeAnnouncer(
 ) {
     private val waiting = Channel<MuseNotice>(MuseNotices.MAX_KEPT)
 
+    /** Whether a notice that arrives now is likely to start a call, or to be told in one that is about to start. */
+    fun leadsToCall(): Boolean {
+        val st = state.value
+        return idle() && (st.notices.any { it.id in st.heldNotices } || st.mayCallForNotice() && roomQuiet())
+    }
+
     fun announce(notice: MuseNotice) {
-        waiting.trySend(notice)
+        if (!waiting.trySend(notice).isSuccess) show(setOf(notice.id))
     }
 
     /** Runs until cancelled. */
-    suspend fun run() {
+    suspend fun run() = try {
+        announceAll()
+    } finally {
+        // Nothing may stay hidden without anyone to tell it.
+        show(null)
+    }
+
+    private suspend fun announceAll() {
         // What waited when the device started a call. After that call, these need no chime of their own.
         var offered = emptySet<String>()
         for (notice in waiting) {
             waitForIdle()
             val st = state.value
-            if (st.notices.none { it.id == notice.id } || notice.id in offered) continue
+            if (st.notices.none { it.id == notice.id } || notice.id in offered) {
+                show(setOf(notice.id))
+                continue
+            }
             if (st.nightDimEnabled) {
                 CallDiagnostics.record(OPERATION, "silent")
+                show(setOf(notice.id))
                 continue
             }
             // Before the chime, which the microphone hears, too.
             val calls = st.mayCallForNotice() && roomQuiet()
+            if (!calls) show(setOf(notice.id))
             wakeScreen()
             try {
                 stopWhen({ it.notices.none { left -> left.id == notice.id } || it.callPhase != CallPhase.IDLE }) { play(chime) }
                 // The user may have closed it or started a call, or a report on a disaster may have arrived.
                 if (!calls || !idle() || !state.value.mayCallForNotice() || state.value.notices.none { it.id == notice.id }) continue
                 val waiting = state.value.notices.mapTo(mutableSetOf()) { it.id }
-                if (call()) offered = waiting else CallDiagnostics.record(OPERATION, "unavailable")
+                if (call()) {
+                    offered = waiting
+                    // What is still unread then appears together with the standby screen.
+                    state.first { it.callPhase == CallPhase.IDLE }
+                    show(null)
+                } else CallDiagnostics.record(OPERATION, "unavailable")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 CallDiagnostics.record(OPERATION, "failed")
+            } finally {
+                show(setOf(notice.id))
             }
         }
     }

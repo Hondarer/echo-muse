@@ -254,6 +254,7 @@ object EchoMuseRuntime {
         wakeScreen = ::wakeDisplayAndBringToFront,
         roomQuiet = { room.quiet(SystemClock.elapsedRealtime()) },
         call = { startVoiceCall(forNotices = true) },
+        show = unread::show,
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
@@ -1878,7 +1879,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         val pictures = notice.pictures.size
         val shown = if (notice.text.isNotEmpty()) notice
             else notice.copy(text = sf(R.string.notice_pictures, "Muse sent pictures: %1\$d.", pictures))
-        val new = unread.put(shown)
+        val new = unread.put(shown, held = announcer.leadsToCall())
         CallDiagnostics.record(NoticeAnnouncer.OPERATION, if (new) "received" else "updated")
         // The next call can repeat the events of this message. A call that is going on shows its pictures at once.
         if (_state.value.callPhase == CallPhase.IDLE) notice.pictures.forEach { isNewPicture(it.key) }

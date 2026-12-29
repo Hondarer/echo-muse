@@ -797,7 +797,7 @@ class MainActivity : Activity() {
         panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, open = {
             val st = EchoMuseRuntime.state.value
-            st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
+            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
         }, close = ::closeNotice)
         panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, brand))
@@ -2017,9 +2017,10 @@ class MainActivity : Activity() {
     }
 
     private fun showNotice(st: EchoMuseUiState) {
-        val notice = st.notices.firstOrNull()
-        noticeCard.show(st.museName, notice, st.notices.size - 1)
-        noticePage.keep(st.museName, st.notices)
+        val notices = st.standbyNotices
+        val notice = notices.firstOrNull()
+        noticeCard.show(st.museName, notice, notices.size - 1)
+        noticePage.keep(st.museName, notices)
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
         // A connection problem has a ring of its own.
@@ -2032,7 +2033,7 @@ class MainActivity : Activity() {
 
     /** The page shows the notice it was opened with, even if a newer one has arrived. */
     private fun closeNotice() {
-        val notice = noticePage.current ?: EchoMuseRuntime.state.value.notices.firstOrNull() ?: return
+        val notice = noticePage.current ?: EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
@@ -2049,7 +2050,7 @@ class MainActivity : Activity() {
             if (motion?.kind != Motion.Kind.AWAKE) motion = null
             return
         }
-        val rested = rest.rested(now, st.notices.mapTo(mutableSetOf()) { it.id })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
