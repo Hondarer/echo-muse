@@ -36,24 +36,25 @@ internal class CallFarewell {
 
     /**
      * Call for each sound level of the call. Returns true once, when the call can end.
-     * What the microphone hears after the reply does not matter. [complete] tells that the reply has no more sentences.
+     * What the microphone hears after the reply does not matter.
      */
     @Synchronized
-    fun ended(speaking: Boolean, complete: Boolean, nowMs: Long): Boolean {
+    fun ended(speaking: Boolean, nowMs: Long): Boolean {
         if (speaking) spokeAt = nowMs
         val said = saidAt ?: return false
         if (speaking) return false
         val done = if (spokeAt < said) nowMs - said >= NO_REPLY_MS
-            else nowMs - spokeAt >= if (complete) LINGER_MS else PAUSE_MS
+            else nowMs - spokeAt >= LINGER_MS
         if (done) saidAt = null
         return done
     }
 
     companion object {
-        /** How long the call screen stays after the last word of Muse, however the call ends. */
-        const val LINGER_MS = 1_000L
-        /** Longer than the pauses between the sentences of a reply. */
-        const val PAUSE_MS = 1_500L
+        /**
+         * How long the call screen stays after the last word of Muse, however the call ends.
+         * Longer than the pauses between the sentences of a reply.
+         */
+        const val LINGER_MS = 1_500L
         const val NO_REPLY_MS = 8_000L
         const val LATE_TEXT_MS = 3_000L
 

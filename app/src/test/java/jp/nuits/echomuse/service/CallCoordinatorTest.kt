@@ -425,7 +425,7 @@ class CallCoordinatorTest {
         events.onVideoUserLine(UserLine("new", "バイバイ"))
         now += 1_000
         events.onVideo(VideoCallEvent.AudioLevel(0, true))
-        now += CallFarewell.PAUSE_MS - 1
+        now += CallFarewell.LINGER_MS - 1
         events.onVideo(VideoCallEvent.AudioLevel(20, false))
         assertEquals(0, farewells)
         now += 1
@@ -452,7 +452,7 @@ class CallCoordinatorTest {
         assertEquals(1, farewells)
     }
 
-    @Test fun theScreenStaysForASecondAfterTheLastWordOfMuse() {
+    @Test fun theScreenStaysForAMomentAfterTheLastWordOfMuse() {
         now = 60_000
         send(VoiceCallEvent.Ready)
         assertEquals(0L, events.lingerMs())
@@ -466,7 +466,7 @@ class CallCoordinatorTest {
         quiet(0)
         assertEquals(CallPhase.SPEAKING, phase)
         assertEquals(CallFarewell.LINGER_MS - 200, events.lingerMs())
-        now += 800
+        now += CallFarewell.LINGER_MS - 200
         assertEquals(0L, events.lingerMs())
     }
 

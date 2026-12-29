@@ -143,9 +143,9 @@ If there are unread notices when a call starts, Muse asks whether the user wants
 In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. In voice calls, the stop can come late when Muse works on something after its goodbye, as with a reaction. Echo Muse therefore also reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).
 
 - The call ends when the user's last line is or ends with a goodbye, such as "バイバイ", "またね", "おやすみ" or "Goodbye". Questions do not count.
-- The device waits until Muse has been silent for 1 second after its reply, or for 1.5 seconds if more of the reply can follow. Video calls do not tell that, so there it is always 1.5 seconds. If Muse does not reply, the call ends after 8 seconds.
-- When Muse ends the call, the SDK plays the rest of the reply first. The call screen then stays until 1 second after the last word.
-- What the microphone hears during this second does not delay the end. If the text of an earlier line arrives and is not a goodbye, the call goes on.
+- The device waits until Muse has been silent for 1.5 seconds after its reply. If Muse does not reply, the call ends after 8 seconds.
+- When Muse ends the call, the SDK plays the rest of the reply first. The call screen then stays until 1.5 seconds after the last word.
+- What the microphone hears during this time does not delay the end. If the text of an earlier line arrives and is not a goodbye, the call goes on.
 - After a goodbye, `echo_muse.display.react` shows nothing and tells Muse to end the call. The 📞 of `activity_emoji` can still appear.
 - `dumpsys activity service` lists `call farewell_heard` and `call farewell`, never the text.
 

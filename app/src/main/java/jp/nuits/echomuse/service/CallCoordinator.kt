@@ -383,7 +383,7 @@ internal class CallCoordinator(
                 rms = ev.micRms
                 // Muse can end the call itself, too, but works on something first at times.
                 // The library's speaking also goes on for a moment after the last sound.
-                if (goodbye.ended(speech.audible || announcing || ev.speaking && responseOpen, !responseOpen, clock())) {
+                if (goodbye.ended(speech.audible || announcing || ev.speaking && responseOpen, clock())) {
                     farewell()
                     return
                 }
@@ -427,7 +427,7 @@ internal class CallCoordinator(
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (goodbye.ended(speaking || announcing, complete = false, now)) {
+                if (goodbye.ended(speaking || announcing, now)) {
                     farewell()
                     return
                 }
