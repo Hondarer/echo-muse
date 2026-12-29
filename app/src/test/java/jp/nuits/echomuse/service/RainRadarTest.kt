@@ -86,6 +86,21 @@ class RainRadarTest {
         assertNull(load()?.nearest(30))
     }
 
+    @Test fun averagesTheRainAroundTheUser() {
+        fun home(level: (Int, Int) -> RainLevel?): RainLevel? {
+            rain = { _, x, y -> level(x, y) }
+            now = now.plus(Duration.ofMinutes(6))
+            return requireNotNull(load()).home[0]
+        }
+        for (level in RainLevel.entries) assertEquals(level, home { _, _ -> level })
+        // One of 13 pixels: 65 / 13 mm/h, and next to nothing.
+        assertEquals(RainLevel.LIGHT, home { x, y -> RainLevel.VERY_HEAVY.takeIf { x == 0 && y == 0 } })
+        assertNull(home { x, y -> RainLevel.TRACE.takeIf { x == 0 && y == 0 } })
+        // A gap above the user in the middle of rain is not a dry place.
+        assertEquals(RainLevel.LIGHT, home { x, y -> RainLevel.LIGHT.takeIf { x != 0 || y != 0 } })
+        assertNull(home { x, _ -> RainLevel.EXTREME.takeIf { x > 3 } })
+    }
+
     @Test fun aPauseIsNotTheEnd() {
         rain = { valid, _, _ -> RainLevel.TRACE.takeIf { valid != "20261229045000" } }
         val rain = requireNotNull(load())

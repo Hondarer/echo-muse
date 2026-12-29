@@ -33,7 +33,16 @@ internal enum class RainLevel(val from: Int, val color: Int) {
 
     val range: String get() = entries.getOrNull(ordinal + 1)?.let { "$from-${it.from}" } ?: "$from+"
 
+    /** What a pixel of this color counts as, in mm/h: the middle of the step. */
+    val typical: Double get() = entries.getOrNull(ordinal + 1)?.let { (from + it.from) / 2.0 } ?: from.toDouble()
+
     companion object {
+        /** Less than this is dry, such as a single pixel with the weakest rain. */
+        private const val DRY = 0.1
+
+        /** Null if it is dry. */
+        fun of(mmPerHour: Double): RainLevel? = if (mmPerHour < DRY) null else entries.last { it.from <= mmPerHour }
+
         /** Null for a pixel without rain. */
         fun of(pixel: Int): RainLevel? = if (pixel ushr 24 < 128) null else entries.minBy { level ->
             listOf(16, 8, 0).sumOf { shift -> ((pixel shr shift and 0xFF) - (level.color shr shift and 0xFF)).let { it * it } }
@@ -61,11 +70,19 @@ internal class RainFrame(val minutes: Int, val at: Instant, private val tiles: M
         return tile[Math.floorMod(y, RainTiles.SIZE) * RainTiles.SIZE + Math.floorMod(x, RainTiles.SIZE)].toInt().takeIf { it > 0 }?.let { RainLevel.entries[it - 1] }
     }
 
-    /** The strongest rain at a place and in the pixels beside it, which is about 1 km around. */
+    /**
+     * The rain at a place, as the average of the pixels within about 1 km. A single pixel can be wrong,
+     * the forecast is not that exact, and the place is only the middle of the city.
+     */
     fun near(latitude: Double, longitude: Double): RainLevel? {
         val x = floor(RainTiles.x(longitude)).toInt()
         val y = floor(RainTiles.y(latitude)).toInt()
-        return (-1..1).flatMap { dy -> (-1..1).mapNotNull { dx -> at(x + dx, y + dy) } }.maxOrNull()
+        return RainLevel.of(AROUND.map { (dx, dy) -> at(x + dx, y + dy)?.typical ?: 0.0 }.average())
+    }
+
+    private companion object {
+        /** A pixel has about 0.5 km in Japan. */
+        val AROUND = (-2..2).flatMap { dy -> (-2..2).map { it to dy } }.filter { (dx, dy) -> dx * dx + dy * dy <= 4 }
     }
 }
 
