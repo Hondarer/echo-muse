@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -47,10 +48,44 @@ internal fun captionMessages(transcript: String, userParts: List<IntRange>, reac
     return messages
 }
 
+/** What moves when the captions change: nothing, only the emoji in its frame, or the whole badge. */
+internal enum class BadgePop { NONE, EMOJI, BADGE }
+
+/** Only the last line of the user gets an emoji or another one, so an older badge never moves again. */
+internal fun badgePop(before: List<CaptionMessage>, after: List<CaptionMessage>): BadgePop {
+    val line = after.lastOrNull { it.user }
+    if (line?.reaction == null) return BadgePop.NONE
+    // The first line can leave the captions, and the text of a line can still change. So neither its index nor its text tells it.
+    val known = before.lastOrNull { it.user }.takeIf { before.count { it.user } >= after.count { it.user } }
+    return when (known?.reaction) {
+        line.reaction -> BadgePop.NONE
+        null -> BadgePop.BADGE
+        else -> BadgePop.EMOJI
+    }
+}
+
+/** The size of what pops up, from 0 to 1. It grows a little too large on the way. [t] goes from 0 to 1. */
+internal fun popScale(t: Float): Float {
+    val left = (t / POP_GROWN).coerceIn(0f, 1f) - 1f
+    return 1f + (POP_OVER + 1f) * left * left * left + POP_OVER * left * left
+}
+
+/** How far the emoji sways, from -1 to 1. It starts while the badge still grows, and comes to rest. */
+internal fun popSway(t: Float): Float {
+    val sway = ((t - POP_SWAY_FROM) / (1f - POP_SWAY_FROM)).coerceIn(0f, 1f)
+    return sin(sway * 3 * PI).toFloat() * (1f - sway)
+}
+
+private const val POP_GROWN = .5f
+private const val POP_OVER = 1.9f
+private const val POP_SWAY_FROM = .25f
+
 /** The captions of a call as bubbles, the user on the right and Muse on the left. */
 internal class CaptionBubbles(context: Context) : LinearLayout(context) {
     private var shown = emptyList<CaptionMessage>()
     private var userColor = 0
+    private var pop = BadgePop.NONE
+    private var popAtMs = 0L
     private val dots = Dots(context)
     private val thinking get() = dots.parent != null
 
@@ -62,13 +97,19 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
     fun show(messages: List<CaptionMessage>, color: Int, thinking: Boolean) {
         if (messages == shown && color == userColor && thinking == this.thinking) return
         userColor = color
+        badgePop(shown, messages).takeIf { it != BadgePop.NONE }?.let {
+            pop = it
+            popAtMs = SystemClock.uptimeMillis()
+        }
         shown = messages
+        val lastOfUser = messages.indexOfLast { it.user }
         gravity = if (messages.any { it.plain }) Gravity.CENTER else Gravity.TOP
         removeView(dots)
         while (childCount > messages.size) removeViewAt(childCount - 1)
         for ((i, message) in messages.withIndex()) {
             val bubble = getChildAt(i) as Bubble? ?: Bubble(context).also(::addView)
             bubble.show(message, messages.getOrNull(i - 1), messages.getOrNull(i + 1) ?: REPLY.takeIf { thinking })
+            bubble.popping = i == lastOfUser
             // Keeps the badge in front of the next bubble, also if that one has a badge.
             bubble.translationZ = if (message.reaction != null) (messages.size - i).toFloat() else 0f
         }
@@ -104,6 +145,8 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
 
     private inner class Bubble(context: Context) : TextView(context) {
         private var reaction: String? = null
+        /** Whether the current or last [pop] is that of this bubble. */
+        var popping = false
         private val badge = Paint(Paint.ANTI_ALIAS_FLAG)
         private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = BADGE_EMOJI
@@ -155,6 +198,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         /**
          * The emoji on the lower right edge of the bubble, in a wide frame with the color of Muse's bubbles.
          * A dark edge sets the frame off from the bubbles, like in the Muse app.
+         * A new badge pops up from its lower edge, and the emoji hops and sways once.
          */
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -162,6 +206,13 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             val right = width - BADGE_RIGHT
             val bottom = (height - BADGE_EDGE).toFloat()
             val top = bottom - BADGE_HEIGHT
+            val middle = right - BADGE_WIDTH / 2
+            val t = if (popping && pop != BadgePop.NONE) ((SystemClock.uptimeMillis() - popAtMs) / POP_MS).coerceIn(0f, 1f) else 1f
+            val scale = popScale(t)
+            val sway = popSway(t)
+            val saved = canvas.save()
+            // From the lower edge, since the view ends there and would cut off what grows beyond it.
+            if (pop == BadgePop.BADGE) canvas.scale(scale, scale, middle, height.toFloat())
             fun frame(edge: Int, color: Int) = canvas.drawRoundRect(
                 right - BADGE_WIDTH - edge, top - edge, right + edge, bottom + edge,
                 BADGE_HEIGHT / 2 + edge, BADGE_HEIGHT / 2 + edge, badge.apply { this.color = color },
@@ -169,7 +220,12 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             frame(BADGE_EDGE, EDGE)
             frame(0, REPLY_BUBBLE)
             val font = emoji.fontMetrics
-            canvas.drawText(text, right - BADGE_WIDTH / 2, top + (BADGE_HEIGHT - font.ascent - font.descent) / 2, emoji)
+            if (pop == BadgePop.EMOJI) canvas.scale(scale, scale, middle, top + BADGE_HEIGHT / 2)
+            canvas.translate(0f, -POP_HOP * abs(sway))
+            canvas.rotate(POP_ANGLE * sway, middle, bottom)
+            canvas.drawText(text, middle, top + (BADGE_HEIGHT - font.ascent - font.descent) / 2, emoji)
+            canvas.restoreToCount(saved)
+            if (t < 1f) postInvalidateOnAnimation()
         }
     }
 
@@ -229,6 +285,9 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val BADGE_HANG = 9
         /** From the end of the last line to the right edge of a bubble with a badge. */
         const val BADGE_ROOM = 69
+        const val POP_MS = 900f
+        const val POP_HOP = 4f
+        const val POP_ANGLE = 14f
         const val USER_TEXT = 0xFF14110E.toInt()
         /** The color of the Muse app. */
         const val REPLY_BUBBLE = 0xFF1F1F1F.toInt()
