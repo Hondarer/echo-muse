@@ -282,6 +282,7 @@ object EchoMuseRuntime {
     /** Enough for what the device itself still plays when the call ends. */
     private const val MAX_LINGER_MS = 10_000L
     private const val POST_HANGUP_GUARD_MS = 1_000L
+    private const val MUTED_TICK_MS = 250L
     /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. [CallTimer] turns red before. */
     const val MAX_CALL_MS = 900_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
@@ -1558,6 +1559,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             events.tickWork(pcmSource.userTalks)
                         }
                     }
+                    val mutedWait = launch {
+                        val wait = MutedWait(silenceTimer)
+                        while (isCallGenActive(callGen)) {
+                            wait.tick(_state.value, SystemClock.elapsedRealtime())
+                            delay(MUTED_TICK_MS)
+                        }
+                    }
                     val offer = if (briefing != null) briefingOpening(briefing, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
                         else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices) {
                             launch { runCatching { call.bargeIn() } }
@@ -1576,6 +1584,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     } finally {
                         chatWork.cancel()
                         workSounds.cancel()
+                        mutedWait.cancel()
                         if (callPictures === monitor.pictures) {
                             callPictures = null
                             callReaction = null

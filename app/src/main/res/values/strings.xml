@@ -102,6 +102,8 @@
     <string name="call_phase_waking">Starting up (usually 5–15s)</string>
     <string name="call_phase_countdown">Ending in %1$ds — speak to continue</string>
     <string name="call_phase_listening">Listening</string>
+    <string name="call_phase_muted">Microphone is off</string>
+    <string name="call_phase_muted_countdown">Ending in %1$ds — microphone is off</string>
     <string name="call_phase_thinking">Thinking</string>
     <string name="call_work_responding">Responding</string>
     <string name="call_phase_speaking">%1$s is speaking</string>
