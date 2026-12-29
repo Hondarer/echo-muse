@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class RoomSensorsTest {
     private val standby = EchoMuseUiState(hasMicPermission = true)
@@ -11,7 +12,7 @@ class RoomSensorsTest {
 
     @Test fun tellsLightAndSound() {
         val result = RoomSensors.describe(12.34f, heard, standby)
-        assertEquals(12.3, result.getJSONObject("light").getDouble("level"), 0.0)
+        assertEquals(28, result.getJSONObject("light").getInt("level"))
         val sound = result.getJSONObject("sound")
         assertTrue(sound.getBoolean("available") && sound.getBoolean("quiet"))
         assertEquals(listOf(30, 30, 300, 1), listOf("seconds", "median", "max", "noises").map(sound::getInt))
@@ -31,6 +32,11 @@ class RoomSensorsTest {
     @Test fun zeroLightIsAValue() {
         val light = RoomSensors.describe(0f, heard, standby).getJSONObject("light")
         assertTrue(light.getBoolean("available"))
-        assertEquals(0.0, light.getDouble("level"), 0.0)
+        assertEquals(0, light.getInt("level"))
+    }
+
+    @Test fun levelsGoFromZeroToAHundred() {
+        val levels = listOf(0.0, 1.0, 43.0, 500.0, 10_000.0, 60_000.0).map { RoomSensors.level(it).roundToInt() }
+        assertEquals(listOf(0, 8, 41, 67, 100, 100), levels)
     }
 }

@@ -583,7 +583,7 @@
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
     <string name="settings_row_remote_camera">遠隔撮影（通話していないとき）</string>
     <string name="room_title" formatted="false">明るさと物音の推移</string>
-    <string name="room_light" formatted="false">明るさ（レベル、目盛りごとに 10 倍）</string>
+    <string name="room_light" formatted="false">明るさ（レベル）</string>
     <string name="room_noise" formatted="false">物音のあった時間の割合（%）</string>
     <string name="room_no_record" formatted="false">記録なし</string>
     <string name="camera_remote">遠隔で頼まれた撮影です</string>

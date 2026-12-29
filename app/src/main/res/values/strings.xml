@@ -585,7 +585,7 @@
     <string name="settings_row_camera">Camera (take photos, look)</string>
     <string name="settings_row_remote_camera">Camera without a call (asked from afar)</string>
     <string name="room_title" formatted="false">Light and noise</string>
-    <string name="room_light" formatted="false">Brightness (level, each line is 10 times higher)</string>
+    <string name="room_light" formatted="false">Brightness (level)</string>
     <string name="room_noise" formatted="false">Share of time with noise (%)</string>
     <string name="room_no_record" formatted="false">No record</string>
     <string name="camera_remote">Asked for from afar</string>
