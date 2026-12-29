@@ -54,6 +54,7 @@ class DeviceControlsTest {
         assertTrue(guide.contains("sound.play"))
         assertTrue(guide.contains("echo_muse.display.draw_file"))
         assertTrue(guide.contains("echo_muse.display.draw_url"))
+        assertTrue(guide.contains("`echo_muse.auto_call.status` and `.set`"))
 
         val names = dummyCommands().map { it.name }.toSet()
         // Muse has tools of its own with similar names. sound.play is made by the SDK.
@@ -77,6 +78,8 @@ class DeviceControlsTest {
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",
+                "echo_muse.auto_call.status",
+                "echo_muse.auto_call.set",
                 "echo_muse.audio.set_volume",
                 "echo_muse.display.set_brightness",
                 "echo_muse.media.play",

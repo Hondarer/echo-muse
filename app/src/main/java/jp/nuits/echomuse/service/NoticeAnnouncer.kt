@@ -109,5 +109,5 @@ internal class NoticeAnnouncer(
 }
 
 /** Night mode, music and a warning on the screen come first. The notice then only has its chime, if any. */
-internal fun EchoMuseUiState.mayCallForNotice() = noticeCalls && isPaired && !nightDimEnabled && !wakeTuning &&
+internal fun EchoMuseUiState.mayCallForNotice() = autoCalls && isPaired && !nightDimEnabled && !wakeTuning &&
     music?.playing != true && alertPanel == null && earlyWarning == null

@@ -86,8 +86,8 @@ data class EchoMuseUiState(
     val noteWrittenInCall: Boolean = false,
     /** What Muse said of its own accord and the user has not read yet, oldest first. */
     val notices: List<MuseNotice> = emptyList(),
-    /** In a quiet room, a new notice starts a call in which Muse asks about it. */
-    val noticeCalls: Boolean = true,
+    /** The device starts calls by itself: for a new notice in a quiet room, and for a report on a disaster. */
+    val autoCalls: Boolean = true,
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,

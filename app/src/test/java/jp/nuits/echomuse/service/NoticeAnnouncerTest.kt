@@ -87,7 +87,7 @@ class NoticeAnnouncerTest {
 
     @Test fun musicAndTheSettingKeepTheDeviceFromCalling() {
         assertTrue(ready.mayCallForNotice())
-        assertFalse(ready.copy(noticeCalls = false).mayCallForNotice())
+        assertFalse(ready.copy(autoCalls = false).mayCallForNotice())
         assertFalse(ready.copy(music = NowPlaying("a", "b", playing = true)).mayCallForNotice())
         assertTrue(ready.copy(music = NowPlaying("a", "b", playing = false)).mayCallForNotice())
         assertFalse(ready.copy(wakeTuning = true).mayCallForNotice())

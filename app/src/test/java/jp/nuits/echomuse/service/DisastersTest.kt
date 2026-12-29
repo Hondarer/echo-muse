@@ -76,13 +76,17 @@ class DisastersTest {
     private var callStarts = true
     private var heard = true
     private var calling = false
+    private var prepared = 0
 
     private fun center(store: DisasterStore = MemoryStore()) = Disasters(
         state, store, { areas }, { coasts }, ::Picture, { "1310100" }, { calling },
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
             override suspend fun chime(sound: DisasterSound) { log += "chime" }
-            override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? = null
+            override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? {
+                prepared++
+                return null
+            }
             override fun call(briefing: DisasterBriefing): Boolean {
                 log += "call"
                 assertSame(state.value.alertPanel, briefing.panel)
@@ -213,6 +217,14 @@ class DisastersTest {
     @Test fun showsThePanelWithoutAVoice() {
         callStarts = false
         assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)) { delay(100); assertTrue(state.value.alertPanel is Picture) })
+    }
+
+    @Test fun startsNoCallWhenTurnedOff() {
+        state.update { it.copy(autoCalls = false) }
+        // Not even for the most severe reports.
+        assertEquals(listOf("wake", "chime"), present(tsunami(TsunamiLevel.MAJOR)) { delay(100); assertTrue(state.value.alertPanel is Picture) })
+        // Muse is not asked for an explanation that nobody hears.
+        assertEquals(0, prepared)
     }
 
     @Test fun staysSilentAtNight() {

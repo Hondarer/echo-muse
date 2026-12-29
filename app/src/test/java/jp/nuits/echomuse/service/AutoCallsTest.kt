@@ -1,0 +1,53 @@
+package jp.nuits.echomuse.service
+
+import jp.nuits.muse.protocol.CommandFailure
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AutoCallsTest {
+    private val region = WeatherState(region = Region("100-0001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.69, 139.75))
+    private val state = EchoMuseUiState(weather = region)
+
+    private fun blocked(st: EchoMuseUiState, kind: String, quiet: Boolean = true) = AutoCalls.describe(st, quiet).getJSONObject(kind).let { entry ->
+        val reasons = entry.getJSONArray("blocked_by").let { all -> List(all.length(), all::getString) }
+        assertEquals(reasons.isEmpty(), entry.getBoolean("can_call"))
+        reasons
+    }
+
+    @Test fun takesOnlyTrueOrFalse() {
+        assertTrue(AutoCalls.enabled(JSONObject().put("enabled", true)))
+        assertFalse(AutoCalls.enabled(JSONObject().put("enabled", false)))
+        for (params in listOf(JSONObject(), JSONObject().put("enabled", "false"), JSONObject().put("enabled", 0))) {
+            assertEquals("invalid_params", assertThrows(CommandFailure::class.java) { AutoCalls.enabled(params) }.code)
+        }
+    }
+
+    @Test fun tellsWhetherItIsTurnedOn() {
+        assertTrue(AutoCalls.describe(state, quiet = true).getBoolean("enabled"))
+        assertFalse(AutoCalls.describe(state.copy(autoCalls = false), quiet = true).getBoolean("enabled"))
+        assertEquals(listOf("turned_off"), blocked(state.copy(autoCalls = false), "notices"))
+    }
+
+    @Test fun tellsWhatPreventsACall() {
+        assertEquals(emptyList<String>(), blocked(state, "notices"))
+        assertEquals(emptyList<String>(), blocked(state, "disasters", quiet = false))
+        assertEquals(listOf("room_not_quiet_for_30_seconds"), blocked(state, "notices", quiet = false))
+        // The room is quiet only for a microphone that hears it.
+        assertEquals(listOf("microphone_muted"), blocked(state.copy(hardwareMicMuted = true), "notices", quiet = false))
+        assertEquals(listOf("turned_off", "night_mode"), blocked(state.copy(autoCalls = false, nightDimEnabled = true), "disasters"))
+        val music = state.copy(music = NowPlaying("a", "b", playing = true))
+        assertEquals(listOf("music_playing"), blocked(music, "notices"))
+        assertEquals(emptyList<String>(), blocked(music, "disasters"))
+        assertEquals(listOf("no_region_set"), blocked(state.copy(weather = WeatherState()), "disasters"))
+    }
+
+    @Test fun tellsInACallHowItIsAfterwards() {
+        val call = state.copy(callPhase = CallPhase.LISTENING)
+        assertTrue(AutoCalls.describe(call, quiet = false).getBoolean("in_call"))
+        assertEquals(emptyList<String>(), blocked(call, "notices", quiet = false))
+    }
+}

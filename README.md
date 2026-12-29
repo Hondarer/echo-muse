@@ -277,7 +277,7 @@ A message that Muse sends on its own, such as a reminder, stays on the standby s
 
 - In night mode the device stays silent, and while music plays over Bluetooth there is only the chime.
 - The device compares the level of its microphone with that of speech. It does not keep the sound. While the microphone is muted, it starts no call.
-- **Settings → Conversation → Talk about new messages when it is quiet** turns this off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
+- The speech bubble button on the standby screen, left of the moon, turns this off, together with the calls for disaster information. The messages, the reports and their sounds stay, and so does the earthquake early warning. **Settings → Conversation → Start calls for messages and disasters** is the same switch, and you can also ask Muse to turn it on or off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
 
 ## Automatic night mode
 
