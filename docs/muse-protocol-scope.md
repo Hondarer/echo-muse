@@ -85,7 +85,7 @@ Without a call, the same two commands take pictures from afar: the user asks Mus
 
 The implementation is in [RoomSensors.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomSensors.kt).
 
-- `light` has the present value of the light sensor in lux. `sound` has the levels that [RoomNoise.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomNoise.kt) measures for the last 30 seconds. They are not decibels, and no sound leaves the device.
+- `light` has the present value of the light sensor as `level`, as the sensor reports it. Its unit is not known to be lux. `sound` has the levels that [RoomNoise.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomNoise.kt) measures for the last 30 seconds. They are not decibels, and no sound leaves the device.
 - During a call and while the microphone is turned off, there are no levels, and `reason` says so. The light can always be read.
 - The light sensor of the Echo Show reports only changes, also after a start of the app. If it stays silent for 2 seconds, the last value holds. The app keeps that value, so night mode by brightness also starts in a room that is already dark.
 - [RoomHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomHistory.kt) samples both every 30 seconds and keeps one record for every 5 minutes, for 48 hours, in `room-history.csv` in the private storage of the app. It always runs, and nothing leaves the device until Muse asks.
