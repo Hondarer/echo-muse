@@ -10,6 +10,7 @@ internal class CallFarewell {
     private var saidAt: Long? = null
     private var spokeAt = 0L
     private var micAt = 0L
+    private var leftAt: Long? = null
 
     /** The user said goodbye and the call is about to end. */
     val pending @Synchronized get() = saidAt != null
@@ -17,8 +18,18 @@ internal class CallFarewell {
     /** Call for each line of the user. Anything but a goodbye keeps the call open. */
     @Synchronized
     fun heard(text: String, nowMs: Long): Boolean {
+        // The text of what led to [leave] can arrive after it.
+        if (saidAt != null && leftAt.let { it != null && nowMs - it < LATE_TEXT_MS }) return false
+        leftAt = null
         saidAt = if (isFarewell(text)) nowMs else null
         return saidAt != null
+    }
+
+    /** Muse says that the user wants to end the call, in words that are no goodbye. */
+    @Synchronized
+    fun leave(nowMs: Long) {
+        saidAt = nowMs
+        leftAt = nowMs
     }
 
     /** Call for each sound level of the call. Returns true once, when the call can end. */
@@ -41,6 +52,7 @@ internal class CallFarewell {
         const val PAUSE_MS = 1_500L
         const val NO_REPLY_MS = 8_000L
         const val MAX_WAIT_MS = 10_000L
+        const val LATE_TEXT_MS = 3_000L
         /** The library's threshold for quiet speech. */
         const val SPEECH_RMS = 120
 

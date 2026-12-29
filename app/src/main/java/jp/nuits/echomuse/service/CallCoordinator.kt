@@ -171,6 +171,9 @@ internal class CallCoordinator(
         if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
     }
 
+    /** Ends the call after Muse's next words. */
+    fun leave() = goodbye.leave(clock())
+
     /** What the user said in a video call. */
     fun onVideoUserLine(line: UserLine) {
         // A new subscription could repeat messages from before the call.
@@ -250,6 +253,7 @@ internal class CallCoordinator(
         if (!active() || !connected) return
         transcript.update(line.id, line.text, final = true, clock())
         showTranscript()
+        museWords(line.text)
     }
 
     /** Removes only [seen], because a new picture can arrive on another connection meanwhile. */

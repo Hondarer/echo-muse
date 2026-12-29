@@ -44,6 +44,7 @@ internal class AudioCaptureLoop(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val preRollBuffer: PreRollFrameBuffer,
     private val wakeCalls: WakeCallGuard,
+    private val room: RoomNoise,
     private val newDetector: (WakeWord) -> WakeEngine,
     private val isCallActive: () -> Boolean,
     private val canListen: () -> Boolean,
@@ -85,6 +86,8 @@ internal class AudioCaptureLoop(
                         val hwMuted = silentSamples >= muteSamples
 
                         val callActive = isCallActive()
+                        if (callActive || hwMuted) room.forget()
+                        else room.hear(RealtimeVoiceCall.pcmRms(pcmBytes), pcmBytes.size / 2 * 1000 / RealtimeVoiceCall.SAMPLE_RATE, nowElapsed)
                         if (callActive) {
                             onCallSound(pcmBytes)
                             try {

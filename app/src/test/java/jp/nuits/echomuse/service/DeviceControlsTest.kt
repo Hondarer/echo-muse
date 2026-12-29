@@ -76,6 +76,7 @@ class DeviceControlsTest {
                 "echo_muse.camera.record",
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
+                "echo_muse.notices.later",
                 "echo_muse.audio.set_volume",
                 "echo_muse.display.set_brightness",
                 "echo_muse.media.play",

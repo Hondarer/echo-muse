@@ -51,6 +51,16 @@ class CallFarewellTest {
         assertEquals(null, end(5_200, 60_000))
     }
 
+    @Test fun aRefusalEndsTheCallEvenIfItsTextComesLate() {
+        farewell.leave(0)
+        assertFalse(farewell.heard("あとで", 500))
+        farewell.ended(0, true, 1_000)
+        assertEquals(2_500L, end(1_100, 20_000))
+        farewell.leave(30_000)
+        farewell.heard("やっぱり聞かせて", 34_000)
+        assertEquals(null, end(34_100, 60_000))
+    }
+
     @Test fun noiseDelaysTheEndOnlyForAWhile() {
         farewell.heard("バイバイ", 0)
         farewell.ended(0, true, 1_000)

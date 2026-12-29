@@ -246,10 +246,13 @@ object EchoMuseRuntime {
     )
     private var chatWatchJob: Job? = null
     @Volatile private var identityRecorded = false
-    private val unread = UnreadNotices(_state)
+    private val unread = UnreadNotices(_state) { s(R.string.notice_phrase, "I got the message") }
+    private val room = RoomNoise()
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive },
         wakeScreen = ::wakeDisplayAndBringToFront,
+        roomQuiet = { room.quiet(SystemClock.elapsedRealtime()) },
+        call = { startVoiceCall(forNotices = true) },
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
@@ -303,7 +306,7 @@ object EchoMuseRuntime {
             ?: word.threshold
 
     private val capture = AudioCaptureLoop(
-        scope, _state, preRollBuffer, wakeCalls,
+        scope, _state, preRollBuffer, wakeCalls, room,
         { word ->
             if (word.model == null) HeyMuseEngine()
             else CustomWakeWordDetector(checkNotNull(appContext).assets.open(word.model).use { it.readBytes() })
@@ -341,7 +344,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. History is not copied.
 - `echo_muse.health` gives `sdk_version`, uptime and memory.
 - Use `echo_muse.display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
-- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it lists unread messages, ask whether the user wants to hear them. If yes, read them aloud, oldest first. When read or declined, call `${UnreadNotices.MARK_READ}`. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
+- Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it brings unread messages, do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, a request such as "show me" or "見せて" means show it on this screen, even if the user does not name it.
@@ -376,6 +379,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             MuseCamera.allowed(ctx),
                         bubbleColor = BubbleColor.of(display.getString("bubble_color", null)),
                     )
+                }
+                _state.update {
+                    it.copy(noticeCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true))
                 }
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
                 showWeather(display.getBoolean("weather", true), savedRegion())
@@ -754,6 +760,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    fun setNoticeCalls(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("notice_calls", enabled)?.apply()
+        _state.update { it.copy(noticeCalls = enabled) }
+    }
+
+    /** For dumpsys. */
+    internal fun roomNoise() = room.describe(SystemClock.elapsedRealtime())
+
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
     }
@@ -1100,8 +1114,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
-    /** With a [briefing], Muse explains a report at the start of the call. */
-    internal fun startVoiceCall(threadId: String? = null, wakeGeneration: Long? = null, briefing: DisasterBriefing? = null): Boolean {
+    /**
+     * With a [briefing], Muse explains a report at the start of the call.
+     * Set [forNotices] if the device starts the call itself, so that Muse reads the unread notices.
+     */
+    internal fun startVoiceCall(
+        threadId: String? = null, wakeGeneration: Long? = null, briefing: DisasterBriefing? = null, forNotices: Boolean = false,
+    ): Boolean {
         if (threadId != null && threadId.isBlank()) return false
         if (_state.value.suspendedVmId != null) return false
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -1156,11 +1175,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         closeSoundPlayer()
 
         if (!isCallGenActive(callGen)) return false
-        CallDiagnostics.record("call", if (briefing != null) "briefing" else if (wakeGeneration != null) "wake" else "manual")
+        CallDiagnostics.record("call", if (briefing != null) "briefing" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
         appContext?.let(CallVolume::matchVoice)
-        // A report has had a chime of its own.
-        if (briefing == null) EarconPlayer.playWakeChime()
+        // A report or a notice has had a chime of its own.
+        if (briefing == null && !forNotices) EarconPlayer.playWakeChime()
 
         _state.update { s ->
             if (isCallGenActive(callGen)) {
@@ -1427,14 +1446,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, callGen, video = useVideoCall)
                     callPictures = monitor.pictures
                     callReaction = events::onChosenReaction
-                    unread.forgetTold()
+                    unread.forgetTold(guide = forNotices)
+                    callLeave = events::leave
                     reading = NoticeReading({ unread.told }) {
                         CallDiagnostics.record(NoticeOffer.OPERATION, "shown")
                         monitor.pictures.add(it)
                     }
                     val chatWork = launch { monitor.run() }
                     val offer = if (briefing != null) briefingOpening(briefing, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
-                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
+                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices)
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
@@ -1446,6 +1466,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         if (callPictures === monitor.pictures) {
                             callPictures = null
                             callReaction = null
+                            callLeave = null
                         }
                         chatPictureReplacing = false
                         offering.cancel()
@@ -2368,6 +2389,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     @Volatile private var callPictures: ChatPictures? = null
     /** Puts an emoji on what the user said in the current call. */
     @Volatile private var callReaction: ((String) -> Unit)? = null
+    /** Ends the current call after Muse's next words. */
+    @Volatile private var callLeave: (() -> Unit)? = null
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -2415,6 +2438,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             replacing = { chatPictureReplacing = it },
         ),
         onUserLine = { line ->
+            if (!line.text.startsWith(noticeOfferStart())) unread.heard(line.id)
             when {
                 line.text.startsWith(noticeOfferStart()) -> Unit
                 video -> events.onVideoUserLine(line)
@@ -2445,14 +2469,28 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
         input: CallInput,
+        /** The device started the call for the notices. */
+        started: Boolean,
     ): NoticeOffer {
+        val preparing = { on: Boolean ->
+            input.muted = on
+            events.preparing(on)
+        }
+        // Before the call connects, so that it does not ask the user to talk.
+        if (started) events.preparing(true)
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
                 val approvalText = s(R.string.approval_open, "Something you want to do waits for the user's approval. Tell the user to check it in the Muse app.")
                 val text = noticeOfferStart() + if (notices.isEmpty()) s(
                     R.string.notice_offer_unspoken, "\u0020not something the user said. ",
-                ) + approvalText else sf(
+                ) + approvalText else if (started) sf(
+                    R.string.notice_guide,
+                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\nAsk the user to say \"%3\$s\". Then call %4\$s with count=1, or %5\$s if they refuse.",
+                    _state.value.notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
+                    s(R.string.notice_phrase, "I got the message"), UnreadNotices.MARK_READ, UnreadNotices.LATER, MusePictures.COMMAND,
+                    Disasters.SHOW, Disasters.WEATHER,
+                ) else sf(
                     R.string.notice_offer,
                     " %1\$d unread messages from you:\n%2\$s\nAsk the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
                     notices.size, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
@@ -2464,6 +2502,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             play = replyPlayer(events, input),
             approvalDue = { approvals.due(threadId) },
             approvalTold = { approvals.told(threadId) },
+            preparing = preparing.takeIf { started },
+            awaitAnswer = unread::awaitAnswer,
+            ready = EarconPlayer::playReadyChime,
         )
     }
 
@@ -2629,9 +2670,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     CommandPermissions.HINT,
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.display.set_brightness", params) },
-        ) + chatCommands(session, ownerKey) + unread.commands {
-            if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
-        } + Disasters.commands(
+        ) + chatCommands(session, ownerKey) + unread.commands(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            leave = { if (activeCallOwnerKey == ownerKey) callLeave?.invoke() },
+        ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { panel ->
@@ -2689,6 +2731,7 @@ class EchoMuseService : Service() {
         CallTimeline.snapshot().forEach { writer.println(it) }
         EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
         CallTimeline.audioSnapshot().forEach { writer.println(it) }
+        writer.println(EchoMuseRuntime.roomNoise())
     }
 
     companion object {

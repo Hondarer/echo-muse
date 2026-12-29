@@ -83,6 +83,44 @@ class UnreadNoticesTest {
         assertEquals("e.png", shown.last())
     }
 
+    private fun confirm(count: Int = 1) = runBlocking { unread.confirm(count) }
+
+    @Test fun aGuidedCallGoesOnOnlyAfterEachAnswer() {
+        listOf("a", "b").forEach { unread.put(notice(it)) }
+        unread.forgetTold(guide = true)
+        assertEquals(listOf("a"), unread.tell().map { it.id })
+        assertEquals("The same one until it is confirmed", listOf("a"), unread.tell().map { it.id })
+        unread.heard("before")
+        unread.awaitAnswer()
+        unread.heard("before")
+        assertEquals("no_answer", confirm().getString("reason"))
+        assertEquals(listOf("a", "b"), ids)
+        unread.heard("yes")
+        val next = confirm()
+        assertEquals("b", next.getJSONObject("next").getString("text"))
+        assertTrue(next.getString("do"), "I got the message" in next.getString("do"))
+        assertEquals(listOf("b"), ids)
+        assertFalse("One answer confirms one notice", confirm().getBoolean("marked"))
+        unread.heard("yes again")
+        val last = confirm()
+        assertEquals(0, last.getInt("unread"))
+        assertFalse(last.has("next"))
+        assertTrue(ids.isEmpty())
+    }
+
+    @Test fun aNoticeThatWasNotConfirmedComesAfterTheNewOnes() {
+        unread.put(notice("a"))
+        unread.forgetTold(guide = true)
+        unread.tell()
+        unread.put(notice("b"))
+        unread.forgetTold(guide = true)
+        assertEquals(listOf("b"), unread.tell().map { it.id })
+        unread.heard("ok")
+        assertEquals("a", confirm().getJSONObject("next").getString("text"))
+        unread.forgetTold()
+        assertEquals("A normal call has all", listOf("a"), unread.tell().map { it.id })
+    }
+
     private val moment = QuietMoment()
     private fun quietAfter(fromMs: Long, st: EchoMuseUiState = call()): Long =
         (fromMs..fromMs + 20_000 step 100).first { moment.tick(st, it) } - fromMs
@@ -136,6 +174,37 @@ class UnreadNoticesTest {
             approvalTold = { log += "told" },
         ).run()
         log
+    }
+
+    /** Runs the start of a call that the device started for the notices. */
+    private fun openStartedCall(reply: ReplyLine? = ReplyLine("r", "聞きますか?", done = true)): List<String> = runBlocking {
+        val log = mutableListOf<String>()
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        val began = SpokenReply.now()
+        NoticeOffer(
+            state, unread, CallSilenceTimer {},
+            ask = { _, _ -> reply.also { log += if (SpokenReply.now() - began < 1_000) "ask at once" else "ask late" } },
+            load = { MuseSpeech.Clip(ByteArray(1), null) },
+            play = { line, _ ->
+                log += "play ${line.id}"
+                state.update { it.copy(callPhase = CallPhase.SPEAKING) }
+            },
+            preparing = { log += if (it) "closed" else "open" },
+            ready = { log += "ready" },
+        ).run()
+        log
+    }
+
+    @Test fun aCallForTheNoticesAsksWithoutWaitingForTheUser() {
+        unread.put(notice("a"))
+        assertEquals(listOf("closed", "ask at once", "play r", "open"), openStartedCall())
+    }
+
+    @Test fun aCallForTheNoticesLetsTheUserTalkIfThereIsNoQuestion() {
+        unread.put(notice("a"))
+        assertEquals(listOf("closed", "ask at once", "open", "ready"), openStartedCall(reply = null))
+        unread.remove(listOf("a"))
+        assertEquals("Closed while the call connected", listOf("closed", "open", "ready"), openStartedCall())
     }
 
     @Test fun asksOnceAndKeepsTheNoticesUnread() {
