@@ -30,17 +30,25 @@ internal class UnreadNotices(
     @Volatile private var answered = false
     private val lines = mutableSetOf<String>()
 
-    /** Returns true if the notice is new. One that is known only gets its new content, unless it has been read. */
+    /** Returns true if the notice is new. One that is known only gets its new content, unless it has been read. If [held], the standby screen does not show it until [show]. */
     @Synchronized
-    fun put(notice: MuseNotice): Boolean {
+    fun put(notice: MuseNotice, held: Boolean = false): Boolean {
         if (!seen.add(notice.id)) {
             change(notice.id) { notice.copy(images = it.images) }
             return false
         }
         if (seen.size > 256) seen.remove(seen.first())
-        state.update { it.copy(notices = (it.notices + notice).takeLast(MuseNotices.MAX_KEPT)) }
+        state.update {
+            it.copy(
+                notices = (it.notices + notice).takeLast(MuseNotices.MAX_KEPT),
+                heldNotices = if (held) it.heldNotices + notice.id else it.heldNotices,
+            )
+        }
         return true
     }
+
+    /** Shows them on the standby screen as well, all of them without [ids]. */
+    fun show(ids: Set<String>? = null) = state.update { it.copy(heldNotices = if (ids == null) emptySet() else it.heldNotices - ids) }
 
     fun change(id: String, change: (MuseNotice) -> MuseNotice) =
         state.update { it.copy(notices = it.notices.map { notice -> if (notice.id == id) change(notice) else notice }) }

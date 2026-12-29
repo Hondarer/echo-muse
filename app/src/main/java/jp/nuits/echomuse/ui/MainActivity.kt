@@ -199,6 +199,7 @@ class MainActivity : Activity() {
     private lateinit var dateTextView: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
+    private lateinit var standbyAutoCallBtn: TextView
     private lateinit var standbyRing: MuseRingView
     private lateinit var standbyPrimaryCard: FrameLayout
     private lateinit var standbyAvatarImage: ImageView
@@ -262,7 +263,7 @@ class MainActivity : Activity() {
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
     private lateinit var autoNightSwitch: android.widget.Switch
-    private lateinit var noticeCallsSwitch: android.widget.Switch
+    private lateinit var autoCallsSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -700,7 +701,9 @@ class MainActivity : Activity() {
             micState = label("", 17, true).apply { setPadding(12, 0, 0, 0) }
             addView(micState)
         }
-        panel.place(brand, 40, 28, 300, 54)
+        panel.place(brand, 40, 28, 232, 54)
+        standbyAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }
+        panel.place(standbyAutoCallBtn, 288, 28, 54, 54)
         standbyNightBtn = roundButton(R.drawable.ic_moon, getString(R.string.cd_night_mode)) { EchoMuseRuntime.toggleNightDim() }
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
@@ -794,10 +797,10 @@ class MainActivity : Activity() {
         panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, open = {
             val st = EchoMuseRuntime.state.value
-            st.notices.firstOrNull()?.let { noticePage.open(st.museName, it, st.notices.size - 1) }
+            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
         }, close = ::closeNotice)
         panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
-        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, brand))
+        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, brand))
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
@@ -1179,8 +1182,8 @@ class MainActivity : Activity() {
             } else EchoMuseRuntime.setCameraEnabled(on)
         }
         conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
-        noticeCallsSwitch = settingSwitch(R.string.settings_row_notice_calls, EchoMuseRuntime::setNoticeCalls)
-        conversation.row(R.string.settings_row_notice_calls, 5).addView(noticeCallsSwitch, 80, SETTINGS_ROW)
+        autoCallsSwitch = settingSwitch(R.string.settings_row_auto_calls, EchoMuseRuntime::setAutoCalls)
+        conversation.row(R.string.settings_row_auto_calls, 5).addView(autoCallsSwitch, 80, SETTINGS_ROW)
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -1946,13 +1949,18 @@ class MainActivity : Activity() {
         }
         if (micState.tag != muted) {
             micState.tag = muted
-            micState.text = if (muted) getString(R.string.standby_mic_off) else ""
             micState.contentDescription = if (muted) getString(R.string.cd_mic_off) else getString(R.string.cd_mic_on)
-            micState.setTextColor(0xFFFF949A.toInt())
             micState.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 25,
                 if (muted) 0xFFFF949A.toInt() else mint)
-            // The icon has its own margin, so less space keeps it together with the text.
-            micState.compoundDrawablePadding = 4
+            micState.compoundDrawablePadding = 0
+        }
+        if (standbyAutoCallBtn.tag != st.autoCalls) {
+            standbyAutoCallBtn.tag = st.autoCalls
+            // Yellow rather than the red of the muted microphone.
+            if (st.autoCalls) standbyAutoCallBtn.icon(R.drawable.ic_auto_call, 26)
+            else standbyAutoCallBtn.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
+            standbyAutoCallBtn.background = if (st.autoCalls) roundedBg(0x12FFFFFF, 27f, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, 27f, 0x99FFCF87.toInt(), 1)
+            standbyAutoCallBtn.contentDescription = getString(if (st.autoCalls) R.string.cd_auto_calls_on else R.string.cd_auto_calls_off)
         }
         if (standbyNightBtn.tag != st.nightDimEnabled) {
             standbyNightBtn.tag = st.nightDimEnabled
@@ -2009,9 +2017,10 @@ class MainActivity : Activity() {
     }
 
     private fun showNotice(st: EchoMuseUiState) {
-        val notice = st.notices.firstOrNull()
-        noticeCard.show(st.museName, notice, st.notices.size - 1)
-        noticePage.keep(st.museName, st.notices)
+        val notices = st.standbyNotices
+        val notice = notices.firstOrNull()
+        noticeCard.show(st.museName, notice, notices.size - 1)
+        noticePage.keep(st.museName, notices)
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
         // A connection problem has a ring of its own.
@@ -2024,7 +2033,7 @@ class MainActivity : Activity() {
 
     /** The page shows the notice it was opened with, even if a newer one has arrived. */
     private fun closeNotice() {
-        val notice = noticePage.current ?: EchoMuseRuntime.state.value.notices.firstOrNull() ?: return
+        val notice = noticePage.current ?: EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
@@ -2041,7 +2050,7 @@ class MainActivity : Activity() {
             if (motion?.kind != Motion.Kind.AWAKE) motion = null
             return
         }
-        val rested = rest.rested(now, st.notices.mapTo(mutableSetOf()) { it.id })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2258,7 +2267,7 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         cameraSwitch.isChecked = st.cameraEnabled
-        noticeCallsSwitch.isChecked = st.noticeCalls
+        autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""

@@ -70,6 +70,8 @@
 
     <string name="standby_date_pattern">EEE, MMM d</string>
     <string name="cd_settings">Settings</string>
+    <string name="cd_auto_calls_on">Calls by itself: on</string>
+    <string name="cd_auto_calls_off">Calls by itself: off</string>
     <string name="cd_night_mode">Night mode</string>
     <string name="cd_normal_brightness">Normal brightness</string>
     <string name="cd_talk_with_muse">Talk with Muse</string>
@@ -89,7 +91,6 @@
     <string name="standby_action_reconnect">Reconnect</string>
     <string name="standby_action_unmute_top">Turn on mic\nwith top button</string>
     <string name="standby_action_tap_to_talk">Tap to talk</string>
-    <string name="standby_mic_off">Mic OFF</string>
     <string name="standby_long_press_wifi">\nLong-press for Wi-Fi settings</string>
 
     <string name="call_jump_latest">↓ Latest</string>
@@ -550,7 +551,7 @@
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
     <string name="settings_row_camera">Camera (take photos, look)</string>
-    <string name="settings_row_notice_calls">Talk about new messages when it is quiet</string>
+    <string name="settings_row_auto_calls">Start calls for messages and disasters</string>
     <string name="cd_camera">Live picture of the camera. Tap to stop.</string>
     <string name="camera_soon">Starting soon  •  Tap to stop</string>
     <string name="camera_photo_in">Photo in %1$d s  •  Tap to stop</string>

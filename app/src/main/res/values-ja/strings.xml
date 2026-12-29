@@ -69,6 +69,8 @@
 
     <string name="standby_date_pattern">M月d日　EEEE</string>
     <string name="cd_settings">設定</string>
+    <string name="cd_auto_calls_on">自動会話ON</string>
+    <string name="cd_auto_calls_off">自動会話OFF</string>
     <string name="cd_night_mode">夜間モード</string>
     <string name="cd_normal_brightness">通常の明るさ</string>
     <string name="cd_talk_with_muse">Muse と話す</string>
@@ -88,7 +90,6 @@
     <string name="standby_action_reconnect">再接続</string>
     <string name="standby_action_unmute_top">本体上部のボタンで\nマイクをON</string>
     <string name="standby_action_tap_to_talk">タップして話す</string>
-    <string name="standby_mic_off">マイクOFF</string>
     <string name="standby_long_press_wifi">\n長押しでWi-Fi設定</string>
 
     <string name="call_jump_latest">↓ 最新へ</string>
@@ -549,7 +550,7 @@
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
-    <string name="settings_row_notice_calls">静かなときお知らせを声で伝える</string>
+    <string name="settings_row_auto_calls">お知らせや災害情報で会話を始める</string>
     <string name="cd_camera">カメラの映像。タップで中止します</string>
     <string name="camera_soon">まもなく撮影　タップで中止</string>
     <string name="camera_photo_in">%1$d 秒後に撮影　タップで中止</string>

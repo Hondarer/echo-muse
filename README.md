@@ -273,11 +273,11 @@ adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.
 
 ## Messages from Muse in a quiet room
 
-A message that Muse sends on its own, such as a reminder, stays on the standby screen, and a chime plays. If the room was quiet for the 30 seconds before it arrived, Echo Muse then starts a call by itself, and Muse reads the message aloud and shows its pictures or the disaster information it is about. After each message Muse asks you to say "お知らせ分かった". If you agree in any words, the message is marked as read and the next one follows. After the last one you can go on talking. If you refuse or do not answer, the call ends and the message stays unread.
+A message that Muse sends on its own, such as a reminder, comes with a chime and stays on the standby screen. If the room was quiet for the 30 seconds before it arrived, Echo Muse instead goes from the chime straight to a call, and Muse reads the message aloud and shows its pictures or the disaster information it is about. After each message Muse asks you to say "お知らせ分かった". If you agree in any words, the message is marked as read and the next one follows. After the last one you can go on talking. If you refuse or do not answer, the call ends, and the message appears on the standby screen as unread.
 
 - In night mode the device stays silent, and while music plays over Bluetooth there is only the chime.
 - The device compares the level of its microphone with that of speech. It does not keep the sound. While the microphone is muted, it starts no call.
-- **Settings → Conversation → Talk about new messages when it is quiet** turns this off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
+- The speech bubble button on the standby screen, left of the moon, turns this off, together with the calls for disaster information. The messages, the reports and their sounds stay, and so does the earthquake early warning. **Settings → Conversation → Start calls for messages and disasters** is the same switch, and you can also ask Muse to turn it on or off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
 
 ## Automatic night mode
 
