@@ -226,13 +226,15 @@ object EchoMuseRuntime {
                 fun list(id: Int) = it.getStringArray(id).toList()
                 MotionScenes(list(R.array.motion_gestures), list(R.array.motion_postures), list(R.array.motion_props),
                     list(R.array.motion_moods), list(R.array.motion_sleeping), list(R.array.motion_bedding),
-                    list(R.array.motion_music_gestures), list(R.array.motion_music_props))
+                    list(R.array.motion_music_gestures), list(R.array.motion_music_props),
+                    list(R.array.motion_earwear), list(R.array.motion_earwear_colors))
             }
         },
         message = { id, black, kind, idea ->
             val scene = listOfNotNull(
                 sf(R.string.motion_request_pose, "- Pose: %1\$s", idea.pose),
                 idea.prop?.let { sf(R.string.motion_request_prop, "- Prop: %1\$s", it) },
+                idea.earwear?.let { sf(R.string.motion_request_earwear, "- On its ears: %1\$s (color: %2\$s)", it.type, it.color) },
                 idea.mood?.let { sf(R.string.motion_request_mood, "- Mood: %1\$s", it) },
                 if (kind == Motion.Kind.MUSIC) s(R.string.motion_request_music, "- The avatar is enjoying music") else null,
                 if (kind == Motion.Kind.ASLEEP) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the details yourself"),

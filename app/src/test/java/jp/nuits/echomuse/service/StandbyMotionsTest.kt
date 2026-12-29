@@ -99,13 +99,28 @@ class StandbyMotionsTest {
 
     private fun scenes(folder: String) = MotionScenes(ideas(folder, "gestures"), ideas(folder, "postures"),
         ideas(folder, "props"), ideas(folder, "moods"), ideas(folder, "sleeping"), ideas(folder, "bedding"),
-        ideas(folder, "music_gestures"), ideas(folder, "music_props"))
+        ideas(folder, "music_gestures"), ideas(folder, "music_props"),
+        ideas(folder, "earwear"), ideas(folder, "earwear_colors"))
 
     @Test fun anIdeaMayComeFromTheUser() {
         assertNull(MotionScenes.custom(null, " ", "", "any"))
         assertEquals(MotionScenes.Scene("", "jumping", null, null), MotionScenes.custom(" jumping ", null, null, "any"))
         assertEquals(MotionScenes.Scene("", "any", "a hat", "proud"), MotionScenes.custom(null, "a hat", "proud", "any"))
         assertEquals(MUSIC, empty.requested("a", noon, kind = MUSIC).pending!!.kind)
+    }
+
+    @Test fun mostClipsWithMusicShowHeadphones() {
+        val scenes = scenes("values")
+        val random = kotlin.random.Random(1)
+        val worn = List(2000) { scenes.roll(MUSIC, emptySet(), random).earwear }
+        assertTrue(worn.count { it != null } in 1500..1700)
+        assertTrue(worn.filterNotNull().toSet().size > 50)
+        for (kind in listOf(AWAKE, ASLEEP)) assertTrue(List(200) { scenes.roll(kind, emptySet(), random) }.all { it.earwear == null })
+        val pose = MotionScenes.Scene("", "jumping")
+        val own = pose.copy(prop = "a guitar")
+        assertTrue(List(2000) { scenes.complete(MUSIC, pose, random) }.count { it.earwear != null } in 1500..1700)
+        repeat(200) { assertEquals(own, scenes.complete(MUSIC, own, random)) }
+        assertEquals(pose, scenes.complete(AWAKE, pose, random))
     }
 
     @Test fun keptClipsDoNotRepeatAnIdea() {
@@ -126,7 +141,7 @@ class StandbyMotionsTest {
     }
 
     @Test fun ideasAreTheSameInBothLanguagesAndNameNoCharacter() {
-        for (name in listOf("gestures", "postures", "props", "moods", "sleeping", "bedding", "music_gestures", "music_props")) {
+        for (name in listOf("gestures", "postures", "props", "moods", "sleeping", "bedding", "music_gestures", "music_props", "earwear", "earwear_colors")) {
             assertTrue(ideas("values", name).isNotEmpty())
             assertEquals(name, ideas("values", name).size, ideas("values-ja", name).size)
             assertTrue((ideas("values-ja", name) + ideas("values", name)).none { "もふこ" in it || "mofuko" in it.lowercase() })
