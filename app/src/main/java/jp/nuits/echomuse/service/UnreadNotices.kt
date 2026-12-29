@@ -147,7 +147,8 @@ internal class UnreadNotices(
         Command(
             MARK_READ,
             "Mark unread messages on this device as read. Call it after you read them aloud, or when the user does not want to hear them. " +
-                "Do not call it while the user has not answered. If the result has a do field, follow it at once. " +
+                "Do not call it while the user has not answered. When the user says that they got a message, such as \"分かった\" or \"ありがとう\", " +
+                "call this first and only then answer. If the result has a do field, follow it at once. " +
                 "The answer of the user to a message is not a goodbye, so do not end the call after this.",
             required = mapOf("count" to Parameter(JsonType.INTEGER, "How many to mark, counted from the oldest of those last listed.")),
         ) { args ->

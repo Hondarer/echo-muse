@@ -46,6 +46,11 @@ internal class CallCoordinator(
     @Volatile private var announcing = false
     /** The device gets something ready that Muse will say first. The user is not asked to talk before. */
     @Volatile private var preparing = false
+    /** The call's own voice is not heard, see [quiet]. */
+    @Volatile private var quiet = false
+    @Volatile private var quieted = false
+    /** Replies that began meanwhile. Their late text is not shown either. */
+    private val quietedReplies = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** Connected, but the user is not asked to talk yet. The screen still shows the dialing. */
     @Volatile private var awaitingCue = false
     private var replyStarted = false
@@ -118,6 +123,32 @@ internal class CallCoordinator(
     }
 
     fun watch(output: VoicePcmSink): VoicePcmSink = speech.watch(output)
+
+    /**
+     * While [on], what the call says by itself is neither heard nor shown, so that it cannot take the place of what the device
+     * is about to play. Muse can start to speak at once, for example about a message that arrives while the call connects.
+     * Returns whether there was anything, whose rest should then be stopped.
+     */
+    fun quiet(on: Boolean): Boolean {
+        val rest = quieted
+        quieted = false
+        quiet = on
+        return !on && rest
+    }
+
+    /** Must be the outermost sink. Silence takes the place of the sound, because the library measures the time by it. */
+    fun gate(output: VoicePcmSink): VoicePcmSink = object : VoicePcmSink by output {
+        override fun writePcm(pcm: ByteArray) = output.writePcm(if (quiet) ByteArray(pcm.size) else pcm)
+    }
+
+    private fun drops(responseId: String?): Boolean {
+        if (quiet) {
+            quieted = true
+            responseId?.let(quietedReplies::add)
+            return true
+        }
+        return responseId != null && responseId in quietedReplies
+    }
 
     /** Muse can stay silent while a response is open, so what can be heard decides, not the library's speaking. */
     private fun showVoicePhase(rms: Int? = null) {
@@ -220,7 +251,7 @@ internal class CallCoordinator(
 
     /** What Muse replied in a video call. The text can arrive at another time than the voice. */
     fun onVideoReplyLine(line: ReplyLine) {
-        if (!active() || !connected) return
+        if (!active() || !connected || video && drops(line.id)) return
         videoReplyOpen = !line.done
         if (line.done) {
             silenceTimer.reply(line.text)
@@ -318,7 +349,7 @@ internal class CallCoordinator(
                 changedAt = clock()
                 stopped = false
             }
-            is VoiceCallEvent.TranscriptDelta -> {
+            is VoiceCallEvent.TranscriptDelta -> if (!drops(ev.responseId)) {
                 val text = transcript.update(ev.responseId, sanitizeDisplayText(ev.text), final = false, clock())
                 silenceTimer.reply(text.takeLast(32))
                 if (pictureTurns.voiceReply()) removePicture(picture)
@@ -327,7 +358,7 @@ internal class CallCoordinator(
                 showTranscript()
                 museWords(text)
             }
-            is VoiceCallEvent.TranscriptDone -> {
+            is VoiceCallEvent.TranscriptDone -> if (!drops(ev.responseId)) {
                 val cleaned = sanitizeDisplayText(ev.text)
                 if (cleaned.isNotEmpty()) {
                     silenceTimer.reply(cleaned)
@@ -346,7 +377,7 @@ internal class CallCoordinator(
                     return
                 }
             }
-            is VoiceCallEvent.AudioChunk -> if (speech.accept(ev.pcm)) stopped = false
+            is VoiceCallEvent.AudioChunk -> if (!drops(null) && speech.accept(ev.pcm)) stopped = false
             is VoiceCallEvent.PlaybackFlushed -> {
                 CallTimeline.record("reply stopped")
                 stopped = true
@@ -381,23 +412,24 @@ internal class CallCoordinator(
                 else it.copy(liveVideoWidth = ev.width, liveVideoHeight = ev.height)
             }
             is VideoCallEvent.AudioLevel -> {
+                val speaking = ev.speaking && !drops(null)
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (goodbye.ended(ev.micRms, ev.speaking || announcing, now)) {
+                if (goodbye.ended(ev.micRms, speaking || announcing, now)) {
                     farewell()
                     return
                 }
-                if (ev.speaking) replyClock.sound(now)
-                if (ev.speaking && pictureTurns.videoReply(now)) removePicture(picture)
+                if (speaking) replyClock.sound(now)
+                if (speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
-                if (ev.speaking || announcing) videoSpokeMs = now
+                if (speaking || announcing) videoSpokeMs = now
                 else if (_state.value.callPhase == CallPhase.SPEAKING && now - videoSpokeMs < pause) return
                 // Muse also counts as working just before a quick reply.
                 // The work ends before the reply to it is heard, so work on the screen stays for a moment.
                 val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS }
                     ?: (_state.value.callPhase == CallPhase.THINKING && now - videoWorkEndMs < VIDEO_REPLY_WAIT_MS)
-                showVideoPhase(ev.micRms, ev.speaking || announcing, working)
+                showVideoPhase(ev.micRms, speaking || announcing, working)
             }
         }
     }

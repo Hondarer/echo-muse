@@ -1470,13 +1470,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     }
                     val chatWork = launch { monitor.run() }
                     val offer = if (briefing != null) briefingOpening(briefing, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
-                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices)
+                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices) {
+                            launch { runCatching { call.bargeIn() } }
+                        }
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
                         val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
-                        call.run(pcmSource, if (useVideoCall) speaker else events.watch(speaker))
+                        call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker)))
                     } finally {
                         chatWork.cancel()
                         if (callPictures === monitor.pictures) {
@@ -2487,13 +2489,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         input: CallInput,
         /** The device started the call for the notices. */
         started: Boolean,
+        /** Stops what the call says by itself. */
+        stopCall: () -> Unit,
     ): NoticeOffer {
         val preparing = { on: Boolean ->
             input.muted = on
+            if (events.quiet(on)) {
+                CallDiagnostics.record(NoticeOffer.OPERATION, "held")
+                stopCall()
+            }
             events.preparing(on)
         }
-        // Before the call connects, so that it does not ask the user to talk.
-        if (started) events.preparing(true)
+        // Before the call connects, so that it does not ask the user to talk and says nothing by itself.
+        if (started) {
+            events.preparing(true)
+            events.quiet(true)
+        }
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
