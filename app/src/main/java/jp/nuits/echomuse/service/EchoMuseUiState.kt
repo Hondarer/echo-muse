@@ -141,6 +141,9 @@ data class EchoMuseUiState(
     val standbyNotices: List<MuseNotice>
         get() = notices.filter { it.id !in heldNotices }
 
+    /** A call waits for the user, who has turned off the microphone. */
+    val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING
+
     val effectiveStage: ScreenStage
         get() = when {
             callPhase != CallPhase.IDLE || alertPanel != null || callCamera?.remote == true -> ScreenStage.CALL

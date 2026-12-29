@@ -21,6 +21,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
     private var phase = CallPhase.IDLE
     private var phaseStart = 0L
     private var countdownEnd = 0L
+    private var muted = false
     private var notice = false
     var music = false
         private set
@@ -51,7 +52,12 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         invalidate()
     }
 
-    fun showCall(newPhase: CallPhase, hangupSeconds: Int) {
+    /** [micOff] makes the ring gray while Muse waits for the user. */
+    fun showCall(newPhase: CallPhase, hangupSeconds: Int, micOff: Boolean) {
+        if (muted != micOff) {
+            muted = micOff
+            invalidate()
+        }
         if (phase != newPhase) {
             phase = newPhase
             phaseStart = SystemClock.uptimeMillis()
@@ -85,9 +91,10 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         }
         if (countdownEnd != 0L) {
             val fraction = ((countdownEnd - now) / COUNTDOWN_MS).coerceIn(0f, 1f)
-            drawRings(canvas, COUNTDOWN, 0.25f)
+            val color = if (muted) GRAY else COUNTDOWN
+            drawRings(canvas, color, 0.25f)
             // The gap opens at the top and grows clockwise.
-            drawRings(canvas, COUNTDOWN, 1f, 270f - 360f * fraction, 360f * fraction)
+            drawRings(canvas, color, 1f, 270f - 360f * fraction, 360f * fraction)
             if (fraction > 0f) postInvalidateDelayed(FRAME_MS)
             return
         }
@@ -95,7 +102,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
             CallPhase.IDLE -> return
             // As steady as while listening. The outer ring would look thinner if it faded.
             CallPhase.CONNECTING, CallPhase.WAKING_VM, CallPhase.LISTENING -> {
-                drawRings(canvas, if (phase == CallPhase.LISTENING) LISTENING else CONNECTING, 0.95f)
+                drawRings(canvas, if (phase == CallPhase.LISTENING && !muted) LISTENING else GRAY, 0.95f)
                 return
             }
             CallPhase.THINKING -> {
@@ -173,8 +180,8 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val NOTICE_SECONDS = 3.6
         private const val COUNTDOWN_MS = 5000f
 
-        /** Gray, because the user cannot talk yet. */
-        private const val CONNECTING = 0x9CA3AF
+        /** While the user cannot talk: before the call is connected, and with the microphone off. */
+        private const val GRAY = 0x9CA3AF
         private const val LISTENING = 0x00D4FF
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD
@@ -190,10 +197,10 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val ERROR = 0xEF4444
 
         /** The color for text that names the call phase, matching the ring. */
-        fun textColor(phase: CallPhase, countdown: Boolean): Int {
+        fun textColor(phase: CallPhase, countdown: Boolean, micOff: Boolean): Int {
             val color = when (phase) {
-                CallPhase.IDLE, CallPhase.CONNECTING, CallPhase.WAKING_VM -> CONNECTING
-                CallPhase.LISTENING -> if (countdown) COUNTDOWN else LISTENING
+                CallPhase.IDLE, CallPhase.CONNECTING, CallPhase.WAKING_VM -> GRAY
+                CallPhase.LISTENING -> if (micOff) GRAY else if (countdown) COUNTDOWN else LISTENING
                 CallPhase.THINKING -> THINKING_SWEEP // Easier to read than the darker THINKING.
                 CallPhase.SPEAKING -> SPEAKING
             }

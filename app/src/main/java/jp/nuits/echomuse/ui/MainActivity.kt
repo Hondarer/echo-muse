@@ -2157,13 +2157,17 @@ class MainActivity : Activity() {
             else -> getString(R.string.call_mode_video)
         }
         callTimer.show(st.callTalkSince)
-        callRing.showCall(st.callPhase, st.hangupSeconds)
+        callRing.showCall(st.callPhase, st.hangupSeconds, st.listensMuted)
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
-        callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown))
+        callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown, st.listensMuted))
         callHeaderText.text = when (st.callPhase) {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
-            CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
+            CallPhase.LISTENING -> when {
+                st.listensMuted -> if (countdown) getString(R.string.call_phase_muted_countdown, st.hangupSeconds) else getString(R.string.call_phase_muted)
+                countdown -> getString(R.string.call_phase_countdown, st.hangupSeconds)
+                else -> getString(R.string.call_phase_listening)
+            }
             CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> if (st.callCamera?.remote == true) getString(R.string.camera_remote) else ""
