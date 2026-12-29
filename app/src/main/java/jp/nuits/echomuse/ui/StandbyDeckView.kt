@@ -14,7 +14,7 @@ import jp.nuits.echomuse.service.WeatherState
 
 /**
  * The card of the standby screen, with the memo, and the music or the weather below it. The card has the size and place of the panels in a call.
- * The lower row keeps its order on both sides of the screen, so that the memo is always on its left.
+ * The memo is always on the side of Muse, so the lower row turns around with the screen.
  */
 @SuppressLint("ViewConstructor")
 internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit) : FrameLayout(context) {
@@ -43,6 +43,11 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
     private val notice = NoticeCard(context, openNotice, closeNotice, compact = true)
     private var shown: Drawable? = null
     private var upper = false
+    private var note = ""
+    private var playing: NowPlaying? = null
+    private var weather = WeatherState()
+    /** Muse is on the right. */
+    private var mirrored = false
 
     init {
         clipChildren = false
@@ -87,16 +92,35 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
 
     /** The weather fills the place of an empty [note] or of the music. If there is none, the music has the whole width. */
     fun showRow(note: String, playing: NowPlaying?, weather: WeatherState) {
+        this.note = note
+        this.playing = playing
+        this.weather = weather
+        arrangeRow()
+    }
+
+    /** [x] is 0 while Muse is on the left and 1 on the right. Midway, the parts of the row fade out and change sides. */
+    fun turn(x: Float) {
+        for (view in listOf(memo, hours, music)) view.alpha = kotlin.math.abs(1 - 2 * x)
+        if (mirrored == x >= .5f) return
+        mirrored = !mirrored
+        memo.layoutParams = (memo.layoutParams as LayoutParams).apply { leftMargin = side(0, MEMO) }
+        arrangeRow()
+    }
+
+    /** Where a part begins that is [from] the side of Muse. */
+    private fun side(from: Int, width: Int) = if (mirrored) WIDTH - from - width else from
+
+    private fun arrangeRow() {
         memo.visibility = if (note.isEmpty()) GONE else VISIBLE
         if (memoText.text.toString() != note) memoText.text = note
         val beside = MEMO + WeatherCard.GAP
         val hourly = when {
-            note.isEmpty() -> hours.show(weather, 0, if (playing == null) WIDTH else MEMO)
-            playing == null -> hours.show(weather, beside, WIDTH - beside)
+            note.isEmpty() -> (if (playing == null) WIDTH else MEMO).let { hours.show(weather, side(0, it), it) }
+            playing == null -> hours.show(weather, side(beside, WIDTH - beside), WIDTH - beside)
             else -> hours.show(WeatherState(), 0, MEMO)
         }
         val left = if (note.isEmpty() && !hourly) 0 else beside
-        music.show(playing, left, WIDTH - left)
+        music.show(playing, side(left, WIDTH - left), WIDTH - left)
     }
 
     /** Call it when the time changes. */

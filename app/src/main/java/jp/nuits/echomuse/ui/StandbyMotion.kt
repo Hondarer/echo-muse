@@ -15,7 +15,7 @@ internal class StandbyMotion(
     private val clock: View,
     private val icons: List<View>,
     /** The card with the row below it. */
-    private val deck: View,
+    private val deck: StandbyDeckView,
 ) {
     private var cards = false
     private var left = false
@@ -92,6 +92,7 @@ internal class StandbyMotion(
             shade.alpha = 0f
             pictureShade.alpha = 0f
             deck.translationX = -192 * x
+            deck.turn(x)
             muse.move(746 * x, 10 * hop, 1f, 3 * hop)
             // The way leads across the card, so these fade out and appear on the other side.
             for (view in icons + clock) {
