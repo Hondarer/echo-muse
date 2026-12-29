@@ -9,11 +9,13 @@ import java.text.Normalizer
 internal class CallFarewell {
     private var saidAt: Long? = null
     private var spokeAt = 0L
-    private var micAt = 0L
     private var leftAt: Long? = null
 
     /** The user said goodbye and the call is about to end. */
     val pending @Synchronized get() = saidAt != null
+
+    /** Muse has answered the goodbye. Only the short silence before the end is left. */
+    val answered @Synchronized get() = saidAt.let { it != null && spokeAt >= it }
 
     /** Call for each line of the user. Anything but a goodbye keeps the call open. */
     @Synchronized
@@ -32,29 +34,29 @@ internal class CallFarewell {
         leftAt = nowMs
     }
 
-    /** Call for each sound level of the call. Returns true once, when the call can end. */
+    /**
+     * Call for each sound level of the call. Returns true once, when the call can end.
+     * What the microphone hears after the reply does not matter.
+     */
     @Synchronized
-    fun ended(micRms: Int, speaking: Boolean, nowMs: Long): Boolean {
+    fun ended(speaking: Boolean, nowMs: Long): Boolean {
         if (speaking) spokeAt = nowMs
-        if (micRms >= SPEECH_RMS) micAt = nowMs
         val said = saidAt ?: return false
         if (speaking) return false
-        val done = if (spokeAt < said) nowMs - said >= NO_REPLY_MS else {
-            // The user may be adding something. Its text arrives only later, but noise must not hold the call for long.
-            nowMs - maxOf(spokeAt, micAt) >= PAUSE_MS || nowMs - spokeAt >= MAX_WAIT_MS
-        }
+        val done = if (spokeAt < said) nowMs - said >= NO_REPLY_MS
+            else nowMs - spokeAt >= LINGER_MS
         if (done) saidAt = null
         return done
     }
 
     companion object {
-        /** Longer than the pauses between the sentences of a reply. */
-        const val PAUSE_MS = 1_500L
+        /**
+         * How long the call screen stays after the last word of Muse, however the call ends.
+         * Longer than the pauses between the sentences of a reply.
+         */
+        const val LINGER_MS = 1_500L
         const val NO_REPLY_MS = 8_000L
-        const val MAX_WAIT_MS = 10_000L
         const val LATE_TEXT_MS = 3_000L
-        /** The library's threshold for quiet speech. */
-        const val SPEECH_RMS = 120
 
         private val clauseEnd = Regex("""[\p{P}\p{S}\n&&[^'’〜~]]+""")
         private const val NAME = "(もふ[こ子]|みゅう?ず|muse)(ちゃん|さん)?"

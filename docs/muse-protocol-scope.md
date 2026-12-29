@@ -145,7 +145,8 @@ In a voice call, Muse sends a `session_control` stop when the user says goodbye,
 
 - The call ends when the user's last line is or ends with a goodbye, such as "バイバイ", "またね", "おやすみ" or "Goodbye". Questions do not count.
 - The device waits until Muse has been silent for 1.5 seconds after its reply. If Muse does not reply, the call ends after 8 seconds.
-- Speech after Muse's reply delays the end by up to 10 seconds. If its text is not a goodbye, the call goes on.
+- When Muse ends the call, the SDK plays the rest of the reply first. The call screen then stays until 1.5 seconds after the last word.
+- What the microphone hears during this time does not delay the end. If the text of an earlier line arrives and is not a goodbye, the call goes on.
 - After a goodbye, `echo_muse.display.react` shows nothing and tells Muse to end the call. The 📞 of `activity_emoji` can still appear.
 - `dumpsys activity service` lists `call farewell_heard` and `call farewell`, never the text.
 

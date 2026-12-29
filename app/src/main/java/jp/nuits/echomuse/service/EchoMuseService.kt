@@ -259,6 +259,8 @@ object EchoMuseRuntime {
     private const val ECHO_MS = 250L
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
+    /** Enough for what the device itself still plays when the call ends. */
+    private const val MAX_LINGER_MS = 10_000L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. [CallTimer] turns red before. */
     const val MAX_CALL_MS = 900_000L
@@ -1478,7 +1480,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
                         val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
-                        call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker)))
+                        call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker))).also {
+                            // Muse ended the call. The library has played its last words, and the microphone is closed.
+                            withTimeoutOrNull(MAX_LINGER_MS) {
+                                while (isCallGenActive(callGen) && events.lingerMs() > 0) delay(minOf(events.lingerMs(), 50L))
+                            }
+                        }
                     } finally {
                         chatWork.cancel()
                         if (callPictures === monitor.pictures) {
