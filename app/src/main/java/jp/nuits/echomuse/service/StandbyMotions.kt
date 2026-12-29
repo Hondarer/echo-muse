@@ -145,8 +145,8 @@ internal class StandbyMotions(
             }
             if (dir.usableSpace < MIN_FREE_BYTES) return@withContext "storage is low"
             val link = session(st.pairedOwnerKey) ?: return@withContext "Muse is not connected"
-            val rolled = scene ?: scenes()?.roll(kind, current.clips.map { it.scene }.toSet())
-                ?: return@withContext "the app is not ready"
+            val ideas = scenes() ?: return@withContext "the app is not ready"
+            val rolled = scene?.let { ideas.complete(kind, it) } ?: ideas.roll(kind, current.clips.map { it.scene }.toSet())
             val id = UUID.randomUUID().toString()
             orderedId = id
             if (ask(link, dir, current, kind, rolled, id)) null
