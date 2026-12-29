@@ -274,9 +274,10 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         clipToOutline = true
         visibility = GONE
     }
-    private val title = context.text(25, true)
+    private val title = context.text(25, true).apply { isFallbackLineSpacing = false }
     private val detail = context.text(20, color = SECONDARY)
     private val progress = ProgressLine(context)
+    private val lines = LinearLayout(context)
     private val play = button(R.drawable.ic_pause, R.string.cd_music_pause) { BluetoothMusic.togglePlay() }.apply {
         background = fill(0x24FFFFFF, 28f)
     }
@@ -299,9 +300,10 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
             addView(play, size())
             addView(button(R.drawable.ic_track_next, R.string.cd_music_next) { BluetoothMusic.next() }, size())
         }
-        addView(LinearLayout(context).apply {
+        addView(lines.apply {
             orientation = VERTICAL
-            addView(row, LayoutParams(MATCH_PARENT, 60))
+            row.minimumHeight = 60
+            addView(row, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(progress, LayoutParams(MATCH_PARENT, 20).apply { marginEnd = 10; topMargin = 2 })
         }, LayoutParams(0, WRAP_CONTENT, 1f))
     }
@@ -345,11 +347,26 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
             // The cover keeps the same distance from the left edge as from the top and bottom.
             setPadding(if (showCover) 12 else PADDING, 0, END, 0)
         }
+        fitTitle(space.width - paddingLeft - END - 3 * 60 - if (showCover) cover.layoutParams.width + 14 else 0)
         if (play.tag != music.playing) {
             play.tag = music.playing
             play.setImageResource(if (music.playing) R.drawable.ic_pause else R.drawable.ic_play)
             play.contentDescription = context.getString(if (music.playing) R.string.cd_music_pause else R.string.cd_music_play)
         }
+    }
+
+    /** One line, or two smaller ones for a long title. Videos often have long titles, and their wide pictures leave less room. */
+    private fun fitTitle(room: Int) {
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 25f)
+        val long = title.paint.measureText(title.text.toString()) > room
+        if (long) title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f)
+        title.maxLines = if (long) 2 else 1
+        detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (long) 17f else 20f)
+        detail.isFallbackLineSpacing = !long
+        // The two lines start close to the edge of the card, so everything moves down a little.
+        val top = if (long) 2 else 0
+        val space = lines.layoutParams as LayoutParams
+        if (space.topMargin != top) lines.layoutParams = space.apply { topMargin = top }
     }
 
     companion object {
