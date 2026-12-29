@@ -277,6 +277,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
     private val title = context.text(25, true).apply { isFallbackLineSpacing = false }
     private val detail = context.text(20, color = SECONDARY)
     private val progress = ProgressLine(context)
+    private val lines = LinearLayout(context)
     private val play = button(R.drawable.ic_pause, R.string.cd_music_pause) { BluetoothMusic.togglePlay() }.apply {
         background = fill(0x24FFFFFF, 28f)
     }
@@ -299,7 +300,7 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
             addView(play, size())
             addView(button(R.drawable.ic_track_next, R.string.cd_music_next) { BluetoothMusic.next() }, size())
         }
-        addView(LinearLayout(context).apply {
+        addView(lines.apply {
             orientation = VERTICAL
             row.minimumHeight = 60
             addView(row, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -362,6 +363,10 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         title.maxLines = if (long) 2 else 1
         detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (long) 17f else 20f)
         detail.isFallbackLineSpacing = !long
+        // The two lines start close to the edge of the card, so everything moves down a little.
+        val top = if (long) 2 else 0
+        val space = lines.layoutParams as LayoutParams
+        if (space.topMargin != top) lines.layoutParams = space.apply { topMargin = top }
     }
 
     companion object {
