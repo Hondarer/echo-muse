@@ -232,6 +232,8 @@ class MainActivity : Activity() {
     private lateinit var callPictureView: CallPictureView
     private lateinit var callCameraView: CallCameraView
     private lateinit var cameraSwitch: android.widget.Switch
+    private lateinit var remoteCameraSwitch: android.widget.Switch
+    private lateinit var remoteCameraRow: View
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
@@ -1101,7 +1103,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 6)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 7)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1192,7 +1194,9 @@ class MainActivity : Activity() {
         }
         conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
         autoCallsSwitch = settingSwitch(R.string.settings_row_auto_calls, EchoMuseRuntime::setAutoCalls)
-        conversation.row(R.string.settings_row_auto_calls, 5).addView(autoCallsSwitch, 80, SETTINGS_ROW)
+        remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
+        remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
+        conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -1900,8 +1904,8 @@ class MainActivity : Activity() {
             }
         }
         earlyWarningView.show(st.earlyWarning)
-        // Disaster information without a call must not light up a dark room.
-        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        // Disaster information without a call must not light up a dark room. The camera has to be noticed.
+        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && st.callCamera == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -2162,7 +2166,7 @@ class MainActivity : Activity() {
             CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
             CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
-            CallPhase.IDLE -> ""
+            CallPhase.IDLE -> if (st.callCamera?.remote == true) getString(R.string.camera_remote) else ""
         }
         val live = st.videoCallEnabled && st.liveVideoActive
         val transparency = avatarTransparency(st)
@@ -2334,6 +2338,9 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         cameraSwitch.isChecked = st.cameraEnabled
+        remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
+        remoteCameraSwitch.isEnabled = st.cameraEnabled
+        remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled

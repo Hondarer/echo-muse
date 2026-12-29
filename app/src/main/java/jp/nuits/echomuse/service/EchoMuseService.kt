@@ -270,6 +270,7 @@ object EchoMuseRuntime {
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
     private const val WORK_TICK_MS = 250L
+    private const val TAKEN_MS = 10_000L
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
     /** Enough for what the device itself still plays when the call ends. */
@@ -394,6 +395,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         avatarBlack = display.getBoolean("avatar_black", false),
                         cameraEnabled = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("camera", false) &&
                             MuseCamera.allowed(ctx),
+                        remoteCameraEnabled = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("remote_camera", false),
                         bubbleColor = BubbleColor.of(display.getString("bubble_color", null)),
                     )
                 }
@@ -461,6 +463,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
     fun toggleVideoCallMode() {
         _state.update { it.copy(videoCallEnabled = !it.videoCallEnabled) }
+    }
+
+    fun setRemoteCameraEnabled(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("remote_camera", enabled)?.apply()
+        _state.update { it.copy(remoteCameraEnabled = enabled) }
     }
 
     /** The permission of Android has to be there already. */
@@ -1696,7 +1703,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             }
         }
 
-        if (reason == "user_hangup" || reason == "back_button") disasters?.dismiss()
+        if (reason == "user_hangup" || reason == "back_button") {
+            disasters?.dismiss()
+            // The same button ends the camera that runs without a call.
+            if (_state.value.callCamera?.remote == true) camera.stop()
+        }
         resetCallState(guardUntil, CallEnd.of(reason))
         if (wasActive) EarconPlayer.playEndChime()
 
@@ -2425,16 +2436,34 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     }
 
     internal val camera = MuseCamera(
-        _state, { appContext }, ::isCallGenActive,
+        _state, { appContext },
+        inCall = { callGen -> if (callGen == MuseCamera.REMOTE) !isCallActive else isCallGenActive(callGen) },
         unsentSound = preRollBuffer::backlogBytes,
-        show = { callGen, picture -> showPicture(callGen, picture, fromChat = false, sound = false) },
+        show = { callGen, picture ->
+            if (callGen == MuseCamera.REMOTE) showTaken(picture)
+            else showPicture(callGen, picture, fromChat = false, sound = false)
+        },
+        wakeScreen = ::wakeDisplayAndBringToFront,
     )
 
-    /** Returns the call the camera is used in. */
+    /** Shows the people in the room for a moment what was taken without a call. */
+    private fun showTaken(picture: Drawable): Boolean {
+        // A report on a disaster stays.
+        _state.update { if (it.alertPanel == null && it.callPhase == CallPhase.IDLE) it.copy(alertPanel = picture) else it }
+        if (_state.value.alertPanel !== picture) return false
+        scope.launch {
+            delay(TAKEN_MS)
+            _state.update { if (it.alertPanel === picture) it.copy(alertPanel = null) else it }
+        }
+        return true
+    }
+
+    /** Returns the call the camera is used in, or [MuseCamera.REMOTE] without one. */
     private fun beginCamera(ownerKey: String): Long {
         val callGen = activeCallGen
         if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
-        if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MuseCamera.noCall()
+        if (callGen == 0L) return MuseCamera.REMOTE
+        if (activeCallOwnerKey != ownerKey) throw CommandFailure("busy", "The device is in another call.")
         return callGen
     }
 
@@ -2752,6 +2781,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
             set = ::setAutoCalls,
+        ) + RoomSensors.command(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            lux = { appContext?.let { RoomSensors.lux(it) } },
+            sound = { room.read(SystemClock.elapsedRealtime()) },
+            state = { _state.value },
         ) + deviceLog.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(

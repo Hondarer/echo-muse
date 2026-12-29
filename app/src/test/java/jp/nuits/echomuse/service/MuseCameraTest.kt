@@ -1,10 +1,13 @@
 package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MuseCameraTest {
@@ -92,4 +95,26 @@ class MuseCameraTest {
         assertNull(MuseFiles.savedPath("""{"ok":true}""".toByteArray()))
         assertNull(MuseFiles.savedPath(ByteArray(0)))
     }
+
+    @Test fun museLearnsWhyNothingWasTaken(): Unit = runBlocking {
+        val refused = MuseCamera.answer(MuseCamera.CAPTURE) { throw CommandFailure("remote_off", "Turned off") }
+        assertFalse(refused.getBoolean("taken"))
+        assertEquals("remote_off", refused.getString("reason"))
+        assertEquals("Turned off", refused.getString("message"))
+        assertTrue(MuseCamera.answer(MuseCamera.CAPTURE) { JSONObject().put("path", "a.jpg") }.getBoolean("taken"))
+    }
+
+    @Test fun onlyARequestWithoutACallOpensTheScreen() {
+        val standby = EchoMuseUiState(hasSdkToken = true, isPaired = true)
+        assertEquals(ScreenStage.STANDBY, standby.copy(callCamera = CameraShot(video = false)).effectiveStage)
+        assertEquals(ScreenStage.CALL, standby.copy(callCamera = CameraShot(video = false, remote = true)).effectiveStage)
+    }
+
+    @Test fun aNoticeDoesNotInterruptTheCamera() {
+        val using = EchoMuseUiState(hasSdkToken = true, isPaired = true, callCamera = CameraShot(video = true, remote = true))
+        assertFalse(using.mayCallForNotice())
+        assertEquals(listOf("camera_in_use"), AutoCalls.noticeBlocks(using, quiet = true))
+    }
+
+    @Test fun takingPicturesWithoutACallIsOffAtFirst() = assertFalse(EchoMuseUiState().remoteCameraEnabled)
 }

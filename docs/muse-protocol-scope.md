@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echo_muse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `echo_muse.display.card`, `echo_muse.display.draw_file`, `echo_muse.camera.capture`, `echo_muse.camera.record`, `echo_muse.display.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echo_muse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echo_muse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `echo_muse.display.card`, `echo_muse.display.draw_file`, `echo_muse.camera.capture`, `echo_muse.camera.record`, `echo_muse.sensors.read`, `echo_muse.display.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echo_muse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -62,7 +62,8 @@ The note is next to the date. Muse can write it at any time, also from the chat.
 During a call, "写真撮って" makes Muse take a photo, and "見て" makes it watch a short clip. The implementation is in [MuseCamera.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseCamera.kt), [ClipWriter.kt](../app/src/main/java/jp/nuits/echomuse/service/ClipWriter.kt) and [MuseFiles.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseFiles.kt).
 
 - It is off until the user turns on the camera in the settings under "Conversation", which also asks for Android's camera permission. Until then the commands return `camera_off`.
-- The camera works only during a call and only while the live picture is on the screen, in the place of the pictures of a call. A tap on the live picture stops it, and so does the end of the call. In both cases nothing is saved on the VM.
+- The camera works only while the live picture is on the screen, in the place of the pictures of a call. A tap on the live picture stops it, and so does the end of the call. In both cases nothing is saved on the VM.
+- Muse saw only `device_error: unknown` for a failed command, so a refusal is a result with `taken: false`, a `reason` and a `message` for the user.
 - The device cannot tell whether the user asked for it. The descriptions of the commands and `device.guide` tell Muse to use the camera only on request.
 - Nobody presses a shutter. Muse says that it is about to, and 0.6 seconds after it stops speaking a countdown of 5 seconds starts. If Muse says nothing, the countdown starts after 3 seconds, and after 12 seconds in any case. The countdown and the seconds left of a clip are shown in a band at the top of the live picture. A sound marks the photo, and the start and the end of a clip.
 - `echo_muse.camera.capture` follows the command of the same name in Meta's `muse-gadget-sdk`. Like the version for the AI Toy (`beken/components/aitoy_camera`), it saves a JPEG with `POST /fs/upload` in `workspace/devices/camera/` and returns its `path`. The files stay there until Muse or the user deletes them.
@@ -71,6 +72,21 @@ During a call, "写真撮って" makes Muse take a photo, and "見て" makes it 
 - `brightness` is the mean brightness from 0 to 255. Below 12, `hint` tells Muse that the slider may cover the lens.
 - The photo, or the last moment of the clip, then stays on the screen like a picture that Muse shows.
 - `dumpsys activity service` lists the results as `echo_muse.camera.capture` and `echo_muse.camera.record`.
+
+Without a call, the same two commands take pictures from afar: the user asks Muse in the chat, for example on a phone.
+
+- This has a switch of its own in the settings under "Conversation", which is off at first and counts only while the camera is turned on. Until then the commands return `remote_off`.
+- The people in the room notice it: the screen lights up, also in night mode, a chime plays, and the live picture and the countdown of 5 seconds appear with the note that the request came from afar. The sounds use the media volume, so at 0 there is only the screen. A tap on the live picture or the red button stops it, and Muse then tells the user so.
+- The picture stays on the screen for 10 seconds afterwards. `do` in the result asks Muse to post it in the chat. Whether Muse can post a video there is unknown, so it may post the 6 moments instead.
+- The wake word keeps working. A call that starts meanwhile ends the camera (`call_started`), and so does an earthquake early warning (`warning`). Notices start no call while the camera is in use.
+- The clip has the sound of the microphone, but no sound while the microphone is turned off.
+
+## Light and sound around the device (`echo_muse.sensors.read`)
+
+The implementation is in [RoomSensors.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomSensors.kt).
+
+- `light` has the present value of the light sensor in lux. `sound` has the levels that [RoomNoise.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomNoise.kt) measures for the last 30 seconds. They are not decibels, and no sound leaves the device.
+- During a call and while the microphone is turned off, there are no levels, and `reason` says so. The light can always be read.
 
 ## What the identity of Muse contains
 

@@ -54,14 +54,27 @@ internal class RoomNoise {
         return noises
     }
 
+    /** Levels of the last [seconds], at most 30. */
+    class Reading(val quiet: Boolean, val seconds: Int, val median: Int, val max: Int, val loudMs: Int, val noisesMs: List<Long>)
+
+    /** Null while the device has not listened. */
+    @Synchronized
+    fun read(nowMs: Long): Reading? {
+        val since = sinceMs ?: return null
+        val levels = frames.map { it.rms }.sorted()
+        val noises = noises(nowMs)
+        return Reading(
+            quiet(nowMs), (minOf(nowMs - since, WINDOW_MS) / 1_000).toInt(), levels[levels.size / 2], levels.last(),
+            noises.sumOf { it.loudMs }, noises.map { it.lastedMs },
+        )
+    }
+
     /** For dumpsys, to compare a room with [LOUD_RMS]. */
     @Synchronized
     fun describe(nowMs: Long): String {
-        val since = sinceMs ?: return "room not_heard"
-        val levels = frames.map { it.rms }.sorted()
-        val noises = noises(nowMs)
-        return "room quiet=${quiet(nowMs)} seconds=${minOf(nowMs - since, WINDOW_MS) / 1_000} " +
-            "median=${levels[levels.size / 2]} max=${levels.last()} loud_ms=${noises.sumOf { it.loudMs }} noises_ms=${noises.joinToString(",") { "${it.lastedMs}" }.ifEmpty { "none" }} limit=$LOUD_RMS"
+        val now = read(nowMs) ?: return "room not_heard"
+        return "room quiet=${now.quiet} seconds=${now.seconds} median=${now.median} max=${now.max} " +
+            "loud_ms=${now.loudMs} noises_ms=${now.noisesMs.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS"
     }
 
     companion object {

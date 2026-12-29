@@ -75,6 +75,7 @@ class DeviceControlsTest {
                 "echo_muse.standby.add_motion",
                 "echo_muse.camera.capture",
                 "echo_muse.camera.record",
+                "echo_muse.sensors.read",
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",
