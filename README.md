@@ -113,7 +113,7 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Captions
 
-During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. While Muse works, three moving dots stand where its reply will appear. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for roughly half of what you say.
+During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. While Muse works, three moving dots stand where its reply will appear. A few key strokes sound as the work begins. If it takes 2 seconds or longer, three quick blips sound just before the reply. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for roughly half of what you say.
 
 ## Transparent avatar background
 

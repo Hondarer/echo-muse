@@ -13,9 +13,12 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 object EarconPlayer {
     private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
+    private const val TYPING_MS = 760
+    private const val TYPING_GAIN = 0.264
 
     private data class ToneSpec(
         val freqHz: Double,
@@ -25,9 +28,10 @@ object EarconPlayer {
         val decayRate: Double = 7.5,
     )
 
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "echomuse-earcon").apply { isDaemon = true }
-    }
+    private fun soundThread(name: String) = Executors.newSingleThreadExecutor { r -> Thread(r, name).apply { isDaemon = true } }
+
+    private val executor = soundThread("echomuse-earcon")
+    private val typingExecutor by lazy { soundThread("echomuse-typing") }
 
     private val wakeChimePcm: ByteArray by lazy {
         synthesize(
@@ -89,6 +93,33 @@ object EarconPlayer {
         )
     }
 
+    /** A few quick keys and the heavier Enter key. As loud as [pictureShownPcm]. */
+    internal val typingPcm: ByteArray by lazy {
+        val random = Random(7)
+        val mix = DoubleArray(SAMPLE_RATE * TYPING_MS / 1000)
+        for ((i, startMs) in listOf(0, 92, 163, 268, 340, 418, 590).withIndex()) {
+            val enter = i == 6
+            val pitch = if (enter) 0.72 else 0.9 + 0.25 * random.nextDouble()
+            val strength = if (enter) 1.25 else 0.7 + 0.3 * random.nextDouble()
+            addKey(mix, startMs, pitch, strength, random)
+            // The key comes back up, softer and higher.
+            addKey(mix, startMs + if (enter) 95 else 62, pitch * 1.3, strength * 0.35, random)
+        }
+        toPcm(mix) { it * TYPING_GAIN }
+    }
+
+    /** Three quick rising blips, like a computer that has its result. As loud as [pictureShownPcm]. */
+    internal val workDonePcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 250,
+            tones = listOf(
+                ToneSpec(freqHz = 1174.66, durationMs = 55, startOffsetMs = 0, amplitude = 0.083, decayRate = 10.0),
+                ToneSpec(freqHz = 1567.98, durationMs = 55, startOffsetMs = 55, amplitude = 0.083, decayRate = 10.0),
+                ToneSpec(freqHz = 2349.32, durationMs = 140, startOffsetMs = 110, amplitude = 0.10, decayRate = 14.0),
+            ),
+        )
+    }
+
     /** Two clicks, like the shutter of a camera. */
     internal val shutterPcm: ByteArray by lazy {
         synthesize(
@@ -136,6 +167,16 @@ object EarconPlayer {
     fun playPictureShown() = playPcmAsync(pictureShownPcm)
     fun playPictureHidden() = playPcmAsync(pictureHiddenPcm)
     fun playReaction() = playPcmAsync(reactionPcm)
+    /** Returns how many ms it takes. It has its own thread, so that no other sound waits for it. */
+    fun playTyping(): Long {
+        typingExecutor.execute { playPcm(typingPcm, CallVolume.VOICE_USAGE) }
+        return TYPING_MS.toLong()
+    }
+    /** Returns how many ms it takes. */
+    fun playWorkDone(): Long {
+        playPcmAsync(workDonePcm)
+        return workDonePcm.size * 1000L / 2 / SAMPLE_RATE
+    }
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
@@ -184,10 +225,31 @@ object EarconPlayer {
                 mix[outIdx] += tone.amplitude * env * wave
             }
         }
-        val bytes = ByteArray(totalSamples * 2)
+        return toPcm(mix) { it }
+    }
+
+    /** One stroke: a short hiss from the switch and a low knock from the case. */
+    private fun addKey(mix: DoubleArray, startMs: Int, pitch: Double, strength: Double, random: Random) {
+        val start = SAMPLE_RATE * startMs / 1000
+        var last = 0.0
+        for (i in 0 until SAMPLE_RATE * 45 / 1000) {
+            if (start + i >= mix.size) return
+            val t = i.toDouble() / SAMPLE_RATE
+            val noise = random.nextDouble() * 2 - 1
+            // The difference of two samples keeps the high part of the noise.
+            val hiss = (noise - last) / 2 * exp(-t * 420)
+            last = noise
+            val ring = sin(2 * PI * 2600 * pitch * t) * exp(-t * 260) * 0.45
+            val knock = sin(2 * PI * 330 * pitch * t) * exp(-t * 120) * 0.6
+            mix[start + i] += strength * (hiss + ring + knock) * (1 - exp(-t * 6000))
+        }
+    }
+
+    private fun toPcm(mix: DoubleArray, gain: (Double) -> Double): ByteArray {
+        val bytes = ByteArray(mix.size * 2)
         val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until totalSamples) {
-            val clamped = mix[i].coerceIn(-0.95, 0.95)
+        for (sample in mix) {
+            val clamped = gain(sample).coerceIn(-0.95, 0.95)
             bb.putShort((clamped * 32767.0).roundToInt().toShort())
         }
         return bytes

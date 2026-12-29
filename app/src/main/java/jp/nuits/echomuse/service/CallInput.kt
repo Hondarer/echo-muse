@@ -14,6 +14,7 @@ internal class CallInput(
      * so Muse hears everything, but does not answer before that.
      */
     private val held: () -> Boolean = { false },
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val active: () -> Boolean,
 ) : VoicePcmSource {
     override val realtime = true
@@ -28,6 +29,13 @@ internal class CallInput(
     @Volatile var mutedRms = 0
         private set
 
+    @Volatile private var coveredUntil = 0L
+
+    /** Puts silence in the place of the next [ms], while the device makes a short sound that Muse must not hear. */
+    fun cover(ms: Long) {
+        coveredUntil = clock() + ms
+    }
+
     // The silence has to keep the normal speed.
     override fun backlogBytes() = if (held()) 0 else buffer.backlogBytes()
 
@@ -36,7 +44,7 @@ internal class CallInput(
             if (held()) return ByteArray(RealtimeVoiceCall.FRAME_BYTES)
             val frame = buffer.pollTriggeredFrame()
             if (frame != null) {
-                if (!muted) return frame
+                if (!muted) return if (clock() < coveredUntil) ByteArray(frame.size) else frame
                 mutedRms = RealtimeVoiceCall.pcmRms(frame)
                 if (silenceWhenMuted) return ByteArray(frame.size)
                 continue

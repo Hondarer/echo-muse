@@ -1396,6 +1396,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
                     reactionShown = EarconPlayer::playReaction,
+                    workStarted = { pcmSource.cover(EarconPlayer.playTyping() + ECHO_MS) },
+                    workFinished = { pcmSource.cover(EarconPlayer.playWorkDone() + ECHO_MS) },
                     museWords = { reading?.words(it) },
                     awaitCue = { listen ->
                         val connectedMs = SystemClock.elapsedRealtime()

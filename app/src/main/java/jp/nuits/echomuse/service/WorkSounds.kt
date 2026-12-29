@@ -1,0 +1,49 @@
+package jp.nuits.echomuse.service
+
+/** Decides when a call makes the sounds of Muse's work: one as the work begins, and one before the reply to longer work. */
+internal class WorkSounds(
+    private val clock: () -> Long,
+    private val started: () -> Unit,
+    private val finished: () -> Unit,
+) {
+    private var since: Long? = null
+    private var pausedAt: Long? = null
+    /** The work began while no sound was wanted, so it also ends without one. */
+    private var muted = false
+
+    /** Call whenever the screen may have changed. A [replyQueued] is about to be heard. Nothing sounds while [silent]. */
+    @Synchronized
+    fun show(phase: CallPhase, replyQueued: Boolean, silent: Boolean) {
+        val now = clock()
+        val replies = replyQueued || phase == CallPhase.SPEAKING
+        val from = since
+        when {
+            phase == CallPhase.THINKING && !replies -> {
+                pausedAt = null
+                if (from != null) return
+                since = now
+                muted = silent
+                if (!silent) started()
+            }
+            from == null -> return
+            replies -> {
+                since = null
+                val worked = (pausedAt ?: now) - from
+                pausedAt = null
+                if (worked >= LONG_MS && !muted && !silent) finished()
+            }
+            // The work can end a moment before its reply arrives, or go on.
+            else -> {
+                val paused = pausedAt ?: now.also { pausedAt = it }
+                if (now - paused < REPLY_WAIT_MS) return
+                since = null
+                pausedAt = null
+            }
+        }
+    }
+
+    companion object {
+        const val LONG_MS = 2_000L
+        const val REPLY_WAIT_MS = 3_000L
+    }
+}
