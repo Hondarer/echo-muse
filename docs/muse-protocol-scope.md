@@ -70,7 +70,14 @@ During a call, "写真撮って" makes Muse take a photo, and "見て" makes it 
 - `echo_muse.camera.record` is a command of Echo Muse. It records 2 to 10 seconds (5 by default), 640x480 at up to 10 frames per second, as an MP4 in `path`. Nothing in the SDK tells whether Muse can watch a video file, so `frames_path` also names a JPEG with 6 moments of the clip. If the clip cannot be encoded or saved, the moments are enough.
 - The clip has the sound of the microphone as AAC, 24 kHz mono. Meanwhile the call gets silence. When the clip ends for any reason, the call gets the same sound at 3 times the speed, and the result of the command waits for that. So Muse hears the user's words, but does not talk into the clip. Muse on a gadget needed an additional component to understand the sound of a video, so the description of the command tells it to rely on the words from the call. If Muse speaks anyway, the clip is silent meanwhile, because the microphone would pick up the speaker. `sound` in the result tells whether the clip has any sound. According to Meta's [Model API](https://dev.meta.ai/docs/video-understanding), Muse Spark also reads the sound of an MP4, but its version 1.3 does not fully support it yet. It is unknown which version a gadget's Muse uses.
 - `brightness` is the mean brightness from 0 to 255. Below 12, `hint` tells Muse that the slider may cover the lens or that the room is dark.
-- After the countdown, a black live picture in a room with a light sensor value of 15 or more means that the slider covers the lens. Then nothing is taken, and `reason` is `cover_closed`. LineageOS disables the switch of the slider (`SW_CAMERA_LENS_COVER` in `disabled_switches` of `gpio-keys`), so the device cannot tell without using the camera.
+- With the slider over the lens, nothing is taken, and `reason` is `cover_closed`. [CameraCover.kt](../app/src/main/java/jp/nuits/echomuse/service/CameraCover.kt) reads the slider from the window manager after this setup. The first line turns on the switch of the slider, which LineageOS turns off, and the second lets the app read it. Android then opens the camera app whenever someone opens the slider. `setprop persist.sys.camera.shutter_launch 0` undoes it.
+
+  ```powershell
+  & $adb shell setprop persist.sys.camera.shutter_launch 1
+  & $adb shell pm grant jp.nuits.echomuse android.permission.DUMP
+  ```
+
+- Without the setup, a black live picture after the countdown in a room with a light sensor value of 15 or more counts as a closed slider.
 - The photo, or the last moment of the clip, then stays on the screen like a picture that Muse shows.
 - `dumpsys activity service` lists the results as `echo_muse.camera.capture` and `echo_muse.camera.record`.
 
@@ -87,7 +94,7 @@ Without a call, the same two commands take pictures from afar: the user asks Mus
 The implementation is in [RoomSensors.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomSensors.kt).
 
 - `light` has the present brightness as `level` from 0 to 100, on a logarithmic scale where 10,000 from the sensor is 100. The device keeps the values of the sensor as they are and converts them for the answer and the graph. `sound` has the levels that [RoomNoise.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomNoise.kt) measures for the last 30 seconds. They are not decibels, and no sound leaves the device.
-- `microphone.off` tells whether the button on top turned off the microphone, which then gives only zeros. `camera` has the two settings of the camera.
+- `microphone.off` tells whether the button on top turned off the microphone, which then gives only zeros. `camera` has the two settings of the camera and `cover`, which is `closed`, `open`, or `unknown` without the setup under the camera above.
 - During a call and while the microphone is turned off, there are no levels, and `reason` says so. The light can always be read.
 - The light sensor of the Echo Show reports only changes, also after a start of the app. If it stays silent for 2 seconds, the last value holds. The app keeps that value, so night mode by brightness also starts in a room that is already dark.
 - [RoomHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomHistory.kt) samples both every 30 seconds and keeps one record for every 5 minutes, for 48 hours, in `room-history.csv` in the private storage of the app. It always runs, and nothing leaves the device until Muse asks.

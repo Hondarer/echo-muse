@@ -2905,6 +2905,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             lux = { appContext?.let { RoomSensors.lux(it) } },
             sound = { room.read(SystemClock.elapsedRealtime()) },
+            cover = { appContext?.let { CameraCover.closed(it) } },
             state = { _state.value },
         ) + RoomHistory.command(
             session,

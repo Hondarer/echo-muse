@@ -135,6 +135,8 @@ internal class MuseCamera(
             if (!state.value.cameraEnabled || !allowed(ctx)) throw off(ctx)
             val remote = call == REMOTE
             if (remote) mayStart(ctx)
+            val cover = CameraCover.closed(ctx)
+            if (cover == true) throw covered()
             stopped = false
             val light = LastLux.value
             // Without Muse's voice, only this tells the people in the room before the countdown.
@@ -148,8 +150,9 @@ internal class MuseCamera(
                 Lens.open(screen.texture).use { lens ->
                     if (!remote) waitForCue(call)
                     countDown(call, video = seconds != null)
+                    // Without the switch of the slider, only the picture shows it.
                     // The light of the screen itself must not make a dark room look lit, so the light from before counts, too.
-                    if (coverClosed(screen.frame(Lens.WIDTH, Lens.HEIGHT)?.let(::brightness), light, LastLux.value)) throw covered()
+                    if (cover == null && coverClosed(screen.frame(Lens.WIDTH, Lens.HEIGHT)?.let(::brightness), light, LastLux.value)) throw covered()
                     if (seconds == null) photo(call, screen, lens) else clip(ctx, call, screen, lens, seconds)
                 }
             } finally {
@@ -357,7 +360,7 @@ internal class MuseCamera(
 
     private fun covered() = CommandFailure(
         "cover_closed",
-        "The live picture was black although the room is lit, so the slider on top of the device seems to cover the lens. Nothing was saved. " +
+        "The slider on top of the device seems to cover the lens. Nothing was saved. " +
             "Someone at the device has to open it. Ask again after that, not by yourself.",
     )
 
@@ -411,7 +414,7 @@ internal class MuseCamera(
         private val NAME_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss'Z'").withZone(ZoneOffset.UTC)
 
         /**
-         * The device has no usable switch for the slider over the lens. A black picture in a lit room shows it.
+         * For a device where [CameraCover] cannot tell. A black picture in a lit room means that the slider covers the lens.
          * In a dark room nobody can tell, and the picture is taken with a hint.
          */
         fun coverClosed(brightness: Int?, vararg light: Float?): Boolean =
