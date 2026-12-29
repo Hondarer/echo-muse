@@ -285,7 +285,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         const val BADGE_HANG = 9
         /** From the end of the last line to the right edge of a bubble with a badge. */
         const val BADGE_ROOM = 69
-        const val POP_MS = 900f
+        const val POP_MS = 600f
         const val POP_HOP = 4f
         const val POP_ANGLE = 14f
         const val USER_TEXT = 0xFF14110E.toInt()
