@@ -248,7 +248,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 In **Settings → Wake word**, open the sensitivity screen and start a three-second test. Say the wake word once. The device keeps the audio local and pauses wake calls while this screen is open. For "Hey Muse", the score is the highest eligible five-inference average, and it must exceed the threshold to trigger a call. The raw peak alone cannot predict detection. For added wake words, the score is the highest 80 ms model score, and it must reach the threshold. Lowering the threshold makes detection easier and may cause accidental calls. Retest after adjusting, then save to keep the setting across restarts or go back to discard it.
 
-You can view the 48 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC.
+You can view the 200 most recent diagnostic entries from a PC connected over USB. They are held in the app's memory and disappear when the process ends. Times are in UTC. You can also ask Muse why the device did or did not do something: it can read a [part of these records](docs/muse-protocol-scope.md#reading-the-operation-log-echo_muselogread).
 
 ```powershell
 adb shell dumpsys activity service jp.nuits.echomuse/.service.EchoMuseService

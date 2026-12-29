@@ -94,6 +94,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -246,6 +248,12 @@ object EchoMuseRuntime {
     private val approvals = PendingApprovals()
     internal val chatWatchLog = ChatWatchLog(
         { appContext?.let { File(it.filesDir, ChatWatchLog.FILE) } }, inCall = { isCallActive },
+    )
+    private val deviceLog = DeviceLog(
+        watch = chatWatchLog::snapshot,
+        appStarted = {
+            LocalDateTime.now().minus(SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime(), ChronoUnit.MILLIS)
+        },
     )
     private var chatWatchJob: Job? = null
     @Volatile private var identityRecorded = false
@@ -2759,6 +2767,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
             set = ::setAutoCalls,
+        ) + deviceLog.command(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },

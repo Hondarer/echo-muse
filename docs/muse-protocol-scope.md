@@ -162,6 +162,16 @@ The device starts calls by itself for new notices in a quiet room and for report
 - `echo_muse.auto_call.set` takes `enabled` (true or false) and returns the same as the status. Its description asks Muse to use it only when the user asks.
 - `device.guide` names both commands. Results are listed by `dumpsys activity service` under the names of the commands.
 
+## Reading the operation log (`echo_muse.log.read`)
+
+Muse can read what the device did, to answer questions such as "why did that message not start a call?". The answer goes to Meta's servers, so [DeviceLog.kt](../app/src/main/java/jp/nuits/echomuse/service/DeviceLog.kt) passes on only lines of a known form. Anything else, also a new kind of line, stays on the device. The command changes nothing.
+
+- `kind` is `notices` (messages that Muse starts, and `auto_call` with the reason and the noise in the room), `calls` (start and end), `audio` (gaps, with the strength and frequency of the Wi-Fi signal), `connection`, `commands`, `disasters`, `timeline` (steps within calls), or `all`, which leaves out `timeline`.
+- `minutes` (60, up to 7 days) counts back from `until` (now). Times are in the local time of the device. `limit` (40, up to 100) keeps the newest entries, and `older_left_out` counts the others.
+- The answer explains the entries it contains under `help`. `app_started` tells since when there are records. Only `auto_call`, the arrival of notices and the connection for chats are kept in a file and survive a restart of the app.
+- `device.guide` has no room for this command, so only its description and that of `echo_muse.auto_call.status` tell Muse about it.
+- Of the records of `dumpsys activity service`, these are never passed on: when messages were sent in the chats (`chat.watch user` and `reply`), field names of events (`shape`, `chat.shape`), the identity of Muse, and what Muse was working on (`timeline agent`). Text, sound, credentials, IDs, addresses, names of chats and Wi-Fi networks, and the region are not in the records at all.
+
 ## Ending a call with a goodbye
 
 In a voice call, Muse sends a `session_control` stop when the user says goodbye, and the device ends the call. The SDK has no such notice for video calls. In voice calls, the stop can come late when Muse works on something after its goodbye, as with a reaction. Echo Muse therefore also reads what the user said from the call's chat and decides on the device. The implementation is in [CallFarewell.kt](../app/src/main/java/jp/nuits/echomuse/service/CallFarewell.kt).

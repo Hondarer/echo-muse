@@ -81,6 +81,7 @@ class DeviceControlsTest {
                 "echo_muse.notices.later",
                 "echo_muse.auto_call.status",
                 "echo_muse.auto_call.set",
+                "echo_muse.log.read",
                 "echo_muse.audio.set_volume",
                 "echo_muse.display.set_brightness",
                 "echo_muse.media.play",
