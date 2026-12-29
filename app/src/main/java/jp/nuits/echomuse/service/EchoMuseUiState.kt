@@ -82,6 +82,8 @@ data class EchoMuseUiState(
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
     val pinnedNotice: String = "",
+    /** Muse wrote or cleared [pinnedNotice] during the current call, see [noteAfterCall]. */
+    val noteWrittenInCall: Boolean = false,
     /** What Muse said of its own accord and the user has not read yet, oldest first. */
     val notices: List<MuseNotice> = emptyList(),
     /** In a quiet room, a new notice starts a call in which Muse asks about it. */

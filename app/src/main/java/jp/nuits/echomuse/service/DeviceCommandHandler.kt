@@ -97,7 +97,7 @@ internal class DeviceCommandHandler(
                         accepted = false
                         prev
                     } else {
-                        prev.copy(pinnedNotice = text)
+                        prev.copy(pinnedNotice = text, noteWrittenInCall = prev.callPhase != CallPhase.IDLE)
                     }
                 }
                 if (!accepted) {

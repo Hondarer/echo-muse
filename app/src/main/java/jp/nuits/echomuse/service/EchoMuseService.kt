@@ -346,7 +346,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - "Use a side chat called Living Room from next time" means select it for future calls, creating it as above if missing. Never retry a failed creation automatically.
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one. History is not copied.
 - `echo_muse.health` gives `sdk_version`, uptime and memory.
-- Use `echo_muse.display.card` to pin or clear a note (up to 3 short lines) on the clock screen. Leave out weather, which is already shown there.
+- `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it brings unread messages, do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
 - `sound.play` plays an MP3 on this VM.
@@ -1207,6 +1207,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     callTalkSince = null,
+                    noteWrittenInCall = false,
                     transcriptText = "",
                     transcriptUserParts = emptyList(),
                     transcriptReactions = emptyList(),
@@ -1239,6 +1240,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             var track: VoiceTrack? = null
             var voiceLinkStop: CompletableDeferred<Unit>? = null
             val callStartMs = SystemClock.elapsedRealtime()
+            var end = CallEnd.BROKEN
             try {
                 val ownerKey = pairing.pairingId
                 val apiRoot = ServerHosts.apiRoot(pairing.apiUrlV2)
@@ -1501,6 +1503,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
+                    end = CallEnd.TALK
                 }
 
                 val prewarmed = links.takePrewarmedVoiceLink(ownerKey, connectedVmId())
@@ -1570,7 +1573,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 } catch (_: Exception) {
                 }
                 if (endedAsActiveCall) {
-                    resetCallState(SystemClock.elapsedRealtime() + POST_HANGUP_GUARD_MS)
+                    resetCallState(SystemClock.elapsedRealtime() + POST_HANGUP_GUARD_MS, end)
                     EarconPlayer.playEndChime()
                     resumeAfterCall(500L)
                 }
@@ -1669,7 +1672,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
 
         if (reason == "user_hangup" || reason == "back_button") disasters?.dismiss()
-        resetCallState(guardUntil)
+        resetCallState(guardUntil, CallEnd.of(reason))
         if (wasActive) EarconPlayer.playEndChime()
 
         // Leave the transport and playback owner alive until end-call completes.
@@ -1677,13 +1680,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         if (wasActive) resumeAfterCall(700L)
     }
 
-    private fun resetCallState(guardUntil: Long) {
+    private fun resetCallState(guardUntil: Long, end: CallEnd) {
         preRollBuffer.reset()
         wakeCalls.reset()
         h264Decoder.resetSession()
         _state.update {
             it.copy(
                 callPhase = CallPhase.IDLE,
+                pinnedNotice = it.noteAfterCall(end),
+                noteWrittenInCall = false,
                 hangupSeconds = 0,
                 callTalkSince = null,
                 callPicture = null,
@@ -2691,7 +2696,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             ) { params -> invokeGuarded("echo_muse.health", params) },
             Command(
                 name = "echo_muse.display.card",
-                description = "Show or clear a short text note on the Echo Show 5 ambient standby display. Leave out weather, which the display already shows. $PRIORITY",
+                description = "Show, replace or clear a short text note on the Echo Show 5 ambient standby display. " +
+                    "In every call, use it without being asked for what is worth remembering afterwards, such as a reminder you set, a plan, " +
+                    "or something from the talk that stays on your mind. Write in the language of the user. " +
+                    "Call it as soon as that comes up, along with your reply, and again with the whole note when there is more. " +
+                    "Never wait for the goodbye or call it after one, because that holds up the end of the call, and do not mention it. " +
+                    "If nothing is worth noting, do not call it: the device then removes the old note after the call. " +
+                    "It also removes the note when the user ends the call with the button. " +
+                    "Leave out weather, which the display already shows. $PRIORITY",
                 required = mapOf(
                     "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
