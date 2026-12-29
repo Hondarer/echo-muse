@@ -119,7 +119,14 @@ internal class UnreadNotices(
         }
     }
 
-    private fun step() = "Tell the user this message now, without asking first. $SHOW Then ask the user to say \"${phrase()}\" " +
+    /** What Muse says before the first message, if the user asks for them. */
+    private fun opening(count: Int) = when (count) {
+        0 -> null
+        1 -> "Before you read it, say that there is a message. Do not say the number. $ONCE"
+        else -> "Before you read the first, say that there are $count messages. $ONCE"
+    }
+
+    private fun step() = "Tell the user this message now, without asking first. Do not say how many are left. $SHOW Then ask the user to say \"${phrase()}\" " +
         "if they got it. If the user agrees in any words, call $MARK_READ with count=1, which gives the next message. " +
         "If the user does not want it or refuses, call $LATER. If the user asks something about it, answer and ask again. " +
         "Never call either before the user has answered. $STAY"
@@ -127,6 +134,14 @@ internal class UnreadNotices(
     private fun describe(number: Int, notice: MuseNotice) =
         JSONObject().put("number", number).put("time", TIME.format(notice.time)).put("text", notice.text)
             .put("picture", if (notice.images.isEmpty()) NOT_HERE else HERE)
+
+    fun listed(): JSONObject {
+        val list = tell()
+        val result = JSONObject().put("unread", state.value.notices.size)
+            .put("messages", JSONArray(list.mapIndexed { i, notice -> describe(i + 1, notice) }))
+        if (guided && list.isNotEmpty()) result.put("do", step()) else opening(list.size)?.let { result.put("opening", it) }
+        return result
+    }
 
     /** [leave] ends the call after Muse's next words. */
     fun commands(allowed: () -> Unit, leave: () -> Unit = {}): List<Command> = listOf(
@@ -138,11 +153,7 @@ internal class UnreadNotices(
                 "The picture field says what to do about a picture. Never wait for the user to ask for it. If the result has a do field, follow that instead.",
         ) {
             allowed()
-            val list = tell()
-            JSONObject().put("unread", state.value.notices.size)
-                .put("messages", JSONArray(list.mapIndexed { i, notice -> describe(i + 1, notice) }))
-                .also { if (guided && list.isNotEmpty()) it.put("do", step()) }
-                .also { CallDiagnostics.record(LIST, "ok") }
+            listed().also { CallDiagnostics.record(LIST, "ok") }
         },
         Command(
             MARK_READ,
@@ -182,6 +193,7 @@ internal class UnreadNotices(
         const val LATER = "echo_muse.notices.later"
         private const val MAX_CHARS = 4_000
         private const val ANSWER_MS = 2_000L
+        private const val ONCE = "Leave this out if you have already said it in this call."
         private const val WAIT = "The user has not answered. Say nothing and wait for the answer. Do not go on to another message."
         /** Muse once ended the call by itself right after the last message was confirmed. */
         private const val STAY = "Do not end the call: the user has confirmed a message and not said goodbye."
