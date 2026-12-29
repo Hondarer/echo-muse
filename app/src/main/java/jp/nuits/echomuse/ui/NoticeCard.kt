@@ -36,13 +36,17 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
 
 /** Covers the weather and the music while a notice of Muse waits. Opaque, because they stay behind it. */
 @SuppressLint("ViewConstructor")
-internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit) : LinearLayout(context) {
-    private val title = context.text(19, true, ORANGE).apply { maxWidth = TITLE_WIDTH }
-    private val body = context.text(LARGE, true)
-    private val count = context.text(16, true, ORANGE).apply {
+internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit, compact: Boolean = false) : LinearLayout(context) {
+    private val large = if (compact) 23 else LARGE
+    private val small = if (compact) 18 else SMALL
+    /** The card without its padding and the button. */
+    private val textWidth = if (compact) StandbyDeckView.WIDTH - 14 - 11 - 54 - 12 else WeatherCard.WIDE - 114
+    private val title = context.text(if (compact) 15 else 19, true, ORANGE).apply { maxWidth = if (compact) 540 else TITLE_WIDTH }
+    private val body = context.text(large, true).apply { if (compact) isFallbackLineSpacing = false }
+    private val count = context.text(if (compact) 13 else 16, true, ORANGE).apply {
         gravity = Gravity.CENTER
-        background = fill(0x2EFFD38A, 13f)
-        setPadding(11, 0, 11, 0)
+        background = fill(0x2EFFD38A, if (compact) 9f else 13f)
+        setPadding(if (compact) 9 else 11, 0, if (compact) 9 else 11, 0)
         visibility = GONE
     }
 
@@ -50,7 +54,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         gravity = Gravity.CENTER_VERTICAL
         background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, ORANGE, 2)
         // The heading looks as far from the left edge as from the top.
-        setPadding(10, 0, 18, 0)
+        if (compact) setPadding(14, 0, 11, 0) else setPadding(10, 0, 18, 0)
         visibility = GONE
         setOnClickListener { open() }
         val texts = LinearLayout(context).apply {
@@ -58,16 +62,16 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                addView(count, LayoutParams(WRAP_CONTENT, 25).apply { marginStart = 12 })
-            }, LayoutParams(MATCH_PARENT, 25).apply { topMargin = 9 })
+                addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = 12 })
+            }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = if (compact) 7 else 9 })
             // The heading stays in place, and the text is centered below it.
             addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                marginStart = 16
-                bottomMargin = 6
+                marginStart = if (compact) 0 else 16
+                bottomMargin = if (compact) 4 else 6
             })
         }
         addView(texts, LayoutParams(0, MATCH_PARENT, 1f))
-        addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = 14 })
+        addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = if (compact) 12 else 14 })
     }
 
     /** [name] is that of the user's Muse. */
@@ -80,9 +84,9 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
         val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
-        body.setTextSize(TypedValue.COMPLEX_UNIT_PX, LARGE.toFloat())
-        val fits = body.paint.measureText(line) <= TEXT_WIDTH
-        if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, SMALL.toFloat())
+        body.setTextSize(TypedValue.COMPLEX_UNIT_PX, large.toFloat())
+        val fits = body.paint.measureText(line) <= textWidth
+        if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, small.toFloat())
         body.setLineSpacing(0f, if (fits) 1f else 0.9f)
         body.maxLines = if (fits) 1 else 2
         body.text = line
@@ -91,8 +95,6 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit)
     private companion object {
         const val LARGE = 30
         const val SMALL = 22
-        /** The card without its padding and the button. */
-        const val TEXT_WIDTH = WeatherCard.WIDE - 114
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 650
     }

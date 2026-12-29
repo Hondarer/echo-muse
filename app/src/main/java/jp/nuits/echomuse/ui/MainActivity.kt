@@ -81,6 +81,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.BubbleColor
 import jp.nuits.echomuse.service.CallPhase
+import jp.nuits.echomuse.service.CardKind
+import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
@@ -97,6 +99,7 @@ import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.MusicLevel
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
+import jp.nuits.echomuse.service.StandbyDeck
 import jp.nuits.echomuse.service.WakeLevels
 import jp.nuits.echomuse.service.WakeWord
 import jp.nuits.muse.protocol.AvatarAssets
@@ -290,6 +293,11 @@ class MainActivity : Activity() {
     private lateinit var motionsValue: TextView
     private lateinit var avatarColorButtons: List<TextView>
     private lateinit var bubbleColorButtons: List<View>
+    private lateinit var cardsSwitch: android.widget.Switch
+    /** The rows that count only while the cards are on. */
+    private lateinit var cardRows: List<View>
+    private lateinit var cardSecondsButtons: List<TextView>
+    private lateinit var cardKindButtons: Map<CardKind, TextView>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
@@ -306,6 +314,16 @@ class MainActivity : Activity() {
     private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
+    private lateinit var standbyDeck: StandbyDeckView
+    private lateinit var standbyCardShade: View
+    private lateinit var cardMic: TextView
+    private lateinit var cardAutoCallBtn: TextView
+    private lateinit var standbyBesideCard: List<View>
+    /** What the standby screen has only without a card. */
+    private lateinit var standbyWithoutCard: List<View>
+    /** Moves the parts of the standby screen to their places without a card or beside it. */
+    private lateinit var arrangeStandby: (Boolean) -> Unit
+    private var besideCard = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -330,6 +348,8 @@ class MainActivity : Activity() {
         private const val SCENERY_HEIGHT = 548
         /** What the icon and the margins leave of the 300 px button. */
         private const val TALK_ROOM = 232f
+        /** The same for the button of 178 px. */
+        private const val TALK_ROOM_BESIDE_CARD = 124f
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
@@ -695,8 +715,20 @@ class MainActivity : Activity() {
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
+        standbyCardShade = View(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x660A1536, 0x660A1536, 0xE00B1639.toInt()))
+            visibility = View.GONE
+        }
+        addView(standbyCardShade, MATCH_PARENT, MATCH_PARENT)
         val panel = FrameLayout(context).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
+        val openNotice = {
+            val st = EchoMuseRuntime.state.value
+            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
+            Unit
+        }
+        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice).apply { visibility = View.GONE }
+        panel.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
         val brand = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             chatLabel = label(getString(R.string.app_name), 24, true).apply {
@@ -719,7 +751,9 @@ class MainActivity : Activity() {
             openSettings()
         }
         panel.place(gear, 424, 28, 54, 54)
+        val dateAndNote = LinearLayout(context)
         val clock = FrameLayout(context).apply {
+            clipChildren = false
             clockTextView = label("", 144).apply {
                 typeface = resources.getFont(R.font.clock)
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -739,7 +773,7 @@ class MainActivity : Activity() {
                 setAutoSizeTextTypeUniformWithConfiguration(15, 17, 1, TypedValue.COMPLEX_UNIT_PX)
             }
             // The first line starts at the top of the date, so that the date stays in place with any number of lines.
-            val dateAndNote = LinearLayout(context).apply {
+            dateAndNote.apply {
                 addView(dateTextView, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(pinnedNoticeView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = 20 })
             }
@@ -754,10 +788,11 @@ class MainActivity : Activity() {
         panel.place(muse, 620, 16, 300, 318)
         val portrait = FrameLayout(context).apply {
             clipChildren = false
-            // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
-            background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9)
         }
         muse.place(portrait, 26, 0, 248, 248)
+        // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
+        val halo = View(context).apply { background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9) }
+        portrait.addView(halo, MATCH_PARENT, MATCH_PARENT)
         val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
         portrait.place(rim, 5, 5, 238, 238)
         standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN).apply { level = musicLevel::now }
@@ -797,17 +832,61 @@ class MainActivity : Activity() {
         }
         muse.place(talk, 0, 258, 300, 60)
         // The cards stay in place, so that the music buttons are always where the hand expects them.
+        val lower = FrameLayout(context)
+        panel.addView(lower, MATCH_PARENT, MATCH_PARENT)
         weatherCard = WeatherCard(context) { openSettings(); regionPicker.open() }
-        panel.place(weatherCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
-        panel.place(weatherCard.credit, WeatherCard.LEFT, 459, WeatherCard.WIDE, 18)
+        lower.place(weatherCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        lower.place(weatherCard.credit, WeatherCard.LEFT, 459, WeatherCard.WIDE, 18)
         musicCard = MusicCard(context)
-        panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
-        noticeCard = NoticeCard(context, open = {
-            val st = EchoMuseRuntime.state.value
-            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
-        }, close = ::closeNotice)
-        panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
-        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, brand))
+        lower.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
+        noticeCard = NoticeCard(context, openNotice, ::closeNotice)
+        lower.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        // It only shows the state, because the switch of the microphone is on the device. So it has no circle like the buttons.
+        cardMic = label("", 1).apply {
+            setPadding(12, 0, 12, 0)
+            visibility = View.GONE
+        }
+        panel.addView(cardMic)
+        // At the lower right of the avatar, on both sides of the screen.
+        cardAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }.apply {
+            setPadding(12, 0, 12, 0)
+            visibility = View.GONE
+        }
+        muse.place(cardAutoCallBtn, 184, 160, 50, 50)
+        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
+        standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
+        standbyBesideCard = listOf(standbyDeck, standbyCardShade, cardMic, cardAutoCallBtn)
+        arrangeStandby = { card ->
+            fun View.at(x: Int, y: Int, w: Int, h: Int) {
+                layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+            }
+            // The middle of the portrait stays in place.
+            fun View.around(size: Int) = at(124 - size / 2, 124 - size / 2, size, size)
+            // Beside a card there is room for three icons only, so the one for the calls is at the avatar.
+            listOf(if (card) cardMic else standbyAutoCallBtn, standbyNightBtn, gear).forEachIndexed { i, button ->
+                if (card) button.at(18 + 62 * i, 16, 54, 54) else button.at(288 + 68 * i, 28, 54, 54)
+            }
+            // The digits have some room of their own above and on the left.
+            if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
+            if (card) clockTextView.at(-4, -20, 190, 108) else clockTextView.at(0, 0, 440, 170)
+            if (card) dateAndNote.at(0, 74, 178, 28) else dateAndNote.at(9, 174, 451, 68)
+            clockTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 72f else 144f)
+            dateTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 20f else 26f)
+            dateTextView.typeface = if (card) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            // The avatar has the size and place that it has beside a panel in a call.
+            val size = if (card) 150 else 232
+            if (card) muse.at(-43, 167, 300, 318) else muse.at(620, 16, 300, 318)
+            standbyPrimaryCard.scaleX = size / 232f
+            standbyPrimaryCard.scaleY = size / 232f
+            halo.around(size + 16)
+            rim.around(size + 6)
+            standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
+            noticeRing.around(size + 2 * MuseRingView.MARGIN)
+            if (card) talk.at(61, 236, 178, 54) else talk.at(0, 258, 300, 60)
+            // It shrinks with the avatar.
+            standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
+            walk.arrange(card)
+        }
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
@@ -1244,6 +1323,21 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
+        cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
+        cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
+        val interval = cards.row(R.string.settings_row_card_seconds, 1)
+        cardSecondsButtons = CardSettings.SECONDS.map { seconds ->
+            interval.option(getString(R.string.settings_card_seconds, seconds)) { EchoMuseRuntime.setCards { it.copy(seconds = seconds) } }
+        }
+        val always = cards.row(R.string.settings_row_cards_always, 2)
+        val sometimes = cards.row(R.string.settings_row_cards_sometimes, 3)
+        cardKindButtons = CardKind.entries.associateWith { kind ->
+            (if (kind.always) always else sometimes).option(getString(cardName(kind))) {
+                EchoMuseRuntime.setCards { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
+            }
+        }
+        cardRows = listOf(interval, always, sometimes)
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 5)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
@@ -1277,6 +1371,15 @@ class MainActivity : Activity() {
             setTextColor(0xFF9FB0D0.toInt())
             gravity = Gravity.END
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
+    }
+
+    private fun cardName(kind: CardKind) = when (kind) {
+        CardKind.SUMMARY -> R.string.disaster_summary
+        CardKind.WEATHER -> R.string.settings_group_weather
+        CardKind.ROOM -> R.string.card_room
+        CardKind.RAIN -> R.string.rain_field
+        CardKind.HAZARDS -> R.string.card_hazards
+        CardKind.NEWS -> R.string.disaster_news
     }
 
     private fun showAxis(st: EchoMuseUiState) {
@@ -1940,21 +2043,30 @@ class MainActivity : Activity() {
     /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
     private fun fitTalk(name: String): String {
         val text = getString(R.string.standby_action_talk, name)
-        if (talk.paint.measureText(text) <= TALK_ROOM) return text
-        talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f)
+        val room = if (besideCard) TALK_ROOM_BESIDE_CARD else TALK_ROOM
+        if (talk.paint.measureText(text) <= room) return text
+        talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (besideCard) 15f else 20f)
         val paint = talk.paint
         val before = text.substringBefore(name).trim()
         val after = text.substringAfterLast(name).trim()
-        if (paint.measureText(name) <= TALK_ROOM) return listOf(before, name, after).filter { it.isNotEmpty() }.joinToString("\n")
+        if (paint.measureText(name) <= room) return listOf(before, name, after).filter { it.isNotEmpty() }.joinToString("\n")
         val words = listOf(before, name).filter { it.isNotEmpty() }.joinToString(" ")
-        val fits = paint.breakText(words, true, TALK_ROOM, null)
+        val fits = paint.breakText(words, true, room, null)
         val cut = words.lastIndexOf(' ', fits).takeIf { it > before.length } ?: fits
         val end = if (after.isEmpty()) "" else " $after"
-        val rest = TextUtils.ellipsize(words.substring(cut).trim(), paint, TALK_ROOM - paint.measureText(end), TextUtils.TruncateAt.END)
+        val rest = TextUtils.ellipsize(words.substring(cut).trim(), paint, room - paint.measureText(end), TextUtils.TruncateAt.END)
         return "${words.substring(0, cut).trim()}\n$rest$end"
     }
 
     private fun renderStandby(st: EchoMuseUiState) {
+        val card = st.standbyCard?.takeIf { StandbyDeck.shown(st) }
+        if (besideCard != (card != null)) {
+            besideCard = card != null
+            arrangeStandby(besideCard)
+            standbyBesideCard.forEach { it.visibility = if (besideCard) View.VISIBLE else View.GONE }
+            standbyWithoutCard.forEach { it.visibility = if (besideCard) View.GONE else View.VISIBLE }
+        }
+        standbyDeck.show(card)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)
@@ -1970,19 +2082,20 @@ class MainActivity : Activity() {
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
             else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
         }
-        if (talk.tag != action) {
-            talk.tag = action
+        if (talk.tag != action to besideCard) {
+            talk.tag = action to besideCard
             standbyPrimaryCard.contentDescription = action
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
-            talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (blocked) 20f else 24f)
+            talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (besideCard) (if (plain) 16f else 18f) else if (blocked) 20f else 24f)
             talk.text = if (plain) action else fitTalk(st.museName)
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
-            val inset = if (plain) 12 else ((300 - 40 - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(12)
+            val inset = if (plain) 12 else (((if (besideCard) 178 - 30 else 300 - 40) - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(if (besideCard) 6 else 12)
             talk.setPadding(inset, 0, inset, 0)
             talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
             if (plain) talk.setCompoundDrawables(null, null, null, null)
-            else talk.icon(R.drawable.ic_mic, 30, ink)
+            else talk.icon(R.drawable.ic_mic, if (besideCard) 24 else 30, ink)
+            if (besideCard) talk.compoundDrawablePadding = 6
         }
         if (micState.tag != muted) {
             micState.tag = muted
@@ -1990,14 +2103,22 @@ class MainActivity : Activity() {
             micState.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 25,
                 if (muted) 0xFFFF949A.toInt() else mint)
             micState.compoundDrawablePadding = 0
+            cardMic.contentDescription = micState.contentDescription
+            cardMic.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 30,
+                if (muted) 0xFFFF949A.toInt() else mint)
         }
         if (standbyAutoCallBtn.tag != st.autoCalls) {
             standbyAutoCallBtn.tag = st.autoCalls
             // Yellow rather than the red of the muted microphone.
-            if (st.autoCalls) standbyAutoCallBtn.icon(R.drawable.ic_auto_call, 26)
-            else standbyAutoCallBtn.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
+            for (button in listOf(standbyAutoCallBtn, cardAutoCallBtn)) {
+                if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26)
+                else button.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
+            }
+            // The avatar and its ring must not show through.
+            cardAutoCallBtn.background = if (st.autoCalls) roundedBg(0xFF22304F.toInt(), 25f, 0x66FFFFFF, 1) else roundedBg(0xFF3B3A45.toInt(), 25f, 0xFFFFCF87.toInt(), 1)
             standbyAutoCallBtn.background = if (st.autoCalls) roundedBg(0x12FFFFFF, 27f, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, 27f, 0x99FFCF87.toInt(), 1)
             standbyAutoCallBtn.contentDescription = getString(if (st.autoCalls) R.string.cd_auto_calls_on else R.string.cd_auto_calls_off)
+            cardAutoCallBtn.contentDescription = standbyAutoCallBtn.contentDescription
         }
         if (standbyNightBtn.tag != st.nightDimEnabled) {
             standbyNightBtn.tag = st.nightDimEnabled
@@ -2005,9 +2126,11 @@ class MainActivity : Activity() {
             standbyNightBtn.contentDescription = if (st.nightDimEnabled) getString(R.string.cd_normal_brightness) else getString(R.string.cd_night_mode)
         }
         weatherCard.show(st.weather, wide = st.music == null)
-        musicCard.show(st.music, wide = !st.weather.enabled)
+        musicCard.show(st.music.takeIf { !besideCard }, wide = !st.weather.enabled)
         showNotice(st)
-        pinnedNoticeView.text = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
+        val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
+        pinnedNoticeView.text = note
+        standbyDeck.showRow(note, st.music.takeIf { besideCard })
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
@@ -2060,6 +2183,7 @@ class MainActivity : Activity() {
         val notices = st.standbyNotices
         val notice = notices.firstOrNull()
         noticeCard.show(st.museName, notice, notices.size - 1)
+        standbyDeck.showNotice(st.museName, notice, notices.size - 1)
         noticePage.keep(st.museName, notices)
         // The credit belongs to the weather, which the card covers.
         weatherCard.credit.alpha = if (notice == null) 1f else 0f
@@ -2347,6 +2471,10 @@ class MainActivity : Activity() {
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
         bubbleColorButtons.forEachIndexed { i, button -> button.isSelected = i == st.bubbleColor.ordinal }
+        cardsSwitch.isChecked = st.cards.enabled
+        cardRows.forEach { it.alpha = if (st.cards.enabled) 1f else 0.45f }
+        cardSecondsButtons.forEachIndexed { i, button -> button.selectOption(CardSettings.SECONDS[i] == st.cards.seconds) }
+        cardKindButtons.forEach { (kind, button) -> button.selectOption(kind in st.cards.kinds) }
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()

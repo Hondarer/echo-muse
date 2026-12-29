@@ -86,6 +86,8 @@ class DisastersTest {
     private val redrawn = mutableListOf<Pair<Drawable, DisasterView>>()
     private val waiting = mutableListOf<suspend () -> Unit>()
 
+    private fun rainScreen(radar: RainSource) = RainScreen(radar, { state.value.weather.region }, ::Picture, { true }, { now })
+
     private fun center(store: DisasterStore = MemoryStore(), radar: RainSource = Radar()) = Disasters(
         state, store, { areas }, { coasts }, ::Picture, { "1310100" }, { calling },
         object : Disasters.Actions {
@@ -103,7 +105,7 @@ class DisastersTest {
             }
             override fun request(facts: String, sample: Boolean) = facts
         },
-        { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), radar,
+        { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), rainScreen(radar),
         redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it },
     )
 
@@ -425,19 +427,36 @@ class DisastersTest {
         assertTrue(shown is Picture && state.value.alertPanel == null)
     }
 
+    @Test fun picksTheHazardsOfTheStandbyScreen() {
+        val store = MemoryStore()
+        val center = center(store)
+        fun names() = center.hazardViews().map { it.first }
+        assertEquals(emptyList<String>(), names())
+        store.save(quake(null, "old", now.minusSeconds(25 * 3_600)))
+        store.save(tsunami(null))
+        assertEquals("only the sea of others", listOf("tsunami"), names())
+        store.save(quake(null, "new", now))
+        store.save(DisasterSamples(tokyo, areas, coasts) { it.name }.warnings(now, danger = false))
+        assertEquals(listOf("tsunami", "warnings", "earthquake"), names())
+        // All of it is over.
+        store.save(tsunami(null, now.plusSeconds(60)).copy(coasts = emptyList()))
+        store.save((store.latest("warnings:${areas.at(tokyo.latitude, tokyo.longitude).code}") as RegionWarnings).copy(reported = now.plusSeconds(60), warnings = emptyList()))
+        assertEquals(listOf("earthquake"), names())
+    }
+
     @Test fun showsTheRain() = runBlocking {
         state.update { it.copy(weather = it.weather.copy(region = tokyo)) }
         val rain = Rain(tokyo, listOf(RainFrame(0, now, emptyMap())))
         val shown = mutableListOf<DisasterView>()
         val show = { panel: Drawable -> shown.add((panel as Picture).view) }
-        val result = center(radar = Radar { rain }).rain(30, show)
+        val result = rainScreen(Radar { rain }).show(30, show)
         assertTrue(result.getBoolean("shown"))
         assertEquals(0, result.getJSONObject("rain").get("mm_per_hour_now"))
         assertEquals(DisasterView.Rainfall(tokyo, rain, 30), shown.single())
         // The screen has to say it, too, so that nobody takes it for a dry day.
-        assertEquals(Disasters.NOT_RECEIVED, center().rain(0, show).getString("rain"))
+        assertEquals(Disasters.NOT_RECEIVED, rainScreen(Radar()).show(0, show).getString("rain"))
         assertEquals(DisasterView.Rainfall(tokyo, null, 0), shown.last())
-        assertThrows(CommandFailure::class.java) { runBlocking { center().rain(20, show) } }
+        assertThrows(CommandFailure::class.java) { runBlocking { rainScreen(Radar()).show(20, show) } }
         Unit
     }
 

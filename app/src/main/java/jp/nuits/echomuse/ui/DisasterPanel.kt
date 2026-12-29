@@ -17,7 +17,6 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CoastTsunami
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
-import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.EarlyWarning
 import jp.nuits.echomuse.service.EarlyWarningScreen
 import jp.nuits.echomuse.service.GreatQuake
@@ -27,6 +26,7 @@ import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.Outlook
 import jp.nuits.echomuse.service.RainLevel
 import jp.nuits.echomuse.service.RainRadar
+import jp.nuits.echomuse.service.RainScreen
 import jp.nuits.echomuse.service.Region
 import jp.nuits.echomuse.service.RiverFlood
 import jp.nuits.echomuse.service.RegionWarnings
@@ -55,8 +55,11 @@ import kotlin.math.cos
  */
 internal class DisasterPanel(private val context: Context, private val areas: MapAreas, private val coasts: () -> MapAreas) {
     private val japanese = isJapanese()
+    private var arrow = true
 
-    fun draw(view: DisasterView): Drawable {
+    /** Without [back], the picture has no arrow to the summary, because the user did not come from there. */
+    fun draw(view: DisasterView, back: Boolean = true): Drawable {
+        arrow = back
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -82,17 +85,17 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         // Larger than what is drawn, for a finger.
-        val back = RectF(0f, 0f, 88f, 72f) to "summary"
+        val arrow = if (back) listOf(RectF(0f, 0f, 88f, 72f) to "summary") else emptyList()
         return DisasterPicture(context.resources, bitmap, when (view) {
             is DisasterView.Summary -> listOf(
                 RectF(20f, 60f, 720f, 158f) to "warnings",
-                field(0, 0) to "weather", field(1, 0) to "weather", field(2, 0) to "${Disasters.RAIN_VIEW}0",
+                field(0, 0) to "weather", field(1, 0) to "weather", field(2, 0) to "${RainScreen.VIEW}0",
                 field(0, 1) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami", field(1, 1) to "volcano", field(2, 1) to "news",
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
-            is DisasterView.Rainfall -> listOf(back) + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${Disasters.RAIN_VIEW}$minutes" }
-            is DisasterView.Warnings -> listOf(back, RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
-            else -> listOf(back)
+            is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" }
+            is DisasterView.Warnings -> arrow + (RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
+            else -> arrow
         })
     }
 
@@ -229,7 +232,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 now != null -> s(if (rain.home.all { it != null }) R.string.rain_short_goes_on else R.string.rain_short_on_and_off)
                 else -> s(R.string.rain_short_none)
             },
-            if (now == null && rain.begins == null) s(R.string.rain_short_hour) else s(R.string.rain_short_now, s(rainName(now, short = true))),
+            // The standby card can have read the radar a while ago, and then less than an hour is left.
+            if (now == null && rain.begins == null) if (rain.frames[0].minutes == 0) s(R.string.rain_short_hour) else s(R.string.rain_short_until, clock(rain.frames.last().at)) else s(R.string.rain_short_now, s(rainName(now, short = true))),
         )
     }
 
@@ -869,11 +873,14 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     /** Every view but the summary begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
     private fun Canvas.heading(icon: Int, title: String, maxWidth: Float = 214f): Float {
-        drawRoundRect(RectF(14f, 11f, 64f, 57f), 12f, 12f, fill(BUTTON))
-        icon(R.drawable.ic_back, 22f, 17f, 34)
-        icon(icon, 76f, 17f, 34)
-        text(title, 120f, 44f, 27f, bold = true, maxWidth = maxWidth)
-        return 136f + minOf(paint(27f, true).measureText(title), maxWidth)
+        if (arrow) {
+            drawRoundRect(RectF(14f, 11f, 64f, 57f), 12f, 12f, fill(BUTTON))
+            icon(R.drawable.ic_back, 22f, 17f, 34)
+        }
+        val left = if (arrow) 76f else 20f
+        icon(icon, left, 17f, 34)
+        text(title, left + 44, 44f, 27f, bold = true, maxWidth = maxWidth)
+        return left + 60 + minOf(paint(27f, true).measureText(title), maxWidth)
     }
 
     private fun Canvas.icon(id: Int, x: Float, y: Float, size: Int) {

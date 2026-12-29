@@ -116,6 +116,9 @@ data class EchoMuseUiState(
     /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */
     val orderedMotion: Motion? = null,
     val weather: WeatherState = WeatherState(),
+    val cards: CardSettings = CardSettings(),
+    /** The card on the standby screen. Without one, the screen has the large clock. */
+    val standbyCard: Drawable? = null,
     /** The connection that brings disaster information. */
     val axis: AxisStatus = AxisStatus(),
     /** Music of a phone that plays through this device over Bluetooth. */

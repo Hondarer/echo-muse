@@ -276,6 +276,7 @@ object EchoMuseRuntime {
     private const val ECHO_MS = 250L
     private const val WORK_TICK_MS = 250L
     private const val TAKEN_MS = 10_000L
+    private const val RAIN_CHECK_MS = 30_000L
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
     /** Enough for what the device itself still plays when the call ends. */
@@ -295,6 +296,8 @@ object EchoMuseRuntime {
     private var currentOffer: CallOpening? = null
     @Volatile
     private var disasters: Disasters? = null
+    private var rainScreen: RainScreen? = null
+    private var standbyDeck: StandbyDeck? = null
     private var disasterJob: Job? = null
     private var axis: AxisLink? = null
     private var earlyWarnings: EarlyWarnings? = null
@@ -402,6 +405,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             MuseCamera.allowed(ctx),
                         remoteCameraEnabled = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("remote_camera", false),
                         bubbleColor = BubbleColor.of(display.getString("bubble_color", null)),
+                        cards = CardSettings.load(display),
                     )
                 }
                 _state.update {
@@ -734,6 +738,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
             ?.edit()?.putString("standby_background", path)?.apply()
         _state.update { it.copy(standbyBackground = path) }
+    }
+
+    fun setCards(change: (CardSettings) -> CardSettings) = synchronized(this) {
+        val cards = change(_state.value.cards)
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)?.let(cards::save)
+        _state.update { it.copy(cards = cards) }
     }
 
     fun setMotionsEnabled(enabled: Boolean) {
@@ -1069,7 +1079,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             // The real radar. Needs a region.
             "rain" -> scope.launch {
                 try {
-                    disasters?.openRain()
+                    rainScreen?.show(0) { panel ->
+                        _state.update { it.copy(alertPanel = panel) }
+                        true
+                    }
                 } catch (e: CommandFailure) {
                     CallDiagnostics.record(RainRadar.OPERATION, e.code)
                 }
@@ -1137,6 +1150,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 disasters?.browse(view) { panel ->
                     val callGen = activeCallGen
                     callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
+                }
+            } catch (e: CommandFailure) {
+                CallDiagnostics.record("dashboard", e.code)
+            }
+        }
+    }
+
+    /** The user touched the card of the standby screen, on the part that opens [view] or beside all parts. */
+    internal fun touchCard(view: String?) {
+        val deck = standbyDeck ?: return
+        deck.hold()
+        if (view != null) scope.launch {
+            try {
+                disasters?.browse(view) { picture ->
+                    deck.open(picture)
+                    true
                 }
             } catch (e: CommandFailure) {
                 CallDiagnostics.record("dashboard", e.code)
@@ -1856,6 +1885,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         val areas by map(MapAreas.ASSET)
         val coasts by map(MapAreas.COASTS)
         val quakeAreas by map(MapAreas.QUAKE_AREAS)
+        val japanese = { java.util.Locale.getDefault().language == "ja" }
+        val rain = RainScreen(RainRadar(), { _state.value.weather.region }, { DisasterPanel(ctx, areas) { coasts }.draw(it) }, japanese)
+        rainScreen = rain
         val center = Disasters(
             _state, SqliteDisasterStore(ctx), { areas }, { coasts },
             panel = { DisasterPanel(ctx, areas) { coasts }.draw(it) },
@@ -1872,8 +1904,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     (if (sample) s(R.string.disaster_request_sample, " a test with made-up data, not a real disaster. Begin with the words \"This is a sample\".") else "") +
                         sf(R.string.disaster_request, " (not something the user said). Facts:\n%1\$s\nThis screen shows them already. Explain them to the user in at most three short sentences.", facts)
             },
-            japanese = { java.util.Locale.getDefault().language == "ja" },
-            radar = RainRadar(),
+            japanese = japanese,
+            rain = rain,
             redraw = { shown, view ->
                 val fresh = DisasterPanel(ctx, areas) { coasts }.draw(view)
                 if (shown is DisasterPicture && fresh is DisasterPicture) scope.launch(Dispatchers.Main) { shown.replace(fresh) }
@@ -1881,6 +1913,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             later = { action -> scope.launch { action() } },
         )
         disasters = center
+        startCards(ctx, center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it, back = false) }
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
         _state.update {
             it.copy(
@@ -1903,6 +1936,39 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         scope.launch { state.map { it.weather.region }.distinctUntilChanged().collect { early.prepare() } }
         disasterJob = scope.launch { center.run() }
         startAxis(ctx, center, early, { areas }, { quakeAreas }, { coasts })
+    }
+
+    private fun startCards(ctx: Context, center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
+        val rain = RainWatch(radar)
+        val deck = StandbyDeck(_state, { kinds ->
+            val region = _state.value.weather.region
+            kinds.sorted().flatMap { kind ->
+                when (kind) {
+                    CardKind.SUMMARY -> listOfNotNull(center.summaryView(rain.now(region))).map { "" to it }
+                    CardKind.WEATHER -> listOfNotNull(center.weatherView()).map { "" to it }
+                    CardKind.RAIN -> listOfNotNull(rain.map(region)).map { "" to DisasterView.Rainfall(it.region, it, 0) }
+                    CardKind.HAZARDS -> center.hazardViews()
+                    CardKind.NEWS -> listOfNotNull(center.newsView()).map { "" to it }
+                    CardKind.ROOM -> emptyList()
+                }.map { (name, view) -> StandbyCard(kind, name) { draw(view) } } + if (kind != CardKind.ROOM) emptyList() else {
+                    listOf(roomHistory.trend(Instant.now(), 24)).filter { it.points.isNotEmpty() }.map { StandbyCard(kind) { RoomChart(ctx).draw(it) } }
+                }
+            }
+        }, SystemClock::elapsedRealtime)
+        standbyDeck = deck
+        scope.launch { deck.run() }
+        scope.launch {
+            // Nothing is read at night or during a call.
+            state.map { st ->
+                val needed = StandbyDeck.shown(st) && st.effectiveStage == ScreenStage.STANDBY && (CardKind.RAIN in st.cards.kinds || CardKind.SUMMARY in st.cards.kinds)
+                st.weather.region?.takeIf { needed }?.let { it to (CardKind.RAIN in st.cards.kinds) }
+            }.distinctUntilChanged().collectLatest { wanted ->
+                while (wanted != null) {
+                    rain.update(wanted.first, maps = wanted.second)
+                    delay(RAIN_CHECK_MS)
+                }
+            }
+        }
     }
 
     private fun startAxis(ctx: Context, center: Disasters, early: EarlyWarnings, areas: () -> MapAreas, quakeAreas: () -> MapAreas, coasts: () -> MapAreas) {
@@ -2847,6 +2913,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) { showPanel(ownerKey, it) } + RainScreen.command(
+            { rainScreen ?: throw CommandFailure("unavailable", "device unavailable") },
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + MediaControls.descriptions.map { (name, description) ->
             Command(name = name, description = description) { params -> invokeGuarded(name, params) }

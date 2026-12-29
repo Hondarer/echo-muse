@@ -504,6 +504,15 @@
     <string name="setup_step3_help_title">使い方</string>
     <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「%2$s と話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
 
+    <string name="settings_group_cards">待ち受け\nカード</string>
+    <string name="settings_row_cards">カードを順番に表示する</string>
+    <string name="settings_row_card_seconds">切り替えの間隔</string>
+    <string name="settings_card_seconds">%1$d秒</string>
+    <string name="settings_row_cards_always">いつも出す</string>
+    <string name="settings_row_cards_sometimes">あるときだけ出す</string>
+    <string name="card_room">明るさと物音</string>
+    <string name="card_hazards">防災情報</string>
+    <string name="cd_standby_card">待ち受けのカード</string>
     <string name="settings_group_weather">天気</string>
     <string name="settings_row_weather">待機画面に天気を出す</string>
     <string name="settings_row_region">地域</string>
@@ -701,6 +710,7 @@
     <string name="rain_short_on_and_off">降ったりやんだり</string>
     <string name="rain_short_none">雨の予測なし</string>
     <string name="rain_short_hour">1 時間先まで</string>
+    <string name="rain_short_until">%1$s まで</string>
     <string name="rain_short_now">いま: %1$s</string>
     <string name="rain_short_dry">雨なし</string>
     <string name="disaster_request">利用者が話した内容ではありません。災害情報が届きました。内容は次のとおりです。\n%1$s\n\nこの内容は、もう端末の画面に出ています。何が起きたか、この地域への影響、気をつけることを、利用者に日本語の短い 3 文以内で説明してください。ここにある内容だけを使い、推測は加えないでください。画面に出すコマンドは呼び出さないでください。</string>

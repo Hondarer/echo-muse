@@ -1,0 +1,122 @@
+package jp.nuits.echomuse.service
+
+import android.content.SharedPreferences
+import android.graphics.drawable.Drawable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+
+/** The kinds of cards on the standby screen, in their order. Those that are not [always] there appear only when there is something to show. */
+enum class CardKind(val key: String, val always: Boolean) {
+    SUMMARY("summary", true), WEATHER("weather", true), ROOM("room", true),
+    RAIN("rain", false), HAZARDS("hazards", false), NEWS("news", false),
+}
+
+/** What the user chose for the standby cards. It has no effect on warnings that open the screen by themselves. */
+data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val kinds: Set<CardKind> = CardKind.entries.toSet()) {
+    fun save(saved: SharedPreferences) = saved.edit().putBoolean("cards", enabled).putInt("card_seconds", seconds)
+        // What is off, so that a kind of a later version starts as on.
+        .putStringSet("cards_off", CardKind.entries.filter { it !in kinds }.map { it.key }.toSet()).apply()
+
+    companion object {
+        val SECONDS = listOf(10, 20, 30, 60)
+
+        fun load(saved: SharedPreferences): CardSettings {
+            val off = saved.getStringSet("cards_off", null).orEmpty()
+            return CardSettings(
+                saved.getBoolean("cards", false), saved.getInt("card_seconds", 20).takeIf { it in SECONDS } ?: 20,
+                CardKind.entries.filter { it.key !in off }.toSet(),
+            )
+        }
+    }
+}
+
+/** One card that can be shown now. [name] tells several cards of a kind apart. */
+internal class StandbyCard(val kind: CardKind, val name: String = "", val draw: () -> Drawable)
+
+/** Shows the cards of the standby screen one after another. */
+internal class StandbyDeck(
+    private val state: MutableStateFlow<EchoMuseUiState>,
+    /** All cards that there are now, in the order of [CardKind]. */
+    private val cards: (Set<CardKind>) -> List<StandbyCard>,
+    private val clock: () -> Long,
+) {
+    private data class Turn(val settings: CardSettings, val region: Region?, val visible: Boolean)
+
+    private var last: Pair<CardKind, String>? = null
+    @Volatile private var until = 0L
+
+    /** Runs until cancelled. */
+    suspend fun run() = state.map { turn(it) }.distinctUntilChanged().collectLatest { turn ->
+        if (turn == null) {
+            until = 0L
+            state.update { it.copy(standbyCard = null) }
+        } else if (turn.visible) while (true) {
+            // A touch in the meantime can move the end.
+            while (state.value.standbyCard != null && clock() < until) delay(until - clock())
+            if (!show(turn.settings)) delay(EMPTY_MS)
+        }
+    }
+
+    /** Null while there are no cards at all. */
+    private fun turn(st: EchoMuseUiState) =
+        if (!shown(st)) null else Turn(st.cards, st.weather.region, st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null)
+
+    private suspend fun show(settings: CardSettings): Boolean {
+        val all = cards(settings.kinds)
+        val (card, picture) = after(all).firstNotNullOfOrNull { card -> draw(card)?.let { card to it } } ?: run {
+            state.update { it.copy(standbyCard = null) }
+            return false
+        }
+        currentCoroutineContext().ensureActive()
+        // Drawing takes a moment, and the user may have touched the card before.
+        if (state.value.standbyCard != null && clock() < until) return true
+        last = card.kind to card.name
+        until = clock() + settings.seconds * 1_000L
+        state.update { if (shown(it)) it.copy(standbyCard = picture) else it }
+        return true
+    }
+
+    /** All cards, beginning with the one after the last. If that is gone, with the next kind. */
+    private fun after(all: List<StandbyCard>): List<StandbyCard> {
+        val (kind, name) = last ?: return all
+        val at = all.indexOfFirst { it.kind == kind && it.name == name }
+        val next = if (at >= 0) at + 1 else all.indexOfFirst { it.kind > kind }.coerceAtLeast(0)
+        return all.drop(next) + all.take(next)
+    }
+
+    private fun draw(card: StandbyCard): Drawable? = try {
+        card.draw()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        CallDiagnostics.record(OPERATION, "failed")
+        null
+    }
+
+    /** The user touched the card, so it stays for a while. */
+    fun hold() {
+        until = clock() + HOLD_MS
+    }
+
+    /** Shows what the user opened from a card. */
+    fun open(picture: Drawable) {
+        hold()
+        state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
+    }
+
+    companion object {
+        const val OPERATION = "standby_card"
+        const val HOLD_MS = 60_000L
+        private const val EMPTY_MS = 10_000L
+
+        /** At night, the large clock takes the place of the cards. */
+        fun shown(st: EchoMuseUiState) = st.cards.enabled && !st.nightDimEnabled
+    }
+}

@@ -267,7 +267,11 @@ private class ProgressLine(context: Context) : LinearLayout(context) {
 }
 
 @SuppressLint("ViewConstructor")
-internal class MusicCard(context: Context) : LinearLayout(context) {
+internal class MusicCard(context: Context, private val compact: Boolean = false) : LinearLayout(context) {
+    private val coverHeight = if (compact) 60 else COVER_HEIGHT
+    private val button = if (compact) 54 else 56
+    private val buttonGap = if (compact) 3 else 4
+    private val end = if (compact) 10 else END
     private val cover = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         background = fill(0x24FFFFFF, 6f)
@@ -285,13 +289,15 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
     init {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(WeatherCard.CARD, WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
-        setPadding(PADDING, 0, END, 0)
+        setPadding(PADDING, 0, end, 0)
         visibility = GONE
-        addView(cover, LayoutParams(COVER_HEIGHT, COVER_HEIGHT).apply { marginEnd = 14 })
+        addView(cover, LayoutParams(coverHeight, coverHeight).apply { marginEnd = 14 })
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(title)
             addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 3 })
+            // The lower card has no room for a line below the buttons.
+            if (compact) addView(progress, LayoutParams(MATCH_PARENT, 18).apply { topMargin = 1; marginEnd = 6 })
         }
         val row = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -304,11 +310,11 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
             orientation = VERTICAL
             row.minimumHeight = 60
             addView(row, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(progress, LayoutParams(MATCH_PARENT, 20).apply { marginEnd = 10; topMargin = 2 })
+            if (!compact) addView(progress, LayoutParams(MATCH_PARENT, 20).apply { marginEnd = 10; topMargin = 2 })
         }, LayoutParams(0, WRAP_CONTENT, 1f))
     }
 
-    private fun size() = LayoutParams(56, 56).apply { marginStart = 4 }
+    private fun size() = LayoutParams(button, button).apply { marginStart = buttonGap }
 
     private fun button(image: Int, name: Int, action: () -> Unit) = ImageView(context).apply {
         setImageResource(image)
@@ -318,15 +324,16 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
     }
 
     /** With [wide], the card also takes the place of the weather card. */
-    fun show(music: NowPlaying?, wide: Boolean) {
+    fun show(music: NowPlaying?, wide: Boolean) = (if (wide) WeatherCard.LEFT else BESIDE_WEATHER).let { show(music, it, RIGHT - it) }
+
+    fun show(music: NowPlaying?, left: Int, width: Int) {
         visibility = if (music == null) GONE else VISIBLE
         progress.show(music?.progress)
         if (music == null) return
         val space = layoutParams as FrameLayout.LayoutParams
-        val left = if (wide) WeatherCard.LEFT else BESIDE_WEATHER
-        if (space.leftMargin != left) {
+        if (space.leftMargin != left || space.width != width) {
             space.leftMargin = left
-            space.width = RIGHT - left
+            space.width = width
             layoutParams = space
         }
         if (title.text.toString() != music.title) title.text = music.title
@@ -337,17 +344,20 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
             cover.setImageBitmap(music.cover)
             // While the next cover is on its way, its place keeps the width of the last one.
             music.cover?.let { image ->
-                val width = (COVER_HEIGHT * image.width / image.height).coerceIn(COVER_MIN_WIDTH, COVER_MAX_WIDTH)
-                if (cover.layoutParams.width != width) cover.layoutParams = cover.layoutParams.apply { this.width = width }
+                val broad = (coverHeight * image.width / image.height).coerceIn(COVER_MIN_WIDTH, if (compact) 80 else COVER_MAX_WIDTH)
+                if (cover.layoutParams.width != broad) cover.layoutParams = cover.layoutParams.apply { this.width = broad }
             }
         }
         val showCover = music.cover != null || music.awaitingCover
         if (showCover != (cover.visibility == VISIBLE)) {
             cover.visibility = if (showCover) VISIBLE else GONE
             // The cover keeps the same distance from the left edge as from the top and bottom.
-            setPadding(if (showCover) 12 else PADDING, 0, END, 0)
+            setPadding(if (showCover) (if (compact) 8 else 12) else PADDING, 0, end, 0)
         }
-        fitTitle(space.width - paddingLeft - END - 3 * 60 - if (showCover) cover.layoutParams.width + 14 else 0)
+        if (compact) {
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (width < COMPACT_LARGE_FROM) 18f else 20f)
+            detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f)
+        } else fitTitle(space.width - paddingLeft - end - 3 * 60 - if (showCover) cover.layoutParams.width + 14 else 0)
         if (play.tag != music.playing) {
             play.tag = music.playing
             play.setImageResource(if (music.playing) R.drawable.ic_pause else R.drawable.ic_play)
@@ -380,5 +390,6 @@ internal class MusicCard(context: Context) : LinearLayout(context) {
         private const val RIGHT = WeatherCard.LEFT + WeatherCard.WIDE
         const val BESIDE_WEATHER = WeatherCard.LEFT + WeatherCard.NARROW + WeatherCard.GAP
         const val WIDTH = RIGHT - BESIDE_WEATHER
+        private const val COMPACT_LARGE_FROM = 600
     }
 }

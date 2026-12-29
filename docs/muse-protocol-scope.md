@@ -128,6 +128,14 @@ The SDK does not pass the transcript of the user's speech to the app. During a c
 - Video calls show the captions, too. The call itself carries only sound and pictures, so Muse's replies are also read from the chat ([ChatReplyLines.kt](../app/src/main/java/jp/nuits/echomuse/service/ChatReplyLines.kt)) and their text can arrive at another time than the voice. `chat.reply received` and `chat.reply completed` give the times.
 - `dumpsys activity service` lists the arrival as `chat.user`, never the text. `received` means a new text, `updated` a changed one, and `no_text` a message without text. `shown`, `shown_late` (put before a reply already on the screen) and `held` tell what happened to it. `call turn_started` and `call reply_started` give the times to compare with.
 
+## Standby cards
+
+The cards are a list of their own ([StandbyDeck.kt](../app/src/main/java/jp/nuits/echomuse/service/StandbyDeck.kt)), apart from the disaster information, and Muse has no command for them. `CardKind` has the kinds in their order, and `startCards` in [EchoMuseService.kt](../app/src/main/java/jp/nuits/echomuse/service/EchoMuseService.kt) says when each has something to show.
+
+- The cards are the panels of a call without the arrow, at the same place and size. A touch opens the same views as in a call, and the next card comes a minute after the last touch.
+- Hazards have one card each: a tsunami, 南海トラフ地震臨時情報 and the like, weather warnings from level 3, reports in words such as 竜巻注意情報, river floods, typhoons, a volcano nearby from level 2, and the last earthquake for 24 hours. Advisories are in the summary only.
+- If there is no card at all, the screen has the large clock, as in night mode.
+
 ## Standby clips made by Muse (`echo_muse.standby.add_motion`)
 
 The implementation is in [StandbyMotions.kt](../app/src/main/java/jp/nuits/echomuse/service/StandbyMotions.kt). It runs only while the user has turned it on.

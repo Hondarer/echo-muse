@@ -161,6 +161,16 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 - The forecast is refreshed every 30 minutes. Without music, the card also shows the coming hours in 3-hour steps.
 - The postal code is sent once to [jp-postal-code-api](https://github.com/ttskch/jp-postal-code-api) to find the city. After that, only the position of the city is sent to [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use.
 
+## Cards on the standby screen
+
+Turn on **Settings → Standby cards → Show cards in turn** to show the summary, the weather and other cards one after another, with a smaller clock and avatar beside them. This is off by default. All but the light and noise and the news need a region under **Settings → Weather → Region**.
+
+- The summary, the weather, and the light and noise of the last 24 hours are always among the cards. The rain radar comes while it rains or is expected to within the hour, hazards while warnings or the like are in force or for a day after an earthquake, and news flashes for 24 hours. Each kind can be turned off, and **Change every** sets the time for each card.
+- Touch a card to keep it for a minute, or one of its fields to open more.
+- The note of Muse and the music are below the card. A message from Muse covers them until you close it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
+- Turning off **Hazards** here only takes them out of the cards. Warnings still open the screen by themselves.
+- In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
+
 ## Disaster information
 
 Echo Muse can show weather warnings and how they will change in the next hours, earthquakes, tsunami, earthquake early warnings, the weather forecast for a week, heat stroke alerts, volcanoes, typhoons, river floods, the state of alert for a megaquake (南海トラフ地震臨時情報 and 北海道・三陸沖後発地震注意情報) and news flashes for the region set under **Settings → Weather → Region**. When an important report arrives on the standby screen, a chime plays, the call screen opens with the report, and Muse explains it. In a call you can ask for it, for example "show me the disaster information", "show the weather" or "were there any earthquakes this week?". The summary has everything on one screen. A megaquake alert, river floods and typhoons appear at the top only while there are any. Touch a field to open its screen. The arrow at the upper left of each screen leads to the summary, even if the screen opened by voice or by itself.
@@ -186,7 +196,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-axis-token.ps1
 
 `-Status` shows the state of the connection, and so does **Settings → Weather → Disaster information (AXIS)**. The device renews the token in the last week of each month. If it is off all that week, the token expires, and you have to issue a new one. [docs/axis.md](docs/axis.md) has the details.
 
-"Show me the rain radar" (雨雲レーダーを見せて, 雨雲を見せて or レーダーを見せて) in a call opens a map of the rain within about 80 km, with the next hour for the city of the region. Touch **In 30 min** or **In 1 hour** for the maps of the forecast. The summary has a field with the rain of the next hour, too. The radar needs the region, but not AXIS: the device reads the [radar of the Japan Meteorological Agency](https://www.jma.go.jp/bosai/nowc/) when you ask, and draws it itself. The radar does not tell snow from rain.
+"Show me the rain radar" (雨雲レーダーを見せて, 雨雲を見せて or レーダーを見せて) in a call opens a map of the rain within about 80 km, with the next hour for the city of the region. Touch **In 30 min** or **In 1 hour** for the maps of the forecast. The summary has a field with the rain of the next hour, too. The radar needs the region, but not AXIS: the device reads the [radar of the Japan Meteorological Agency](https://www.jma.go.jp/bosai/nowc/) when you ask or for the [standby cards](#cards-on-the-standby-screen), and draws it itself. The radar does not tell snow from rain.
 
 To try the screens, made-up reports can be sent over ADB, each marked as a sample:
 
@@ -279,7 +289,7 @@ A message that Muse sends on its own, such as a reminder, comes with a chime and
 
 - In night mode the device stays silent, and while music plays over Bluetooth there is only the chime.
 - The device compares the level of its microphone with that of speech. Noises of up to a second, such as a door, do not count unless they add up to more than 2 seconds. It does not keep the sound. While the microphone is muted, it starts no call.
-- The speech bubble button on the standby screen, left of the moon, turns this off, together with the calls for disaster information. The messages, the reports and their sounds stay, and so does the earthquake early warning. **Settings → Conversation → Start calls for messages and disasters** is the same switch, and you can also ask Muse to turn it on or off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
+- The speech bubble button on the standby screen, left of the moon or, beside a card, at the avatar, turns this off, together with the calls for disaster information. The messages, the reports and their sounds stay, and so does the earthquake early warning. **Settings → Conversation → Start calls for messages and disasters** is the same switch, and you can also ask Muse to turn it on or off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
 
 ## Automatic night mode
 

@@ -505,6 +505,15 @@
     <string name="setup_step3_help_title">How to use</string>
     <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Talk with %2$s\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 
+    <string name="settings_group_cards">Standby cards</string>
+    <string name="settings_row_cards">Show cards in turn</string>
+    <string name="settings_row_card_seconds">Change every</string>
+    <string name="settings_card_seconds">%1$d s</string>
+    <string name="settings_row_cards_always">Always</string>
+    <string name="settings_row_cards_sometimes">When needed</string>
+    <string name="card_room">Light and noise</string>
+    <string name="card_hazards">Hazards</string>
+    <string name="cd_standby_card">Card on the standby screen</string>
     <string name="settings_group_weather">Weather</string>
     <string name="settings_row_weather">Show weather on standby</string>
     <string name="settings_row_region">Region</string>
@@ -702,6 +711,7 @@
     <string name="rain_short_on_and_off">On and off</string>
     <string name="rain_short_none">No rain ahead</string>
     <string name="rain_short_hour">For the next hour</string>
+    <string name="rain_short_until">Until %1$s</string>
     <string name="rain_short_now">Now: %1$s</string>
     <string name="rain_short_dry">dry</string>
     <string name="disaster_request">\u0020(not something the user said). Facts:\n%1$s\nThis screen shows them already. Explain them to the user in at most three short sentences: what it is, what it means for the region, and what to be careful about. Use only these facts. Do not call a command to show them again.</string>

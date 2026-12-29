@@ -140,6 +140,12 @@ internal class Rain(val region: Region, val frames: List<RainFrame>, val sample:
         return km to DIRECTIONS[Math.floorMod(Math.round(Math.toDegrees(kotlin.math.atan2(dx, -dy)) / 45).toInt(), 8)]
     }
 
+    /** Without the steps that are over at [now]. Null if nothing is left. The map of the observation goes with its step. */
+    fun from(now: Instant): Rain? = frames.filter { it.at.plusSeconds(RainRadar.STEP * 30L) > now }
+        .let { left -> if (left.size == frames.size) this else if (left.isEmpty()) null else Rain(region, left, sample, maps = false) }
+
+    val wet: Boolean get() = home.any { it != null }
+
     /** For Muse. */
     fun facts(): JSONObject {
         fun level(level: RainLevel?): Any = level?.range ?: 0
@@ -164,8 +170,8 @@ internal interface RainSource {
 }
 
 /**
- * Reads the rain radar (雨雲の動き, 高解像度降水ナウキャスト) of the weather agency when somebody asks for it, and never by itself:
- * the agency asks not to collect its pages regularly, and this address is not a documented interface.
+ * Reads the rain radar (雨雲の動き, 高解像度降水ナウキャスト) of the weather agency when somebody asks for it, or for the standby cards.
+ * This address is not a documented interface, so [RainWatch] keeps the latter to a few files.
  */
 internal class RainRadar(
     private val get: suspend (HttpUrl) -> ByteArray = WebText::bytes,
@@ -226,7 +232,7 @@ internal class RainRadar(
         const val HEIGHT = 1.6
         /** The minutes from now for which there is a map. */
         val MAPS = listOf(0, 30, 60)
-        private const val STEP = 10
+        const val STEP = 10
         private const val TIMEOUT_MS = 12_000L
         /** A new observation comes every 5 minutes. */
         private val KEPT: Duration = Duration.ofMinutes(5)

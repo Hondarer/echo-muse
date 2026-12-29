@@ -79,7 +79,7 @@ internal class Disasters(
     private val japanese: () -> Boolean,
     private val clock: () -> Instant = Instant::now,
     private val timing: Timing = Timing(),
-    private val radar: RainSource = NoRain,
+    private val rain: RainScreen,
     /** Draws a panel again that may be on the screen already. */
     private val redraw: (Drawable, DisasterView) -> Unit = { _, _ -> },
     /** Runs what the screen does not wait for. */
@@ -105,8 +105,6 @@ internal class Disasters(
     private val presented = mutableMapOf<String, String>()
     /** Of the samples, if the user has not chosen a region. */
     @Volatile private var sampleRegion: Region? = null
-    /** Serves the buttons of its own panel only, and never Muse. */
-    @Volatile private var sampleRain: Rain? = null
 
     private val region: Region? get() = state.value.weather.region ?: sampleRegion
 
@@ -182,8 +180,8 @@ internal class Disasters(
                 val quake = samples.quake(now, strong = true).also(store::save)
                 open(DisasterView.Earthquake(place, quake, samples.longShaking(quake).also(store::save)))
             }
-            Sample.RAIN -> open(DisasterView.Rainfall(place, RainRadar.sample(place, now).also { sampleRain = it }, 0))
-            Sample.SUMMARY -> open(summary(place).copy(rain = RainRadar.sample(place, now).also { sampleRain = it }))
+            Sample.RAIN -> open(DisasterView.Rainfall(place, rain.makeUp(place), 0))
+            Sample.SUMMARY -> open(summary(place).copy(rain = rain.makeUp(place)))
         }
     }
 
@@ -201,7 +199,7 @@ internal class Disasters(
         val view = summary(region).copy(rain = rain, rainLoading = rain == null)
         val shown = panel(view)
         if (!show(shown)) return false
-        if (rain == null) later { redraw(shown, view.copy(rain = radar.load(region, maps = false), rainLoading = false)) }
+        if (rain == null) later { redraw(shown, view.copy(rain = this.rain.radar.load(region, maps = false), rainLoading = false)) }
         return true
     }
 
@@ -242,7 +240,7 @@ internal class Disasters(
     fun clearSamples() {
         store.clearSamples()
         sampleRegion = null
-        sampleRain = null
+        rain.sample = null
         dismiss()
     }
 
@@ -265,14 +263,10 @@ internal class Disasters(
             true
         }
         when (name) {
-            in RAIN_VIEWS -> {
-                val minutes = name.removePrefix(RAIN_VIEW).toInt()
-                val region = chosenRegion()
-                open(panel(DisasterView.Rainfall(region, sampleRain ?: radar.load(region), minutes)))
-            }
+            in RainScreen.VIEWS -> open(rain.panel(name))
             "weather" -> weather(open)
             "news" -> news(open)
-            else -> report(name, sampleRain, open)
+            else -> report(name, rain.sample, open)
         }
         val shown = next ?: return
         withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
@@ -357,11 +351,10 @@ internal class Disasters(
 
     private fun idle() = state.value.let { it.callPhase == CallPhase.IDLE && !it.wakeTuning } && !inCall()
 
-    private fun chosenRegion() = region
-        ?: throw CommandFailure("no_region", "No region is set. Ask the user to choose one under Weather in the settings of this device.")
+    private fun chosenRegion() = region.orAsk()
 
     fun show(name: String, show: (Drawable) -> Boolean): JSONObject {
-        sampleRain = null
+        rain.sample = null
         return report(name, null, show)
     }
 
@@ -405,7 +398,7 @@ internal class Disasters(
             "flood" -> rivers.isNotEmpty()
             else -> true
         }
-        val rain = if (name == "summary") sample ?: radar.held(region) else null
+        val rain = if (name == "summary") sample ?: this.rain.radar.held(region) else null
         val result = JSONObject().put("shown", received && if (view == null) showSummary(region, rain, show) else show(panel(view)))
         fun put(key: String, event: DisasterEvent?) = result.put(key, event?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
         if (asked("warnings", "outlook")) {
@@ -428,7 +421,7 @@ internal class Disasters(
         list("river_floods", rivers, name == "flood")
         if (name == "summary") {
             put("weather", latestWeek(region))
-            result.put("rain", rain?.facts() ?: "Loading on the screen. If asked, call $RAIN.")
+            result.put("rain", rain?.facts() ?: "Loading on the screen. If asked, call ${RainScreen.COMMAND}.")
             list("heat_alerts", heat(), always = false)
             result.put("news", latestNews().size)
         }
@@ -450,22 +443,37 @@ internal class Disasters(
             .noted()
     }
 
-    /** Shows the rain radar even without data, so that the screen says so and does not look as if it were dry. */
-    suspend fun rain(minutes: Int, show: (Drawable) -> Boolean): JSONObject {
-        if (minutes !in RainRadar.MAPS) throw CommandFailure("bad_params", "minutes must be one of ${RainRadar.MAPS.joinToString()}")
-        val region = chosenRegion()
-        sampleRain = null
-        val rain = radar.load(region)
-        return JSONObject().put("shown", show(panel(DisasterView.Rainfall(region, rain, minutes)))).put("region", region.fullName(japanese()))
-            .put("rain", rain?.facts() ?: NOT_RECEIVED)
+    // The standby cards show the same views, but decide by themselves which and when.
+
+    fun summaryView(rain: Rain?): DisasterView? = region?.let { summary(it).copy(rain = rain) }
+
+    fun weatherView(): DisasterView? = region?.let { place -> latestWeek(place)?.let { DisasterView.Week(place, it, heat()) } }
+
+    fun newsView(): DisasterView? = latestNews().takeIf { it.isNotEmpty() }?.let(DisasterView::News)
+
+    /** What is worth a look now, by the name of its view, the most urgent first. Advisories are in the summary only, because there is nearly always one. */
+    fun hazardViews(): List<Pair<String, DisasterView>> {
+        val place = region ?: return emptyList()
+        val tsunami = latestTsunami()?.takeIf { it.coasts.any { coast -> coast.level > TsunamiLevel.FORECAST } && fresh(it) }
+        val warnings = latestWarnings(place)?.takeIf { it.level >= 3 }
+        val quake = store.latestQuake()?.takeIf(::fresh)
+        val volcanoes = latestVolcanoes()?.takeIf { report -> report.main?.let { it.near && it.level >= 2 } == true }
+        val great = greatQuakes()
+        val typhoons = typhoons(place)
+        val rivers = rivers()
+        return listOfNotNull(
+            tsunami?.let { "tsunami" to DisasterView.Sea(place, it) },
+            if (great.isEmpty()) null else "great_quake" to DisasterView.GreatQuakes(place, great),
+            warnings?.let { "warnings" to DisasterView.Warnings(place, it, latestOutlook(place)) },
+        ) + store.bulletins(clock()).map { it.subject to DisasterView.Words(place, it) } + listOfNotNull(
+            if (rivers.isEmpty()) null else "flood" to DisasterView.Rivers(place, rivers),
+            if (typhoons.isEmpty()) null else "typhoon" to DisasterView.Typhoons(place, typhoons, chances()),
+            volcanoes?.let { "volcano" to DisasterView.Mountains(place, it) },
+            quake?.let { "earthquake" to DisasterView.Earthquake(place, it, long(it)) },
+        )
     }
 
-    /** For a look at the real radar without a call. */
-    suspend fun openRain() {
-        val region = chosenRegion()
-        sampleRain = null
-        open(DisasterView.Rainfall(region, radar.load(region), 0))
-    }
+    private fun fresh(event: DisasterEvent) = event.reported.plus(FRESH) > clock()
 
     fun news(show: (Drawable) -> Boolean): JSONObject {
         val news = latestNews()
@@ -498,24 +506,17 @@ internal class Disasters(
         const val HISTORY = "echo_muse.disaster.history"
         const val WEATHER = "echo_muse.weather.show"
         const val NEWS = "echo_muse.news.show"
-        const val RAIN = "echo_muse.rain.show"
-        /** The start of the names of the views, followed by the minutes. */
-        const val RAIN_VIEW = "rain_"
-        private val RAIN_VIEWS = RainRadar.MAPS.map { "$RAIN_VIEW$it" }
         private val VIEWS = listOf("summary", "warnings", "outlook", "earthquake", "tsunami", "volcano", "great_quake", "typhoon", "flood")
         const val NOT_RECEIVED = "not_received"
         /** These reports come only when there is something, so that it is not known whether one is missing. */
         const val NONE_RECEIVED = "This device has received none that is in force now. Say only that, and not that there is no danger."
         private const val MAX_HAZARDS = 3
         private const val CHECK_MS = 200L
+        /** For how long an earthquake or a tsunami has a card on the standby screen. */
+        private val FRESH: Duration = Duration.ofHours(24)
         /** How many of the next times of day the summary has. */
         private const val COMING = 3
         private val JAPAN = ZoneId.of("Asia/Tokyo")
-
-        private object NoRain : RainSource {
-            override fun held(region: Region): Rain? = null
-            override suspend fun load(region: Region, maps: Boolean): Rain? = null
-        }
 
         /** Tells Muse that the facts can be out of date. */
         private fun problem(phase: AxisStatus.Phase): String? = when (phase) {
@@ -542,7 +543,7 @@ internal class Disasters(
                 required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\", \"volcano\", \"typhoon\", \"flood\" for rivers, or \"great_quake\" for 南海トラフ and 後発地震")),
             ) { args ->
                 allowed()
-                answer(SHOW) { disasters().show(args.optString("view"), show) }
+                answerCommand(SHOW) { disasters().show(args.optString("view"), show) }
             },
             Command(
                 WEATHER,
@@ -551,19 +552,7 @@ internal class Disasters(
                     "Then answer briefly in your own words. If forecast is not_received, say so.",
             ) {
                 allowed()
-                answer(WEATHER) { disasters().weather(show) }
-            },
-            Command(
-                RAIN,
-                "Show the rain radar (雨雲レーダー, 雨雲の動き) around the user's region on this device's screen and return the rain now and in the next hour. " +
-                    "Always call it when the user says \"雨雲レーダーを見せて\", \"雨雲を見せて\", \"レーダーを見せて\", or asks whether it is about to rain or to stop, also in the middle of a call. " +
-                    "The device draws it, so do not search the web, make a picture or post a link. " +
-                    "Then say in one or two short sentences what matters. Use only the returned facts. The radar does not tell snow from rain. " +
-                    "If rain is not_received, say that the radar could not be read, and never that it is dry.",
-                optional = mapOf("minutes" to Parameter(JsonType.INTEGER, "0 for now (default), 30 or 60 for the map of the forecast.")),
-            ) { args ->
-                allowed()
-                answer(RAIN) { disasters().rain(args.optInt("minutes", 0), show) }
+                answerCommand(WEATHER) { disasters().weather(show) }
             },
             Command(
                 NEWS,
@@ -571,7 +560,7 @@ internal class Disasters(
                     "The list has only what this device received, so it can be empty. For more or other news, search the web.",
             ) {
                 allowed()
-                answer(NEWS) { disasters().news(show) }
+                answerCommand(NEWS) { disasters().news(show) }
             },
             Command(
                 HISTORY,
@@ -585,17 +574,21 @@ internal class Disasters(
                 ),
             ) { args ->
                 allowed()
-                answer(HISTORY) { disasters().history(args.optString("kind"), args.optInt("days", 7), args.optInt("min_intensity", 1)) }
+                answerCommand(HISTORY) { disasters().history(args.optString("kind"), args.optInt("days", 7), args.optInt("min_intensity", 1)) }
             },
         )
-
-        private inline fun answer(name: String, action: () -> JSONObject): JSONObject = try {
-            action().also { CallDiagnostics.record(name, "ok") }
-        } catch (e: CommandFailure) {
-            CallDiagnostics.record(name, e.code)
-            // Muse gets no reason with a failure, and it can help the user with this one.
-            if (e.code != "no_region") throw e
-            JSONObject().put("shown", false).put("reason", e.code).put("message", e.message)
-        }
     }
+}
+
+/** For the commands that need the region of the user. */
+internal fun Region?.orAsk(): Region = this
+    ?: throw CommandFailure("no_region", "No region is set. Ask the user to choose one under Weather in the settings of this device.")
+
+internal inline fun answerCommand(name: String, action: () -> JSONObject): JSONObject = try {
+    action().also { CallDiagnostics.record(name, "ok") }
+} catch (e: CommandFailure) {
+    CallDiagnostics.record(name, e.code)
+    // Muse gets no reason with a failure, and it can help the user with this one.
+    if (e.code != "no_region") throw e
+    JSONObject().put("shown", false).put("reason", e.code).put("message", e.message)
 }
