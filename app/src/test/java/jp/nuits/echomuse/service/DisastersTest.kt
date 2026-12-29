@@ -78,7 +78,15 @@ class DisastersTest {
     private var calling = false
     private var prepared = 0
 
-    private fun center(store: DisasterStore = MemoryStore(), radar: suspend (Region) -> Rain? = { null }) = Disasters(
+    private class Radar(var held: Rain? = null, private val answer: suspend (Boolean) -> Rain? = { null }) : RainSource {
+        override fun held(region: Region) = held
+        override suspend fun load(region: Region, maps: Boolean) = answer(maps)
+    }
+
+    private val redrawn = mutableListOf<Pair<Drawable, DisasterView>>()
+    private val waiting = mutableListOf<suspend () -> Unit>()
+
+    private fun center(store: DisasterStore = MemoryStore(), radar: RainSource = Radar()) = Disasters(
         state, store, { areas }, { coasts }, ::Picture, { "1310100" }, { calling },
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
@@ -96,6 +104,7 @@ class DisastersTest {
             override fun request(facts: String, sample: Boolean) = facts
         },
         { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), radar,
+        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it },
     )
 
     /** Handles the reports and returns what happened. */
@@ -421,7 +430,7 @@ class DisastersTest {
         val rain = Rain(tokyo, listOf(RainFrame(0, now, emptyMap())))
         val shown = mutableListOf<DisasterView>()
         val show = { panel: Drawable -> shown.add((panel as Picture).view) }
-        val result = center(radar = { rain }).rain(30, show)
+        val result = center(radar = Radar { rain }).rain(30, show)
         assertTrue(result.getBoolean("shown"))
         assertEquals(0, result.getJSONObject("rain").get("mm_per_hour_now"))
         assertEquals(DisasterView.Rainfall(tokyo, rain, 30), shown.single())
@@ -432,11 +441,38 @@ class DisastersTest {
         Unit
     }
 
+    @Test fun theSummaryDoesNotWaitForTheRain() = runBlocking {
+        val hours = (0L..23).map { HourForecast(java.time.LocalDateTime.of(2026, 12, 28, 12, 0).plusHours(it), Sky.CLEAR, it.toInt()) }
+        state.update { it.copy(weather = it.weather.copy(region = tokyo, forecast = Forecast(Sky.CLEAR, 5, 9, 1, 0, hours))) }
+        val rain = Rain(tokyo, listOf(RainFrame(0, now, emptyMap())), maps = false)
+        val asked = mutableListOf<Boolean>()
+        val radar = Radar { maps -> rain.also { asked += maps } }
+        val center = center(radar = radar)
+        val shown = mutableListOf<Drawable>()
+        center.show("summary") { shown.add(it) }
+        val first = (shown.single() as Picture).view as DisasterView.Summary
+        assertTrue(first.rain == null && first.rainLoading)
+        // It is 19:00 in Japan.
+        assertEquals(listOf(21, 0, 3), first.coming.map { it.time.hour })
+        waiting.single()()
+        assertEquals(listOf(false), asked)
+        assertSame(shown.single(), redrawn.single().first)
+        val second = redrawn.single().second as DisasterView.Summary
+        assertTrue(second.rain === rain && !second.rainLoading)
+        // Nothing is read for a screen that nobody sees, or twice.
+        center.show("summary") { false }
+        radar.held = rain
+        val facts = center.show("summary") { shown.add(it) }
+        assertEquals(1, waiting.size)
+        assertSame(rain, ((shown.last() as Picture).view as DisasterView.Summary).rain)
+        assertEquals(0, facts.getJSONObject("rain").get("mm_per_hour_now"))
+    }
+
     @Test fun aReportStaysWhileTheRadarLoads() = runBlocking {
         state.update { it.copy(weather = it.weather.copy(region = tokyo)) }
         val answer = CompletableDeferred<Rain?>()
         state.update { it.copy(alertPanel = Picture(DisasterView.Rainfall(tokyo, null, 0))) }
-        val running = launch { center(radar = { answer.await() }).browse("rain_30") { false } }
+        val running = launch { center(radar = Radar { answer.await() }).browse("rain_30") { false } }
         delay(50)
         val report = Picture(DisasterView.News(emptyList()))
         state.update { it.copy(alertPanel = report) }

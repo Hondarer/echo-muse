@@ -19,6 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /** What a panel shows. */
 internal sealed interface DisasterView {
@@ -27,6 +29,11 @@ internal sealed interface DisasterView {
         val region: Region, val warnings: RegionWarnings?, val quake: Quake?, val tsunami: Tsunami?,
         val outlook: Outlook?, val bulletins: List<Bulletin>, val week: WeekForecast?, val volcanoes: Volcanoes?, val news: List<NewsFlash>,
         val hazards: Hazards = Hazards(),
+        val rain: Rain? = null,
+        /** The radar is being read, so that a missing [rain] does not mean a failure. */
+        val rainLoading: Boolean = false,
+        /** The next times of day, or nothing without the weather of the standby screen. */
+        val coming: List<HourForecast> = emptyList(),
     ) : DisasterView
     data class Warnings(val region: Region, val report: RegionWarnings, val outlook: Outlook? = null) : DisasterView
     /** How the dangers change in the next hours. */
@@ -72,7 +79,11 @@ internal class Disasters(
     private val japanese: () -> Boolean,
     private val clock: () -> Instant = Instant::now,
     private val timing: Timing = Timing(),
-    private val radar: suspend (Region) -> Rain? = { null },
+    private val radar: RainSource = NoRain,
+    /** Draws a panel again that may be on the screen already. */
+    private val redraw: (Drawable, DisasterView) -> Unit = { _, _ -> },
+    /** Runs what the screen does not wait for. */
+    private val later: (suspend () -> Unit) -> Unit = {},
 ) {
     interface Actions {
         fun wakeScreen()
@@ -172,7 +183,7 @@ internal class Disasters(
                 open(DisasterView.Earthquake(place, quake, samples.longShaking(quake).also(store::save)))
             }
             Sample.RAIN -> open(DisasterView.Rainfall(place, RainRadar.sample(place, now).also { sampleRain = it }, 0))
-            Sample.SUMMARY -> open(summary(place))
+            Sample.SUMMARY -> open(summary(place).copy(rain = RainRadar.sample(place, now).also { sampleRain = it }))
         }
     }
 
@@ -182,7 +193,17 @@ internal class Disasters(
         DisasterView.Summary(
             region, latestWarnings(region), store.latestQuake(), latestTsunami(), latestOutlook(region), store.bulletins(clock()),
             latestWeek(region), latestVolcanoes(), latestNews(), DisasterView.Hazards(greatQuakes(), typhoons(region), chances(), rivers(), heat()),
+            coming = state.value.weather.forecast?.upcoming(LocalDateTime.ofInstant(clock(), JAPAN), COMING).orEmpty(),
         )
+
+    /** The radar takes a moment, so the summary comes first and gets the rain afterwards, unless it has been read just before. */
+    private fun showSummary(region: Region, rain: Rain?, show: (Drawable) -> Boolean): Boolean {
+        val view = summary(region).copy(rain = rain, rainLoading = rain == null)
+        val shown = panel(view)
+        if (!show(shown)) return false
+        if (rain == null) later { redraw(shown, view.copy(rain = radar.load(region, maps = false), rainLoading = false)) }
+        return true
+    }
 
     /** Explanations are left out, because they do not mean that something is in force. */
     private fun greatQuakes() = store.each(GreatQuake::class.java).filter { it.urgent && it.until > clock() }.sortedWith(compareByDescending<GreatQuake> { it.near }.thenByDescending { it.stage })
@@ -247,11 +268,11 @@ internal class Disasters(
             in RAIN_VIEWS -> {
                 val minutes = name.removePrefix(RAIN_VIEW).toInt()
                 val region = chosenRegion()
-                open(panel(DisasterView.Rainfall(region, sampleRain ?: radar(region), minutes)))
+                open(panel(DisasterView.Rainfall(region, sampleRain ?: radar.load(region), minutes)))
             }
             "weather" -> weather(open)
             "news" -> news(open)
-            else -> show(name, open)
+            else -> report(name, sampleRain, open)
         }
         val shown = next ?: return
         withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
@@ -340,6 +361,11 @@ internal class Disasters(
         ?: throw CommandFailure("no_region", "No region is set. Ask the user to choose one under Weather in the settings of this device.")
 
     fun show(name: String, show: (Drawable) -> Boolean): JSONObject {
+        sampleRain = null
+        return report(name, null, show)
+    }
+
+    private fun report(name: String, sample: Rain?, show: (Drawable) -> Boolean): JSONObject {
         if (name !in VIEWS) throw CommandFailure("bad_params", "view must be one of ${VIEWS.joinToString()}")
         val region = chosenRegion()
         fun asked(vararg names: String) = name == "summary" || name in names
@@ -366,7 +392,7 @@ internal class Disasters(
             name == "volcano" && volcanoes != null -> DisasterView.Mountains(region, volcanoes)
             name == "earthquake" && quake != null -> DisasterView.Earthquake(region, quake, long)
             name == "tsunami" && tsunami != null -> DisasterView.Sea(region, tsunami)
-            else -> summary(region)
+            else -> null
         }
         val received = when (name) {
             "warnings" -> warnings != null
@@ -379,7 +405,8 @@ internal class Disasters(
             "flood" -> rivers.isNotEmpty()
             else -> true
         }
-        val result = JSONObject().put("shown", received && show(panel(view)))
+        val rain = if (name == "summary") sample ?: radar.held(region) else null
+        val result = JSONObject().put("shown", received && if (view == null) showSummary(region, rain, show) else show(panel(view)))
         fun put(key: String, event: DisasterEvent?) = result.put(key, event?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
         if (asked("warnings", "outlook")) {
             put("warnings", warnings)
@@ -401,6 +428,7 @@ internal class Disasters(
         list("river_floods", rivers, name == "flood")
         if (name == "summary") {
             put("weather", latestWeek(region))
+            result.put("rain", rain?.facts() ?: "Loading on the screen. If asked, call $RAIN.")
             list("heat_alerts", heat(), always = false)
             result.put("news", latestNews().size)
         }
@@ -427,7 +455,7 @@ internal class Disasters(
         if (minutes !in RainRadar.MAPS) throw CommandFailure("bad_params", "minutes must be one of ${RainRadar.MAPS.joinToString()}")
         val region = chosenRegion()
         sampleRain = null
-        val rain = radar(region)
+        val rain = radar.load(region)
         return JSONObject().put("shown", show(panel(DisasterView.Rainfall(region, rain, minutes)))).put("region", region.fullName(japanese()))
             .put("rain", rain?.facts() ?: NOT_RECEIVED)
     }
@@ -436,7 +464,7 @@ internal class Disasters(
     suspend fun openRain() {
         val region = chosenRegion()
         sampleRain = null
-        open(DisasterView.Rainfall(region, radar(region), 0))
+        open(DisasterView.Rainfall(region, radar.load(region), 0))
     }
 
     fun news(show: (Drawable) -> Boolean): JSONObject {
@@ -480,6 +508,14 @@ internal class Disasters(
         const val NONE_RECEIVED = "This device has received none that is in force now. Say only that, and not that there is no danger."
         private const val MAX_HAZARDS = 3
         private const val CHECK_MS = 200L
+        /** How many of the next times of day the summary has. */
+        private const val COMING = 3
+        private val JAPAN = ZoneId.of("Asia/Tokyo")
+
+        private object NoRain : RainSource {
+            override fun held(region: Region): Rain? = null
+            override suspend fun load(region: Region, maps: Boolean): Rain? = null
+        }
 
         /** Tells Muse that the facts can be out of date. */
         private fun problem(phase: AxisStatus.Phase): String? = when (phase) {

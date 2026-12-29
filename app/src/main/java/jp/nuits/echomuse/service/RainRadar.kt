@@ -69,8 +69,11 @@ internal class RainFrame(val minutes: Int, val at: Instant, private val tiles: M
     }
 }
 
-/** The rain around [region] now and in the next hour. Only the frames of [RainRadar.MAPS] cover the whole map. */
-internal class Rain(val region: Region, val frames: List<RainFrame>, val sample: Boolean = false) {
+/**
+ * The rain around [region] now and in the next hour. Only the frames of [RainRadar.MAPS] cover the whole map.
+ * Without [maps] not even these do, so that only [home] can be used.
+ */
+internal class Rain(val region: Region, val frames: List<RainFrame>, val sample: Boolean = false, val maps: Boolean = true) {
     val time: Instant get() = frames.first().at
     val home: List<RainLevel?> = frames.map { it.near(region.latitude, region.longitude) }
 
@@ -105,16 +108,24 @@ internal class Rain(val region: Region, val frames: List<RainFrame>, val sample:
     /** For Muse. */
     fun facts(): JSONObject {
         fun level(level: RainLevel?): Any = level?.range ?: 0
-        val nearest = nearest(0)
+        val nearest = if (maps) nearest(0) else null
         return JSONObject().put("observed", DisasterFacts.time(time)).put("mm_per_hour_now", level(home[0]))
             .put("next_hour", JSONArray(frames.drop(1).mapIndexed { i, frame -> JSONObject().put("time", DisasterFacts.time(frame.at)).put("mm_per_hour", level(home[i + 1])) }))
-            .put("nearest_rain_of_1_mm_per_hour", if (nearest == null) "none on the map" else JSONObject().put("km", Math.round(nearest.first)).put("direction", nearest.second))
+            .put("nearest_rain_of_1_mm_per_hour", if (!maps) null else if (nearest == null) "none on the map" else JSONObject().put("km", Math.round(nearest.first)).put("direction", nearest.second))
             .put("sample", if (sample) "Made-up data for a test. Say so." else null)
     }
 
     private companion object {
         val DIRECTIONS = listOf("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
     }
+}
+
+/** Where the panels get the rain from. */
+internal interface RainSource {
+    /** What has been read in the last minutes, or null. It can lack the maps. */
+    fun held(region: Region): Rain?
+    /** Null if there is nothing that is new enough. Without [maps], only the rain at the place of the user is read. */
+    suspend fun load(region: Region, maps: Boolean = true): Rain?
 }
 
 /**
@@ -125,30 +136,31 @@ internal class RainRadar(
     private val get: suspend (HttpUrl) -> ByteArray = WebText::bytes,
     private val pixels: (ByteArray) -> IntArray? = ::decode,
     private val clock: () -> Instant = Instant::now,
-) {
-    private val lock = Mutex()
-    private var last: Rain? = null
-    private var loaded = Instant.MIN
+) : RainSource {
+    private class Loaded(val rain: Rain, val at: Instant)
 
-    /** Null if there is nothing that is new enough. The same data serve for a few minutes. */
-    suspend fun load(region: Region): Rain? = lock.withLock {
-        val known = last?.takeIf { it.region == region }
-        if (known != null && Duration.between(loaded, clock()) < KEPT) return known
+    private val lock = Mutex()
+    @Volatile private var last: Loaded? = null
+
+    override fun held(region: Region): Rain? = last?.takeIf { it.rain.region == region && Duration.between(it.at, clock()) < KEPT }?.rain
+
+    /** The same data serve for a few minutes. */
+    override suspend fun load(region: Region, maps: Boolean): Rain? = lock.withLock {
+        held(region)?.takeIf { it.maps || !maps }?.let { return it }
         val fresh = try {
-            withTimeoutOrNull(TIMEOUT_MS) { download(region) }
+            withTimeoutOrNull(TIMEOUT_MS) { download(region, maps) }
         } catch (_: IOException) {
             null
         } catch (_: JSONException) {
             null
         }
         CallDiagnostics.record(OPERATION, if (fresh == null) "download_failed" else "received")
-        if (fresh == null) return known?.takeIf { Duration.between(it.time, clock()) < OLD }
-        last = fresh
-        loaded = clock()
+        if (fresh == null) return last?.rain?.takeIf { it.region == region && (it.maps || !maps) && Duration.between(it.time, clock()) < OLD }
+        last = Loaded(fresh, clock())
         fresh
     }
 
-    private suspend fun download(region: Region): Rain = coroutineScope {
+    private suspend fun download(region: Region, maps: Boolean): Rain = coroutineScope {
         // The forecast names the observation that it begins with, so both belong together.
         val list = JSONArray(get(TIMES).decodeToString())
         val times = (0 until list.length()).map { list.getJSONObject(it) }
@@ -160,11 +172,11 @@ internal class RainRadar(
         val (right, bottom) = tile(region.latitude - HEIGHT / 2, region.longitude + WIDTH / 2)
         val all = (left..right).flatMap { x -> (top..bottom).map { x to it } }
         val frames = (0..60 step STEP).map { it to STAMP.format(start.plusMinutes(it.toLong())) }.filter { it.second in offered }.map { (minutes, valid) ->
-            minutes to (if (minutes in MAPS) all else listOf(home)).map { (x, y) ->
+            minutes to (if (maps && minutes in MAPS) all else listOf(home)).map { (x, y) ->
                 async { (x to y) to levels(get("$PLACE/$base/none/$valid/surf/hrpns/${RainTiles.ZOOM}/$x/$y.png".toHttpUrl())) }
             }
         }
-        Rain(region, frames.map { (minutes, tiles) -> RainFrame(minutes, start.plusMinutes(minutes.toLong()).toInstant(ZoneOffset.UTC), tiles.awaitAll().toMap()) })
+        Rain(region, frames.map { (minutes, tiles) -> RainFrame(minutes, start.plusMinutes(minutes.toLong()).toInstant(ZoneOffset.UTC), tiles.awaitAll().toMap()) }, maps = maps)
     }
 
     private fun levels(png: ByteArray): ByteArray {

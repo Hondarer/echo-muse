@@ -96,6 +96,20 @@ class RainRadarTest {
         assertNotNull(rain.nearest(0, RainLevel.TRACE))
     }
 
+    @Test fun readsLessForTheSummary() = runBlocking {
+        rain = { valid, _, _ -> RainLevel.WEAK.takeIf { valid >= "20261229043000" } }
+        assertNull(radar.held(tokyo))
+        val short = requireNotNull(radar.load(tokyo, maps = false))
+        assertEquals(8, asked.size)
+        assertEquals(30, short.begins?.minutes)
+        assertTrue(!short.facts().has("nearest_rain_of_1_mm_per_hour"))
+        assertSame(short, radar.held(tokyo))
+        // The maps have to be read, and serve for both.
+        val whole = requireNotNull(radar.load(tokyo))
+        assertTrue(whole.maps)
+        assertSame(whole, radar.load(tokyo, maps = false))
+    }
+
     @Test fun keepsTheDataForAWhile() {
         val first = requireNotNull(load())
         val requests = asked.size

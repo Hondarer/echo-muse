@@ -62,7 +62,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         canvas.drawColor(BACKGROUND)
         val sample = when (view) {
             is DisasterView.Summary -> canvas.summary(view).let {
-                (listOf(view.warnings, view.quake, view.tsunami, view.outlook, view.week, view.volcanoes) + view.bulletins + view.news + view.hazards.all).any { it?.sample == true }
+                view.rain?.sample == true || (listOf(view.warnings, view.quake, view.tsunami, view.outlook, view.week, view.volcanoes) + view.bulletins + view.news + view.hazards.all).any { it?.sample == true }
             }
             is DisasterView.Hours -> canvas.hours(view).let { view.report.sample }
             is DisasterView.Words -> canvas.words(view).let { view.report.sample }
@@ -86,8 +86,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         return DisasterPicture(context.resources, bitmap, when (view) {
             is DisasterView.Summary -> listOf(
                 RectF(20f, 60f, 720f, 158f) to "warnings",
-                field(0, 0) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami",
-                field(1, 0) to "weather", field(0, 1) to "volcano", field(1, 1) to "news",
+                field(0, 0) to "weather", field(1, 0) to "weather", field(2, 0) to "${Disasters.RAIN_VIEW}0",
+                field(0, 1) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami", field(1, 1) to "volcano", field(2, 1) to "news",
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
             is DisasterView.Rainfall -> listOf(back) + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${Disasters.RAIN_VIEW}$minutes" }
@@ -96,7 +96,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         })
     }
 
-    private fun field(column: Int, row: Int) = (20f + 356 * column to 168f + 94 * row).let { (x, y) -> RectF(x, y, x + 344, y + 86) }
+    private fun field(column: Int, row: Int) = (20f + 236 * column to 168f + 94 * row).let { (x, y) -> RectF(x, y, x + 228, y + 86) }
 
     /** The picture of an early warning for the whole screen. The view draws the waves over it. */
     fun early(warning: EarlyWarning, region: Region, home: String, quakeAreas: MapAreas): EarlyWarningScreen {
@@ -174,34 +174,62 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val quake = view.quake
         val tsunami = view.tsunami
         val worst = (tsunami?.home?.takeIf { it.level > TsunamiLevel.FORECAST } ?: tsunami?.coasts?.maxByOrNull { it.level })?.takeIf { it.level > TsunamiLevel.FORECAST }
-        val shaken = quake?.let { s(R.string.disaster_quake_line, day(it.occurred), it.strongest.label(japanese)) }
-        val home = quake?.home?.let { s(R.string.disaster_quake_home, view.region.shortName(japanese), it.label(japanese)) }
-        small(
-            0, 0, if (worst == null) R.drawable.ic_quake else R.drawable.ic_tsunami, s(R.string.disaster_quake_tsunami),
-            worst?.let { "${it.level.label(japanese)} ${it.name}" } ?: shaken,
-            if (worst != null) shaken else listOfNotNull(home, tsunami?.let { s(R.string.disaster_no_tsunami) }).joinToString(" / "),
-            worst?.let { tsunamiColor(it.level) } ?: 0,
-        )
         val today = view.week?.days?.first()
+        val heat = view.hazards.heat.firstOrNull()
+        val near = view.volcanoes?.main?.takeIf { it.near }
+        val count = view.volcanoes?.all?.count { it.numbered && it.level >= 3 } ?: 0
+        val news = view.news.firstOrNull()
+        val coming = view.coming.map { s(R.string.disaster_hour, it.time.hour) to it }
         val next = view.week?.days?.getOrNull(1)
         small(
-            1, 0, skyPicture(today?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_weather), today?.let { "${weather(it)} ${range(it)}" },
-            view.hazards.heat.firstOrNull()?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: next?.let { "${weekday(it.date)} ${weather(it)} ${range(it)}" },
-            view.hazards.heat.firstOrNull()?.let(::heatColor) ?: 0,
+            0, 0, skyPicture(today?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_weather_today), today?.let(::weather),
+            heat?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: today?.let(::range), heat?.let(::heatColor) ?: 0,
         )
-        val volcanoes = view.volcanoes
-        val near = volcanoes?.main?.takeIf { it.near }
-        val count = volcanoes?.all?.count { it.numbered && it.level >= 3 } ?: 0
+        if (coming.isEmpty() && next != null) small(1, 0, skyPicture(next.sky).first, weekday(next.date), weather(next), range(next))
+        else small(
+            1, 0, skyPicture(coming.firstOrNull()?.second?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_coming),
+            coming.firstOrNull()?.let { (hour, at) ->
+                // The picture says it as well, so a long word can go.
+                "$hour ${s(skyPicture(at.sky).second)} ${at.temperature}°".takeIf { paint(16f, true).measureText(it) <= 168 } ?: "$hour ${at.temperature}°"
+            },
+            coming.drop(1).joinToString(" / ") { (hour, at) -> "$hour ${at.temperature}°" },
+        )
+        rainField(view)
         small(
-            0, 1, R.drawable.ic_volcano, s(R.string.disaster_volcano),
-            volcanoes?.let { near?.let { "${volcano(it)} ${levelName(it)}" } ?: s(R.string.disaster_volcano_quiet) },
-            volcanoes?.let { if (count == 0) s(R.string.disaster_volcano_low) else s(R.string.disaster_volcano_count, count) },
+            0, 1, if (worst == null) R.drawable.ic_quake else R.drawable.ic_tsunami, s(R.string.disaster_quake_tsunami),
+            worst?.level?.label(japanese) ?: quake?.let { s(R.string.disaster_quake_strongest, it.strongest.label(japanese)) },
+            worst?.name ?: quake?.let { day(it.occurred) }, worst?.let { tsunamiColor(it.level) } ?: 0,
+        )
+        small(
+            1, 1, R.drawable.ic_volcano, s(R.string.disaster_volcano),
+            view.volcanoes?.let { near?.let(::levelName) ?: s(R.string.disaster_volcano_no_change) },
+            near?.let(::volcano) ?: view.volcanoes?.let { if (count == 0) s(R.string.disaster_volcano_high_none) else s(R.string.disaster_volcano_high, count) },
             near?.takeIf { it.level >= 2 }?.let { volcanoColor(it.level) } ?: 0,
         )
-        val news = view.news.firstOrNull()
+        if (news == null) small(2, 1, R.drawable.ic_news, s(R.string.disaster_news), s(R.string.disaster_news_empty), s(R.string.disaster_news_period))
+        else {
+            // A headline needs the room more than its time does.
+            val more = view.news.size - 1
+            small(2, 1, R.drawable.ic_news, if (more == 0) s(R.string.disaster_news) else s(R.string.disaster_news_field, more), "", null)
+            val box = field(2, 1)
+            paragraph(news.lines.first(), box.left + 52, box.top + 48, 17f, box.width() - 60, lines = 2, bold = true)
+        }
+    }
+
+    private fun Canvas.rainField(view: DisasterView.Summary) {
+        val rain = view.rain
+        val title = s(R.string.rain_field)
+        if (rain == null) return small(2, 0, R.drawable.ic_sky_rain, title, null, null, missing = if (view.rainLoading) R.string.rain_loading else R.string.disaster_not_received)
+        val now = rain.home[0]
         small(
-            1, 1, R.drawable.ic_news, s(R.string.disaster_news), news?.lines?.first() ?: s(R.string.disaster_news_none),
-            news?.let { listOfNotNull(clock(it.reported), if (view.news.size > 1) s(R.string.disaster_news_more, view.news.size - 1) else null).joinToString(" / ") },
+            2, 0, R.drawable.ic_sky_rain, title,
+            when {
+                rain.begins != null -> s(R.string.rain_short_begins, clock(rain.begins.at))
+                rain.ends != null -> s(R.string.rain_short_ends, clock(rain.ends.at))
+                now != null -> s(if (rain.home.all { it != null }) R.string.rain_short_goes_on else R.string.rain_short_on_and_off)
+                else -> s(R.string.rain_short_none)
+            },
+            if (now == null && rain.begins == null) s(R.string.rain_short_hour) else s(R.string.rain_short_now, s(rainName(now, short = true))),
         )
     }
 
@@ -230,14 +258,14 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         return found.mapIndexed { i, (label, level, target) -> Mark(RectF(x, 17f, x + given[i], 51f), label, level, target).also { x = it.box.right + 8 } }
     }
 
-    /** One of the four smaller fields of the summary. */
-    private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, edge: Int = 0) {
+    /** One of the six smaller fields of the summary. */
+    private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, edge: Int = 0, missing: Int = R.string.disaster_not_received) {
         val x = field(column, row).left
         val y = field(column, row).top
-        tile(x, y, 344f, 86f, icon, edge)
-        text(title, x + 62, y + 24, 16f, SOFT, maxWidth = 272f)
-        if (value == null) text(s(R.string.disaster_not_received), x + 62, y + 56, 21f, FAINT) else text(value, x + 62, y + 51, 21f, bold = true, maxWidth = 272f)
-        if (note != null) text(note, x + 62, y + 75, 15f, SOFT, maxWidth = 272f)
+        tile(x, y, 228f, 86f, icon, edge, size = 32, inset = 11f)
+        text(title, x + 52, y + 24, 16f, SOFT, maxWidth = 168f)
+        if (value == null) text(s(missing), x + 52, y + 56, 21f, FAINT, maxWidth = 168f) else text(value, x + 52, y + 51, 21f, bold = true, maxWidth = 168f)
+        if (note != null) text(note, x + 52, y + 75, 15f, SOFT, maxWidth = 168f)
     }
 
     /** From when until when there is a warning of this level, in words. */
@@ -800,8 +828,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         text("mm/h", 290f, 348f, 14f, SOFT)
     }
 
-    private fun rainName(level: RainLevel?) = when (level) {
-        null -> R.string.rain_dry
+    private fun rainName(level: RainLevel?, short: Boolean = false) = when (level) {
+        null -> if (short) R.string.rain_short_dry else R.string.rain_dry
         RainLevel.TRACE -> R.string.rain_trace
         RainLevel.WEAK -> R.string.rain_weak
         RainLevel.LIGHT -> R.string.rain_light
@@ -857,11 +885,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         restore()
     }
 
-    private fun Canvas.tile(x: Float, y: Float, width: Float, height: Float, icon: Int, edge: Int = 0) {
+    private fun Canvas.tile(x: Float, y: Float, width: Float, height: Float, icon: Int, edge: Int = 0, size: Int = 36, inset: Float = 14f) {
         val box = RectF(x, y, x + width, y + height)
         drawRoundRect(box, 14f, 14f, fill(TILE))
         if (edge != 0) drawRoundRect(box.apply { inset(1f, 1f) }, 13f, 13f, line(edge, 2f))
-        icon(icon, x + 14, y + (height - 36) / 2, 36)
+        icon(icon, x + inset, y + (height - size) / 2, size)
     }
 
     /** Names of warnings in the color of their level. Those without room become a number. Returns the lower edge. */
@@ -910,8 +938,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     }
 
     /** Breaks anywhere, as Japanese does, and ends with dots if there is no room for all of it. */
-    private fun Canvas.paragraph(value: String, x: Float, y: Float, size: Float, width: Float, lines: Int, color: Int = Color.WHITE) {
-        val font = paint(size, false, color)
+    private fun Canvas.paragraph(value: String, x: Float, y: Float, size: Float, width: Float, lines: Int, color: Int = Color.WHITE, bold: Boolean = false) {
+        val font = paint(size, bold, color)
         var start = 0
         for (line in 0 until lines) {
             if (start >= value.length) return

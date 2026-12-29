@@ -1825,7 +1825,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         sf(R.string.disaster_request, " (not something the user said). Facts:\n%1\$s\nThis screen shows them already. Explain them to the user in at most three short sentences.", facts)
             },
             japanese = { java.util.Locale.getDefault().language == "ja" },
-            radar = RainRadar()::load,
+            radar = RainRadar(),
+            redraw = { shown, view ->
+                val fresh = DisasterPanel(ctx, areas) { coasts }.draw(view)
+                if (shown is DisasterPicture && fresh is DisasterPicture) scope.launch(Dispatchers.Main) { shown.replace(fresh) }
+            },
+            later = { action -> scope.launch { action() } },
         )
         disasters = center
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
