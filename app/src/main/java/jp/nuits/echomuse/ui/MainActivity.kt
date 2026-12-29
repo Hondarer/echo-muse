@@ -902,13 +902,18 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled = true
             // Lets a hint stand in the middle.
             isFillViewport = true
-            setOnTouchListener { _, ev ->
-                if (ev.action == MotionEvent.ACTION_MOVE || ev.action == MotionEvent.ACTION_DOWN) {
+            setOnTouchListener { v, ev ->
+                // A touch at the bottom leaves nothing newer to jump to.
+                if (ev.action != MotionEvent.ACTION_CANCEL && v.canScrollVertically(1)) {
                     userScrolledUp = true
                     jumpLatestBtn.visibility = View.VISIBLE
                     scheduleAutoScrollResume()
                 }
                 false
+            }
+            // Also catches a fling that reaches the bottom after the finger has left.
+            setOnScrollChangeListener { v, _, _, _, _ ->
+                if (userScrolledUp && !v.canScrollVertically(1)) followCaptions()
             }
             captionBubbles = CaptionBubbles(context).apply {
                 // Some room at the top while the captions are short. Later it scrolls away with the first bubble.
@@ -942,8 +947,7 @@ class MainActivity : Activity() {
             background = roundedBg(0xFF38BDF8.toInt(), dp(20).toFloat())
             visibility = View.GONE
             setOnClickListener {
-                userScrolledUp = false
-                visibility = View.GONE
+                followCaptions()
                 captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
             }
         }
@@ -1852,12 +1856,18 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Lets new captions scroll into view again. */
+    private fun followCaptions() {
+        lastAutoScrollResetJob?.cancel()
+        userScrolledUp = false
+        jumpLatestBtn.visibility = View.GONE
+    }
+
     private fun scheduleAutoScrollResume() {
         lastAutoScrollResetJob?.cancel()
         lastAutoScrollResetJob = uiScope.launch {
             delay(4000L)
-            userScrolledUp = false
-            jumpLatestBtn.visibility = View.GONE
+            followCaptions()
             captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
     }
@@ -1876,8 +1886,7 @@ class MainActivity : Activity() {
             lastRenderedStage = stage
             applyImmersiveFullscreen()
             if (stage == ScreenStage.CALL) {
-                userScrolledUp = false
-                jumpLatestBtn.visibility = View.GONE
+                followCaptions()
                 lastLiveVideoW = 0
                 lastLiveVideoH = 0
             }
@@ -2153,8 +2162,7 @@ class MainActivity : Activity() {
         if (covered == (captionScrollView.visibility != View.VISIBLE)) return
         arrangeCall(covered)
         captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
-        userScrolledUp = false
-        jumpLatestBtn.visibility = View.GONE
+        followCaptions()
         if (!covered) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
