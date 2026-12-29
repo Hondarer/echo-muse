@@ -87,7 +87,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-sdk-token.ps1 mgst_xx
 3. Open the **Muse** app on your phone and enable **Allow community devices** under **Settings > Devices > Developer mode**.
 4. Go to **Settings > Devices > + (Add Device)**, select the **`MuseGadgetXXXXXX`** name shown on the Echo Show 5 screen, and choose your current Wi-Fi connection when prompted to finish.
 
-After pairing, the device switches to the standby clock screen. Just say **"Hey Muse"** or tap **"Tap to talk"** on the screen to start a real-time voice conversation. We also recommend completing **STEP 3 (register for update notifications)** below once, so that Muse can notify you of important communication updates.
+After pairing, the device switches to the standby clock screen. Just say **"Hey Muse"** or tap **"Talk with Muse"** on the screen (with the name of your Muse) to start a real-time voice conversation. We also recommend completing **STEP 3 (register for update notifications)** below once, so that Muse can notify you of important communication updates.
 
 ## Updating an existing installation (adding or updating the communication SDK)
 

@@ -74,7 +74,6 @@
     <string name="cd_auto_calls_off">Calls by itself: off</string>
     <string name="cd_night_mode">Night mode</string>
     <string name="cd_normal_brightness">Normal brightness</string>
-    <string name="cd_talk_with_muse">Talk with Muse</string>
     <string name="cd_back_to_standby">Back to standby</string>
     <string name="cd_close">Close</string>
     <string name="cd_call_picture">Picture shown by Muse</string>
@@ -90,7 +89,7 @@
     <string name="standby_action_repair">Start re-pairing</string>
     <string name="standby_action_reconnect">Reconnect</string>
     <string name="standby_action_unmute_top">Turn on mic\nwith top button</string>
-    <string name="standby_action_tap_to_talk">Tap to talk</string>
+    <string name="standby_action_talk">Talk with %1$s</string>
     <string name="standby_long_press_wifi">\nLong-press for Wi-Fi settings</string>
 
     <string name="call_jump_latest">↓ Latest</string>
@@ -504,7 +503,7 @@
     <string name="setup_step3_status">Node ID: %1$s\nStatus: %2$s</string>
     <string name="setup_step3_start">Start Smart Display ▶</string>
     <string name="setup_step3_help_title">How to use</string>
-    <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Tap to talk\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
+    <string name="setup_step3_help_body">• Say \"%1$s\" or tap \"Talk with %2$s\" on the standby screen to start a live voice conversation.\n• Say \"Goodbye\" or tap \"End\" at the bottom right to return to the clock.</string>
 
     <string name="settings_group_weather">Weather</string>
     <string name="settings_row_weather">Show weather on standby</string>
