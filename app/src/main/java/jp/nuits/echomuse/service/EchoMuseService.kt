@@ -257,6 +257,7 @@ object EchoMuseRuntime {
         roomQuiet = { room.quiet(SystemClock.elapsedRealtime()) },
         call = { startVoiceCall(forNotices = true) },
         show = unread::show,
+        note = { chatWatchLog.add("auto_call $it; ${roomNoise()}") },
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L

@@ -28,6 +28,8 @@ internal class NoticeAnnouncer(
     private val call: () -> Boolean,
     /** Shows held notices on the standby screen, all of them for null. */
     private val show: (Set<String>?) -> Unit,
+    /** Records why a notice did or did not start a call, never what it says. */
+    private val note: (String) -> Unit = {},
     private val chime: suspend (Context) -> Unit = {
         EarconPlayer.playNoticeChime()
         delay(CHIME_MS)
@@ -60,29 +62,39 @@ internal class NoticeAnnouncer(
             waitForIdle()
             val st = state.value
             if (st.notices.none { it.id == notice.id } || notice.id in offered) {
+                note(if (notice.id in offered) "no already_offered_in_last_call" else "no closed_or_read")
                 show(setOf(notice.id))
                 continue
             }
             if (st.nightDimEnabled) {
                 CallDiagnostics.record(OPERATION, "silent")
+                note("no night_mode")
                 show(setOf(notice.id))
                 continue
             }
             // Before the chime, which the microphone hears, too.
-            val calls = st.mayCallForNotice() && roomQuiet()
+            val quiet = roomQuiet()
+            val calls = st.mayCallForNotice() && quiet
+            note(if (calls) "yes" else "no " + AutoCalls.noticeBlocks(st, quiet).joinToString(",").ifEmpty { "other" })
             if (!calls) show(setOf(notice.id))
             wakeScreen()
             try {
                 stopWhen({ it.notices.none { left -> left.id == notice.id } || it.callPhase != CallPhase.IDLE }) { play(chime) }
                 // The user may have closed it or started a call, or a report on a disaster may have arrived.
-                if (!calls || !idle() || !state.value.mayCallForNotice() || state.value.notices.none { it.id == notice.id }) continue
+                if (!calls || !idle() || !state.value.mayCallForNotice() || state.value.notices.none { it.id == notice.id }) {
+                    if (calls) note("no changed_during_chime")
+                    continue
+                }
                 val waiting = state.value.notices.mapTo(mutableSetOf()) { it.id }
                 if (call()) {
                     offered = waiting
                     // What is still unread then appears together with the standby screen.
                     state.first { it.callPhase == CallPhase.IDLE }
                     show(null)
-                } else CallDiagnostics.record(OPERATION, "unavailable")
+                } else {
+                    CallDiagnostics.record(OPERATION, "unavailable")
+                    note("no call_not_started")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

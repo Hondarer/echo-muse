@@ -47,21 +47,24 @@ internal object AutoCalls {
 
     fun describe(st: EchoMuseUiState, quiet: Boolean): JSONObject {
         val inCall = st.callPhase != CallPhase.IDLE
-        val both = listOfNotNull(
-            "turned_off".takeIf { !st.autoCalls },
-            "night_mode".takeIf { st.nightDimEnabled },
-            "wake_word_setup".takeIf { st.wakeTuning },
-        )
-        val notices = both + listOfNotNull(
-            "music_playing".takeIf { st.music?.playing == true },
-            "report_on_screen".takeIf { st.alertPanel != null || st.earlyWarning != null },
-            "microphone_muted".takeIf { st.hardwareMicMuted },
-            // During a call the device does not listen for this.
-            "room_not_quiet_for_30_seconds".takeIf { !inCall && !st.hardwareMicMuted && !quiet },
-        )
-        val disasters = both + listOfNotNull("no_region_set".takeIf { st.weather.region == null })
+        val disasters = general(st) + listOfNotNull("no_region_set".takeIf { st.weather.region == null })
         fun entry(blocked: List<String>) = JSONObject().put("can_call", blocked.isEmpty()).put("blocked_by", JSONArray(blocked))
         return JSONObject().put("enabled", st.autoCalls).put("in_call", inCall)
-            .put("notices", entry(notices)).put("disasters", entry(disasters))
+            .put("notices", entry(noticeBlocks(st, quiet))).put("disasters", entry(disasters))
     }
+
+    private fun general(st: EchoMuseUiState) = listOfNotNull(
+        "turned_off".takeIf { !st.autoCalls },
+        "night_mode".takeIf { st.nightDimEnabled },
+        "wake_word_setup".takeIf { st.wakeTuning },
+    )
+
+    /** What keeps a new notice from starting a call. */
+    fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
+        "music_playing".takeIf { st.music?.playing == true },
+        "report_on_screen".takeIf { st.alertPanel != null || st.earlyWarning != null },
+        "microphone_muted".takeIf { st.hardwareMicMuted },
+        // During a call the device does not listen for this.
+        "room_not_quiet_for_30_seconds".takeIf { st.callPhase == CallPhase.IDLE && !st.hardwareMicMuted && !quiet },
+    )
 }

@@ -20,12 +20,12 @@ class RoomNoiseTest {
         assertFalse(room.quiet(now))
         hear(QUIET, 1_100)
         assertTrue(room.quiet(now))
-        assertEquals("room quiet=true seconds=30 median=30 max=30 loud_ms=0 limit=120", room.describe(now))
+        assertEquals("room quiet=true seconds=30 median=30 max=30 loud_ms=0 noises_ms=none limit=120", room.describe(now))
     }
 
     @Test fun aVoiceCountsForHalfAMinute() {
         hear(QUIET, 40_000)
-        hear(300, 600)
+        hear(300, 1_200)
         assertFalse(room.quiet(now))
         hear(QUIET, 29_000)
         assertFalse(room.quiet(now))
@@ -33,13 +33,33 @@ class RoomNoiseTest {
         assertTrue(room.quiet(now))
     }
 
-    @Test fun aKnockDoesNotCount() {
+    @Test fun shortNoisesDoNotCount() {
         hear(QUIET, 40_000)
+        repeat(4) {
+            hear(3_000, 480)
+            assertTrue(room.quiet(now))
+            hear(QUIET, 2_000)
+        }
+        assertEquals("room quiet=true seconds=30 median=30 max=3000 loud_ms=1920 noises_ms=480,480,480,480 limit=120", room.describe(now))
         hear(3_000, 160)
+        assertFalse("Too many of them do", room.quiet(now))
+    }
+
+    @Test fun aNoiseOfASecondIsShort() {
+        hear(QUIET, 40_000)
+        hear(300, 1_000)
         assertTrue(room.quiet(now))
-        hear(QUIET, 5_000)
-        hear(3_000, 160)
-        assertFalse("Several of them do", room.quiet(now))
+        hear(300, 40)
+        assertFalse(room.quiet(now))
+    }
+
+    @Test fun wordsWithShortPausesAreOneNoise() {
+        hear(QUIET, 40_000)
+        repeat(3) {
+            hear(300, 200)
+            hear(QUIET, 400)
+        }
+        assertFalse("Loud for 600 ms, but within 1,400 ms", room.quiet(now))
     }
 
     @Test fun whatWasNotHeardIsNotQuiet() {
