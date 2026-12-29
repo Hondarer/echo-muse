@@ -1913,7 +1913,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             later = { action -> scope.launch { action() } },
         )
         disasters = center
-        startCards(ctx, center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it, back = false) }
+        startCards(ctx, center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
         _state.update {
             it.copy(

@@ -55,11 +55,8 @@ import kotlin.math.cos
  */
 internal class DisasterPanel(private val context: Context, private val areas: MapAreas, private val coasts: () -> MapAreas) {
     private val japanese = isJapanese()
-    private var arrow = true
 
-    /** Without [back], the picture has no arrow to the summary, because the user did not come from there. */
-    fun draw(view: DisasterView, back: Boolean = true): Drawable {
-        arrow = back
+    fun draw(view: DisasterView): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -85,7 +82,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         // Larger than what is drawn, for a finger.
-        val arrow = if (back) listOf(RectF(0f, 0f, 88f, 72f) to "summary") else emptyList()
+        val arrow = listOf(RectF(0f, 0f, 88f, 72f) to "summary")
         return DisasterPicture(context.resources, bitmap, when (view) {
             is DisasterView.Summary -> listOf(
                 RectF(20f, 60f, 720f, 158f) to "warnings",
@@ -154,10 +151,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun s(id: Int, vararg args: Any) = context.getString(id, *args)
 
     private fun Canvas.summary(view: DisasterView.Summary) {
-        text(s(R.string.disaster_summary), 20f, 44f, 27f, bold = true)
+        text(s(R.string.disaster_summary), HEAD, 44f, 27f, bold = true)
         val title = paint(27f, true).measureText(s(R.string.disaster_summary))
         val marks = marks(view)
-        if (marks.isEmpty()) text(view.region.fullName(japanese), 36f + title, 44f, 20f, SOFT, maxWidth = 500f - title)
+        if (marks.isEmpty()) text(view.region.fullName(japanese), HEAD + 16 + title, 44f, 20f, SOFT, maxWidth = 444f - title)
         for (mark in marks) {
             drawRoundRect(mark.box, 9f, 9f, fill(levelColor(mark.level)))
             text(mark.label, mark.box.left + 12, 41f, 19f, levelInk(mark.level), bold = true, maxWidth = mark.box.width() - 24)
@@ -249,7 +246,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             typhoons.firstOrNull()?.let { Triple(it.title(japanese) + if (typhoons.size > 1) " +${typhoons.size - 1}" else "", 2, "typhoon") },
         )
         val font = paint(19f, true)
-        var x = 38f + paint(27f, true).measureText(s(R.string.disaster_summary))
+        var x = HEAD + 18 + paint(27f, true).measureText(s(R.string.disaster_summary))
         // The mark of a sample stands in the corner.
         var space = WIDTH - (if (view.hazards.all.any { it.sample }) 176f else 20f) - x - 8 * (found.size - 1)
         // The short ones first, so that they leave their rest to the long ones.
@@ -873,14 +870,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     /** Every view but the summary begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
     private fun Canvas.heading(icon: Int, title: String, maxWidth: Float = 214f): Float {
-        if (arrow) {
-            drawRoundRect(RectF(14f, 11f, 64f, 57f), 12f, 12f, fill(BUTTON))
-            icon(R.drawable.ic_back, 22f, 17f, 34)
-        }
-        val left = if (arrow) 76f else 20f
-        icon(icon, left, 17f, 34)
-        text(title, left + 44, 44f, 27f, bold = true, maxWidth = maxWidth)
-        return left + 60 + minOf(paint(27f, true).measureText(title), maxWidth)
+        drawRoundRect(RectF(14f, 11f, 64f, 57f), 12f, 12f, fill(BUTTON))
+        icon(R.drawable.ic_back, 22f, 17f, 34)
+        icon(icon, HEAD, 17f, 34)
+        text(title, HEAD + 44, 44f, 27f, bold = true, maxWidth = maxWidth)
+        return HEAD + 60 + minOf(paint(27f, true).measureText(title), maxWidth)
     }
 
     private fun Canvas.icon(id: Int, x: Float, y: Float, size: Int) {
@@ -997,6 +991,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val DAYS = 7
         /** The room for a title without a map beside it. */
         const val WIDE = 310f
+        /** Where the first line begins. In the summary the place of the arrow stays empty, so that the titles are in line. */
+        const val HEAD = 76f
         /** Lines and columns in the table of water levels. */
         const val STATIONS = 3
         const val HOURS = 7

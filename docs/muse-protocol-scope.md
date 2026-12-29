@@ -132,7 +132,7 @@ The SDK does not pass the transcript of the user's speech to the app. During a c
 
 The cards are a list of their own ([StandbyDeck.kt](../app/src/main/java/jp/nuits/echomuse/service/StandbyDeck.kt)), apart from the disaster information, and Muse has no command for them. `CardKind` has the kinds in their order, and `startCards` in [EchoMuseService.kt](../app/src/main/java/jp/nuits/echomuse/service/EchoMuseService.kt) says when each has something to show.
 
-- The cards are the panels of a call without the arrow, at the same place and size. A touch opens the same views as in a call, and the next card comes a minute after the last touch.
+- The cards are the same panels as in a call, drawn by the same code, at the same place and size. The arrow of the weather, the rain, hazards and news leads to the summary here, too. The light and noise is a card of its own beside the summary and has no arrow. A touch opens the same views as in a call, and the next card comes a minute after the last touch.
 - Hazards have one card each: a tsunami, 南海トラフ地震臨時情報 and the like, weather warnings from level 3, reports in words such as 竜巻注意情報, river floods, typhoons, a volcano nearby from level 2, and the last earthquake for 24 hours. Advisories are in the summary only.
 - If there is no card at all, the screen has the large clock, as in night mode.
 

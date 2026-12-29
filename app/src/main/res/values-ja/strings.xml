@@ -597,7 +597,7 @@
     <string name="camera_permission_denied">Android の設定で、Echo Muse にカメラを許可してください</string>
 
     <!-- 災害情報 -->
-    <string name="disaster_summary">まとめ</string>
+    <string name="disaster_summary">気象・災害情報まとめ</string>
     <string name="disaster_warnings">警報・注意報</string>
     <string name="disaster_quake">地震の情報</string>
     <string name="disaster_volcano">火山</string>
