@@ -27,7 +27,7 @@ internal object AutoCalls {
                 name = STATUS,
                 description = "Tell whether this Echo Show starts calls by itself (自動会話) for new messages from you (notices) and for reports on disasters. " +
                     "enabled is the switch of the user. can_call tells whether a call would start as things are, and blocked_by what prevents it. " +
-                    "With in_call=true, both tell how it is after the call. " +
+                    "With in_call=true, both tell how it is after the call. For why an earlier message started no call, use ${DeviceLog.COMMAND}. " +
                     "night_mode still lets the most severe reports start a call. Earthquake early warnings (緊急地震速報) always show and sound.",
             ) { answer(STATUS) },
             Command(
