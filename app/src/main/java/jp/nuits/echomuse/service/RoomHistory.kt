@@ -14,6 +14,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDateTime
@@ -86,7 +88,9 @@ internal class RoomHistory(private val file: () -> File?, private val zone: () -
     private fun rewrite(target: File) {
         val fresh = File(target.path + ".new")
         fresh.writeText(records.joinToString("") { line(it) + "\n" })
-        if (fresh.renameTo(target)) appended = 0
+        // File.renameTo does not replace a file on Windows, where the tests run too.
+        Files.move(fresh.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        appended = 0
     }
 
     private fun load() {
