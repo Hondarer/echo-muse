@@ -36,6 +36,11 @@ class RoomSensorsTest {
         assertFalse(microphone(EchoMuseUiState()).has("off"))
     }
 
+    @Test fun tellsWhetherTheCameraIsCovered() {
+        val covers = listOf(true, false, null).map { RoomSensors.describe(null, null, standby, it).getJSONObject("camera").getString("cover") }
+        assertEquals(listOf("closed", "open", "unknown"), covers)
+    }
+
     @Test fun zeroLightIsAValue() {
         val light = RoomSensors.describe(0f, heard, standby).getJSONObject("light")
         assertTrue(light.getBoolean("available"))
