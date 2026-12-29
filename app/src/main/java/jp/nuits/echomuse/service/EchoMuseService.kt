@@ -257,6 +257,7 @@ object EchoMuseRuntime {
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
+    private const val WORK_TICK_MS = 250L
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
     /** Enough for what the device itself still plays when the call ends. */
@@ -1396,7 +1397,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
                     reactionShown = EarconPlayer::playReaction,
-                    workStarted = { pcmSource.cover(EarconPlayer.playTyping() + ECHO_MS) },
+                    workGoesOn = { pcmSource.cover(EarconPlayer.playTyping() + ECHO_MS, keepSpeech = true) },
+                    workEntered = { pcmSource.cover(EarconPlayer.playEnter() + ECHO_MS) },
                     workFinished = { pcmSource.cover(EarconPlayer.playWorkDone() + ECHO_MS) },
                     museWords = { reading?.words(it) },
                     awaitCue = { listen ->
@@ -1475,6 +1477,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         monitor.pictures.add(it)
                     }
                     val chatWork = launch { monitor.run() }
+                    val workSounds = launch {
+                        while (isCallGenActive(callGen)) {
+                            delay(WORK_TICK_MS)
+                            events.tickWork(pcmSource.userTalks)
+                        }
+                    }
                     val offer = if (briefing != null) briefingOpening(briefing, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
                         else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices) {
                             launch { runCatching { call.bargeIn() } }
@@ -1492,6 +1500,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         }
                     } finally {
                         chatWork.cancel()
+                        workSounds.cancel()
                         if (callPictures === monitor.pictures) {
                             callPictures = null
                             callReaction = null

@@ -8,6 +8,7 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -17,7 +18,9 @@ import kotlin.random.Random
 
 object EarconPlayer {
     private const val SAMPLE_RATE = RealtimeVoiceCall.SAMPLE_RATE
-    private const val TYPING_MS = 970
+    private const val TYPING_MS = 680
+    private const val ENTER_MS = 150
+    private const val DONE_AFTER_MS = 120
     private const val TYPING_GAIN = 0.087
 
     private data class ToneSpec(
@@ -32,6 +35,7 @@ object EarconPlayer {
 
     private val executor = soundThread("echomuse-earcon")
     private val typingExecutor by lazy { soundThread("echomuse-typing") }
+    private val typingTurn = AtomicInteger()
 
     private val wakeChimePcm: ByteArray by lazy {
         synthesize(
@@ -93,20 +97,27 @@ object EarconPlayer {
         )
     }
 
-    /** A few unhurried keys and the heavier Enter key. A third of the amplitude that would be as loud as [pictureShownPcm]. */
-    internal val typingPcm: ByteArray by lazy {
+    /** The keys and the Enter key, at a third of the amplitude that would make Enter as loud as [pictureShownPcm]. */
+    private val strokes: Pair<ByteArray, ByteArray> by lazy {
         val random = Random(7)
-        val mix = DoubleArray(SAMPLE_RATE * TYPING_MS / 1000)
-        for ((i, startMs) in listOf(0, 124, 220, 362, 459, 564, 797).withIndex()) {
-            val enter = i == 6
-            val pitch = if (enter) 0.72 else 0.9 + 0.25 * random.nextDouble()
-            val strength = if (enter) 1.25 else 0.7 + 0.3 * random.nextDouble()
-            addKey(mix, startMs, pitch, strength, random)
+        val keys = DoubleArray(SAMPLE_RATE * TYPING_MS / 1000)
+        for (startMs in listOf(0, 124, 220, 362, 459, 564)) {
+            val pitch = 0.9 + 0.25 * random.nextDouble()
+            val strength = 0.7 + 0.3 * random.nextDouble()
+            addKey(keys, startMs, pitch, strength, random)
             // The key comes back up, softer and higher.
-            addKey(mix, startMs + if (enter) 95 else 62, pitch * 1.3, strength * 0.35, random)
+            addKey(keys, startMs + 62, pitch * 1.3, strength * 0.35, random)
         }
-        toPcm(mix) { it * TYPING_GAIN }
+        val enter = DoubleArray(SAMPLE_RATE * ENTER_MS / 1000)
+        addKey(enter, 0, 0.72, 1.25, random)
+        addKey(enter, 95, 0.72 * 1.3, 1.25 * 0.35, random)
+        toPcm(keys) { it * TYPING_GAIN } to toPcm(enter) { it * TYPING_GAIN }
     }
+
+    /** A few unhurried keys. */
+    internal val typingPcm get() = strokes.first
+    /** The heavier key that ends the work. */
+    internal val enterPcm get() = strokes.second
 
     /** Three crisp beeps of one pitch, like a computer that has its result. As loud as [pictureShownPcm]. */
     internal val workDonePcm: ByteArray by lazy {
@@ -114,6 +125,21 @@ object EarconPlayer {
             totalDurationMs = 230,
             tones = listOf(0, 85, 170).map { ToneSpec(freqHz = 2093.00, durationMs = 52, startOffsetMs = it, amplitude = 0.092, decayRate = 2.0) },
         )
+    }
+
+    /** The Enter key and then [workDonePcm], together about as long as the pause before the reply is heard. */
+    internal val longWorkDonePcm: ByteArray by lazy {
+        val from = SAMPLE_RATE * DONE_AFTER_MS / 1000
+        val done = samples(workDonePcm)
+        val mix = DoubleArray(from + done.size)
+        samples(enterPcm).forEachIndexed { i, sample -> mix[i] += sample }
+        done.forEachIndexed { i, sample -> mix[from + i] += sample }
+        toPcm(mix) { it }
+    }
+
+    private fun samples(pcm: ByteArray): List<Double> {
+        val shorts = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        return List(shorts.remaining()) { shorts[it] / 32767.0 }
     }
 
     /** Two clicks, like the shutter of a camera. */
@@ -165,13 +191,21 @@ object EarconPlayer {
     fun playReaction() = playPcmAsync(reactionPcm)
     /** Returns how many ms it takes. It has its own thread, so that no other sound waits for it. */
     fun playTyping(): Long {
-        typingExecutor.execute { playPcm(typingPcm, CallVolume.VOICE_USAGE) }
+        val turn = typingTurn.incrementAndGet()
+        typingExecutor.execute { playPcm(typingPcm, CallVolume.VOICE_USAGE) { typingTurn.get() == turn } }
         return TYPING_MS.toLong()
     }
-    /** Returns how many ms it takes. */
+    /** Cuts the typing short. Returns how many ms it takes. */
+    fun playEnter(): Long {
+        typingTurn.incrementAndGet()
+        playPcmAsync(enterPcm)
+        return ENTER_MS.toLong()
+    }
+    /** Cuts the typing short. Returns how many ms it takes. */
     fun playWorkDone(): Long {
-        playPcmAsync(workDonePcm)
-        return workDonePcm.size * 1000L / 2 / SAMPLE_RATE
+        typingTurn.incrementAndGet()
+        playPcmAsync(longWorkDonePcm)
+        return longWorkDonePcm.size * 1000L / 2 / SAMPLE_RATE
     }
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
@@ -253,7 +287,8 @@ object EarconPlayer {
 
     private fun playPcmAsync(pcm: ByteArray) = executor.execute { playPcm(pcm, CallVolume.VOICE_USAGE) }
 
-    private fun playPcm(pcm: ByteArray, usage: Int) {
+    private fun playPcm(pcm: ByteArray, usage: Int, wanted: () -> Boolean = { true }) {
+        if (!wanted()) return
         var track: AudioTrack? = null
         try {
             track = AudioTrack.Builder()
@@ -277,7 +312,12 @@ object EarconPlayer {
             track.setVolume(if (usage == CallVolume.VOICE_USAGE) CallVolume.voiceGain else 1f)
             track.play()
             val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
-            Thread.sleep(durationMs + 90L)
+            val end = System.nanoTime() + (durationMs + 90L) * 1_000_000
+            while (wanted()) {
+                val restMs = (end - System.nanoTime()) / 1_000_000
+                if (restMs <= 0) break
+                Thread.sleep(if (pcm === typingPcm) minOf(restMs, 10L) else restMs)
+            }
         } catch (_: Exception) {
         } finally {
             try {
