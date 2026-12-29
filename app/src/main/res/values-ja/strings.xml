@@ -71,7 +71,6 @@
     <string name="cd_settings">設定</string>
     <string name="cd_night_mode">夜間モード</string>
     <string name="cd_normal_brightness">通常の明るさ</string>
-    <string name="cd_talk_with_muse">Muse と話す</string>
     <string name="cd_back_to_standby">待機へ戻る</string>
     <string name="cd_close">閉じる</string>
     <string name="cd_call_picture">Muse が見せている画像</string>
@@ -87,7 +86,7 @@
     <string name="standby_action_repair">再ペアリングを開始</string>
     <string name="standby_action_reconnect">再接続</string>
     <string name="standby_action_unmute_top">本体上部のボタンで\nマイクをON</string>
-    <string name="standby_action_tap_to_talk">タップして話す</string>
+    <string name="standby_action_talk">%1$s と話す</string>
     <string name="standby_mic_off">マイクOFF</string>
     <string name="standby_long_press_wifi">\n長押しでWi-Fi設定</string>
 
@@ -480,7 +479,7 @@
     <string name="setup_step3_status">ノードID: %1$s\n状態: %2$s</string>
     <string name="setup_step3_start">スマートディスプレイを開始 ▶</string>
     <string name="setup_step3_help_title">使い方</string>
-    <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「タップして話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
+    <string name="setup_step3_help_body">・「%1$s」と話しかけるか、待機画面の「%2$s と話す」を押すとリアルタイム音声対話が始まります。\n・「さようなら」と言うか右下の「終了」を押すと待機時計に戻ります。</string>
 
     <string name="settings_group_weather">天気</string>
     <string name="settings_row_weather">待機画面に天気を出す</string>
