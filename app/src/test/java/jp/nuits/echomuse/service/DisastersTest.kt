@@ -78,7 +78,7 @@ class DisastersTest {
     private var calling = false
     private var prepared = 0
 
-    private fun center(store: DisasterStore = MemoryStore()) = Disasters(
+    private fun center(store: DisasterStore = MemoryStore(), radar: suspend (Region) -> Rain? = { null }) = Disasters(
         state, store, { areas }, { coasts }, ::Picture, { "1310100" }, { calling },
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
@@ -95,7 +95,7 @@ class DisastersTest {
             }
             override fun request(facts: String, sample: Boolean) = facts
         },
-        { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0),
+        { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), radar,
     )
 
     /** Handles the reports and returns what happened. */
@@ -414,6 +414,35 @@ class DisastersTest {
         var shown: Drawable? = null
         center.browse("volcano") { shown = it; true }
         assertTrue(shown is Picture && state.value.alertPanel == null)
+    }
+
+    @Test fun showsTheRain() = runBlocking {
+        state.update { it.copy(weather = it.weather.copy(region = tokyo)) }
+        val rain = Rain(tokyo, listOf(RainFrame(0, now, emptyMap())))
+        val shown = mutableListOf<DisasterView>()
+        val show = { panel: Drawable -> shown.add((panel as Picture).view) }
+        val result = center(radar = { rain }).rain(30, show)
+        assertTrue(result.getBoolean("shown"))
+        assertEquals(0, result.getJSONObject("rain").get("mm_per_hour_now"))
+        assertEquals(DisasterView.Rainfall(tokyo, rain, 30), shown.single())
+        // The screen has to say it, too, so that nobody takes it for a dry day.
+        assertEquals(Disasters.NOT_RECEIVED, center().rain(0, show).getString("rain"))
+        assertEquals(DisasterView.Rainfall(tokyo, null, 0), shown.last())
+        assertThrows(CommandFailure::class.java) { runBlocking { center().rain(20, show) } }
+        Unit
+    }
+
+    @Test fun aReportStaysWhileTheRadarLoads() = runBlocking {
+        state.update { it.copy(weather = it.weather.copy(region = tokyo)) }
+        val answer = CompletableDeferred<Rain?>()
+        state.update { it.copy(alertPanel = Picture(DisasterView.Rainfall(tokyo, null, 0))) }
+        val running = launch { center(radar = { answer.await() }).browse("rain_30") { false } }
+        delay(50)
+        val report = Picture(DisasterView.News(emptyList()))
+        state.update { it.copy(alertPanel = report) }
+        answer.complete(null)
+        running.join()
+        assertSame(report, state.value.alertPanel)
     }
 
     @Test fun listsTheHistory() {

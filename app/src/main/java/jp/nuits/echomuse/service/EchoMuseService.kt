@@ -353,7 +353,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - `echo_muse.health` gives `sdk_version`, uptime and memory.
 - `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until they are read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. When it brings unread messages, do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`echo_muse.disaster.history` for the past), and `echo_muse.weather.show` for 天気. They are official and live. Search the web only for what is missing or if asked.
+- For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, "show me" or "見せて" means on this screen, even if the user does not name it.
 - In a call, link cards and image links that you post in the chat appear on this screen. For a web picture, post a card of the full original image. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
@@ -1044,6 +1044,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             "disaster_heat" -> sampleDisaster(Disasters.Sample.HEAT)
             "disaster_long_shaking" -> sampleDisaster(Disasters.Sample.LONG_SHAKING)
             "disaster_summary" -> sampleDisaster(Disasters.Sample.SUMMARY)
+            "disaster_rain" -> sampleDisaster(Disasters.Sample.RAIN)
+            // The real radar. Needs a region.
+            "rain" -> scope.launch {
+                try {
+                    disasters?.openRain()
+                } catch (e: CommandFailure) {
+                    CallDiagnostics.record(RainRadar.OPERATION, e.code)
+                }
+            }
             "disaster_clear" -> scope.launch { disasters?.clearSamples() }
             "picture" -> _state.update {
                 it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
@@ -1816,6 +1825,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         sf(R.string.disaster_request, " (not something the user said). Facts:\n%1\$s\nThis screen shows them already. Explain them to the user in at most three short sentences.", facts)
             },
             japanese = { java.util.Locale.getDefault().language == "ja" },
+            radar = RainRadar()::load,
         )
         disasters = center
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)

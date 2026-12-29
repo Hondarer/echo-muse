@@ -17,6 +17,7 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CoastTsunami
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
+import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.EarlyWarning
 import jp.nuits.echomuse.service.EarlyWarningScreen
 import jp.nuits.echomuse.service.GreatQuake
@@ -24,6 +25,8 @@ import jp.nuits.echomuse.service.HeatAlert
 import jp.nuits.echomuse.service.MapAreas
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.Outlook
+import jp.nuits.echomuse.service.RainLevel
+import jp.nuits.echomuse.service.RainRadar
 import jp.nuits.echomuse.service.Region
 import jp.nuits.echomuse.service.RiverFlood
 import jp.nuits.echomuse.service.RegionWarnings
@@ -72,6 +75,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             is DisasterView.GreatQuakes -> canvas.greatQuake(view).let { view.reports.first().sample }
             is DisasterView.Typhoons -> canvas.typhoon(view).let { view.reports.first().sample }
             is DisasterView.Rivers -> canvas.river(view).let { view.reports.first().sample }
+            is DisasterView.Rainfall -> canvas.rain(view).let { view.rain?.sample == true }
         }
         if (sample) canvas.sampleMark()
         // The shadow behind the picture needs to know that nothing shows through.
@@ -86,6 +90,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 field(1, 0) to "weather", field(0, 1) to "volcano", field(1, 1) to "news",
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
+            is DisasterView.Rainfall -> listOf(back) + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${Disasters.RAIN_VIEW}$minutes" }
             is DisasterView.Warnings -> listOf(back, RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
             else -> listOf(back)
         })
@@ -733,39 +738,85 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         else text(s(if (stations.first().waters.first().unit == "m") R.string.disaster_flood_note else R.string.disaster_flood_flow_note), 20f, 351f, 15f, FAINT, maxWidth = 700f)
     }
 
+    private fun rainButton(i: Int) = RectF(20f + 107 * i, 262f, 119f + 107 * i, 302f)
+
+    private fun Canvas.rain(view: DisasterView.Rainfall) {
+        val region = view.region
+        val rain = view.rain
+        val frame = rain?.map(view.minutes)
+        heading(R.drawable.ic_sky_rain, s(R.string.rain_title))
+        RainMap(areas).draw(this, region, region.shortName(japanese), frame, RAIN_MAP, WIDTH, HEIGHT)
+        // The rain can have any color, so the source needs a ground of its own.
+        val source = paint(12f, false, SOFT)
+        val length = source.measureText(s(R.string.rain_credit))
+        drawRect(WIDTH - length - 14, HEIGHT - 22f, WIDTH.toFloat(), HEIGHT.toFloat(), fill(0xB00C1735.toInt()))
+        drawText(s(R.string.rain_credit), WIDTH - length - 7, HEIGHT - 7f, source)
+        if (rain == null || frame == null) {
+            text(region.shortName(japanese), 20f, 79f, 18f, SOFT, maxWidth = 313f)
+            text(s(R.string.disaster_not_received), 20f, 140f, 26f, FAINT)
+            return paragraph(s(R.string.rain_failed), 20f, 178f, 18f, 313f, lines = 3, color = SOFT)
+        }
+        text(s(if (frame.minutes == 0) R.string.rain_observed else R.string.rain_expected, region.shortName(japanese), clock(frame.at)), 20f, 79f, 18f, SOFT, maxWidth = 313f)
+        val level = rain.home[rain.frames.indexOf(frame)]
+        val box = RectF(20f, 93f, 333f, 173f)
+        // The weakest rain is seldom felt, so it has no color here.
+        val colored = level != null && level != RainLevel.TRACE
+        drawRoundRect(box, 12f, 12f, fill(if (level != null && colored) level.color else TILE))
+        val ink = if (colored) rainInk(level) else Color.WHITE
+        val amount = level?.let { s(R.string.rain_amount, it.range) }
+        text(s(rainName(level)), 36f, 128f, 28f, ink, bold = true, maxWidth = 281f - (amount?.let { paint(17f, false).measureText(it) + 10 } ?: 0f))
+        if (amount != null) text(amount, 317f - paint(17f, false).measureText(amount), 127f, 17f, ink)
+        text(
+            when {
+                rain.begins != null -> s(R.string.rain_begins, clock(rain.begins.at))
+                rain.ends != null -> s(R.string.rain_ends, clock(rain.ends.at))
+                rain.home[0] != null -> s(if (rain.home.all { it != null }) R.string.rain_goes_on else R.string.rain_on_and_off)
+                RainRadar.MAPS.all { rain.nearest(it, RainLevel.TRACE) == null } -> s(R.string.rain_none_around)
+                else -> s(R.string.rain_none)
+            },
+            36f, 158f, 17f, ink, maxWidth = 281f,
+        )
+        val width = 313f / rain.frames.size
+        rain.frames.forEachIndexed { i, step ->
+            val cell = RectF(20f + width * i + 1.5f, 208f, 20f + width * (i + 1) - 1.5f, 240f)
+            if (i % 3 == 0) centered(clock(step.at), cell.centerX().coerceIn(40f, 313f), 201f, 15f, SOFT)
+            drawRoundRect(cell, 6f, 6f, fill(TILE))
+            rain.home[i]?.let { drawRoundRect(cell, 6f, 6f, fill(RainMap.color(it))) }
+            if (step === frame) drawRoundRect(cell, 6f, 6f, line(Color.WHITE, 2.5f))
+        }
+        RainRadar.MAPS.forEachIndexed { i, minutes ->
+            val button = rainButton(i)
+            val chosen = frame === rain.map(minutes)
+            drawRoundRect(button, 12f, 12f, fill(if (chosen) Color.WHITE else BUTTON))
+            centered(s(RAIN_BUTTONS[i]), button.centerX(), button.top + 26, 17f, if (chosen) OUTLINE else Color.WHITE, button.width() - 10)
+        }
+        val step = 262f / RainLevel.entries.size
+        RainLevel.entries.forEachIndexed { i, each ->
+            val left = 20f + step * i
+            drawRect(left, 318f, left + step, 330f, fill(TILE))
+            drawRect(left, 318f, left + step, 330f, fill(RainMap.color(each)))
+            if (i > 0) centered("${each.from}", left, 348f, 14f, SOFT)
+        }
+        text("mm/h", 290f, 348f, 14f, SOFT)
+    }
+
+    private fun rainName(level: RainLevel?) = when (level) {
+        null -> R.string.rain_dry
+        RainLevel.TRACE -> R.string.rain_trace
+        RainLevel.WEAK -> R.string.rain_weak
+        RainLevel.LIGHT -> R.string.rain_light
+        RainLevel.MODERATE -> R.string.rain_moderate
+        RainLevel.STRONG -> R.string.rain_strong
+        RainLevel.HEAVY -> R.string.rain_heavy
+        RainLevel.VERY_HEAVY -> R.string.rain_very_heavy
+        RainLevel.EXTREME -> R.string.rain_extreme
+    }
+
     private fun Canvas.shaking(box: RectF, title: String, shaking: Shaking?) {
         drawRoundRect(box, 12f, 12f, fill(shaking?.let(::shakingColor) ?: TILE))
         val ink = shaking?.let(::shakingInk) ?: Color.WHITE
         centered(title, box.centerX(), box.top + 27, 18f, ink, box.width() - 12)
         centered(shaking?.label(japanese) ?: "-", box.centerX(), box.bottom - 12, 44f, ink)
-    }
-
-    private class MapView(private val canvas: Canvas, private val left: Float, private val latitude: Double, private val longitude: Double, degrees: Double,
-        private val right: Int, private val bottom: Int,
-    ) {
-        private val scale = (right - left) / degrees
-        private val stretch = 1 / cos(Math.toRadians(latitude))
-
-        fun x(at: Double) = (left + (right - left) / 2 + (at - longitude) * scale).toFloat()
-        fun y(at: Double) = (bottom / 2 - (at - latitude) * scale * stretch).toFloat()
-        val pixelsPerKm get() = (scale * stretch / MapAreas.KM_PER_DEGREE).toFloat()
-
-        fun path(points: FloatArray) = Path().apply {
-            for (i in points.indices step 2) {
-                val x = x(points[i].toDouble())
-                val y = y(points[i + 1].toDouble())
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
-            }
-        }
-
-        fun home(latitude: Double, longitude: Double, name: String) {
-            val x = x(longitude)
-            val y = y(latitude)
-            canvas.drawCircle(x, y, 9f, fill(OUTLINE))
-            canvas.drawCircle(x, y, 7f, fill(Color.WHITE))
-            canvas.drawCircle(x, y, 3.4f, fill(OUTLINE))
-            canvas.outlined(name, x + 14, y + 7)
-        }
     }
 
     /** Fills the panel from [left] to its right edge, [degrees] of longitude wide. */
@@ -777,15 +828,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         save()
         clipRect(left, 0f, right.toFloat(), bottom.toFloat())
         drawColor(SEA)
-        val border = line(OUTLINE, 1.1f)
-        for (area in shapes.all) {
-            val inside = fill(color(area.code))
-            for (points in area.outlines) {
-                val path = map.path(points).apply { close() }
-                drawPath(path, inside)
-                drawPath(path, border)
-            }
-        }
+        map.areas(shapes, color)
         restore()
         if (credit) credit(right, bottom)
         return map
@@ -926,6 +969,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val TRACK_MAP = 356f
         const val TRACK_KM = 2_600.0
         const val FAR_KM = 600.0
+        /** Where the map of the rain begins. */
+        const val RAIN_MAP = 353f
+        val RAIN_BUTTONS = listOf(R.string.rain_button_now, R.string.rain_button_30, R.string.rain_button_60)
         const val WARM = 0xFFFFB4AB.toInt()
         const val COOL = 0xFF9CCBFF.toInt()
         /** Where the words for the weather change, such as in くもり時々晴れ. */
@@ -952,6 +998,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         }
 
         fun heatColor(alert: HeatAlert) = if (alert.special) 0xFF6A1B6E.toInt() else 0xFFAA00AA.toInt()
+
+        fun rainInk(level: RainLevel?) = if (level == RainLevel.MODERATE || level != null && level >= RainLevel.VERY_HEAVY) Color.WHITE else OUTLINE
 
         fun chanceColor(percent: Int) = if (percent >= 50) RED else if (percent >= 20) 0xFFFF9900.toInt() else 0xFFF2D024.toInt()
 

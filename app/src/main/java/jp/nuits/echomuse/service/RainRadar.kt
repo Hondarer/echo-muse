@@ -1,0 +1,222 @@
+package jp.nuits.echomuse.service
+
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import kotlin.math.PI
+import kotlin.math.asinh
+import kotlin.math.atan
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.sinh
+import kotlin.math.tan
+
+/** The steps of the rain radar of the weather agency, from [from] mm/h, with its colors. */
+internal enum class RainLevel(val from: Int, val color: Int) {
+    TRACE(0, 0xFFF2F2FF.toInt()), WEAK(1, 0xFFA0D2FF.toInt()), LIGHT(5, 0xFF218CFF.toInt()), MODERATE(10, 0xFF0041FF.toInt()),
+    STRONG(20, 0xFFFAF500.toInt()), HEAVY(30, 0xFFFF9900.toInt()), VERY_HEAVY(50, 0xFFFF2800.toInt()), EXTREME(80, 0xFFB40068.toInt());
+
+    val range: String get() = entries.getOrNull(ordinal + 1)?.let { "$from-${it.from}" } ?: "$from+"
+
+    companion object {
+        /** Null for a pixel without rain. */
+        fun of(pixel: Int): RainLevel? = if (pixel ushr 24 < 128) null else entries.minBy { level ->
+            listOf(16, 8, 0).sumOf { shift -> ((pixel shr shift and 0xFF) - (level.color shr shift and 0xFF)).let { it * it } }
+        }
+    }
+}
+
+/** Positions in the picture of the whole world that the tiles are cut from (Web Mercator). */
+internal object RainTiles {
+    /** The agency has only 4, 6, 8 and 10. For others, the server answers with empty tiles, which look like a day without rain. */
+    const val ZOOM = 8
+    const val SIZE = 256
+    private const val WORLD = SIZE shl ZOOM
+
+    fun x(longitude: Double): Double = (longitude + 180) / 360 * WORLD
+    fun y(latitude: Double): Double = (1 - asinh(tan(Math.toRadians(latitude))) / PI) / 2 * WORLD
+    fun longitude(x: Double): Double = x / WORLD * 360 - 180
+    fun latitude(y: Double): Double = Math.toDegrees(atan(sinh(PI * (1 - 2 * y / WORLD))))
+}
+
+/** The rain at one time. [tiles] have one byte for each pixel: 0 without rain, otherwise the place in [RainLevel] plus 1. */
+internal class RainFrame(val minutes: Int, val at: Instant, private val tiles: Map<Pair<Int, Int>, ByteArray>) {
+    fun at(x: Int, y: Int): RainLevel? {
+        val tile = tiles[Math.floorDiv(x, RainTiles.SIZE) to Math.floorDiv(y, RainTiles.SIZE)] ?: return null
+        return tile[Math.floorMod(y, RainTiles.SIZE) * RainTiles.SIZE + Math.floorMod(x, RainTiles.SIZE)].toInt().takeIf { it > 0 }?.let { RainLevel.entries[it - 1] }
+    }
+
+    /** The strongest rain at a place and in the pixels beside it, which is about 1 km around. */
+    fun near(latitude: Double, longitude: Double): RainLevel? {
+        val x = floor(RainTiles.x(longitude)).toInt()
+        val y = floor(RainTiles.y(latitude)).toInt()
+        return (-1..1).flatMap { dy -> (-1..1).mapNotNull { dx -> at(x + dx, y + dy) } }.maxOrNull()
+    }
+}
+
+/** The rain around [region] now and in the next hour. Only the frames of [RainRadar.MAPS] cover the whole map. */
+internal class Rain(val region: Region, val frames: List<RainFrame>, val sample: Boolean = false) {
+    val time: Instant get() = frames.first().at
+    val home: List<RainLevel?> = frames.map { it.near(region.latitude, region.longitude) }
+
+    fun map(minutes: Int): RainFrame = frames.filter { it.minutes in RainRadar.MAPS }.minBy { kotlin.math.abs(it.minutes - minutes) }
+
+    /** When it begins to rain. Null if it rains already or stays dry. */
+    val begins: RainFrame? = if (home[0] != null) null else frames.getOrNull(home.indexOfFirst { it != null })
+
+    /** From when it is dry for the rest of the hour. Null if it does not rain now, or still does or does again at the end. */
+    val ends: RainFrame? = if (home[0] == null) null else frames.getOrNull(home.indexOfLast { it != null } + 1)
+
+    /** The distance and direction of the nearest rain on the map that is at least as strong as [from]. Null if there is none. */
+    fun nearest(minutes: Int, from: RainLevel = RainLevel.WEAK): Pair<Double, String>? {
+        val frame = map(minutes)
+        val left = RainTiles.x(region.longitude - RainRadar.WIDTH / 2).toInt()
+        val right = RainTiles.x(region.longitude + RainRadar.WIDTH / 2).toInt()
+        val top = RainTiles.y(region.latitude + RainRadar.HEIGHT / 2).toInt()
+        val bottom = RainTiles.y(region.latitude - RainRadar.HEIGHT / 2).toInt()
+        val x = RainTiles.x(region.longitude)
+        val y = RainTiles.y(region.latitude)
+        var found: Pair<Double, Double>? = null
+        for (py in top..bottom) for (px in left..right) {
+            if ((frame.at(px, py) ?: continue) < from) continue
+            val step = px + .5 - x to py + .5 - y
+            if (found == null || hypot(step.first, step.second) < hypot(found.first, found.second)) found = step
+        }
+        val (dx, dy) = found ?: return null
+        val km = MapAreas.distanceKm(region.latitude, region.longitude, RainTiles.latitude(y + dy), RainTiles.longitude(x + dx))
+        return km to DIRECTIONS[Math.floorMod(Math.round(Math.toDegrees(kotlin.math.atan2(dx, -dy)) / 45).toInt(), 8)]
+    }
+
+    /** For Muse. */
+    fun facts(): JSONObject {
+        fun level(level: RainLevel?): Any = level?.range ?: 0
+        val nearest = nearest(0)
+        return JSONObject().put("observed", DisasterFacts.time(time)).put("mm_per_hour_now", level(home[0]))
+            .put("next_hour", JSONArray(frames.drop(1).mapIndexed { i, frame -> JSONObject().put("time", DisasterFacts.time(frame.at)).put("mm_per_hour", level(home[i + 1])) }))
+            .put("nearest_rain_of_1_mm_per_hour", if (nearest == null) "none on the map" else JSONObject().put("km", Math.round(nearest.first)).put("direction", nearest.second))
+            .put("sample", if (sample) "Made-up data for a test. Say so." else null)
+    }
+
+    private companion object {
+        val DIRECTIONS = listOf("north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest")
+    }
+}
+
+/**
+ * Reads the rain radar (雨雲の動き, 高解像度降水ナウキャスト) of the weather agency when somebody asks for it, and never by itself:
+ * the agency asks not to collect its pages regularly, and this address is not a documented interface.
+ */
+internal class RainRadar(
+    private val get: suspend (HttpUrl) -> ByteArray = WebText::bytes,
+    private val pixels: (ByteArray) -> IntArray? = ::decode,
+    private val clock: () -> Instant = Instant::now,
+) {
+    private val lock = Mutex()
+    private var last: Rain? = null
+    private var loaded = Instant.MIN
+
+    /** Null if there is nothing that is new enough. The same data serve for a few minutes. */
+    suspend fun load(region: Region): Rain? = lock.withLock {
+        val known = last?.takeIf { it.region == region }
+        if (known != null && Duration.between(loaded, clock()) < KEPT) return known
+        val fresh = try {
+            withTimeoutOrNull(TIMEOUT_MS) { download(region) }
+        } catch (_: IOException) {
+            null
+        } catch (_: JSONException) {
+            null
+        }
+        CallDiagnostics.record(OPERATION, if (fresh == null) "download_failed" else "received")
+        if (fresh == null) return known?.takeIf { Duration.between(it.time, clock()) < OLD }
+        last = fresh
+        loaded = clock()
+        fresh
+    }
+
+    private suspend fun download(region: Region): Rain = coroutineScope {
+        // The forecast names the observation that it begins with, so both belong together.
+        val list = JSONArray(get(TIMES).decodeToString())
+        val times = (0 until list.length()).map { list.getJSONObject(it) }
+        val base = times.maxOfOrNull { it.getString("basetime") } ?: throw IOException("No times")
+        val start = LocalDateTime.parse(base, STAMP)
+        val offered = times.filter { it.getString("basetime") == base }.map { it.getString("validtime") }.toSet() + base
+        val home = tile(region.latitude, region.longitude)
+        val (left, top) = tile(region.latitude + HEIGHT / 2, region.longitude - WIDTH / 2)
+        val (right, bottom) = tile(region.latitude - HEIGHT / 2, region.longitude + WIDTH / 2)
+        val all = (left..right).flatMap { x -> (top..bottom).map { x to it } }
+        val frames = (0..60 step STEP).map { it to STAMP.format(start.plusMinutes(it.toLong())) }.filter { it.second in offered }.map { (minutes, valid) ->
+            minutes to (if (minutes in MAPS) all else listOf(home)).map { (x, y) ->
+                async { (x to y) to levels(get("$PLACE/$base/none/$valid/surf/hrpns/${RainTiles.ZOOM}/$x/$y.png".toHttpUrl())) }
+            }
+        }
+        Rain(region, frames.map { (minutes, tiles) -> RainFrame(minutes, start.plusMinutes(minutes.toLong()).toInstant(ZoneOffset.UTC), tiles.awaitAll().toMap()) })
+    }
+
+    private fun levels(png: ByteArray): ByteArray {
+        val pixels = pixels(png)?.takeIf { it.size == RainTiles.SIZE * RainTiles.SIZE } ?: throw IOException("Not a tile")
+        return ByteArray(pixels.size) { i -> ((RainLevel.of(pixels[i])?.ordinal ?: -1) + 1).toByte() }
+    }
+
+    companion object {
+        const val OPERATION = "rain"
+        /** What the map shows, in degrees around the user. */
+        const val WIDTH = 2.0
+        const val HEIGHT = 1.6
+        /** The minutes from now for which there is a map. */
+        val MAPS = listOf(0, 30, 60)
+        private const val STEP = 10
+        private const val TIMEOUT_MS = 12_000L
+        /** A new observation comes every 5 minutes. */
+        private val KEPT: Duration = Duration.ofMinutes(5)
+        private val OLD: Duration = Duration.ofMinutes(30)
+        private const val PLACE = "https://www.jma.go.jp/bosai/jmatile/data/nowc"
+        private val TIMES = "$PLACE/targetTimes_N2.json".toHttpUrl()
+        private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+
+        private fun tile(latitude: Double, longitude: Double) =
+            floor(RainTiles.x(longitude) / RainTiles.SIZE).toInt() to floor(RainTiles.y(latitude) / RainTiles.SIZE).toInt()
+
+        private fun decode(png: ByteArray): IntArray? {
+            val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size) ?: return null
+            return IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }.also { bitmap.recycle() }
+        }
+
+        /** Made-up rain that comes from the west and reaches the user in about 20 minutes. */
+        fun sample(region: Region, now: Instant): Rain {
+            val homeX = RainTiles.x(region.longitude)
+            val homeY = RainTiles.y(region.latitude)
+            // Place and size in pixels, and how strong the middle is.
+            val clouds = listOf(
+                listOf(-75.0, 5.0, 52.0, 7.6), listOf(-45.0, -30.0, 26.0, 4.6), listOf(-112.0, 48.0, 44.0, 5.6), listOf(-150.0, -62.0, 40.0, 4.2), listOf(18.0, -112.0, 26.0, 3.2),
+            )
+            val (x, y) = tile(region.latitude, region.longitude)
+            return Rain(region, (0..60 step STEP).map { minutes ->
+                val tiles = (x - 1..x + 1).flatMap { tx -> (y - 1..y + 1).map { tx to it } }.associateWith { (tx, ty) ->
+                    ByteArray(RainTiles.SIZE * RainTiles.SIZE) { i ->
+                        val px = tx * RainTiles.SIZE + i % RainTiles.SIZE - homeX - minutes * 1.5
+                        val py = ty * RainTiles.SIZE + i / RainTiles.SIZE - homeY + minutes * .3
+                        // Uneven edges, so that it looks like rain.
+                        val rough = 1 + .16 * kotlin.math.sin(px / 7 + kotlin.math.sin(py / 11) * 2) + .14 * kotlin.math.sin(py / 6 + px / 17)
+                        clouds.maxOf { (cx, cy, size, peak) -> peak * (1 - hypot((px - cx) / 1.0, (py - cy) / .8) / size * rough) + .6 }.toInt().coerceIn(0, 8).toByte()
+                    }
+                }
+                RainFrame(minutes, now.plus(Duration.ofMinutes(minutes.toLong())), tiles)
+            }, sample = true)
+        }
+    }
+}

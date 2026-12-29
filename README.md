@@ -186,13 +186,15 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-axis-token.ps1
 
 `-Status` shows the state of the connection, and so does **Settings → Weather → Disaster information (AXIS)**. The device renews the token in the last week of each month. If it is off all that week, the token expires, and you have to issue a new one. [docs/axis.md](docs/axis.md) has the details.
 
+"Show me the rain radar" (雨雲レーダーを見せて, 雨雲を見せて or レーダーを見せて) in a call opens a map of the rain within about 80 km, with the next hour for the city of the region. Touch **In 30 min** or **In 1 hour** for the maps of the forecast. It needs the region, but not AXIS: the device reads the [radar of the Japan Meteorological Agency](https://www.jma.go.jp/bosai/nowc/) when you ask, and draws it itself. The radar does not tell snow from rain.
+
 To try the screens, made-up reports can be sent over ADB, each marked as a sample:
 
 ```powershell
 adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode disaster_warning
 ```
 
-Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_tornado`, `disaster_outlook`, `disaster_forecast`, `disaster_volcano`, `disaster_news`, `disaster_great_quake`, `disaster_river`, `disaster_typhoon`, `disaster_heat`, `disaster_long_shaking`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-echo_musedisastershow-echo_musedisasterhistory-echo_museweathershow-echo_musenewsshow) describes when the screen opens and how reports are stored.
+Other values of `mode` are `disaster_danger`, `disaster_early_warning`, `disaster_early_quake`, `disaster_quake`, `disaster_strong_quake`, `disaster_tsunami`, `disaster_tornado`, `disaster_outlook`, `disaster_forecast`, `disaster_volcano`, `disaster_news`, `disaster_great_quake`, `disaster_river`, `disaster_typhoon`, `disaster_heat`, `disaster_long_shaking`, `disaster_rain`, `disaster_history` (stores six older earthquakes without opening the screen), `disaster_summary`, and `disaster_clear` (deletes all samples). `rain` opens the real rain radar without a call. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#disaster-information-echo_musedisastershow-echo_musedisasterhistory-echo_museweathershow-echo_musenewsshow) describes when the screen opens and how reports are stored.
 
 ## Bluetooth music on the standby screen
 

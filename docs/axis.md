@@ -48,3 +48,13 @@ Read on 2026-12-28 from the pages on [subscribing](https://axis.prioris.jp/docs/
 - Reports of other kinds are dropped by their code in `uuid_`, before the JSON is read, and so are those of the dashboard from other prefectures.
 - `quake-one` is counted and dropped.
 - AXIS does not send what is in force already. So after connecting, and when the region changes, the device reads the public [feeds of JMA](https://xml.kishou.go.jp/) (about a week) for the region and up to 5 offices around, at most every 10 minutes. The feed of warnings has several megabytes, so it is read line by line. The forecast comes from the feed of regular reports, and the volcanoes in force from the [website of the agency](https://www.jma.go.jp/bosai/volcano/), because many were reported years ago. The rarer reports are picked from the same feeds without reading them twice. There is no such source for news. Until then it shows no warnings, because it does not know all of them.
+
+## Rain radar
+
+The rain radar does not come through AXIS. The device reads the tiles behind [雨雲の動き](https://www.jma.go.jp/bosai/nowc/) (高解像度降水ナウキャスト) of the agency, checked on 2026-12-29:
+
+- `https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N2.json` lists the forecasts for the next hour. Each has the time of the observation it begins with in `basetime`, and its own time in `validtime`, both in UTC. A new one comes every 5 minutes.
+- `.../nowc/{basetime}/none/{validtime}/surf/hrpns/{z}/{x}/{y}.png` is a tile of 256 pixels. The observation has the same time twice. Only the zooms 4, 6, 8 and 10 have rain. The others answer with status 200 and an empty tile, which looks like a dry day. An unknown time gives 404.
+- The colors stand for less than 1 mm/h, and for 1, 5, 10, 20, 30, 50 and 80 mm/h or more. A pixel without rain is transparent.
+- This is not a documented interface and can change without notice, and the agency asks not to collect its pages regularly. So the device reads it only when somebody asks, only the tiles around the user (at most 32 files), and keeps them for 5 minutes. A standby screen with the radar would need a rule for how often it may read.
+- The [terms of use](https://www.jma.go.jp/jma/kishou/info/coment.html) ask to name the source and that it was changed, which the map does.
