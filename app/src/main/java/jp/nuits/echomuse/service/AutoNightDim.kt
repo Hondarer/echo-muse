@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
 private const val DARK_LUX = 5f
-private const val LIGHT_LUX = 15f
+internal const val LIGHT_LUX = 15f
 
 internal fun Context.lightSensor(): Sensor? =
     getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
