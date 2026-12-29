@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
@@ -401,11 +402,26 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
                     }
                 }
+                watchMusicVolume(ctx)
             }
         }
         refreshStateFromDisk()
         ensureBackgroundLoops()
         if (first) motions.start()
+    }
+
+    /** Keeps the music low when it starts during a call. */
+    private fun watchMusicVolume(ctx: Context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = CallVolume.volumeChanged(ctx)
+        }
+        // AudioManager.VOLUME_CHANGED_ACTION is hidden. Only the system can send it.
+        ctx.registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        scope.launch {
+            BluetoothMusic.state.map { it?.playing == true }.distinctUntilChanged().collect { playing ->
+                if (playing) CallVolume.musicStarted(ctx)
+            }
+        }
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()
