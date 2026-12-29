@@ -20,6 +20,7 @@ class NoticeAnnouncerTest {
     private var quiet = true
     private var inCall = false
     private var callStarts = true
+    private val notes = mutableListOf<String>()
     private var shownDuringChime: List<String>? = null
     private lateinit var announcer: NoticeAnnouncer
 
@@ -46,6 +47,7 @@ class NoticeAnnouncerTest {
                 true
             },
             show = unread::show,
+            note = { notes += it },
             chime = {
                 log += "chime"
                 shownDuringChime = shown()
@@ -104,11 +106,13 @@ class NoticeAnnouncerTest {
         announce("a")
         assertEquals(listOf("a"), shownDuringChime)
         assertEquals(listOf("a"), shown())
+        assertEquals(listOf("no room_not_quiet_for_30_seconds"), notes)
     }
 
     @Test fun aNoticeIsShownIfTheCallCannotStart() {
         callStarts = false
         announce("a", "b")
+        assertEquals(listOf("yes", "no call_not_started"), notes.take(2))
         assertEquals(listOf("a", "b"), shown())
     }
 
