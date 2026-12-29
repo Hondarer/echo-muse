@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echo_muse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `echo_muse.display.card`, `echo_muse.display.draw_file`, `echo_muse.camera.capture`, `echo_muse.camera.record`, `echo_muse.sensors.read`, `echo_muse.display.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echo_muse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echo_muse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `echo_muse.display.card`, `echo_muse.display.draw_file`, `echo_muse.camera.capture`, `echo_muse.camera.record`, `echo_muse.sensors.read`, `echo_muse.sensors.history`, `echo_muse.display.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echo_muse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -81,12 +81,15 @@ Without a call, the same two commands take pictures from afar: the user asks Mus
 - The wake word keeps working. A call that starts meanwhile ends the camera (`call_started`), and so does an earthquake early warning (`warning`). Notices start no call while the camera is in use.
 - The clip has the sound of the microphone, but no sound while the microphone is turned off.
 
-## Light and sound around the device (`echo_muse.sensors.read`)
+## Light and sound around the device (`echo_muse.sensors.read`, `echo_muse.sensors.history`)
 
 The implementation is in [RoomSensors.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomSensors.kt).
 
 - `light` has the present value of the light sensor in lux. `sound` has the levels that [RoomNoise.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomNoise.kt) measures for the last 30 seconds. They are not decibels, and no sound leaves the device.
 - During a call and while the microphone is turned off, there are no levels, and `reason` says so. The light can always be read.
+- [RoomHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomHistory.kt) samples both every 30 seconds and keeps one record for every 5 minutes, for 48 hours, in `room-history.csv` in the private storage of the app. It always runs, and nothing leaves the device until Muse asks.
+- `echo_muse.sensors.history` returns 1 to 48 hours (24 by default) as at most 96 points, with steps from 5 to 30 minutes. A step without a record has no point.
+- The device draws the same data as a graph ([RoomChart.kt](../app/src/main/java/jp/nuits/echomuse/ui/RoomChart.kt)). In a call it takes the place of a picture. Otherwise it is saved as a PNG in `workspace/devices/sensors/`, and `do` asks Muse to post it in the chat.
 
 ## What the identity of Muse contains
 

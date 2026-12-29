@@ -94,6 +94,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
+import jp.nuits.echomuse.ui.RoomChart
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -259,6 +261,8 @@ object EchoMuseRuntime {
     @Volatile private var identityRecorded = false
     private val unread = UnreadNotices(_state) { s(R.string.notice_phrase, "I got the message") }
     private val room = RoomNoise()
+    private val roomHistory = RoomHistory({ appContext?.let { File(it.filesDir, RoomHistory.FILE) } })
+    private var roomHistoryJob: Job? = null
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive },
         wakeScreen = ::wakeDisplayAndBringToFront,
@@ -1807,8 +1811,23 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         ensureTokenRotationLoop()
         ensureAvatarSyncLoop()
         ensureChatWatch()
+        ensureRoomHistory()
         if (_state.value.hasMicPermission) {
             capture.ensureAudioLoop()
+        }
+    }
+
+    private fun ensureRoomHistory() {
+        val ctx = appContext ?: return
+        if (roomHistoryJob?.isActive == true) return
+        roomHistoryJob = scope.launch {
+            var lux: Float? = null
+            // The sensor reports only changes, so the last value holds.
+            launch { ctx.ambientLux().collect { lux = it } }
+            while (isActive) {
+                delay(RoomHistory.SAMPLE_MS)
+                roomHistory.sample(Instant.now(), lux, room.read(SystemClock.elapsedRealtime()))
+            }
         }
     }
 
@@ -2701,6 +2720,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    /** Shows a picture that the device has drawn. Returns false without a call, where the facts are useful as well. */
+    private fun showPanel(ownerKey: String, panel: Drawable): Boolean = try {
+        beginPicture(ownerKey)(ChatPictures.Loaded(panel, System.identityHashCode(panel)))
+    } catch (_: CommandFailure) {
+        false
+    }
+
     private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
         _state.update {
@@ -2786,19 +2812,18 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             lux = { appContext?.let { RoomSensors.lux(it) } },
             sound = { room.read(SystemClock.elapsedRealtime()) },
             state = { _state.value },
+        ) + RoomHistory.command(
+            session,
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            history = { roomHistory },
+            draw = { trend -> appContext?.let { RoomChart(it).draw(trend) } },
+            show = { showPanel(ownerKey, it) },
         ) + deviceLog.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
-        ) { panel ->
-            try {
-                beginPicture(ownerKey)(ChatPictures.Loaded(panel, System.identityHashCode(panel)))
-            } catch (_: CommandFailure) {
-                // The facts are useful without a call as well.
-                false
-            }
-        } + MediaControls.descriptions.map { (name, description) ->
+        ) { showPanel(ownerKey, it) } + MediaControls.descriptions.map { (name, description) ->
             Command(name = name, description = description) { params -> invokeGuarded(name, params) }
         }
     }

@@ -31,7 +31,7 @@ internal object RoomSensors {
             "loud_seconds is how long there was noise, noises how many times, and quiet whether there was almost none. " +
             "Without a value, `reason` tells why: in_call, because the device does not measure the room during a call. " +
             "Tell the user in plain words what it means, and mark conclusions, such as whether someone is at home, as guesses. " +
-            "No sound is recorded or sent.",
+            "No sound is recorded or sent. For how it changed over time, use ${RoomHistory.COMMAND}.",
     ) {
         allowed()
         describe(lux(), sound(), state())
