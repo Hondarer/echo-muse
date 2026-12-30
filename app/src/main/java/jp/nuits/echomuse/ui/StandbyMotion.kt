@@ -87,9 +87,10 @@ internal class StandbyMotion(
     /** [x] is 0 where Muse stands at first and 1 on the other side. [t] is the share of the way that is over. */
     private fun step(x: Float, t: Float, lift: Float, hop: Float, order: List<View>) {
         lake.translationX = 55 - 110 * x
-        // The dark side of the background is behind the clock, also beside a card. The scenery has its own on the left.
-        shade.alpha = x
-        pictureShade.alpha = 1f - x
+        // The dark side of the background is behind the clock. Beside a card, half of it is enough. The scenery has its own on the left.
+        val dark = if (cards) .5f else 1f
+        shade.alpha = dark * x
+        pictureShade.alpha = dark * (1f - x)
         if (cards) {
             deck.translationX = -192 * x
             deck.turn(x)
