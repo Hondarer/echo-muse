@@ -453,7 +453,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
         refreshStateFromDisk()
         ensureBackgroundLoops()
-        if (first) motions.start()
+        if (first) {
+            motions.start()
+            scope.launch { soundStart(ctx) }
+        }
+    }
+
+    private suspend fun soundStart(ctx: Context) {
+        val saved = ctx.getSharedPreferences("start_sound", Context.MODE_PRIVATE)
+        val result = StartSound(
+            state, System::currentTimeMillis,
+            lastMs = { saved.getLong("last", -1L).takeIf { it >= 0 } },
+            save = { saved.edit().putLong("last", it).apply() },
+            lux = { LastLux.value },
+            play = { free -> announcer.yielding { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playStart { wanted() && free() } } } },
+        ).run()
+        CallDiagnostics.record(StartSound.OPERATION, result)
     }
 
     /** Keeps the music low when it starts during a call. */

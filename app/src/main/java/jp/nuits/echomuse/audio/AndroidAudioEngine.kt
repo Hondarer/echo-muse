@@ -30,6 +30,7 @@ object EarconPlayer {
         val startOffsetMs: Int,
         val amplitude: Double,
         val decayRate: Double = 7.5,
+        val attackMs: Int = 8,
     )
 
     private fun soundThread(name: String) = Executors.newSingleThreadExecutor { r -> Thread(r, name).apply { isDaemon = true } }
@@ -160,6 +161,16 @@ object EarconPlayer {
         )
     }
 
+    /** A chord that swells note by note. All other sounds begin with a stroke, so it is not taken for one of them. */
+    internal val startPcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 1_500,
+            tones = listOf(392.00, 587.33, 739.99, 880.00).mapIndexed { i, tone ->
+                ToneSpec(freqHz = tone, durationMs = 1_500 - i * 110, startOffsetMs = i * 110, amplitude = 0.30, decayRate = 2.6, attackMs = 170)
+            },
+        )
+    }
+
     fun playNoticeChime() = playPcmAsync(noticeChimePcm)
     fun playWakeChime() = playPcmAsync(wakeChimePcm)
     fun playReadyChime() = playPcmAsync(readyChimePcm)
@@ -178,6 +189,8 @@ object EarconPlayer {
         typingTurn.incrementAndGet()
         return playPcmAsync(enterPcm)
     }
+    /** Returns when it has ended, or as soon as it is no longer [wanted]. */
+    internal fun playStart(wanted: () -> Boolean) = playPcm(startPcm, CallVolume.VOICE_USAGE, wanted)
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
@@ -203,7 +216,7 @@ object EarconPlayer {
         for (tone in tones) {
             val startIdx = (SAMPLE_RATE * tone.startOffsetMs) / 1000
             val lenSamples = (SAMPLE_RATE * tone.durationMs) / 1000
-            val attackSamples = ((SAMPLE_RATE * 8) / 1000).coerceAtLeast(1)
+            val attackSamples = ((SAMPLE_RATE * tone.attackMs) / 1000).coerceAtLeast(1)
             val releaseSamples = ((SAMPLE_RATE * 18) / 1000).coerceAtLeast(1)
             for (i in 0 until lenSamples) {
                 val outIdx = startIdx + i
@@ -299,7 +312,7 @@ object EarconPlayer {
             while (wanted()) {
                 val restMs = (end - System.nanoTime()) / 1_000_000
                 if (restMs <= 0) break
-                Thread.sleep(if (pcm === typingPcm) minOf(restMs, 10L) else restMs)
+                Thread.sleep(if (pcm === startPcm || pcm === typingPcm) minOf(restMs, 10L) else restMs)
             }
         } catch (_: Exception) {
         } finally {
