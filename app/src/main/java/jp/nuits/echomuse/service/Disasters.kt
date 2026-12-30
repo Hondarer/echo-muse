@@ -373,15 +373,14 @@ internal class Disasters(
 
     private fun chosenRegion() = region.orAsk()
 
-    /** [number] chooses one of the last earthquakes, from 1 for the latest. */
-    fun show(name: String, number: Int = 1, show: (Drawable) -> Boolean): JSONObject {
-        if (number !in 1..MAX_QUAKES) throw CommandFailure("bad_params", "number must be from 1 to $MAX_QUAKES")
-        if (number != 1 && name != "earthquake") throw CommandFailure("bad_params", "number is only for the view earthquake")
+    /** [quake] is the id of one of the last earthquakes. Without it, the latest one is shown. */
+    fun show(name: String, quake: String = "", show: (Drawable) -> Boolean): JSONObject {
+        if (quake.isNotEmpty() && name != "earthquake") throw CommandFailure("bad_params", "$QUAKE_ID is only for the view earthquake")
         rain.sample = null
-        return report(name, null, show, number)
+        return report(name, null, show, quake)
     }
 
-    private fun report(name: String, sample: Rain?, show: (Drawable) -> Boolean, number: Int = 1): JSONObject {
+    private fun report(name: String, sample: Rain?, show: (Drawable) -> Boolean, wanted: String = ""): JSONObject {
         if (name !in VIEWS) throw CommandFailure("bad_params", "view must be one of ${VIEWS.joinToString()}")
         val region = chosenRegion()
         fun asked(vararg names: String) = name == "summary" || name in names
@@ -390,10 +389,11 @@ internal class Disasters(
         val bulletins = if (asked("warnings", "outlook")) store.bulletins(clock()) else emptyList()
         val volcanoes = if (asked("volcano")) latestVolcanoes() else null
         val quakes = if (asked("earthquake")) store.lastQuakes(MAX_QUAKES) else emptyList()
-        val quake = quakes.getOrNull(number - 1)
+        val quake = if (wanted.isEmpty()) quakes.firstOrNull() else quakes.firstOrNull { it.id == wanted }
+        val latest = wanted.isEmpty() || quake != null && quake.id == quakes.first().id
         // An earthquake raises the question of a tsunami, but what is in force now does not belong to an earlier one.
-        val tsunami = if (asked("tsunami", "earthquake") && number == 1) latestTsunami() else null
-        val greatQuakes = if (asked("great_quake", "earthquake") && number == 1) greatQuakes() else emptyList()
+        val tsunami = if (asked("tsunami", "earthquake") && latest) latestTsunami() else null
+        val greatQuakes = if (asked("great_quake", "earthquake") && latest) greatQuakes() else emptyList()
         // Without anything in force, the last explanation tells more than nothing.
         val explained = if (name == "great_quake") greatQuakes.ifEmpty { store.each(GreatQuake::class.java).filter { it.until > clock() }.take(1) } else emptyList()
         val typhoons = if (asked("typhoon")) typhoons(region) else emptyList()
@@ -423,9 +423,9 @@ internal class Disasters(
             else -> true
         }
         val rain = if (name == "summary") sample ?: this.rain.radar.held(region) else null
-        // Without the wanted one, the screen stays as it is.
-        if (name == "earthquake" && quake == null && quakes.isNotEmpty()) return JSONObject().put("shown", false).put("reason", "no_such_number")
-            .put("message", "This device has only ${quakes.size} earthquakes.").put("last_earthquakes", listed(quakes, region)).noted()
+        // Without the wanted one, the screen stays as it is. Another earthquake in its place would mislead.
+        if (wanted.isNotEmpty() && quake == null) return JSONObject().put("shown", false).put("reason", "not_found")
+            .put("message", "This earthquake is not or no longer among the last $MAX_QUAKES of this device. Tell the user so. last_earthquakes has those that can be shown now.").put("last_earthquakes", listed(quakes, region)).noted()
         val result = JSONObject().put("shown", received && if (view == null) showSummary(region, rain, show) else show(panel(view)))
         fun put(key: String, event: DisasterEvent?) = result.put(key, event?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
         if (asked("warnings", "outlook")) {
@@ -435,8 +435,8 @@ internal class Disasters(
         }
         if (asked("volcano")) put("volcanoes", volcanoes)
         if (asked("earthquake")) put("earthquake", quake)
-        if (name == "earthquake" && quake != null) result.put("number", number).put("last_earthquakes", listed(quakes, region))
-        if (asked("tsunami", "earthquake") && number == 1) put("tsunami", tsunami)
+        if (name == "earthquake" && quake != null) result.put(QUAKE_ID, quake.id).put("last_earthquakes", listed(quakes, region))
+        if (asked("tsunami", "earthquake") && latest) put("tsunami", tsunami)
         fun list(key: String, events: List<DisasterEvent>, always: Boolean) {
             if (events.isNotEmpty()) result.put(key, JSONArray(events.take(MAX_HAZARDS).map { DisasterFacts.of(it, region, japanese()) })) else if (always) result.put(key, NONE_RECEIVED)
         }
@@ -456,10 +456,10 @@ internal class Disasters(
         return result.noted()
     }
 
-    /** Enough to choose one of them by its number. */
+    /** Enough to choose one of them by its id. The position is what the card shows, and it changes with every new earthquake. */
     private fun listed(quakes: List<Quake>, region: Region) = JSONArray(quakes.mapIndexed { i, quake ->
         val facts = DisasterFacts.of(quake, region, japanese())
-        JSONObject().put("number", i + 1).apply { for (key in LISTED) put(key, facts.opt(key)) }
+        JSONObject().put(QUAKE_ID, quake.id).put("position", i + 1).apply { for (key in LISTED) put(key, facts.opt(key)) }
     })
 
     private fun JSONObject.noted() = apply { problem(state.value.axis.phase)?.let { put("receiver", it) } }
@@ -548,6 +548,8 @@ internal class Disasters(
         const val MAX_QUAKES = 10
         /** Begins the name of the view of one quake, before its id. */
         const val QUAKE = "earthquake/"
+        /** The source gives an earthquake the same id in all of its reports. */
+        const val QUAKE_ID = "earthquake_id"
         private val LISTED = listOf("occurred", "epicenter", "magnitude", "max_intensity", "intensity_in_region", "sample")
         private const val MAX_HAZARDS = 3
         private const val CHECK_MS = 200L
@@ -580,12 +582,12 @@ internal class Disasters(
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",
                 required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\", \"volcano\", \"typhoon\", \"flood\" for rivers, or \"great_quake\" for 南海トラフ and 後発地震")),
-                optional = mapOf("number" to Parameter(JsonType.INTEGER, "Only for \"earthquake\": which of the last $MAX_QUAKES to show, from 1 for the latest to $MAX_QUAKES. 1 if left out. " +
-                    "Any of them can be shown directly. last_earthquakes in the result lists all with their numbers, so for \"the one before\" or \"the one in Chiba\" find the number there and call this again. " +
-                    "The numbers move on by one when a new earthquake comes.")),
+                optional = mapOf(QUAKE_ID to Parameter(JsonType.STRING, "Only for \"earthquake\": the $QUAKE_ID of one of the last $MAX_QUAKES. The latest one if left out. " +
+                    "last_earthquakes in the result lists all of them, newest first, so for \"the one before\" or \"the one in Chiba\" find the $QUAKE_ID there and call this again. " +
+                    "Never make one up. position is what the card shows, such as 3 of 10, and changes when a new earthquake comes.")),
             ) { args ->
                 allowed()
-                answerCommand(SHOW) { disasters().show(args.optString("view"), args.optInt("number", 1), show) }
+                answerCommand(SHOW) { disasters().show(args.optString("view"), args.optString(QUAKE_ID), show) }
             },
             Command(
                 WEATHER,
@@ -608,7 +610,7 @@ internal class Disasters(
                 HISTORY,
                 "List earlier earthquakes or warnings that this device has received, newest first. " +
                     "Use it, and not the web, for questions about the past, such as \"were there any earthquakes of intensity 3 or more this week?\". " +
-                    "To show one of the last $MAX_QUAKES earthquakes on the screen, use $SHOW with its number. " +
+                    "To show one of the last $MAX_QUAKES earthquakes on the screen, use $SHOW with its $QUAKE_ID. " +
                     "The list can have gaps, so an empty list does not prove that nothing happened.",
                 required = mapOf("kind" to Parameter(JsonType.STRING, "\"earthquake\" or \"warnings\"")),
                 optional = mapOf(

@@ -441,29 +441,35 @@ class DisastersTest {
         assertEquals(QuakePlace(1, 10, null, "q1"), view().place)
         assertTrue(first.has("tsunami"))
         val list = first.getJSONArray("last_earthquakes")
-        assertEquals((1..10).toList(), (0 until list.length()).map { list.getJSONObject(it).getInt("number") })
-        for (number in 1..10) {
-            assertEquals(number, center.show("earthquake", number, show).getInt("number"))
-            assertEquals("q${number - 1}", view().report.id)
+        assertEquals((1..10).toList(), (0 until list.length()).map { list.getJSONObject(it).getInt("position") })
+        assertEquals("q0", first.getString(Disasters.QUAKE_ID))
+        for (i in 0 until list.length()) {
+            val id = list.getJSONObject(i).getString(Disasters.QUAKE_ID)
+            assertEquals(id, center.show("earthquake", id, show).getString(Disasters.QUAKE_ID))
+            assertEquals("q$i", view().report.id)
         }
         assertEquals(QuakePlace(10, 10, "q8", null), view().place)
-        assertEquals(10, CallCard.facts(view(), japanese = true).getInt("number"))
-        assertFalse("the tsunami of now is not that of an earlier quake", center.show("earthquake", 2, show).has("tsunami"))
+        assertEquals(10, CallCard.facts(view(), japanese = true).getInt("position"))
+        assertEquals("q9", CallCard.facts(view(), japanese = true).getString(Disasters.QUAKE_ID))
+        assertFalse("the tsunami of now is not that of an earlier quake", center.show("earthquake", "q1", show).has("tsunami"))
         center.browse(Disasters.QUAKE + "q2", show)
         assertEquals("q2", view().report.id)
         // It has left the list, so the oldest one takes its place.
         center.browse(Disasters.QUAKE + "q11", show)
         assertEquals("q9", view().report.id)
-        assertThrows(CommandFailure::class.java) { center.show("earthquake", 0, show) }
-        assertThrows(CommandFailure::class.java) { center.show("earthquake", 11, show) }
-        assertThrows(CommandFailure::class.java) { center.show("volcano", 2, show) }
+        // A new one moves the others on, but an id still means the same earthquake.
+        store.save(quake(Shaking.ONE, "new", now.plusSeconds(900)))
+        center.show("earthquake", "q2", show)
+        assertEquals("q2" to 4, view().let { it.report.id to it.place!!.number })
+        assertThrows(CommandFailure::class.java) { center.show("volcano", "q2", show) }
         Unit
     }
 
-    @Test fun showsNothingForANumberWithoutAnEarthquake() {
+    @Test fun showsNoOtherEarthquakeForOneThatIsGone() {
         val store = MemoryStore()
         store.save(quake(Shaking.ONE, "only"))
-        val answer = center(store).show("earthquake", 2) { error("must not be shown") }
+        val answer = center(store).show("earthquake", "gone") { error("must not be shown") }
+        assertEquals("not_found", answer.getString("reason"))
         assertFalse(answer.getBoolean("shown"))
         assertEquals(1, answer.getJSONArray("last_earthquakes").length())
     }

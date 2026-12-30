@@ -159,7 +159,7 @@ internal class NoticeDetail(
         }, at(DisasterPanel.HEAD.toInt(), 14, RIGHT - DisasterPanel.HEAD.toInt(), 40))
         addView(scroll, at(LEFT, TOP, RIGHT - LEFT + BAR_ROOM, BODY))
         addView(imageScroll, at(RIGHT - IMAGE_WIDTH, TOP, IMAGE_WIDTH + BAR_ROOM, BODY))
-        addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - 16, 40))
+        addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - DisasterPanel.POSITION_GAP, 40))
         addView(earlier, at(RIGHT - 2 * ARROW - CONFIRM - 2 * GAP, BUTTONS, ARROW, 40))
         addView(done, at(RIGHT - ARROW - GAP - CONFIRM, BUTTONS, CONFIRM, 40))
         addView(later, at(RIGHT - ARROW, BUTTONS, ARROW, 40))

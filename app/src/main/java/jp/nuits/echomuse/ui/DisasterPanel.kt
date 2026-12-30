@@ -564,7 +564,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         }
         wrapped(if (quake.withdrawn) s(R.string.disaster_withdrawn) else quake.tsunami, 20f, 281f, 18f, 317f)
         view.place?.takeIf { it.count > 1 }?.let { place ->
-            text(s(R.string.notice_position, place.number, place.count), 20f, 338f, 18f, SOFT, maxWidth = 185f)
+            // Beside the buttons and level with them, as in a notice.
+            val position = s(R.string.notice_position, place.number, place.count)
+            val font = paint(18f, false, SOFT)
+            val first = quakeButton(false)
+            drawText(position, first.left - POSITION_GAP - font.measureText(position), first.centerY() - (font.fontMetrics.ascent + font.fontMetrics.descent) / 2, font)
             for ((right, id) in listOf(false to place.newer, true to place.older)) {
                 val button = quakeButton(right)
                 drawRoundRect(button, 12f, 12f, fill(if (id != null) BUTTON else OFF))
@@ -1019,6 +1023,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val BACKGROUND = 0xFF121F45.toInt()
         const val TILE = 0xFF23335F.toInt()
         const val BUTTON = 0xFF33457A.toInt()
+        /** Between the number of a card, such as 1 / 10, and the buttons that go through the cards. */
+        const val POSITION_GAP = 16
         /** A button that leads nowhere now, and its arrow. */
         const val OFF = 0xFF1C2A55.toInt()
         const val OFF_ARROW = 0xFF56648F.toInt()
