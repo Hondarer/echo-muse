@@ -31,7 +31,7 @@ internal class HourStrip(context: Context) : LinearLayout(context) {
         visibility = GONE
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
-            addView(context.text(15, true).apply { setText(R.string.hours_title) })
+            addView(context.text(15, true).apply { isFallbackLineSpacing = false; setText(R.string.hours_title) })
             // The source asks for its name wherever its data is shown.
             addView(context.text(11, color = 0x99FFFFFF.toInt()).apply { setText(R.string.hours_credit) }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 5 })
         }, LayoutParams(WORDS, WRAP_CONTENT))
@@ -39,12 +39,14 @@ internal class HourStrip(context: Context) : LinearLayout(context) {
     }
 
     private fun hour(): Hour {
-        val time = context.text(14, color = SECONDARY)
+        val time = context.text(14, color = SECONDARY).apply { isFallbackLineSpacing = false }
         val icon = ImageView(context)
         val temperature = context.text(17, true).apply { isFallbackLineSpacing = false }
         val view = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER
+            // The characters are high in their lines, so everything moves down by 1px to look centered.
+            setPadding(0, 2, 0, 0)
             addView(time, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(icon, LayoutParams(28, 28))
             addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))

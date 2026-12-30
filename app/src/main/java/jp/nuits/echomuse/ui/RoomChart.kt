@@ -38,17 +38,21 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
         canvas.drawColor(SURFACE)
         val from = local(trend.from)
         val until = local(trend.until)
-        canvas.write(context.getString(R.string.room_title), DisasterPanel.HEAD, 44f, DisasterPanel.TITLE, INK, bold = true)
         val day = DateTimeFormatter.ofPattern("M/d HH:mm")
-        canvas.write("${day.format(from)} – ${day.format(until)}", RIGHT, 44f, 18f, SOFT, Paint.Align.RIGHT)
+        with(DisasterPanel) {
+            val title = context.getString(R.string.room_title)
+            canvas.text(title, EDGE, 44f, TITLE, bold = true)
+            val after = EDGE + DETAIL_GAP + paint(TITLE, true).measureText(title)
+            canvas.text("${day.format(from)} – ${day.format(until)}", after, 44f, DETAIL, SECONDARY, maxWidth = RIGHT - after)
+        }
 
         val x = { at: Long -> LEFT + (RIGHT - LEFT) * (at - trend.from) / (trend.until - trend.from).coerceAtLeast(1L) }
         val end = { p: RoomHistory.Record -> minOf(p.at + trend.stepSeconds, trend.until) }
         val light = Plot(84f, 184f)
         val noise = Plot(228f, 328f)
 
-        canvas.write(context.getString(R.string.room_light), LEFT, 70f, 17f, SOFT)
-        canvas.write(context.getString(R.string.room_noise), LEFT, 214f, 17f, SOFT)
+        canvas.write(context.getString(R.string.room_light), DisasterPanel.EDGE, 70f, 17f, SOFT)
+        canvas.write(context.getString(R.string.room_noise), DisasterPanel.EDGE, 214f, 17f, SOFT)
         val gaps = canvas.gaps(trend, light, x) { it.lux != null } or canvas.gaps(trend, noise, x) { it.noisePercent != null }
         if (gaps) {
             val note = context.getString(R.string.room_no_record)
@@ -158,19 +162,19 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
 
     private fun local(at: Long) = Instant.ofEpochSecond(at).atZone(zone)
 
-    private fun Canvas.write(text: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = false) =
-        drawText(text, x, y, font(size, color).apply { textAlign = align; isFakeBoldText = bold })
+    private fun Canvas.write(text: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT) =
+        drawText(text, x, y, font(size, color).apply { textAlign = align })
 
     private fun font(size: Float, color: Int) = paint(color).apply { textSize = size }
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
     private companion object {
-        const val LEFT = DisasterPanel.HEAD
+        /** Leaves room for the numbers of the scale, which begin where the title does. */
+        const val LEFT = DisasterPanel.EDGE + 34
         const val RIGHT = 716f
         const val SURFACE = 0xFF121F45.toInt()
         const val GAP = 0xFF23335F.toInt()
         const val GRID = 0xFF33457A.toInt()
-        const val INK = 0xFFFFFFFF.toInt()
         const val SOFT = 0xFFB4C1DF.toInt()
         const val LIGHT = 0xFFC98500.toInt()
         const val NOISE = 0xFF3987E5.toInt()

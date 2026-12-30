@@ -89,21 +89,23 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         gravity = Gravity.CENTER
         background = fill(CARD, CARD_RADIUS, CARD_EDGE, 1)
         setPadding(8, 0, 8, 0)
-        region.gravity = Gravity.CENTER_VERTICAL
+        for (line in listOf(region, range, rain)) line.gravity = Gravity.CENTER_VERTICAL
         region.setAutoSizeTextTypeUniformWithConfiguration(13, 19, 1, TypedValue.COMPLEX_UNIT_PX)
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
-            addView(region, LayoutParams(TEXT_WIDTH, 29))
-            addView(range, LayoutParams(WRAP_CONTENT, 25))
-            addView(rain, LayoutParams(WRAP_CONTENT, 25))
+            addView(region, LayoutParams(TEXT_WIDTH, 26))
+            addView(range, LayoutParams(WRAP_CONTENT, 26))
+            addView(rain, LayoutParams(WRAP_CONTENT, 26))
+            // Otherwise the height of a line depends on the version of Android.
+            for (line in listOf(region, range, rain)) line.isFallbackLineSpacing = false
         }
         // Has the same width with and without the hours, so that today's weather stays in place when the music starts.
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
             addView(icon, LayoutParams(56, 56))
-            addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10 })
-            // The characters are low in their lines, so the lines move up a little to look centered.
-            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = 3 })
+            addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10; topMargin = 1 })
+            // The characters are high in their lines, here and below, so they move down a little to look centered.
+            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 2 })
         }, LayoutParams(NARROW - 16, MATCH_PARENT))
         // The 8px padding of the narrow card less its 1px edge puts the line where that card has its right edge.
         addView(divider, LayoutParams(1, 74).apply { marginStart = 7 })
@@ -112,8 +114,8 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
 
     private fun hour(): Hour {
         val icon = ImageView(context)
-        val time = context.text(17, color = SECONDARY)
-        val temperature = context.text(19, true)
+        val time = context.text(17, color = SECONDARY).apply { isFallbackLineSpacing = false }
+        val temperature = context.text(19, true).apply { isFallbackLineSpacing = false }
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(time, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
@@ -122,7 +124,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         val view = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             addView(icon, LayoutParams(38, 38))
-            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 8 })
+            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 8; topMargin = 2 })
         }
         return Hour(view, icon, time, temperature)
     }
@@ -386,8 +388,12 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
     /** The title starts a little below the top of the cover, and the detail follows closely. */
     private fun arrange(above: Int, between: Int) {
         val alone = detail.visibility == GONE
-        // Only the title moves up. The detail and the progress stay where they are. Two lines already start at the top of the cover.
-        title.translationY = if (alone || title.maxLines > 1) 0f else if (compact) -1f else -2f
+        // The title moves up and the progress a little down, and the detail to the middle between them. Two lines already start at the top of the cover.
+        val single = title.maxLines == 1
+        title.translationY = if (alone || !single) 0f else if (compact) -3f else -4f
+        progress.translationY = if (compact) 2f else 1f
+        // In the lower card, the detail already is there.
+        if (!compact) detail.translationY = if (single && progress.visibility == VISIBLE) 2f else 0f
         for ((view, top) in listOf(title to if (alone) 0 else above, detail to between)) {
             val space = view.layoutParams as LayoutParams
             if (space.topMargin != top) view.layoutParams = space.apply { topMargin = top }

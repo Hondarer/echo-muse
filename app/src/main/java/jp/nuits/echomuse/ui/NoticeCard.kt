@@ -24,7 +24,7 @@ import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import java.time.format.DateTimeFormatter
 
-private val TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+private val TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
 /** The color of the ring while a notice waits. */
 private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
 /** As translucent as the other boxes, so what is in the same place has to disappear. */
@@ -45,7 +45,8 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
     private val small = if (compact) 18 else SMALL
     /** The card without its padding and the button. */
     private val textWidth = if (compact) StandbyDeckView.WIDTH - 14 - 11 - 54 - 12 else WeatherCard.WIDE - 114
-    private val title = context.text(if (compact) 15 else 19, true, ORANGE).apply { maxWidth = if (compact) 540 else TITLE_WIDTH }
+    private val title = context.text(if (compact) 15 else 19, true, ORANGE).apply { maxWidth = if (compact) 440 else TITLE_WIDTH }
+    private val time = context.text(if (compact) 13 else 16, color = SECONDARY)
     private val body = context.text(large, true).apply { if (compact) isFallbackLineSpacing = false }
     private val count = context.text(if (compact) 13 else 16, true, ORANGE).apply {
         gravity = Gravity.CENTER
@@ -65,7 +66,11 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
             orientation = VERTICAL
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addView(LinearLayout(context).apply {
+                    isBaselineAligned = true
+                    addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                    addView(time, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = if (compact) 9 else 11 })
+                }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = 12 })
             }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = if (compact) 7 else 9 })
             // The heading stays in place, and the text is centered below it.
@@ -84,7 +89,8 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         val shown = notice?.let { Triple(name, it, more) }
         if (notice == null || tag == shown) return
         tag = shown
-        title.text = context.getString(R.string.notice_title, name, TIME.format(notice.time))
+        title.text = context.getString(R.string.notice_heading, name)
+        time.text = TIME.format(notice.time)
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
         val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
@@ -100,7 +106,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         const val LARGE = 30
         const val SMALL = 22
         /** Leaves room for the number of the others after a long name. */
-        const val TITLE_WIDTH = 650
+        const val TITLE_WIDTH = 540
     }
 }
 
@@ -114,8 +120,8 @@ internal class NoticeDetail(
 ) : FrameLayout(context) {
     private val raised = Raised()
     private val area = RectF()
-    private val title = context.text(DisasterPanel.TITLE.toInt(), true).apply { maxWidth = TITLE_WIDTH }
-    private val time = context.text(18, color = SECONDARY)
+    private val title = context.text(DisasterPanel.TITLE.toInt(), true).apply { maxWidth = TITLE_WIDTH; isFallbackLineSpacing = false }
+    private val time = context.text(DisasterPanel.DETAIL.toInt(), color = SECONDARY).apply { isFallbackLineSpacing = false }
     private val body = context.text(20, true).apply {
         maxLines = Int.MAX_VALUE
         ellipsize = null
@@ -155,8 +161,8 @@ internal class NoticeDetail(
         addView(LinearLayout(context).apply {
             isBaselineAligned = true
             addView(title)
-            addView(time, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 16 })
-        }, at(DisasterPanel.HEAD.toInt(), 14, RIGHT - DisasterPanel.HEAD.toInt(), 40))
+            addView(time, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = DisasterPanel.DETAIL_GAP })
+        }, at(DisasterPanel.HEAD.toInt(), 19, RIGHT - DisasterPanel.HEAD.toInt(), 40))
         addView(scroll, at(LEFT, TOP, RIGHT - LEFT + BAR_ROOM, BODY))
         addView(imageScroll, at(RIGHT - IMAGE_WIDTH, TOP, IMAGE_WIDTH + BAR_ROOM, BODY))
         addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - DisasterPanel.POSITION_GAP, 40))
