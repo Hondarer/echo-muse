@@ -54,6 +54,8 @@ internal class StandbyDeckView(
     private var weather = WeatherState()
     /** Muse is on the right. */
     private var mirrored = false
+    private var fade = 1f
+    private var covered = false
 
     init {
         clipChildren = false
@@ -110,11 +112,16 @@ internal class StandbyDeckView(
 
     /** [x] is 0 while Muse is on the left and 1 on the right. Midway, the parts of the row fade out and change sides. */
     fun turn(x: Float) {
-        for (view in listOf(memo, hours, music)) view.alpha = kotlin.math.abs(1 - 2 * x)
+        fade = kotlin.math.abs(1 - 2 * x)
+        fadeRow()
         if (mirrored == x >= .5f) return
         mirrored = !mirrored
         memo.layoutParams = (memo.layoutParams as LayoutParams).apply { leftMargin = side(0, MEMO) }
         arrangeRow()
+    }
+
+    private fun fadeRow() {
+        for (view in listOf(memo, hours, music)) view.alpha = if (covered) 0f else fade
     }
 
     /** Where a part begins that is [from] the side of Muse. */
@@ -136,11 +143,16 @@ internal class StandbyDeckView(
     /** Call it when the time changes. */
     fun refresh() = hours.refresh()
 
-    /** It covers the memo and the music. */
     fun showNotice(name: String, first: MuseNotice?, more: Int) = notice.show(name, first, more)
 
     /** It covers a notice as well. */
     fun showTalk(name: String, waiting: ContinuedTalk?, notices: Int, muted: Boolean) = talk.show(name, waiting, notices, muted)
+
+    /** Hides the memo, the weather and the music while a card such as a notice takes their place. */
+    fun coverRow(covered: Boolean) {
+        this.covered = covered
+        fadeRow()
+    }
 
     companion object {
         const val WIDTH = MusePictures.WIDTH
