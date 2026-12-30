@@ -51,8 +51,8 @@ class NoticeTurnsTest {
     }
 
     @Test fun onlyTheLatestWait() {
-        (1..6).forEach(::add)
-        repeat(4) { end.complete(Unit) }
-        assertEquals(listOf(1, 4, 5, 6), told)
+        (1..13).forEach(::add)
+        repeat(11) { end.complete(Unit) }
+        assertEquals(listOf(1) + (4..13), told)
     }
 }

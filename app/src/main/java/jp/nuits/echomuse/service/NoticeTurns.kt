@@ -37,6 +37,6 @@ internal class NoticeTurns(private val scope: CoroutineScope, private val tell: 
     }
 
     companion object {
-        const val WAITING = 3
+        const val WAITING = 10
     }
 }
