@@ -11,8 +11,8 @@ internal interface CardGroup {
     /** What the user can choose for the standby screen. */
     val kinds: Set<CardKind>
 
-    /** The cards of one of the [kinds] that there are now. */
-    fun cards(kind: CardKind): List<StandbyCard>
+    /** The cards of the [wanted] kinds that there are now. Kinds of other groups can be among them. */
+    fun cards(wanted: Set<CardKind>): List<StandbyCard>
 
     /** Whether [view], the name that a part of a picture leads to, is one of this group. */
     fun has(view: String): Boolean
@@ -24,30 +24,34 @@ internal interface CardGroup {
 /** A drawn card. Pressing one of its [parts] opens the view with that name, or nothing if it is empty. */
 internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, private val parts: List<Pair<RectF, String>>) :
     BitmapDrawable(resources, bitmap), ExplainedPicture {
-    /** The view to return to by a touch beside all parts. Set only if the user came from there. */
-    var back: String? = null
-
-    /** The view to open for a point of the picture. */
-    fun at(x: Float, y: Float): String? = (parts.firstOrNull { it.first.contains(x, y) }?.second ?: back)?.ifEmpty { null }
+    /** The view to open for a point of the picture. A touch beside all parts opens nothing, and only the arrow leads back. */
+    fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second?.ifEmpty { null }
 }
 
 /** The disaster information, the weather and the news. */
 internal class DisasterCards(
     private val center: Disasters, private val rain: RainWatch, private val region: () -> Region?, private val draw: (DisasterView) -> Drawable,
 ) : CardGroup {
-    override val kinds = setOf(CardKind.SUMMARY, CardKind.WEATHER, CardKind.RAIN, CardKind.HAZARDS, CardKind.NEWS)
+    override val kinds = setOf(CardKind.SUMMARY, CardKind.WEATHER, CardKind.RAIN, CardKind.NEWS, CardKind.BULLETINS) + HAZARDS.values
 
-    override fun cards(kind: CardKind) = when (kind) {
-        CardKind.SUMMARY -> listOfNotNull(center.summaryView(rain.now(region()))).map { "" to it }
-        CardKind.WEATHER -> listOfNotNull(center.weatherView()).map { "" to it }
-        CardKind.RAIN -> listOfNotNull(rain.map(region())).map { "" to DisasterView.Rainfall(it.region, it, 0) }
-        CardKind.HAZARDS -> center.hazardViews()
-        CardKind.NEWS -> listOfNotNull(center.newsView()).map { "" to it }
-        else -> emptyList()
-    }.map { (name, view) -> StandbyCard(kind, name) { draw(view) } }
+    override fun cards(wanted: Set<CardKind>): List<StandbyCard> {
+        fun of(kind: CardKind, view: () -> DisasterView?) = if (kind in wanted) listOfNotNull(view()).map { StandbyCard(kind) { draw(it) } } else emptyList()
+        val hazards = if (wanted.none { it == CardKind.BULLETINS || it in HAZARDS.values }) emptyList()
+            else center.hazardViews().map { (name, view) -> StandbyCard(HAZARDS[name] ?: CardKind.BULLETINS, name) { draw(view) } }.filter { it.kind in wanted }
+        return of(CardKind.SUMMARY) { center.summaryView(rain.now(region())) } + of(CardKind.WEATHER) { center.weatherView() } +
+            of(CardKind.RAIN) { rain.map(region())?.let { DisasterView.Rainfall(it.region, it, 0) } } + hazards + of(CardKind.NEWS) { center.newsView() }
+    }
 
     /** Its names have no beginning in common, so this group comes last. */
     override fun has(view: String) = true
 
     override suspend fun browse(view: String, show: (Drawable) -> Boolean) = center.browse(view, show)
+
+    private companion object {
+        /** By the names of [Disasters.hazardViews]. All others there are bulletins, which have the name of their subject. */
+        val HAZARDS = mapOf(
+            "tsunami" to CardKind.TSUNAMI, "great_quake" to CardKind.GREAT_QUAKE, "warnings" to CardKind.WARNINGS, "outlook" to CardKind.OUTLOOK,
+            "flood" to CardKind.FLOOD, "typhoon" to CardKind.TYPHOON, "volcano" to CardKind.VOLCANO, "earthquake" to CardKind.QUAKE,
+        )
+    }
 }

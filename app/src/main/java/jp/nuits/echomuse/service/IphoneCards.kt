@@ -18,7 +18,13 @@ internal class IphoneContent(
 ) {
     /** The missed calls of the last day. */
     val missed get() = calls.filter { it.kind == PastCall.Kind.MISSED && it.time > now.minus(Duration.ofDays(1)) }
-    val empty get() = notices.isEmpty() && calls.isEmpty() && messages.isEmpty()
+    val empty get() = IphoneList.entries.all { items(it).isEmpty() }
+
+    fun items(list: IphoneList): List<Any> = when (list) {
+        IphoneList.NOTICES -> notices
+        IphoneList.CALLS -> calls
+        IphoneList.MESSAGES -> messages
+    }
 }
 
 /** What a card about the iPhone shows. */
@@ -33,7 +39,9 @@ internal sealed interface IphoneView {
 }
 
 /** The pages. The [id] is part of the names of the views, so it has no underscore. */
-internal enum class IphoneList(val id: String) { NOTICES("notices"), CALLS("calls"), MESSAGES("messages") }
+internal enum class IphoneList(val id: String, val card: CardKind) {
+    NOTICES("notices", CardKind.IPHONE_NOTICES), CALLS("calls", CardKind.IPHONE_CALLS), MESSAGES("messages", CardKind.IPHONE_MESSAGES),
+}
 
 /** The iPhone: a summary without any text of a message, and pages for the notifications, the calls and the messages. */
 internal class IphoneCards(
@@ -42,11 +50,13 @@ internal class IphoneCards(
     private val clearNotices: () -> Unit,
     private val draw: (IphoneView, IphoneContent) -> Drawable,
 ) : CardGroup {
-    override val kinds = setOf(CardKind.IPHONE)
+    override val kinds = setOf(CardKind.IPHONE) + IphoneList.entries.map { it.card }
 
-    override fun cards(kind: CardKind): List<StandbyCard> {
+    override fun cards(wanted: Set<CardKind>): List<StandbyCard> {
+        if (kinds.none { it in wanted }) return emptyList()
         val content = content()
-        return if (content.empty) emptyList() else listOf(StandbyCard(kind) { draw(IphoneView.Summary, content) })
+        val summary = if (CardKind.IPHONE in wanted && !content.empty) listOf(StandbyCard(CardKind.IPHONE) { draw(IphoneView.Summary, content) }) else emptyList()
+        return summary + IphoneList.entries.filter { it.card in wanted && content.items(it).isNotEmpty() }.map { StandbyCard(it.card) { draw(IphoneView.Page(it, 0), content) } }
     }
 
     override fun has(view: String) = view.startsWith(VIEW)

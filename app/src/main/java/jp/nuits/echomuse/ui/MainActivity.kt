@@ -101,6 +101,7 @@ import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
+import jp.nuits.echomuse.service.NoticeChoice
 import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.MusicLevel
@@ -318,7 +319,8 @@ class MainActivity : Activity() {
     /** The rows that count only while the cards are on. */
     private lateinit var cardRows: List<View>
     private lateinit var cardSecondsButtons: List<TextView>
-    private lateinit var cardKindButtons: Map<CardKind, TextView>
+    private lateinit var cardKinds: TextView
+    private lateinit var cardPicker: CardPicker
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
@@ -334,6 +336,7 @@ class MainActivity : Activity() {
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
     private lateinit var noticeAppsPanel: NoticeAppsPanel
+    private lateinit var noticeAppsButton: TextView
     private lateinit var noticeVolumeRow: View
     private lateinit var noticeVolumeNote: TextView
     private lateinit var noticeVolumeBar: SeekBar
@@ -395,8 +398,6 @@ class MainActivity : Activity() {
         /** The same for the button of 178 px. */
         private const val TALK_ROOM_BESIDE_CARD = 124f
         private const val SETTINGS_ROW = 52
-        /** The room for the name of a row and its buttons. */
-        private const val SETTINGS_WIDTH = 652
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
         /** Diameter of the avatar on the call screen before scaling. */
@@ -566,6 +567,7 @@ class MainActivity : Activity() {
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
             else if (noticeAppsPanel.visibility == View.VISIBLE) noticeAppsPanel.visibility = View.GONE
+            else if (cardPicker.visibility == View.VISIBLE) cardPicker.visibility = View.GONE
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -662,6 +664,7 @@ class MainActivity : Activity() {
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
         noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
+        cardPicker = CardPicker(this) { kind, on -> EchoMuseRuntime.setCards { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) } }
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -674,6 +677,7 @@ class MainActivity : Activity() {
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
             addView(noticeAppsPanel, MATCH_PARENT, MATCH_PARENT)
+            addView(cardPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
         dimScrimView = View(this).apply {
@@ -1263,10 +1267,10 @@ class MainActivity : Activity() {
             })
             return panel
         }
-        fun FrameLayout.row(title: Int?, index: Int): LinearLayout {
+        fun FrameLayout.row(title: Int, index: Int): LinearLayout {
             val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-            line.addView(label(title?.let(::getString).orEmpty(), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
-            place(line, 240, 8 + index * SETTINGS_ROW, SETTINGS_WIDTH, SETTINGS_ROW)
+            line.addView(label(getString(title), 22).apply { gravity = Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
+            place(line, 240, 8 + index * SETTINGS_ROW, 652, SETTINGS_ROW)
             return line
         }
         fun LinearLayout.option(name: String, action: () -> Unit): TextView {
@@ -1277,6 +1281,16 @@ class MainActivity : Activity() {
             }
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
+        }
+        /** A button that opens a screen of its own. It always has what is chosen there as its text. */
+        fun LinearLayout.opens(action: () -> Unit) = option("", action).apply {
+            minWidth = 128
+            maxWidth = 416
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(24, 0, 14, 0)
+            compoundDrawablePadding = 12
+            setCompoundDrawables(null, null, getDrawable(R.drawable.ic_next)!!.mutate().apply { setTint(mint); setBounds(0, 0, 26, 26) }, null)
         }
         /** Puts a second, smaller line below the name of the row. */
         fun LinearLayout.explained(text: String): TextView {
@@ -1462,12 +1476,7 @@ class MainActivity : Activity() {
                 bubbleColors.addView(this, LinearLayout.LayoutParams(44, 44).apply { marginStart = 14 })
             }
         }
-        backgroundValue = display.row(R.string.settings_row_background, 3).option("") { backgroundPicker.open() }.apply {
-            minWidth = 128
-            maxWidth = 416
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-        }
+        backgroundValue = display.row(R.string.settings_row_background, 3).opens { backgroundPicker.open() }.apply { ellipsize = TextUtils.TruncateAt.MIDDLE }
         talkButtonSwitch = settingSwitch(R.string.settings_row_talk_button, EchoMuseRuntime::setTalkButton)
         display.row(R.string.settings_row_talk_button, 4).addView(talkButtonSwitch, 80, SETTINGS_ROW)
         val motions = display.row(R.string.settings_row_motions, 5)
@@ -1484,41 +1493,16 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        // As many kinds in a line as there is room for, so that a new one needs nothing here.
-        fun lines(title: Int, kinds: List<CardKind>): List<List<CardKind>> {
-            val lines = mutableListOf(mutableListOf<CardKind>())
-            var left = SETTINGS_WIDTH - label(getString(title), 22).run { paint.measureText(text.toString()) }
-            for (kind in kinds) {
-                val width = label(getString(kind.label), 19, true).run { paint.measureText(text.toString()) } + 2 * 24 + 14
-                if (width > left && lines.last().isNotEmpty()) {
-                    lines += mutableListOf<CardKind>()
-                    left = SETTINGS_WIDTH.toFloat()
-                }
-                lines.last() += kind
-                left -= width
-            }
-            return lines
-        }
-        val kindLines = listOf(true to R.string.settings_row_cards_always, false to R.string.settings_row_cards_sometimes).flatMap { (always, title) ->
-            lines(title, CardKind.entries.filter { it.always == always }).mapIndexed { i, kinds -> title.takeIf { i == 0 } to kinds }
-        }
-        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 2 + kindLines.size)
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 3)
         cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
         cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
         val interval = cards.row(R.string.settings_row_card_seconds, 1)
         cardSecondsButtons = CardSettings.SECONDS.map { seconds ->
             interval.option(getString(R.string.settings_card_seconds, seconds)) { EchoMuseRuntime.setCards { it.copy(seconds = seconds) } }
         }
-        val kindButtons = mutableMapOf<CardKind, TextView>()
-        val kindRows = kindLines.mapIndexed { i, (title, kinds) ->
-            cards.row(title, 2 + i).also { row ->
-                for (kind in kinds) kindButtons[kind] = row.option(getString(kind.label)) {
-                    EchoMuseRuntime.setCards { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
-                }
-            }
-        }
-        cardKindButtons = kindButtons
-        cardRows = listOf(interval) + kindRows
+        val kinds = cards.row(R.string.settings_row_cards_kinds, 2)
+        cardKinds = kinds.opens { cardPicker.open() }
+        cardRows = listOf(interval, kinds)
         // Without the part of the system for it, the rows for the connection are missing.
         val reaches = EchoMuseRuntime.phoneReach != null
         val notices = if (reaches) 2 else 0
@@ -1536,7 +1520,7 @@ class MainActivity : Activity() {
                 noticeVolumeValue = value
             }
         }
-        iphone.row(R.string.settings_row_notice_apps, notices + 2).option(getString(R.string.settings_iphone_open)) {
+        noticeAppsButton = iphone.row(R.string.settings_row_notice_apps, notices + 2).opens {
             noticeAppsPanel.open()
             renderSettings(EchoMuseRuntime.state.value)
         }
@@ -1547,19 +1531,7 @@ class MainActivity : Activity() {
         val regionRow = weather.row(R.string.settings_row_region, 1)
         regionCode = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         regionRow.addView(regionCode)
-        regionValue = regionRow.option("") { regionPicker.open() }.apply {
-            minWidth = 128
-            maxWidth = 380
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(24, 0, 14, 0)
-            val chevron = getDrawable(R.drawable.ic_next)!!.mutate().apply {
-                setTint(mint)
-                setBounds(0, 0, 26, 26)
-            }
-            compoundDrawablePadding = 12
-            setCompoundDrawables(null, null, chevron, null)
-        }
+        regionValue = regionRow.opens { regionPicker.open() }.apply { maxWidth = 380 }
         axisValue = label("", 18).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         weather.row(R.string.settings_row_axis, 2).addView(axisValue)
         weather.row(R.string.settings_row_early_from, 3).slider(R.string.settings_row_early_from, EarlyWarnings.CHOICES.lastIndex, 1) {
@@ -1625,6 +1597,7 @@ class MainActivity : Activity() {
         val notices = EchoMuseRuntime.iphoneNotices?.status.let { it != null && it != IphoneNotices.Phase.IDLE } ||
             EchoMuseRuntime.state.value.noticeApps.size > 1
         iphoneGroup.visibility = if (ready || notices) View.VISIBLE else View.GONE
+        cardPicker.visibility = View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()
@@ -2770,6 +2743,8 @@ class MainActivity : Activity() {
         autoCallsSwitch.isChecked = st.autoCalls
         readsIphoneSwitch.isChecked = st.readsIphone
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        fun apps(choice: NoticeChoice) = st.noticeApps.count { it.choice == choice }
+        noticeAppsButton.text = getString(R.string.notice_apps_count, apps(NoticeChoice.READ), apps(NoticeChoice.SHOW), apps(NoticeChoice.IGNORE))
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone
         val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
@@ -2798,7 +2773,8 @@ class MainActivity : Activity() {
         cardsSwitch.isChecked = st.cards.enabled
         cardRows.forEach { it.alpha = if (st.cards.enabled) 1f else 0.45f }
         cardSecondsButtons.forEachIndexed { i, button -> button.selectOption(CardSettings.SECONDS[i] == st.cards.seconds) }
-        cardKindButtons.forEach { (kind, button) -> button.selectOption(kind in st.cards.kinds) }
+        cardKinds.text = getString(R.string.settings_cards_count, st.cards.kinds.size, CardKind.entries.size)
+        cardPicker.show(st.cards.kinds)
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()

@@ -52,7 +52,7 @@ class DevicePanelTest {
         }
         val room = RoomHistory({ File(folder.root, "room.csv") }, { tokyo })
         for (i in 0 until 200) if (hours > 10) room.sample(now.minusSeconds((200L - i) * 600), 50 + 40 * sin(i * .1).toFloat(), RoomNoise.Reading(i % 9 == 0, 60, 200, 900, i % 9 * 2_000, listOf(300L)))
-        return DeviceScreen(history, room, { page, data, length -> DevicePanel(RuntimeEnvironment.getApplication()).draw(page, data, length) }, clock = { now }, zone = { tokyo })
+        return DeviceScreen(history, room, { page, data, length -> DevicePanel(RuntimeEnvironment.getApplication()).draw(page, data, length) }, clock = { now }, zone = { tokyo }, storage = { 4_700_000 })
     }
 
     private fun DeviceScreen.open(name: String): PagePicture? {
@@ -74,19 +74,19 @@ class DevicePanelTest {
         for (name in names.drop(1)) {
             val picture = screen.picture(name)
             assertEquals(DeviceScreen.SUMMARY, picture.at(30f, 30f))
-            assertEquals(DeviceScreen.SUMMARY, picture.at(300f, 150f))
+            assertNull(picture.at(300f, 150f))
         }
         assertEquals("device_cpu_168", screen.open("device_cpu_24")!!.at(580f, 320f))
         screen.picture("device_memory_168")
         for (unknown in listOf("device_memory_5", "device_other_24", "device_room_168")) assertNull(screen.open(unknown))
     }
 
-    @Test fun aPageThatWasNotOpenedFromTheSummaryLeadsBackByTheArrowOnly() {
+    @Test fun aCardOfItsOwnLeadsToTheSummaryToo() {
         val screen = screen(40)
-        val card = screen.cards(CardKind.ROOM).single().draw() as PagePicture
+        val card = screen.cards(setOf(CardKind.ROOM)).single().draw() as PagePicture
         assertEquals(DeviceScreen.SUMMARY, card.at(30f, 30f))
         assertNull(card.at(300f, 150f))
-        assertTrue(screen(5).cards(CardKind.DEVICE).single().draw() is DevicePicture)
+        assertTrue(screen(5).cards(setOf(CardKind.DEVICE)).single().draw() is DevicePicture)
     }
 
     @Test fun museGetsWhatTheScreenShows() {
@@ -119,7 +119,7 @@ class DevicePanelTest {
         val empty = DeviceScreen(ResourceHistory({ null }), RoomHistory({ null }), { _, _, _ -> error("nothing to draw") })
         assertFalse(empty.show("", 24, "") { true }.getBoolean("shown"))
         assertNull(empty.open(DeviceScreen.SUMMARY))
-        for (kind in empty.kinds) assertTrue(empty.cards(kind).isEmpty())
+        assertTrue(empty.cards(empty.kinds).isEmpty())
     }
 
     @Test fun everyPageHasANameOfItsOwn() {

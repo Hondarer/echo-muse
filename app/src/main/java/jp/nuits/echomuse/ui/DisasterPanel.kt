@@ -92,7 +92,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
             is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" }
-            is DisasterView.Warnings -> arrow + (RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
+            is DisasterView.Warnings -> if (view.outlook == null) arrow else arrow + (RectF(OUTLOOK).apply { inset(-6f, -10f) } to "outlook")
+            // It belongs to the warnings.
+            is DisasterView.Hours -> listOf(arrow.single().first to "warnings")
             is DisasterView.Earthquake -> arrow + turns(view.place, QUAKE_RIGHT, Disasters.QUAKE)
             // A card of its own, which does not belong to the summary.
             is DisasterView.News -> turns(view.place, WIDTH - EDGE, Disasters.NEWS_VIEW)
@@ -495,7 +497,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     private fun Canvas.warnings(view: DisasterView.Warnings) {
         val report = view.report
-        heading(s(R.string.disaster_warnings), 320f)
+        heading(s(R.string.disaster_warnings), if (view.outlook == null) 320f else OUTLOOK.left - HEAD - 12)
+        if (view.outlook != null) {
+            drawRoundRect(OUTLOOK, 12f, 12f, fill(BUTTON))
+            text(s(R.string.disaster_outlook_button), OUTLOOK.left + 16, 40f, 18f, bold = true, maxWidth = 66f)
+            arrow(OUTLOOK.right - 17, OUTLOOK.centerY(), true, Color.WHITE)
+        }
         below(s(R.string.disaster_reported, view.region.fullName(japanese), clock(report.reported)), 375f)
         val main = report.warnings.maxByOrNull { it.level }
         if (main == null) {
@@ -1055,6 +1062,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val SOFT = SECONDARY
         const val FAINT = 0xFFB4C1DF.toInt()
         const val RED = 0xFFE5383B.toInt()
+        /** The button of the warnings that leads to their outlook. */
+        val OUTLOOK = RectF(279f, 13f, 391f, 53f)
         /** Lines in the list of coasts. */
         const val ROWS = 4
         const val NEAR_KM = 350.0

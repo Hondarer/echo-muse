@@ -158,7 +158,7 @@ internal class IphoneData(private val context: Context) {
 
     /** For dumpsys. It holds no names, numbers or messages. */
     fun report(): String = "iPhone data: ${if (ready()) "set up" else "not set up"}, connected=$connected, " +
-        "contacts=${contacts() ?: "not allowed"}, calls=${copied().size}, messages=${box.messages.size}, " +
+        "contacts=${contacts() ?: "not allowed"}, calls=${calls().let { all -> "${all.size} (${all.count { it.name.isNotEmpty() }} with a name)" }}, messages=${box.messages.size}, " +
         "may receive messages=${may(Manifest.permission.RECEIVE_SMS)}"
 
     companion object {

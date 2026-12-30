@@ -78,7 +78,9 @@ class IphoneCardPanelTest {
         val page = cards.open("iphone_notices_0")!!
         assertNull("a short one is already there", page.at(300f, 100f))
         val item = page.at(300f, 180f)!!
-        assertEquals("iphone_notices_0", cards.open(item)!!.run { assertEquals(at(30f, 30f), at(300f, 200f)); at(30f, 30f) })
+        val whole = cards.open(item)!!
+        assertEquals("iphone_notices_0", whole.at(30f, 30f))
+        assertNull("only the arrow leads back", whole.at(300f, 200f))
         notices = notices.drop(2)
         assertEquals("the page is there instead of what has gone", IphoneCards.SUMMARY, cards.open(item)!!.at(30f, 30f))
     }
@@ -86,7 +88,7 @@ class IphoneCardPanelTest {
     @Test fun clearsTheNotifications() {
         val cards = cards()
         assertEquals(IphoneCards.CLEAR, cards.open("iphone_notices_0")!!.at(90f, 330f))
-        assertEquals("nothing is left to clear", IphoneCards.SUMMARY, cards.open(IphoneCards.CLEAR)!!.at(90f, 330f))
+        assertNull("nothing is left to clear", cards.open(IphoneCards.CLEAR)!!.at(90f, 330f))
         assertTrue(notices.isEmpty())
     }
 
@@ -97,9 +99,15 @@ class IphoneCardPanelTest {
     }
 
     @Test fun takesATurnOnlyWithSomethingToShow() {
-        assertEquals(1, cards().cards(CardKind.IPHONE).size)
+        val all = CardKind.entries.toSet()
+        val kinds = listOf(CardKind.IPHONE, CardKind.IPHONE_NOTICES, CardKind.IPHONE_CALLS, CardKind.IPHONE_MESSAGES)
+        assertEquals(kinds, cards().cards(all).map { it.kind })
+        assertEquals(kinds.take(1), cards().cards(setOf(CardKind.IPHONE, CardKind.NEWS)).map { it.kind })
+        assertEquals(kinds.take(2), cards { IphoneContent(false, notices, emptyList(), emptyList(), now) }.cards(all).map { it.kind })
+        val page = cards().cards(setOf(CardKind.IPHONE_CALLS)).single().draw() as PagePicture
+        assertEquals("the arrow leads to the summary here too", IphoneCards.SUMMARY, page.at(30f, 30f))
         val empty = cards { IphoneContent(false, emptyList(), emptyList(), emptyList(), now) }
-        assertTrue(empty.cards(CardKind.IPHONE).isEmpty())
-        assertEquals(IphoneCards.SUMMARY, empty.open("iphone_messages_7")!!.at(300f, 200f))
+        assertTrue(empty.cards(all).isEmpty())
+        assertEquals(IphoneCards.SUMMARY, empty.open("iphone_messages_7")!!.at(30f, 30f))
     }
 }

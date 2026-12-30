@@ -68,7 +68,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
             ?: page(view.list, view.index, content)
     }
 
-    private fun picture(parts: List<Pair<RectF, String>>, back: String? = null, draw: Canvas.() -> Unit): Drawable {
+    private fun picture(parts: List<Pair<RectF, String>>, draw: Canvas.() -> Unit): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -76,7 +76,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         // The shadow behind the picture needs to know that nothing shows through.
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
-        return IphonePicture(context, bitmap, parts).also { it.back = back }
+        return IphonePicture(context, bitmap, parts)
     }
 
     private fun summary(content: IphoneContent): Drawable {
@@ -144,8 +144,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
             }) +
             (if (clears) listOf(RectF(CLEAR).apply { inset(-4f, -4f) } to IphoneCards.CLEAR) else emptyList()) +
             shown.indices.filter { long[it] }.map { box(it) to IphoneCards.name(list, index, shown[it].time) }
-        // Beside the buttons that go through the pages, a touch does nothing.
-        return picture(parts, back = IphoneCards.SUMMARY.takeIf { count < 2 && !clears }) {
+        return picture(parts) {
             heading(list, if (list == IphoneList.NOTICES && rows.isNotEmpty()) s(R.string.iphone_notice_count, rows.size) else "")
             if (rows.isEmpty()) paragraph(s(when (list) {
                 IphoneList.NOTICES -> R.string.iphone_no_notices
@@ -176,8 +175,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
     }
 
     private fun item(view: IphoneView.Item, row: Row, content: IphoneContent): Drawable {
-        val page = IphoneCards.name(view.list, view.index)
-        return picture(listOf(DevicePanel.ARROW to page), back = page) {
+        return picture(listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.index))) {
             heading(view.list, time(row.time, content))
             text(row.name, EDGE, 92f, 22f, bold = true, maxWidth = WIDTH - 2 * EDGE)
             paragraph(row.text, 108f, 8)
@@ -190,10 +188,9 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
 
     private fun Canvas.heading(list: IphoneList, beside: String) {
         backButton(BACK_X, BACK_Y)
-        icon(list, HEAD, 18f, 32)
         val title = title(list)
-        text(title, HEAD + 42, 44f, TITLE, bold = true)
-        text(beside, HEAD + 42 + DETAIL_GAP + paint(TITLE, true).measureText(title), 44f, DETAIL, SOFT)
+        text(title, HEAD, 44f, TITLE, bold = true)
+        text(beside, HEAD + DETAIL_GAP + paint(TITLE, true).measureText(title), 44f, DETAIL, SOFT)
     }
 
     private fun Canvas.paragraph(value: String, top: Float, lines: Int) {
@@ -228,11 +225,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         IphoneList.MESSAGES -> content.messages.map { Row(it.sender, it.text, it.time) }
     }
 
-    private fun title(list: IphoneList) = s(when (list) {
-        IphoneList.NOTICES -> R.string.iphone_notices
-        IphoneList.CALLS -> R.string.iphone_calls
-        IphoneList.MESSAGES -> R.string.iphone_messages
-    })
+    private fun title(list: IphoneList) = s(list.card.title)
 
     /** The app and, if there is a text of its own, the sender. Without one, the title is the text. */
     private fun name(past: PastNotice) = past.notice.let { notice ->
