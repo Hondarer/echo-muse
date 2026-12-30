@@ -20,7 +20,7 @@ import jp.nuits.echomuse.service.WeatherState
  */
 @SuppressLint("ViewConstructor")
 internal class StandbyDeckView(
-    context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit,
+    context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
     startTalk: () -> Unit = {}, closeTalk: () -> Unit = {},
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
@@ -32,15 +32,16 @@ internal class StandbyDeckView(
             beside = { touch(null) }
         }
     }
+    /** A shorter memo begins where one with three lines does, as on the screen without a card. */
     private val memoText = context.text(16).apply {
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.TOP
         maxLines = 3
         isFallbackLineSpacing = false
         setLineSpacing(3f, 1f)
     }
     private val memo = FrameLayout(context).apply {
         background = fill(WeatherCard.CARD, WeatherCard.COMPACT_RADIUS, WeatherCard.CARD_EDGE, 1)
-        setPadding(14, 0, 12, 0)
+        setPadding(14, 6, 12, 0)
         addView(memoText, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     }
     private val music = MusicCard(context, compact = true)
@@ -61,6 +62,7 @@ internal class StandbyDeckView(
         clipChildren = false
         val room = CallPictureView.ROOM
         for (picture in pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(detail, -NoticeDetail.ROOM, TOP - NoticeDetail.ROOM, WIDTH + 2 * NoticeDetail.ROOM, MusePictures.HEIGHT + 2 * NoticeDetail.ROOM)
         place(memo, 0, ROW, MEMO, ROW_HEIGHT)
         place(music, 0, ROW, WIDTH, ROW_HEIGHT)
         place(hours, 0, ROW, WIDTH, ROW_HEIGHT)
@@ -73,7 +75,8 @@ internal class StandbyDeckView(
     fun show(card: Drawable?) {
         if (shown === card) return
         val before = shown
-        val first = before == null
+        // Nothing is seen behind an open notice, so the next card is there when it goes.
+        val first = before == null || detail.isShown
         shown = card
         val (lower, top) = pictures
         // With only one kind of card, the same one comes again and again. Nothing should move then.

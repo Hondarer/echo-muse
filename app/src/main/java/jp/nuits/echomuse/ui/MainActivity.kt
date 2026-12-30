@@ -312,7 +312,7 @@ class MainActivity : Activity() {
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
     private lateinit var talkCard: TalkCard
-    private lateinit var noticePage: NoticePage
+    private lateinit var noticeDetail: NoticeDetail
     private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
@@ -516,8 +516,8 @@ class MainActivity : Activity() {
             else settingsOverlay.visibility = View.GONE
             return
         }
-        if (::noticePage.isInitialized && noticePage.visibility == View.VISIBLE) return noticePage.hide()
         val st = EchoMuseRuntime.state.value
+        if (st.openNotice != null) return EchoMuseRuntime.leaveNotice()
         when (st.effectiveStage) {
             ScreenStage.CALL -> {
                 EchoMuseRuntime.hangupCall("back_button")
@@ -630,8 +630,6 @@ class MainActivity : Activity() {
         rootFrame.addView(callContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(setupContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        noticePage = NoticePage(this, ::closeNotice)
-        rootFrame.addView(noticePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         earlyWarningView = EarlyWarningView(this).apply {
@@ -739,11 +737,11 @@ class MainActivity : Activity() {
         val panel = FrameLayout(context).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val openNotice = {
-            val st = EchoMuseRuntime.state.value
-            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
+            EchoMuseRuntime.state.value.standbyNotices.firstOrNull()?.let(EchoMuseRuntime::openNotice)
             Unit
         }
-        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice,
+        noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
+        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
             EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk).apply { visibility = View.GONE }
         panel.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
         val brand = LinearLayout(context).apply {
@@ -2045,7 +2043,6 @@ class MainActivity : Activity() {
 
         if (stage != ScreenStage.STANDBY || showSuspended) {
             walk.stop()
-            noticePage.hide()
         }
         // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
@@ -2080,8 +2077,9 @@ class MainActivity : Activity() {
 
     private fun renderStandby(st: EchoMuseUiState) {
         val card = st.standbyCard?.takeIf { StandbyDeck.shown(st) }
-        if (besideCard != (card != null)) {
-            besideCard = card != null
+        val beside = card != null || st.openNotice != null
+        if (besideCard != beside) {
+            besideCard = beside
             arrangeStandby(besideCard)
             standbyBesideCard.forEach { it.visibility = if (besideCard) View.VISIBLE else View.GONE }
             standbyWithoutCard.forEach { it.visibility = if (besideCard) View.GONE else View.VISIBLE }
@@ -2207,26 +2205,26 @@ class MainActivity : Activity() {
 
     private fun showNotice(st: EchoMuseUiState) {
         val notices = st.standbyNotices
-        val notice = notices.firstOrNull()
-        // The user has just asked for the talk, so the notices wait behind it.
-        val onCard = notice.takeIf { st.talk == null }
-        noticeCard.show(st.museName, onCard, notices.size - 1)
-        standbyDeck.showNotice(st.museName, onCard, notices.size - 1)
-        talkCard.show(st.museName, st.talk, notices.size, st.hardwareMicMuted)
-        standbyDeck.showTalk(st.museName, st.talk, notices.size, st.hardwareMicMuted)
-        noticePage.keep(st.museName, notices)
+        noticeDetail.show(st.museName, st.openNotice, notices)
+        val waiting = notices.firstOrNull()
+        // While the user reads one, the others wait as well. The user has just asked for the talk, so they also wait behind it.
+        val notice = waiting.takeIf { st.openNotice == null && st.talk == null }
+        noticeCard.show(st.museName, notice, notices.size - 1)
+        standbyDeck.showNotice(st.museName, notice, notices.size - 1)
+        val behindTalk = if (st.openNotice == null) notices.size else 0
+        talkCard.show(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
+        standbyDeck.showTalk(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
         coverLowerRow(notice != null || st.talk != null)
         // A connection problem has a ring of its own.
-        val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
+        val ring = waiting != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
         noticeRing.showNotice(ring)
-        standbyRing.showMusic(notice == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
+        standbyRing.showMusic(waiting == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
 
-    /** The page shows the notice it was opened with, even if a newer one has arrived. */
     private fun closeNotice() {
-        val notice = noticePage.current ?: EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
+        val notice = EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
         EchoMuseRuntime.closeNotice(notice.id)
     }
 

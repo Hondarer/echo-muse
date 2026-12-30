@@ -2089,6 +2089,24 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         noticeImages.keys.retainAll(kept)
     }
 
+    /** Shows the whole notice as a card of the standby screen. */
+    fun openNotice(notice: MuseNotice) {
+        standbyDeck?.read(notice)
+    }
+
+    fun leaveNotice() {
+        standbyDeck?.leaveNotice()
+    }
+
+    /** The user has read the open notice. The next one follows, or the one before the last. */
+    fun confirmNotice() {
+        val st = _state.value
+        val notice = st.openNotice ?: return
+        val next = StandbyDeck.after(notice, st.standbyNotices)
+        if (next != null) openNotice(next) else leaveNotice()
+        closeNotice(notice.id)
+    }
+
     fun closeNotice(id: String) {
         CallDiagnostics.record(NoticeAnnouncer.OPERATION, "closed")
         unread.remove(listOf(id))

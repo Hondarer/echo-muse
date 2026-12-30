@@ -200,7 +200,7 @@ The user says "続きは Echo で" to Muse on the phone, and goes on with the ta
 - If the user starts the call with the wake word or the usual button, the user's request comes first. After a quiet moment, Muse takes up the talk. The question about unread notices is left out of that call and comes in the next one.
 - `echo_muse.talk.read` returns the last talk, for when the user says "続き" in a call and Muse does not know what is meant.
 - The card goes away when the user says something after Muse has begun with the talk, or with the close button. It stays if the call fails or nobody answers.
-- Overlaps on the standby screen: the card covers the weather and the music, or the lower row beside a standby card. Unread notices wait behind it. It shows their number, and the orange ring stays. The memo beside the date stays visible. Beside a standby card, the memo is covered like by a notice.
+- Overlaps on the standby screen: the card covers the weather and the music, or the lower row beside a standby card. Unread notices wait behind it. It shows their number, and the orange ring stays. While the user reads a notice in the place of a card, the talk card stays below it. The memo beside the date stays visible. Beside a standby card, the memo is covered like by a notice.
 - In night mode the card appears dimmed and without a chime, and the screen is not woken. There is no chime either during a call or while a report is on the screen. While the microphone is off, the button is gray and does nothing.
 - `dumpsys activity service` lists the steps as `talk.continue`, never the text. `adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode talk` shows a sample card.
 
