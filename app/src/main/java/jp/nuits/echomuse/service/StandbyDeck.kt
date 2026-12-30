@@ -21,7 +21,7 @@ enum class CardKind(val key: String, val always: Boolean) {
 
 /** What the user chose for the standby cards. It has no effect on warnings that open the screen by themselves. */
 data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val kinds: Set<CardKind> = CardKind.entries.toSet()) {
-    /** How long the screen stays that the user returned to or opened by hand. */
+    /** How long the screen stays that the user returned to, touched or opened by hand. */
     val restSeconds get() = maxOf(30, 2 * seconds)
 
     fun save(saved: SharedPreferences) = saved.edit().putBoolean("cards", enabled).putInt("card_seconds", seconds)
@@ -56,8 +56,6 @@ internal class StandbyDeck(
 
     private var last: Pair<CardKind, String>? = null
     @Volatile private var until = 0L
-    /** The user opened what is shown. */
-    @Volatile private var opened = false
     /** The user has just returned, so the screen without a card comes first. */
     private var returned = true
     /** The user goes on to the next card. */
@@ -109,7 +107,6 @@ internal class StandbyDeck(
         // Drawing takes a moment, and the user may have touched the card before.
         if (state.value.run { standbyCard != null || openNotice != null } && clock() < until) return true
         last = card.kind to card.name
-        opened = false
         until = clock() + settings.seconds * 1_000L
         state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null) else it }
         return true
@@ -132,16 +129,15 @@ internal class StandbyDeck(
         null
     }
 
-    /** The user touched the card, so the time for it begins again. */
+    /** The user touched the card, so it stays as long as one that was opened by hand, also if the touch opens nothing. */
     fun hold() {
         val st = state.value
         if (st.openNotice != null) until = clock() + readingMs(st.openNotice, st.cards)
-        else if (st.standbyCard != null) until = clock() + (if (opened) st.cards.restSeconds else st.cards.seconds) * 1_000L
+        else if (st.standbyCard != null) until = clock() + st.cards.restSeconds * 1_000L
     }
 
     /** Shows what the user opened from a card. The next card is still the one after the last that came by itself. */
     fun open(picture: Drawable) {
-        opened = true
         hold()
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }

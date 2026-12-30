@@ -11,11 +11,14 @@ import jp.nuits.echomuse.service.DisasterPicture
 internal class CallPictureView(context: Context) : RaisedImageView(context) {
     /** Opens a view of the dashboard. */
     var open: (String) -> Unit = {}
-    /** The user touched a place that opens nothing. */
-    var beside: (() -> Unit)? = null
+    /** The user touched the picture anywhere, even if that opens nothing. */
+    var touched: (() -> Unit)? = null
     private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent) = part(e) != null || beside != null
-        override fun onSingleTapUp(e: MotionEvent) = (part(e)?.let(open) ?: beside?.invoke()) != null
+        override fun onDown(e: MotionEvent): Boolean {
+            touched?.invoke()
+            return part(e) != null || touched != null
+        }
+        override fun onSingleTapUp(e: MotionEvent) = part(e)?.let(open) != null
     })
 
     init {
