@@ -44,7 +44,7 @@ internal class CardArrival(
         fun wakeScreen()
         suspend fun chime(sound: DisasterSound)
         /** Gets the words of Muse before the call. Never fails. */
-        suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice?
+        suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice?
         /** Returns false if no call can be started now. */
         fun call(briefing: DisasterBriefing): Boolean
     }
@@ -95,7 +95,7 @@ internal class CardArrival(
         val atNight = items.any { it.atNight }
         val calls = items.any { !it.late } && state.value.mayCallForNotice(atNight) && quiet
         note("${kind.name}_call " + if (calls) "yes" else "no " + (if (items.all { it.late }) "arrived_during_call" else AutoCalls.noticeBlocks(state.value, quiet).filter { it != "night_mode" || !atNight }.joinToString(",").ifEmpty { "other" }))
-        val briefing = DisasterBriefing(panel, kind.request(items.events()), cue = true)
+        val briefing = DisasterBriefing(panel, kind.request(items.events()))
         var called = false
         busy = true
         try {

@@ -257,7 +257,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 ### If you cannot change the chat destination by voice
 
-"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation. The call screen shows how long you have been talking. The time turns orange at 13:30 and red at 14:15.
+"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation. The call screen shows how long you have been talking. The time turns orange at 13:30 and red at 14:15. The time of day and the date are at the upper left, and stay there while a picture or a card is on the screen.
 
 If you turn off the microphone with the button on top of the device during a call, the call goes on. While Muse waits for you, the screen says that the microphone is off, with a gray ring, and the call ends after about 2 minutes instead of 15 seconds. Turn the microphone on again to go on talking.
 
@@ -290,13 +290,17 @@ adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.
 
 ## Messages from Muse in a quiet room
 
-A message that Muse sends on its own, such as a reminder, comes with a chime and stays on the standby screen. If the room was quiet for the 30 seconds before it arrived, Echo Muse instead goes from the chime straight to a call, and Muse reads the message aloud and shows its pictures or the disaster information it is about. After each message Muse asks you to say "お知らせ分かった". If you agree in any words, the message is marked as read and the next one follows. After the last one you can go on talking. If you refuse or do not answer, the call ends, and the message appears on the standby screen as unread.
+A message that Muse sends on its own, such as a reminder, comes with a chime and stays on the standby screen. If the room was quiet for the 30 seconds before it arrived, Echo Muse instead goes from the chime straight to a call, and Muse reads the message aloud and shows its pictures or the disaster information it is about. After each message Muse asks you to say "お知らせ分かった". If you agree in any words, the message is marked as read and the next one follows. If the message offers options, Muse asks which one you pick instead, and any pick marks it as read. After the last one you can go on talking. If you refuse or do not answer, the call ends, and the message appears on the standby screen as unread.
 
 Touch the message to read all of it in the place of a card, also while the cards are off. **<** and **>** lead to the earlier and later messages, and **OK** (確認) marks the shown one as read and goes on to the next. Back returns to the card or plain standby screen from before the message, which then stays for the time of **Change every**. 30 seconds without a touch lead to the next card or the plain standby screen. The message stays unread in both cases. The time is longer with a long **Change every** or a long message.
 
 - In night mode the device stays silent, and while music plays over Bluetooth there is only the chime.
 - The device compares the level of its microphone with that of speech. Noises of up to a second, such as a door, do not count unless they add up to more than 2 seconds. It does not keep the sound. While the microphone is muted, it starts no call.
 - The speech bubble button on the standby screen, left of the moon or, beside a card, at the avatar, turns this off, together with the calls for disaster information. The messages, the reports and their sounds stay, and so does the earthquake early warning. **Settings → Conversation → Start calls for messages, news and disasters** is the same switch, and you can also ask Muse to turn it on or off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
+
+## Going on with a talk from the phone
+
+Say "続きは Echo で" to Muse on the phone. Muse hands the gist of the talk over, and the standby screen shows a card. Tap it, and Muse goes on with the talk in a new call. The call on the phone does not move, so end it yourself. This is a prototype, see [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#going-on-with-a-talk-from-the-phone-echo_musetalkhand_over-echo_musetalkread).
 
 ## Automatic night mode
 

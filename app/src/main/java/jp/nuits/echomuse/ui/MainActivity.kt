@@ -201,6 +201,8 @@ class MainActivity : Activity() {
     private var backgroundJob: Job? = null
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
+    private lateinit var callClock: TextView
+    private lateinit var callDate: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
     private lateinit var standbyAutoCallBtn: TextView
@@ -225,6 +227,7 @@ class MainActivity : Activity() {
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
+    private lateinit var callHangup: TextView
     private lateinit var callRing: MuseRingView
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callVideoBackdrop: View
@@ -240,7 +243,6 @@ class MainActivity : Activity() {
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
-    private lateinit var callName: TextView
     private lateinit var callMode: TextView
     private lateinit var callTimer: CallTimer
 
@@ -311,6 +313,7 @@ class MainActivity : Activity() {
     private lateinit var weatherCard: WeatherCard
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
+    private lateinit var talkCard: TalkCard
     private lateinit var noticeDetail: NoticeDetail
     private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
@@ -719,6 +722,11 @@ class MainActivity : Activity() {
         place(label(getString(R.string.suspended_footer), 24), 0, 383, 960, 48)
     }
 
+    /** Darkens the scenery behind a clock on the left. */
+    private fun clockShade() = View(this).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
+    }
+
     private fun buildStandbyLayout() = FrameLayout(this).apply {
         standbyScenery = ImageView(context).apply {
             setImageResource(R.drawable.lake)
@@ -727,11 +735,7 @@ class MainActivity : Activity() {
         }
         place(standbyScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
         // Pictures can be bright, so darken them behind the white clock.
-        standbyPictureShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
-                intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
-            visibility = View.GONE
-        }
+        standbyPictureShade = clockShade().apply { visibility = View.GONE }
         place(standbyPictureShade, 0, 0, 720, 480)
         val shade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -746,7 +750,8 @@ class MainActivity : Activity() {
             Unit
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
-        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail).apply { visibility = View.GONE }
+        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -867,6 +872,8 @@ class MainActivity : Activity() {
         lower.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, openNotice, ::closeNotice)
         lower.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        talkCard = TalkCard(context, EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk)
+        lower.place(talkCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         // It only shows the state, because the switch of the microphone is on the device. So it has no circle like the buttons.
         cardMic = label("", 1).apply {
             setPadding(12, 0, 12, 0)
@@ -938,35 +945,30 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_XY
         }
         place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
-        // Captions are read for longer than the clock, so this is darker than the standby shade.
-        val captionShade = View(context).apply {
-            background = GradientDrawable().apply {
-                orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
-            }
-        }
-        place(captionShade, 240, 0, 720, 480)
-        // The name and the state are at the bottom left, outside the caption shade.
-        val bottomShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
-        }
-        place(bottomShade, 0, 300, 960, 180)
-        callName = label("", 24, true).apply {
-            gravity = Gravity.CENTER_VERTICAL
+        // The same shade as on the standby screen with its clock on the left, and no other one.
+        place(clockShade(), 0, 0, 720, 480)
+        // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
+        callClock = label("", 43).apply {
+            typeface = resources.getFont(R.font.clock)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            icon(R.drawable.ic_wave, 34, mint)
         }
-        place(callName, 24, 430, 256, 46)
+        place(callClock, 14, 5, 176, 65)
+        callDate = label("", 16).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        place(callDate, 15, 61, 176, 22)
+        // The kind of the call and its time, just below the state.
+        val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
-            setTextColor(0xFFB4C1DF.toInt())
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(CallTimer.NORMAL)
             maxLines = 1
         }
-        place(callMode, 284, 430, 176, 24)
+        callInfo.addView(callMode)
         callTimer = CallTimer(context)
-        place(callTimer, 284, 454, 176, 18)
+        callInfo.addView(callTimer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 12 })
+        place(callInfo, 15, 428, 445, 24)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -1025,18 +1027,20 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(mint)
         }
-        place(callHeaderText, 24, 386, 436, 46)
+        place(callHeaderText, 15, 386, 445, 46)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
             setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
-            isVerticalScrollBarEnabled = true
+            // Only while the user scrolls. New captions scroll by themselves and need none.
+            isVerticalScrollBarEnabled = false
             // Lets a hint stand in the middle.
             isFillViewport = true
             setOnTouchListener { v, ev ->
                 // A touch at the bottom leaves nothing newer to jump to.
                 if (ev.action != MotionEvent.ACTION_CANCEL && v.canScrollVertically(1)) {
                     userScrolledUp = true
+                    v.isVerticalScrollBarEnabled = true
                     jumpLatestBtn.visibility = View.VISIBLE
                     scheduleAutoScrollResume()
                 }
@@ -1091,14 +1095,14 @@ class MainActivity : Activity() {
             }
         }
         place(bargeInBtn, 544, 400, 190, 64)
-        val hangup = label(getString(R.string.call_hangup), 23, true).apply {
+        callHangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
             icon(R.drawable.ic_phone, 26, 0xFF240D14.toInt())
             setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
-        place(hangup, 766, 400, 154, 64)
+        place(callHangup, 766, 400, 154, 64)
         arrangeCall(picture = false)
     }
 
@@ -1996,11 +2000,13 @@ class MainActivity : Activity() {
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
             clockTextView.text = timeText
+            callClock.text = timeText
             if (::weatherCard.isInitialized) weatherCard.refresh()
             if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
             dateTextView.text = dateText
+            callDate.text = dateText
         }
     }
 
@@ -2008,6 +2014,7 @@ class MainActivity : Activity() {
     private fun followCaptions() {
         lastAutoScrollResetJob?.cancel()
         userScrolledUp = false
+        captionScrollView.isVerticalScrollBarEnabled = false
         jumpLatestBtn.visibility = View.GONE
     }
 
@@ -2241,11 +2248,14 @@ class MainActivity : Activity() {
         val notices = st.standbyNotices
         noticeDetail.show(st.museName, st.openNotice, notices, fade = watched)
         val waiting = notices.firstOrNull()
-        // While the user reads one, the others wait as well.
-        val notice = waiting.takeIf { st.openNotice == null }
+        // While the user reads one, the others wait as well. The user has just asked for the talk, so they also wait behind it.
+        val notice = waiting.takeIf { st.openNotice == null && st.talk == null }
         noticeCard.show(st.museName, notice, notices.size - 1)
         standbyDeck.showNotice(st.museName, notice, notices.size - 1)
-        coverLowerRow(notice != null)
+        val behindTalk = if (st.openNotice == null) notices.size else 0
+        talkCard.show(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
+        standbyDeck.showTalk(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
+        coverLowerRow(notice != null || st.talk != null)
         // A connection problem has a ring of its own.
         val ring = waiting != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
@@ -2272,7 +2282,7 @@ class MainActivity : Activity() {
             chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2331,7 +2341,6 @@ class MainActivity : Activity() {
     private fun renderCall(st: EchoMuseUiState) {
         // The scenery stays where the standby screen left it.
         callScenery.translationX = standbyScenery.translationX
-        callName.text = st.museName
         callMode.text = when {
             st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
@@ -2339,7 +2348,10 @@ class MainActivity : Activity() {
             else -> getString(R.string.call_mode_video)
         }
         callTimer.show(st.callTalkSince)
-        callRing.showCall(st.callPhase, st.hangupSeconds, st.listensMuted)
+        // Gray, as while a call is being connected.
+        callRing.showCall(if (st.remoteCamera) CallPhase.CONNECTING else st.callPhase, st.hangupSeconds, st.listensMuted)
+        // There is no call to end. A tap on the live picture stops the camera.
+        callHangup.visibility = if (st.remoteCamera) View.GONE else View.VISIBLE
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown, st.listensMuted))
         callHeaderText.text = when (st.callPhase) {
@@ -2350,9 +2362,10 @@ class MainActivity : Activity() {
                 countdown -> getString(R.string.call_phase_countdown, st.hangupSeconds)
                 else -> getString(R.string.call_phase_listening)
             }
-            CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
+            CallPhase.THINKING -> if (st.callPreparing) getString(R.string.call_phase_preparing)
+                else workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
-            CallPhase.IDLE -> if (st.callCamera?.remote == true) getString(R.string.camera_remote) else ""
+            CallPhase.IDLE -> if (st.remoteCamera) getString(R.string.camera_remote) else ""
         }
         val live = st.videoCallEnabled && st.liveVideoActive
         val transparency = avatarTransparency(st)

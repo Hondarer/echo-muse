@@ -6,7 +6,7 @@ import org.junit.Test
 class WorkSoundsTest {
     private var now = 10_000L
     private val heard = mutableListOf<String>()
-    private val sounds = WorkSounds({ now }, { heard += "start" }, { heard += "enter" })
+    private val sounds = WorkSounds({ now }, { heard += "start" }, { heard += "enter"; 150L })
 
     private fun show(phase: CallPhase, afterMs: Long = 0, queued: Boolean = false, silent: Boolean = false) {
         now += afterMs
@@ -59,6 +59,24 @@ class WorkSoundsTest {
         show(CallPhase.LISTENING, WorkSounds.REPLY_WAIT_MS)
         show(CallPhase.SPEAKING)
         assertEquals(listOf("start", "enter", "start"), heard)
+    }
+
+    @Test fun aPictureWaitsHalfASecondAfterTheEnterKey() {
+        fun holds(phase: CallPhase, afterMs: Long = 0): Boolean {
+            now += afterMs
+            return sounds.holdsPicture(phase)
+        }
+        assertEquals("no work", false, holds(CallPhase.SPEAKING))
+        show(CallPhase.THINKING)
+        assertEquals(false, holds(CallPhase.THINKING))
+        assertEquals("the key is about to sound", true, holds(CallPhase.SPEAKING))
+        show(CallPhase.SPEAKING)
+        assertEquals(true, holds(CallPhase.SPEAKING, 150 + WorkSounds.PAUSE_MS - 1))
+        assertEquals(false, holds(CallPhase.SPEAKING, 1))
+        show(CallPhase.THINKING, silent = true)
+        assertEquals("the key does not sound", false, holds(CallPhase.SPEAKING))
+        show(CallPhase.SPEAKING)
+        assertEquals(false, holds(CallPhase.SPEAKING))
     }
 
     @Test fun workThatBeginsSilentlyStaysSilent() {

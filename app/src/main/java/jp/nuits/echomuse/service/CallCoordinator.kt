@@ -22,8 +22,8 @@ internal class CallCoordinator(
     private val reactionShown: () -> Unit = {},
     /** Muse went off to work, which the screen shows, or still works. */
     private val workGoesOn: () -> Unit = {},
-    /** The reply after the work is about to be heard. */
-    private val workEntered: () -> Unit = {},
+    /** The reply after the work is about to be heard. Returns in how many ms the sound for it ends. */
+    private val workEntered: () -> Long = { 0L },
     /** Told what Muse has said so far in a reply. */
     private val museWords: (String) -> Unit = {},
     /** Waits until Muse reliably hears the user, then calls the function it gets. That returns whether the user was asked to talk. */
@@ -78,6 +78,7 @@ internal class CallCoordinator(
         copy(
             callPhase = phase,
             workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "",
+            callPreparing = preparing && phase == CallPhase.THINKING,
             callTalkSince = callTalkSince ?: if (phase in talking) clock() else null,
         )
 
@@ -126,6 +127,9 @@ internal class CallCoordinator(
 
     /** Call regularly during the call. The sounds of long work repeat, but not while the user [talks]. */
     fun tickWork(talks: Boolean) = workSounds.tick(workIsSilent, talks)
+
+    /** Whether a picture should wait a moment for the sound that ends the work. */
+    fun holdsPicture() = workSounds.holdsPicture(_state.value.callPhase)
 
     private fun recordPhase() {
         val state = _state.value

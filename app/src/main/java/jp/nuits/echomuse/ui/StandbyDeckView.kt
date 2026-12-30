@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
@@ -20,6 +21,7 @@ import jp.nuits.echomuse.service.WeatherState
 @SuppressLint("ViewConstructor")
 internal class StandbyDeckView(
     context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
+    startTalk: () -> Unit = {}, closeTalk: () -> Unit = {},
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
@@ -45,6 +47,7 @@ internal class StandbyDeckView(
     private val music = MusicCard(context, compact = true)
     private val hours = HourStrip(context)
     private val notice = NoticeCard(context, openNotice, closeNotice, compact = true)
+    private val talk = TalkCard(context, startTalk, closeTalk, compact = true)
     private var shown: Drawable? = null
     private var upper = false
     private var note = ""
@@ -64,6 +67,7 @@ internal class StandbyDeckView(
         place(music, 0, ROW, WIDTH, ROW_HEIGHT)
         place(hours, 0, ROW, WIDTH, ROW_HEIGHT)
         place(notice, 0, ROW, WIDTH, ROW_HEIGHT)
+        place(talk, 0, ROW, WIDTH, ROW_HEIGHT)
     }
 
     private fun place(view: View, x: Int, y: Int, w: Int, h: Int) = addView(view, LayoutParams(w, h).apply { leftMargin = x; topMargin = y })
@@ -143,6 +147,9 @@ internal class StandbyDeckView(
     fun refresh() = hours.refresh()
 
     fun showNotice(name: String, first: MuseNotice?, more: Int) = notice.show(name, first, more)
+
+    /** It covers a notice as well. */
+    fun showTalk(name: String, waiting: ContinuedTalk?, notices: Int, muted: Boolean) = talk.show(name, waiting, notices, muted)
 
     /** Hides the memo, the weather and the music while a card such as a notice takes their place. */
     fun coverRow(covered: Boolean) {

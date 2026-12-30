@@ -13,6 +13,7 @@ class RoomSensorsTest {
     @Test fun tellsLightAndSound() {
         val result = RoomSensors.describe(12.34f, heard, standby)
         assertEquals(28, result.getJSONObject("light").getInt("level"))
+        assertTrue("レベル" in result.getJSONObject("light").getString("unit"))
         val sound = result.getJSONObject("sound")
         assertTrue(sound.getBoolean("available") && sound.getBoolean("quiet"))
         assertEquals(listOf(30, 30, 300, 1), listOf("seconds", "median", "max", "noises").map(sound::getInt))

@@ -60,6 +60,8 @@ data class EchoMuseUiState(
     val replyQueued: Boolean = false,
     /** What Muse is doing while it works, in the words of the chat. Empty if unknown. */
     val workText: String = "",
+    /** Muse gets ready to speak first in a call. Then [workText] is not shown. */
+    val callPreparing: Boolean = false,
     val transcriptText: String = "",
     /** Parts of the transcript that the user said. */
     val transcriptUserParts: List<IntRange> = emptyList(),
@@ -78,6 +80,8 @@ data class EchoMuseUiState(
     val earlyWarningSound: Boolean = true,
     /** Set while the camera is on for the user. */
     val callCamera: CameraShot? = null,
+    /** What the camera took last without a call. It is on the screen while it is also [alertPanel]. */
+    val remotePicture: Drawable? = null,
     val hangupSeconds: Int = 0,
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
@@ -88,6 +92,8 @@ data class EchoMuseUiState(
     val notices: List<MuseNotice> = emptyList(),
     /** IDs of [notices] that the device is about to tell in a call. The standby screen shows them only if they are still unread afterwards. */
     val heldNotices: Set<String> = emptySet(),
+    /** A talk from the phone that waits on the standby screen. */
+    val talk: ContinuedTalk? = null,
     /** The user reads it as a card of the standby screen. It stays there for a moment after it has left [notices]. */
     val openNotice: MuseNotice? = null,
     /** The device starts calls by itself: for a new notice in a quiet room, and for a report on a disaster. */
@@ -151,6 +157,9 @@ data class EchoMuseUiState(
 
     val standbyNotices: List<MuseNotice>
         get() = notices.filter { it.id !in heldNotices }
+
+    /** The camera takes a picture without a call, or shows for a moment what it took. */
+    val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
 
     /** A call waits for the user, who has turned off the microphone. */
     val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING

@@ -38,7 +38,7 @@ class CardArrivalTest {
                 log += "chime"
                 duringChime()
             }
-            override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? = null
+            override suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice? = null
             override fun call(briefing: DisasterBriefing): Boolean {
                 log += "call ${briefing.text}"
                 briefing.heard = heard

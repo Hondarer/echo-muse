@@ -94,7 +94,7 @@ class DisastersTest {
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
             override suspend fun chime(sound: DisasterSound) { log += "chime" }
-            override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? {
+            override suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice? {
                 prepared++
                 return null
             }
@@ -633,20 +633,20 @@ class DisastersTest {
         assertEquals(emptyList<String>(), log)
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(5_000) { running.join() }
-        assertEquals(listOf("closed", "ask facts", "heard", "play r", "open"), log)
+        assertEquals(listOf("closed", "ask facts", "heard", "play r", "open", "ready"), log)
         // Connected a second time.
         opening.run()
-        assertEquals(5, log.size)
+        assertEquals("One ready sound", 6, log.size)
         assertTrue(briefing.heard)
     }
 
     @Test fun playsAnExplanationThatIsReadyWithoutAPause() = runBlocking {
         val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
         briefing.asked = true
-        briefing.early = CompletableDeferred(DisasterBriefing.Voice(ReplyLine("early", "説明", done = true), MuseSpeech.Clip(ByteArray(1), null)))
+        briefing.early = CompletableDeferred(CallBriefing.Voice(ReplyLine("early", "説明", done = true), MuseSpeech.Clip(ByteArray(1), null)))
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(1_000) { opening(briefing).run() }
-        assertEquals(listOf("closed", "heard", "play early", "open"), log)
+        assertEquals(listOf("closed", "heard", "play early", "open", "ready"), log)
     }
 
     @Test fun letsTheUserTalkWithoutAnExplanation() = runBlocking {
@@ -660,26 +660,28 @@ class DisastersTest {
         assertFalse(briefing.heard)
     }
 
-    @Test fun aSoundEndsTheNewsButNotAReport() = runBlocking {
-        for (cue in listOf(true, false)) {
-            log.clear()
-            state.update { it.copy(callPhase = CallPhase.LISTENING) }
-            withTimeout(5_000) { opening(DisasterBriefing(Picture(DisasterView.News(NewsFlash("s", now, listOf("a")))), "text", cue)).run() }
-            assertEquals(cue, log.last() == "ready")
-            assertTrue("play r" in log && log.indexOf("closed") < log.indexOf("play r"))
-        }
+    @Test fun letsTheUserTalkIfTheExplanationTakesTooLong() = runBlocking {
+        val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
+        briefing.early = CompletableDeferred()
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        withTimeout(5_000) { opening(briefing, limitMs = 200).run() }
+        assertEquals(listOf("closed", "open", "ready"), log)
+        assertFalse(briefing.heard)
     }
 
-    private fun opening(briefing: DisasterBriefing) = BriefingOpening(
+    private fun opening(briefing: DisasterBriefing, limitMs: Long = 5_000) = BriefingOpening(
         briefing, state, CallSilenceTimer {},
         ask = { log += "ask $it"; ReplyLine("r", "説明", done = true) },
         load = { MuseSpeech.Clip(ByteArray(1), null) },
         play = { line, _ -> log += "play ${line.id}" },
         heard = { log += "heard" },
-        preparing = { on ->
-            log += if (on) "closed" else "open"
-            state.update { it.copy(callPhase = if (on) CallPhase.THINKING else CallPhase.LISTENING) }
-        },
-        ready = { log += "ready" },
+        first = MuseFirst(
+            "disaster.briefing", limitMs,
+            preparing = { on ->
+                log += if (on) "closed" else "open"
+                state.update { it.copy(callPhase = if (on) CallPhase.THINKING else CallPhase.LISTENING) }
+            },
+            ready = { log += "ready" },
+        ),
     )
 }

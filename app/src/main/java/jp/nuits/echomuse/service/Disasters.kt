@@ -90,7 +90,7 @@ internal class Disasters(
         fun wakeScreen()
         suspend fun chime(sound: DisasterSound)
         /** Gets the explanation of Muse before the call. Never fails. */
-        suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice?
+        suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice?
         /** Starts a call in which Muse explains the report. Returns false if no call can be started now. */
         fun call(briefing: DisasterBriefing): Boolean
         /** What to ask of Muse, given the facts. */
