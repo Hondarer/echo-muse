@@ -431,6 +431,7 @@
     <string name="background_rotating">Rotating %1$s</string>
     <string name="background_empty">Pictures you put in the device\'s Pictures folder appear here.</string>
     <string name="background_permission">Allow storage access to show your pictures.</string>
+    <string name="settings_sensitivity_raised">A sound goes on: threshold %1$s for now</string>
     <string name="settings_sensitivity_custom">Custom %1$s</string>
     <string name="tune_title">%1$s sensitivity</string>
     <string name="tune_back">Return to settings without saving</string>

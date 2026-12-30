@@ -103,6 +103,7 @@ import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -875,6 +876,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
     /** Null while the device does not listen to the room. */
     internal fun roomSound() = room.read(SystemClock.elapsedRealtime())
+
+    /** For dumpsys. */
+    internal fun wakeLevel() = _state.value.let {
+        String.format(Locale.ROOT, "wake threshold=%.3f set=%.2f last_score=%.3f", it.wakeThresholdNow(room.ongoing), it.wakeThreshold / 100f, it.lastWakeScore)
+    }
 
     /** For dumpsys. */
     internal fun roomNoise() = room.describe(SystemClock.elapsedRealtime())
@@ -3223,6 +3229,7 @@ class EchoMuseService : Service() {
         CallTimeline.snapshot().forEach { writer.println(it) }
         EchoMuseRuntime.chatWatchLog.snapshot().forEach { writer.println(it) }
         CallTimeline.audioSnapshot().forEach { writer.println(it) }
+        writer.println(EchoMuseRuntime.wakeLevel())
         writer.println(EchoMuseRuntime.roomNoise())
     }
 

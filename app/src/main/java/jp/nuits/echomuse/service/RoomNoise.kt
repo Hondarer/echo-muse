@@ -10,7 +10,9 @@ internal class RoomNoise {
     private val frames = ArrayDeque<Frame>()
     private var sinceMs: Long? = null
     /** A sound that goes on, such as that of a television, even if it is much lower than speech close by. */
-    private var ongoing = false
+    @get:Synchronized
+    var ongoing = false
+        private set
     private var checkedMs: Long? = null
     /** When a sound was last found to go on. */
     private var ongoingMs: Long? = null

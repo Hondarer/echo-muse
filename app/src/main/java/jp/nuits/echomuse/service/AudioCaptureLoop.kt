@@ -73,6 +73,7 @@ internal class AudioCaptureLoop(
                     var silentSamples = 0
                     val muteSamples = RealtimeVoiceCall.SAMPLE_RATE * 600 / 1000
                     var detectorGeneration = -1L
+                    var detectorThreshold = 0f
                     var detectorWord: WakeWord? = null
                     var measurement: WakeMeasurement? = null
 
@@ -115,10 +116,16 @@ internal class AudioCaptureLoop(
                             }
                         }
                         val activeDetector = detector
+                        // A test shows the setting itself.
+                        val threshold = request?.let { it.threshold / 100f } ?: curState.wakeThresholdNow(room.ongoing)
                         if (detectorGeneration != generation || measurement?.request !== request) {
-                            activeDetector?.resetWithThreshold((request?.threshold ?: curState.wakeThreshold) / 100f)
+                            activeDetector?.resetWithThreshold(threshold)
+                            detectorThreshold = threshold
                             detectorGeneration = generation
                             measurement = request?.let { WakeMeasurement(it) }
+                        } else if (detectorThreshold != threshold) {
+                            activeDetector?.changeThreshold(threshold)
+                            detectorThreshold = threshold
                         }
 
                         val inCooldown = nowElapsed < curState.postHangupGuardUntilElapsedMs
