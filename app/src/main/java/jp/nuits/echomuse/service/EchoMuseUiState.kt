@@ -39,6 +39,8 @@ private const val WAKE_OFFSET = 10
 data class EchoMuseUiState(
     val initialized: Boolean = false,
     val hasMicPermission: Boolean = false,
+    /** The app has just started and its screen is black until the start sound begins. See [StartSound.holdScreen]. */
+    val starting: Boolean = true,
     val bleName: String = "MuseGadget------",
     val nodeId: String = "gadget-------",
     val hasSdkToken: Boolean = false,

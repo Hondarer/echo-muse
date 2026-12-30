@@ -398,6 +398,8 @@ class MainActivity : Activity() {
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
         private const val FADE_MS = 300L
+        /** The start sound swells for half a second and rings out in one more. */
+        private const val START_FADE_MS = 1_200L
         /** The empty share of ic_mic on its left. */
         private const val MIC_BLANK = 4.05f / 24
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
@@ -405,6 +407,7 @@ class MainActivity : Activity() {
     }
 
     private var volumeToast: Toast? = null
+    private var startCover: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -685,8 +688,28 @@ class MainActivity : Activity() {
         }
         rootFrame.addView(earlyWarningView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
+        // Not over a screen that has been there before, for example after the activity was created again.
+        if (EchoMuseRuntime.state.value.starting) {
+            startCover = View(this).apply {
+                setBackgroundColor(Color.BLACK)
+                // Nobody should press a button that cannot be seen.
+                setOnClickListener { EchoMuseRuntime.showScreen("touched") }
+            }
+            rootFrame.addView(startCover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+
         setContentView(rootFrame)
         updateClockText()
+    }
+
+    /** Fades the screen in with the start sound, or faster if something needs the attention. */
+    private fun liftStartCover(st: EchoMuseUiState) {
+        val cover = startCover ?: return
+        if (st.starting) return
+        startCover = null
+        cover.isClickable = false
+        val urgent = !st.noCall || st.earlyWarning != null || st.alertPanel != null
+        cover.animate().alpha(0f).setDuration(if (urgent) FADE_MS else START_FADE_MS).withEndAction { rootFrame.removeView(cover) }
     }
 
     private val mint = 0xFF9AF4E3.toInt()
@@ -2178,6 +2201,7 @@ class MainActivity : Activity() {
     private var lastRenderedStage: ScreenStage? = null
 
     private fun renderState(st: EchoMuseUiState) {
+        liftStartCover(st)
         val stage = st.effectiveStage
         if (stage != ScreenStage.STANDBY || !st.isPaired) {
             chatDialog?.dismiss()
