@@ -98,17 +98,17 @@ internal class UserVoice {
         return nowMs - loudMs >= if (works) WORK_TEXT_MS else TEXT_MS
     }
 
-    private companion object {
+    companion object {
         /** 280 of 400 ms. The sounds of the device itself are shorter. */
-        const val LOUD_FRAMES = 7
-        const val FRAMES = 10
-        const val PAUSE_FRAMES = 2
+        private const val LOUD_FRAMES = 7
+        private const val FRAMES = 10
+        private const val PAUSE_FRAMES = 2
         /** 1 s and 5 s */
-        const val KNOWN_FRAMES = (1_000 / RealtimeVoiceCall.FRAME_MS).toInt()
-        const val ROOM_FRAMES = 5 * KNOWN_FRAMES
-        const val ABOVE_ROOM = 2
+        private const val KNOWN_FRAMES = (1_000 / RealtimeVoiceCall.FRAME_MS).toInt()
+        private const val ROOM_FRAMES = 5 * KNOWN_FRAMES
+        private const val ABOVE_ROOM = 2
         /** 1 s, after the 340 ms that the call leaves out itself. The end of a wake word is shorter. */
-        const val OPENING_FRAMES = KNOWN_FRAMES
+        private const val OPENING_FRAMES = KNOWN_FRAMES
         const val TEXT_MS = 4_000L
         const val WORK_TEXT_MS = 8_000L
         const val LONGEST_MS = 30_000L

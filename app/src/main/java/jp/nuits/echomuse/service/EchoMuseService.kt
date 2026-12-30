@@ -57,6 +57,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.voicecall.RealtimeVoiceCall
 import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
@@ -94,7 +95,6 @@ import jp.nuits.muse.protocol.MuseVmEntry
 import jp.nuits.muse.protocol.EndCallResult
 import jp.nuits.muse.protocol.RealtimeCall
 import jp.nuits.muse.protocol.Parameter
-import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
 import jp.nuits.muse.protocol.sendAndWait
@@ -1717,6 +1717,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             silenceTimer = silenceTimer,
                             overallTimeoutSec = MAX_CALL_MS / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
+                            onServerEvent = UserSpeechEvents(CallTimeline::record, events::onUserSpeech)::feed,
                             onEvent = events::onVoice,
                         )
                     }
