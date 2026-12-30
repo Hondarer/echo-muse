@@ -904,8 +904,8 @@
     <string name="cards_iphone_calls">履歴があるとき。相手の名前も出る</string>
     <string name="cards_iphone_messages">あるとき。本文も出る</string>
     <string name="iphone_summary">iPhone まとめ</string>
-    <string name="iphone_connected">つながっています</string>
-    <string name="iphone_not_connected">つながっていません</string>
+    <string name="iphone_connected">iPhone とつながっています</string>
+    <string name="iphone_not_connected">iPhone とつながっていません</string>
     <string name="iphone_notices">通知</string>
     <string name="iphone_none">なし</string>
     <string name="iphone_notice_count">24 時間で %1$d 件</string>

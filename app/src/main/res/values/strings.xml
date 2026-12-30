@@ -906,8 +906,8 @@
     <string name="cards_iphone_calls">With calls. Shows the names</string>
     <string name="cards_iphone_messages">With messages. Shows the text</string>
     <string name="iphone_summary">iPhone overview</string>
-    <string name="iphone_connected">Connected</string>
-    <string name="iphone_not_connected">Not connected</string>
+    <string name="iphone_connected">Connected to the iPhone</string>
+    <string name="iphone_not_connected">Not connected to the iPhone</string>
     <string name="iphone_notices">Notifications</string>
     <string name="iphone_none">None</string>
     <string name="iphone_notice_count">%1$d in 24 hours</string>
