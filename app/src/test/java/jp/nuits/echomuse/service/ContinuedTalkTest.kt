@@ -60,7 +60,7 @@ class ContinuedTalkTest {
         assertNotNull(state.value.talk)
     }
 
-    @Test fun aTalkIsKeptForADayAndForItsOwner() {
+    @Test fun aTalkIsKeptForAnHourAndForItsOwner() {
         assertFalse(talks.read("me").getBoolean("found"))
         handOver(next = null)
         assertFalse(talks.read("other").getBoolean("found"))
