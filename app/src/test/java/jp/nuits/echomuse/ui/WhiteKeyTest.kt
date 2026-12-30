@@ -79,6 +79,16 @@ class WhiteKeyTest {
         assertEquals(cream, pixels[150 * size + 130])
     }
 
+    @Test fun marksApartFromTheCharacterStay() {
+        val mark = 0xFFE0508C.toInt()
+        for (background in listOf(white, 0xFF000000.toInt())) {
+            val pixels = picture { x, y -> if (box(x, y, 90, 228)) cream else if (box(x, y, 50, 62)) mark else background }
+            WhiteKey.apply(pixels, size, size)
+            assertEquals(mark, pixels[56 * size + 56])
+            assertEquals("The space between them is removed", 0, pixels[76 * size + 76])
+        }
+    }
+
     @Test fun backgroundNoiseIsRemovedAndColoredScenesAreUntouched() {
         val noisy = picture { x, y -> if ((x + y) % 3 == 0) 0xFFF9FAFB.toInt() else white }
         WhiteKey.apply(noisy, size, size)
