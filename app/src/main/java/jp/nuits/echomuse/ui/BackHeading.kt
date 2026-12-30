@@ -25,9 +25,9 @@ internal class BackButton(context: Context, name: Int = R.string.cd_back, back: 
     }
 }
 
-/** The back button and the title of a whole screen, as in a card. The button begins where the panels below it do. */
+/** The back button and the title of a whole screen, as in a card. The button looks as far left as the panels below it. */
 internal fun FrameLayout.backHeading(title: TextView, back: BackButton, room: Int = 700) {
     fun place(view: View, x: Int, y: Int, w: Int, h: Int) = addView(view, FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y })
-    place(back, -3, 4, BackButton.WIDTH, BackButton.HEIGHT)
-    place(title.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; isFallbackLineSpacing = false }, DisasterPanel.HEAD.toInt() - 3, 19, room, 40)
+    place(back, 0, 4, BackButton.WIDTH, BackButton.HEIGHT)
+    place(title.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; isFallbackLineSpacing = false }, DisasterPanel.HEAD.toInt(), 19, room, 40)
 }

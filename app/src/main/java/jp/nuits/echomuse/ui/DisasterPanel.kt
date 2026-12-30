@@ -892,7 +892,6 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     /** Every view but the summary begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
     private fun Canvas.heading(title: String, maxWidth: Float = 272f): Float {
-        // Its left edge is that of the boxes below.
         backButton(BACK_X, BACK_Y)
         text(title, HEAD, 44f, TITLE, bold = true, maxWidth = maxWidth)
         return HEAD + DETAIL_GAP + minOf(paint(TITLE, true).measureText(title), maxWidth)
@@ -1026,10 +1025,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         /** The room for a title without a map beside it. */
         const val WIDE = 354f
         /** Where the title begins beside the arrow. */
-        const val HEAD = 76f
+        const val HEAD = 71f
         /** Where the title of a card without an arrow begins, as the boxes below it do. */
         const val EDGE = 20f
-        const val BACK_X = 44f
+        /** The left edge of the round button is 2px left of [EDGE], because a circle looks further in than a letter. */
+        const val BACK_X = 39f
         const val BACK_Y = 33f
         /** The size of the title of every card. */
         const val TITLE = 27f
