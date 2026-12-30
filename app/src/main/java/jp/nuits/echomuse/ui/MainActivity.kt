@@ -850,7 +850,8 @@ class MainActivity : Activity() {
         talk = label("", 24, true).apply {
             setTextColor(ink)
             maxLines = 2
-            setOnClickListener { standbyPrimaryCard.performClick() }
+            // Without the second click sound of performClick.
+            setOnClickListener { standbyPrimaryCard.callOnClick() }
         }
         muse.place(talk, 0, 258, 300, 60)
         // The cards stay in place, so that the music buttons are always where the hand expects them.
