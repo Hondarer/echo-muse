@@ -105,7 +105,7 @@ internal class StandbyDeck(
         }
         currentCoroutineContext().ensureActive()
         // Drawing takes a moment, and the user may have touched the card before.
-        if (state.value.run { standbyCard != null || openNotice != null } && clock() < until) return true
+        if (clock() < until) return true
         last = card.kind to card.name
         until = clock() + settings.seconds * 1_000L
         state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null) else it }
@@ -148,8 +148,18 @@ internal class StandbyDeck(
         state.update { it.copy(openNotice = notice) }
     }
 
-    /** Goes on from the notice to the next card, or to the screen without one. The notice stays unread. */
+    /** Returns from the notice to what was there before it, for the time of a card that came by itself. The notice stays unread. */
     fun leaveNotice() {
+        val st = state.value
+        if (st.openNotice == null) return
+        until = clock() + st.cards.seconds * 1_000L
+        // The card behind the notice is still the same.
+        state.update { it.copy(openNotice = null) }
+        leave.trySend(Unit)
+    }
+
+    /** Goes on from the last notice to the next card, or to the screen without one. */
+    fun endNotices() {
         if (state.value.openNotice == null) return
         until = clock()
         leave.trySend(Unit)
