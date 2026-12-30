@@ -81,6 +81,8 @@ class DeviceControlsTest {
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",
+                "echo_muse.talk.hand_over",
+                "echo_muse.talk.read",
                 "echo_muse.auto_call.status",
                 "echo_muse.auto_call.set",
                 "echo_muse.log.read",

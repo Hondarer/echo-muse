@@ -88,6 +88,8 @@ data class EchoMuseUiState(
     val notices: List<MuseNotice> = emptyList(),
     /** IDs of [notices] that the device is about to tell in a call. The standby screen shows them only if they are still unread afterwards. */
     val heldNotices: Set<String> = emptySet(),
+    /** A talk from the phone that waits on the standby screen. */
+    val talk: ContinuedTalk? = null,
     /** The device starts calls by itself: for a new notice in a quiet room, and for a report on a disaster. */
     val autoCalls: Boolean = true,
     val nightDimEnabled: Boolean = false,

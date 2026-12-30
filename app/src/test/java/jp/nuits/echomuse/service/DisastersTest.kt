@@ -93,7 +93,7 @@ class DisastersTest {
         object : Disasters.Actions {
             override fun wakeScreen() { log += "wake" }
             override suspend fun chime(sound: DisasterSound) { log += "chime" }
-            override suspend fun prepare(briefing: DisasterBriefing): DisasterBriefing.Voice? {
+            override suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice? {
                 prepared++
                 return null
             }
@@ -557,7 +557,7 @@ class DisastersTest {
     @Test fun playsAnExplanationThatIsReadyWithoutAPause() = runBlocking {
         val briefing = DisasterBriefing(Picture(DisasterView.Warnings(tokyo, warnings(rain))), "facts")
         briefing.asked = true
-        briefing.early = CompletableDeferred(DisasterBriefing.Voice(ReplyLine("early", "説明", done = true), MuseSpeech.Clip(ByteArray(1), null)))
+        briefing.early = CompletableDeferred(CallBriefing.Voice(ReplyLine("early", "説明", done = true), MuseSpeech.Clip(ByteArray(1), null)))
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         withTimeout(1_000) { opening(briefing).run() }
         assertEquals(listOf("closed", "heard", "play early", "open"), log)

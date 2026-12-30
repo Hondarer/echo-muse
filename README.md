@@ -294,6 +294,10 @@ A message that Muse sends on its own, such as a reminder, comes with a chime and
 - The device compares the level of its microphone with that of speech. Noises of up to a second, such as a door, do not count unless they add up to more than 2 seconds. It does not keep the sound. While the microphone is muted, it starts no call.
 - The speech bubble button on the standby screen, left of the moon or, beside a card, at the avatar, turns this off, together with the calls for disaster information. The messages, the reports and their sounds stay, and so does the earthquake early warning. **Settings → Conversation → Start calls for messages and disasters** is the same switch, and you can also ask Muse to turn it on or off. [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#messages-that-muse-starts) has the details.
 
+## Going on with a talk from the phone
+
+Say "続きは Echo で" to Muse on the phone. Muse hands the gist of the talk over, and the standby screen shows a card. Tap it, and Muse goes on with the talk in a new call. The call on the phone does not move, so end it yourself. This is a prototype, see [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#going-on-with-a-talk-from-the-phone-echo_musetalkhand_over-echo_musetalkread).
+
 ## Automatic night mode
 
 Turn on **Settings → Display → Night mode when the room is dark** to dim the screen from the ambient light sensor. It is off by default and unavailable on devices without a light sensor.

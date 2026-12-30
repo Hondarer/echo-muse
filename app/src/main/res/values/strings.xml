@@ -583,6 +583,15 @@
     <string name="notice_offer_pictures">(pictures shown by the device: %1$d)</string>
     <string name="notice_pictures">Pictures have arrived for you: %1$d.</string>
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
+    <string name="talk_title">Your talk with %1$s - %2$s</string>
+    <string name="talk_continue">Continue</string>
+    <string name="talk_muted">Mic is off</string>
+    <string name="talk_next">Next: %1$s</string>
+    <string name="talk_notices">Messages: %1$d</string>
+    <string name="talk_request">\u0020not something the user said. The user now goes on by voice on this device with a talk that you had on the phone. You handed over these points. Use them as they are, even if you do not find them in the chat history.\n\nTopic: %1$s\nSo far: %2$s\nNext: %3$s\n\nTake up the talk now, in one short reply. First name the topic in a few words, such as \"Back to the trip to Kyoto\", then ask or say just one thing about what comes next. If Next is \"-\", ask briefly where to go on. Do not read the points aloud. What the user says next is an answer about this topic. If the user brings up something else, answer that. Do not mention the handover or any commands.</string>
+    <string name="preview_talk_topic">Trip to Kyoto in February</string>
+    <string name="preview_talk_summary">This is a sample. Two days in Kyoto in February. Two hotels are left, near the station and in Gion.</string>
+    <string name="preview_talk_next">Choose the hotel near the station or in Gion</string>
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
     <string name="settings_row_camera">Camera (take photos, look)</string>
     <string name="settings_row_remote_camera">Camera without a call (asked from afar)</string>

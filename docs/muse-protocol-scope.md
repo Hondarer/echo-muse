@@ -190,6 +190,20 @@ If there are unread notices when a call starts, Muse asks whether the user wants
 - `dumpsys activity service` lists what happened to a notice as `chat.notice`, the loading of its pictures as `notice.picture`, and the arrival of all messages as `chat.watch`. `user=` is the time since the last message of the user, `parent=` tells whether Muse's message names the one it answers, and `device=` whether it has a device ID.
 - `shape` lines list the field names and value types of each new kind of event. For a few fields that may say who started a message, such as `source`, a single lowercase word is recorded, too. Message text, IDs and addresses are never recorded. The last 400 lines are kept in the app's private storage.
 
+## Going on with a talk from the phone (`echo_muse.talk.hand_over`, `echo_muse.talk.read`)
+
+The user says "続きは Echo で" to Muse on the phone, and goes on with the talk on the device. The implementation is in [ContinuedTalk.kt](../app/src/main/java/jp/nuits/echomuse/service/ContinuedTalk.kt). This is a prototype. It has only been tested on a PC so far.
+
+- The SDK cannot move a call between devices, and each call on the device is a new one that may know nothing of the talk before it. Muse therefore hands over the gist: `topic` for the card, `summary` with what was said and decided (up to 1500 characters), and optionally `next`, the open question. So it does not matter in which chat the user talked on the phone.
+- The device plays its chime and shows a card with "Continue" on the standby screen. It never starts the call by itself, because the user may still be away and the microphone would open. Only the newest talk is kept, for 24 hours, in memory only. It is lost when the app restarts.
+- After a tap on the card, the device sends Muse the gist while the call connects, as it does for a report on a disaster, and Muse speaks first. The call goes to the chat that is selected for calls on the device.
+- If the user starts the call with the wake word or the usual button, the user's request comes first. After a quiet moment, Muse takes up the talk. The question about unread notices is left out of that call and comes in the next one.
+- `echo_muse.talk.read` returns the last talk, for when the user says "続き" in a call and Muse does not know what is meant.
+- The card goes away when the user says something after Muse has begun with the talk, or with the close button. It stays if the call fails or nobody answers.
+- Overlaps on the standby screen: the card covers the weather and the music, or the lower row beside a standby card. Unread notices wait behind it. It shows their number, and the orange ring stays. The memo beside the date stays visible. Beside a standby card, the memo is covered like by a notice.
+- In night mode the card appears dimmed and without a chime, and the screen is not woken. There is no chime either during a call or while a report is on the screen. While the microphone is off, the button is gray and does nothing.
+- `dumpsys activity service` lists the steps as `talk.continue`, never the text. `adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.nuits.echomuse.ACTION_PREVIEW_UI --es mode talk` shows a sample card.
+
 ## Calls that the device starts (`echo_muse.auto_call.*`)
 
 The device starts calls by itself for new notices in a quiet room and for reports on disasters. One switch covers both: the speech bubble button on the standby screen, **Settings → Conversation → Start calls for messages and disasters**, and `echo_muse.auto_call.set`. It is on by default and kept after a restart. The implementation is in [AutoCalls.kt](../app/src/main/java/jp/nuits/echomuse/service/AutoCalls.kt).

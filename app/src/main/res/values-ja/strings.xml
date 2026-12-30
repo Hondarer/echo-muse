@@ -581,6 +581,15 @@
     <string name="notice_offer_pictures">(端末が画像を表示: %1$d 枚)</string>
     <string name="notice_pictures">画像が %1$d 枚届いています。</string>
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
+    <string name="talk_title">%1$s との会話の続き - %2$s</string>
+    <string name="talk_continue">続きを話す</string>
+    <string name="talk_muted">マイクがオフ</string>
+    <string name="talk_next">次は: %1$s</string>
+    <string name="talk_notices">お知らせ%1$d件</string>
+    <string name="talk_request">利用者が話した内容ではありません。利用者は、スマホであなたと話していた会話の続きを、この端末の音声の会話で話します。次の要点は、あなたが引き継いだものです。チャットの履歴に見当たらない場合も、ここにある内容をそのまま使ってください。\n\n話題: %1$s\nここまでの話: %2$s\n次に話すこと: %3$s\n\nいますぐ、短い 1 つの返事で会話を再開してください。最初に話題の名前を入れて「さっきの、京都旅行の続きだね」のように一言で確かめ、続けて、次に話すことを 1 つだけ尋ねるか話してください。「次に話すこと」が「-」なら、どこから続けるかを短く尋ねてください。要点をそのまま読み上げないでください。次の利用者の発言は、この話題への返事です。利用者が別の用件を話したら、そちらに答えてください。引き継ぎの仕組みやコマンドのことは話さないでください。会話は日本語で続けてください。</string>
+    <string name="preview_talk_topic">2 月の京都旅行の計画</string>
+    <string name="preview_talk_summary">これは表示の見本です。2 月に 1 泊 2 日で京都へ行く。宿は駅前と祇園の 2 つに絞った。</string>
+    <string name="preview_talk_next">駅前と祇園、どちらの宿にするか決める</string>
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
     <string name="settings_row_remote_camera">遠隔撮影（通話していないとき）</string>

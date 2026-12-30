@@ -125,6 +125,13 @@ internal class NoticeAnnouncer(
         guard.cancel()
     }
 
+    /** Only the sound, for something that the user has asked for. Nothing sounds at night or while something else has the attention. */
+    suspend fun chime() {
+        if (!idle() || state.value.let { it.nightDimEnabled || it.alertPanel != null || it.earlyWarning != null }) return
+        wakeScreen()
+        stopWhen({ it.callPhase != CallPhase.IDLE }) { play(chime) }
+    }
+
     /** Announces a report on a disaster. */
     suspend fun chime(sound: DisasterSound) = play { DisasterSoundPlayer.play(it, sound).await() }
 

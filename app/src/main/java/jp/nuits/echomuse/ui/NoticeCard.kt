@@ -13,10 +13,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
 import java.time.format.DateTimeFormatter
 
 private val TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+private val TALK_TIME = DateTimeFormatter.ofPattern("HH:mm")
 /** The color of the ring while a notice waits. */
 private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
 private const val NOTICE_FILL = 0xFF0F1B45.toInt()
@@ -97,6 +99,59 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         const val SMALL = 22
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 650
+    }
+}
+
+/** Waits for the user to go on with a talk from the phone. Takes the place of a notice, whose orange ring stays. */
+@SuppressLint("ViewConstructor")
+internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, private val compact: Boolean = false) : LinearLayout(context) {
+    private val title = context.text(if (compact) 15 else 18, true, MINT).apply { isFallbackLineSpacing = false }
+    private val count = context.text(if (compact) 13 else 16, true, ORANGE).apply {
+        gravity = Gravity.CENTER
+        background = fill(0x2EFFD38A, if (compact) 9f else 13f)
+        setPadding(if (compact) 9 else 11, 0, if (compact) 9 else 11, 0)
+    }
+    private val topic = context.text(if (compact) 22 else 27, true).apply { isFallbackLineSpacing = false }
+    private val next = context.text(17, color = SECONDARY).apply { isFallbackLineSpacing = false }
+    private val button = context.text(if (compact) 17 else 21, true).apply { gravity = Gravity.CENTER }
+
+    init {
+        gravity = Gravity.CENTER_VERTICAL
+        background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, MINT, 2)
+        setPadding(if (compact) 14 else 20, 0, if (compact) 11 else 18, 0)
+        visibility = GONE
+        setOnClickListener { start() }
+        val texts = LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 22).apply { marginStart = 12 })
+            })
+            addView(topic, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = if (compact) 4 else 3 })
+            if (!compact) addView(next, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 2 })
+        }
+        addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(button, LayoutParams(if (compact) 128 else 168, if (compact) 48 else 58).apply { marginStart = 14 })
+        addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = if (compact) 10 else 14 })
+    }
+
+    /** [notices] wait behind this card. */
+    fun show(name: String, talk: ContinuedTalk?, notices: Int, muted: Boolean) {
+        visibility = if (talk == null) GONE else VISIBLE
+        val shown = listOf(name, talk, notices, muted)
+        if (talk == null || tag == shown) return
+        tag = shown
+        title.text = context.getString(R.string.talk_title, name, TALK_TIME.format(talk.time))
+        count.visibility = if (notices > 0) VISIBLE else GONE
+        count.text = context.getString(R.string.talk_notices, notices)
+        topic.text = talk.topic
+        next.visibility = if (talk.next.isEmpty()) GONE else VISIBLE
+        next.text = context.getString(R.string.talk_next, talk.next)
+        isEnabled = !muted
+        button.setText(if (muted) R.string.talk_muted else R.string.talk_continue)
+        button.setTextColor(if (muted) 0xFFFFFFFF.toInt() else INK)
+        button.background = fill(if (muted) 0xE64A5270.toInt() else MINT, 29f)
     }
 }
 

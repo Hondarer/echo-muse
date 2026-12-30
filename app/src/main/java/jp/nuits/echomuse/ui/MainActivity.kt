@@ -311,6 +311,7 @@ class MainActivity : Activity() {
     private lateinit var weatherCard: WeatherCard
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
+    private lateinit var talkCard: TalkCard
     private lateinit var noticePage: NoticePage
     private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
@@ -748,7 +749,8 @@ class MainActivity : Activity() {
             st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
             Unit
         }
-        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice).apply { visibility = View.GONE }
+        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice,
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk).apply { visibility = View.GONE }
         panel.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
         val brand = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -862,6 +864,8 @@ class MainActivity : Activity() {
         lower.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
         noticeCard = NoticeCard(context, openNotice, ::closeNotice)
         lower.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        talkCard = TalkCard(context, EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk)
+        lower.place(talkCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         // It only shows the state, because the switch of the microphone is on the device. So it has no circle like the buttons.
         cardMic = label("", 1).apply {
             setPadding(12, 0, 12, 0)
@@ -2204,11 +2208,15 @@ class MainActivity : Activity() {
     private fun showNotice(st: EchoMuseUiState) {
         val notices = st.standbyNotices
         val notice = notices.firstOrNull()
-        noticeCard.show(st.museName, notice, notices.size - 1)
-        standbyDeck.showNotice(st.museName, notice, notices.size - 1)
+        // The user has just asked for the talk, so the notices wait behind it.
+        val onCard = notice.takeIf { st.talk == null }
+        noticeCard.show(st.museName, onCard, notices.size - 1)
+        standbyDeck.showNotice(st.museName, onCard, notices.size - 1)
+        talkCard.show(st.museName, st.talk, notices.size, st.hardwareMicMuted)
+        standbyDeck.showTalk(st.museName, st.talk, notices.size, st.hardwareMicMuted)
         noticePage.keep(st.museName, notices)
         // The credit belongs to the weather, which the card covers.
-        weatherCard.credit.alpha = if (notice == null) 1f else 0f
+        weatherCard.credit.alpha = if (notice == null && st.talk == null) 1f else 0f
         // A connection problem has a ring of its own.
         val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
@@ -2236,7 +2244,7 @@ class MainActivity : Activity() {
             chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } })
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
