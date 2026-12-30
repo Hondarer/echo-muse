@@ -1182,6 +1182,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    /** The user touched the clock beside a card. */
+    fun putCardAway() {
+        standbyDeck?.putAway()
+    }
+
     /** The user touched the card of the standby screen, on the part that opens [view] or beside all parts. */
     internal fun touchCard(view: String?) {
         val deck = standbyDeck ?: return

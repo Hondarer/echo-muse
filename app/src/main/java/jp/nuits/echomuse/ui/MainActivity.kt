@@ -329,6 +329,7 @@ class MainActivity : Activity() {
     private var besideCard = false
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
+    private var clockTouched = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -910,6 +911,12 @@ class MainActivity : Activity() {
             }
             // The digits have some room of their own above and on the left.
             if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
+            // Beside a card, a touch leads to the screen without one.
+            clock.setOnClickListener {
+                clockTouched = true
+                EchoMuseRuntime.putCardAway()
+            }
+            clock.isClickable = card
             if (card) clockTextView.at(-4, -20, 190, 108) else clockTextView.at(0, 0, 440, 170)
             if (card) dateAndNote.at(0, 74, 178, 28) else dateAndNote.at(9, 174, 451, 68)
             clockTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 72f else 144f)
@@ -923,7 +930,8 @@ class MainActivity : Activity() {
             rim.around(size + 6)
             standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
             noticeRing.around(size + 2 * MuseRingView.MARGIN)
-            if (card) talk.at(61, 247, 178, 54) else talk.at(0, 258, 300, 60)
+            // The faint edge of the box beside it seems to end 1px higher, so the button does.
+            if (card) talk.at(61, 246, 178, 54) else talk.at(0, 258, 300, 60)
             // It shrinks with the avatar.
             standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
             walk.arrange(card)
@@ -2096,9 +2104,10 @@ class MainActivity : Activity() {
         val card = st.standbyCard?.takeIf { StandbyDeck.shown(st) }
         val beside = card != null || st.openNotice != null
         val turns = besideCard != beside
-        val quick = noticeWasOpen != (st.openNotice != null)
+        val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         if (turns) {
+            clockTouched = false
             if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
