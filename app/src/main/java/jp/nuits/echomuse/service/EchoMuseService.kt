@@ -466,7 +466,7 @@ object EchoMuseRuntime {
     internal fun noticeAppsReport() = noticeApps.report()
 
     /** Whether the text of this notification may leave the device to become speech. */
-    private fun reads(notice: PhoneNotice) = _state.value.readsIphone && noticeApps.choice(notice.app) == NoticeChoice.READ
+    private fun reads(notice: PhoneNotice) = _state.value.let { it.readsIphone && it.noticeVolume != 0 } && noticeApps.choice(notice.app) == NoticeChoice.READ
 
     private val noticeVoices = NoticeVoiceCache({ appContext?.let { File(it.filesDir, NoticeVoiceCache.FOLDER) } })
     private val noticeVoice = NoticeVoice(
@@ -508,16 +508,61 @@ object EchoMuseRuntime {
                 _state.update { it.copy(iphoneNotice = notice) }
             }
             try {
-                coroutineScope {
-                    val speaking = launch { speech.play(MuseSpeech.Clip(mp3, null)) }
-                    while (speaking.isActive && free() && wanted()) delay(100)
-                    speaking.cancelAndJoin()
-                }
+                speakNotice(speech, mp3) { free() && wanted() }
             } finally {
                 mainHandler.postDelayed(iphoneNoticeEnd, READ_NOTICE_MS)
             }
         }
         if (!begun) CallDiagnostics.record(NoticeVoice.OPERATION, "skipped")
+    }
+
+    /** In the volume that the user chose for notifications. */
+    private suspend fun speakNotice(speech: MuseSpeech, mp3: ByteArray, wanted: () -> Boolean) {
+        val ctx = appContext ?: return
+        CallVolume.beginReading(ctx, _state.value.noticeVolume)
+        try {
+            coroutineScope {
+                val speaking = launch { speech.play(MuseSpeech.Clip(mp3, null)) }
+                while (speaking.isActive && wanted()) delay(100)
+                speaking.cancelAndJoin()
+            }
+        } finally {
+            CallVolume.endReading(ctx)
+        }
+    }
+
+    fun setNoticeVolume(percent: Int) {
+        val value = percent.coerceIn(0, 100)
+        if (_state.value.noticeVolume == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("notice_volume", value)?.apply()
+        _state.update { it.copy(noticeVolume = value) }
+    }
+
+    /** The volume of the device, in percent. */
+    fun volumePercent() = appContext?.getSystemService(AudioManager::class.java)?.let(CallVolume::percent) ?: 0
+
+    private var noticeSampleJob: Job? = null
+
+    /** Lets the user hear the volume while choosing it. It is the same sentence each time, so the voice is made only once. */
+    fun playNoticeSample() {
+        val before = noticeSampleJob
+        if (_state.value.noticeVolume == 0) return before?.cancel() ?: Unit
+        noticeSampleJob = scope.launch {
+            before?.cancelAndJoin()
+            val mp3 = noticeVoice.load(s(R.string.notice_volume_sample, "Notifications are read at this volume."))
+            announcer.yielding { wanted ->
+                if (mp3 != null) speakNotice(MuseSpeech {}, mp3, wanted) else {
+                    // Without the voice, a sound shows how loud it is.
+                    val ctx = appContext ?: return@yielding
+                    CallVolume.beginReading(ctx, _state.value.noticeVolume)
+                    try {
+                        withContext(Dispatchers.IO) { EarconPlayer.playSample(wanted) }
+                    } finally {
+                        CallVolume.endReading(ctx)
+                    }
+                }
+            }
+        }
     }
 
     fun setReadsIphone(enabled: Boolean) {
@@ -600,6 +645,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 _state.update {
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
                         readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
+                        noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
                         noticeApps = noticeApps.all())
                 }
                 setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))

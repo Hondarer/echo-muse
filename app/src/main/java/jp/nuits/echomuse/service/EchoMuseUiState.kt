@@ -173,6 +173,8 @@ data class EchoMuseUiState(
     val iphoneNotice: PhoneNotice? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,
+    /** How loud that is, on the scale of the volume of the device. Null until the user chooses it: as loud as a conversation. */
+    val noticeVolume: Int? = null,
     /** The apps of the iPhone that have sent notifications, the latest first. */
     val noticeApps: List<NoticeApp> = emptyList(),
     /** Whether this device connects to the phone by itself. Null where it cannot. */

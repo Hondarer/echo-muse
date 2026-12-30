@@ -334,6 +334,10 @@ class MainActivity : Activity() {
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
     private lateinit var noticeAppsPanel: NoticeAppsPanel
+    private lateinit var noticeVolumeRow: View
+    private lateinit var noticeVolumeNote: TextView
+    private lateinit var noticeVolumeBar: SeekBar
+    private lateinit var noticeVolumeValue: TextView
     private lateinit var iphoneGroup: View
     private lateinit var phoneReachSwitch: android.widget.Switch
     private var phoneMusicButton: TextView? = null
@@ -1515,17 +1519,27 @@ class MainActivity : Activity() {
         }
         cardKindButtons = kindButtons
         cardRows = listOf(interval) + kindRows
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = if (EchoMuseRuntime.phoneReach == null) 2 else 4)
+        // Without the part of the system for it, the rows for the connection are missing.
+        val reaches = EchoMuseRuntime.phoneReach != null
+        val notices = if (reaches) 2 else 0
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 3)
+        phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
+        if (reaches) iphone.row(R.string.settings_row_phone_reach, 0).addView(phoneReachSwitch, 80, SETTINGS_ROW)
+        phoneMusicButton = if (!reaches) null
+            else iphone.row(R.string.settings_row_phone_music, 1).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
         readsIphoneSwitch = settingSwitch(R.string.settings_row_read_iphone, EchoMuseRuntime::setReadsIphone)
-        iphone.row(R.string.settings_row_read_iphone, 0).addView(readsIphoneSwitch, 80, SETTINGS_ROW)
-        iphone.row(R.string.settings_row_notice_apps, 1).option(getString(R.string.settings_iphone_open)) {
+        iphone.row(R.string.settings_row_read_iphone, notices).addView(readsIphoneSwitch, 80, SETTINGS_ROW)
+        noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
+            noticeVolumeNote = explained("")
+            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+                noticeVolumeBar = bar
+                noticeVolumeValue = value
+            }
+        }
+        iphone.row(R.string.settings_row_notice_apps, notices + 2).option(getString(R.string.settings_iphone_open)) {
             noticeAppsPanel.open()
             renderSettings(EchoMuseRuntime.state.value)
         }
-        phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
-        if (EchoMuseRuntime.phoneReach != null) iphone.row(R.string.settings_row_phone_reach, 2).addView(phoneReachSwitch, 80, SETTINGS_ROW)
-        phoneMusicButton = if (EchoMuseRuntime.phoneReach == null) null
-            else iphone.row(R.string.settings_row_phone_music, 3).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2756,6 +2770,13 @@ class MainActivity : Activity() {
         autoCallsSwitch.isChecked = st.autoCalls
         readsIphoneSwitch.isChecked = st.readsIphone
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
+        noticeVolumeBar.isEnabled = st.readsIphone
+        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
+        // While the user drags it, the bar is ahead of this.
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
+        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
