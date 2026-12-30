@@ -1462,7 +1462,7 @@ class MainActivity : Activity() {
         phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
         if (EchoMuseRuntime.phoneReach != null) iphone.row(R.string.settings_row_phone_reach, 1).addView(phoneReachSwitch, 80, SETTINGS_ROW)
         phoneMusicButton = if (EchoMuseRuntime.phoneReach == null) null
-            else iphone.row(R.string.settings_row_phone_music, 2).option("") { EchoMuseRuntime.askPhoneMusic() }
+            else iphone.row(R.string.settings_row_phone_music, 2).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2688,12 +2688,13 @@ class MainActivity : Activity() {
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
-                st.phoneMusicAsked -> R.string.settings_phone_music_asked
-                st.phoneMusic == true -> R.string.settings_phone_music_here
+                st.phoneMusicAsked == true -> R.string.settings_phone_music_asked
+                st.phoneMusicAsked == false -> R.string.settings_phone_music_ending
+                st.phoneMusic == true -> R.string.settings_phone_music_end
                 st.phoneMusic == null -> R.string.settings_phone_away
                 else -> R.string.settings_phone_music_connect
             })
-            isEnabled = st.phoneMusic == false && !st.phoneMusicAsked
+            isEnabled = st.phoneMusic != null && st.phoneMusicAsked == null
             alpha = if (isEnabled) 1f else 0.45f
         }
         autoNightSwitch.isChecked = st.autoNightDim

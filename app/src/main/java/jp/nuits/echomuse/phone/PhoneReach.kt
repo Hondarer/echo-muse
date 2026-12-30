@@ -49,7 +49,7 @@ internal class ReachPlan {
  *
  * Connects to the phone that was here last, when it comes home or this device restarts: an iPhone does not always do so by itself.
  * Only as a hands-free: with a connection for music, an iPhone would play its music here. The user asks for that one,
- * see [connectMusic]. Android allows this
+ * see [music]. Android allows this
  * only to a system app, so the helper of phone-calls/contacts-helper does it. Everything runs on the main thread.
  */
 @SuppressLint("MissingPermission")
@@ -133,16 +133,17 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
     }
 
     /** The phone is here only for calls. Its list of outputs does not show this device then. */
-    fun connectMusic() = main.post { if (plan.connected == true) reach(music = true) }
+    fun music(on: Boolean) = main.post { if (plan.connected == true) reach(music = on) }
 
-    private fun reach(music: Boolean = false) {
+    /** With [music], connects or ends only that. */
+    private fun reach(music: Boolean? = null) {
         val adapter = BluetoothAdapter.getDefaultAdapter()?.takeIf { it.isEnabled } ?: return
         val last = prefs.getString(LAST, null) ?: return
         if (adapter.bondedDevices.orEmpty().none { it.address.equals(last, ignoreCase = true) }) return
-        if (music) Log.i(TAG, "asking the phone for its music")
+        if (music != null) Log.i(TAG, if (music) "asking the phone for its music" else "ending the music of the phone")
         else if (asked++ == 0) Log.i(TAG, "asking the phone to connect, every minute while it is away")
         context.sendBroadcast(Intent().setComponent(IphoneData.HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-            .putExtra("reach", last).putExtra("music", music))
+            .putExtra("reach", last).apply { if (music != null) putExtra("music", music) })
     }
 
     /** For dumpsys. It holds no address. */

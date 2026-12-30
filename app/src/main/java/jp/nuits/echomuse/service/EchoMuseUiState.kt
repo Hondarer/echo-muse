@@ -171,7 +171,8 @@ data class EchoMuseUiState(
     val phoneReach: Boolean? = null,
     /** Whether the phone is connected for its music. Null without a phone. */
     val phoneMusic: Boolean? = null,
-    val phoneMusicAsked: Boolean = false,
+    /** What was asked of it, until it is done. */
+    val phoneMusicAsked: Boolean? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,
