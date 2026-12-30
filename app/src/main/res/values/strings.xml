@@ -625,6 +625,8 @@
     <string name="settings_room_waiting">Now %1$d: not quiet for long enough yet</string>
     <string name="settings_row_quiet_time">Quiet time before a call</string>
     <string name="settings_quiet_time_help">It has to be quiet for this long</string>
+    <string name="settings_row_call_limit">Time limit</string>
+    <string name="settings_minutes">%1$d min</string>
     <string name="settings_seconds">%1$d s</string>
     <string name="settings_room_not_heard">Not measured now</string>
     <string name="cd_camera">Live picture of the camera. Tap to stop.</string>

@@ -105,6 +105,10 @@ data class EchoMuseUiState(
     val hangupSeconds: Int = 0,
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
+    /** What the user chose in the settings, see [CallLimit]. */
+    val callLimitMinutes: Int = CallLimit.DEFAULT,
+    /** The limit with which the present call started. */
+    val thisCallLimitMs: Long = CallLimit.DEFAULT * 60_000L,
     val pinnedNotice: String = "",
     /** Muse wrote or cleared [pinnedNotice] during the current call, see [noteAfterCall]. */
     val noteWrittenInCall: Boolean = false,
