@@ -80,6 +80,8 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
                 is DisasterView.Earthquake -> {
                     result.put("type", "earthquake")
                     put("earthquake", view.region, view.report)
+                    // The number for the command that shows it.
+                    view.place?.let { result.put("number", it.number) }
                     if (view.long != null) put("long_period_ground_motion", view.region, view.long)
                 }
                 is DisasterView.Sea -> return DisasterFacts.of(view.report, view.region, japanese)

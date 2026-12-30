@@ -181,7 +181,7 @@ internal class NoticeDetail(
             set(value) {
                 field = value
                 isEnabled = value != null
-                background = fill(if (value != null) DisasterPanel.BUTTON else OFF, 12f)
+                background = fill(if (value != null) DisasterPanel.BUTTON else DisasterPanel.OFF, 12f)
                 invalidate()
             }
 
@@ -300,9 +300,6 @@ internal class NoticeDetail(
         private const val SHADOW = 11
         private const val TITLE_WIDTH = 500
         private const val FADE_MS = 300L
-        /** A button that has nowhere to lead. */
-        private const val OFF = 0xFF1C2A55.toInt()
-        private const val OFF_ARROW = 0xFF56648F.toInt()
         private val SHORT_TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
 }
