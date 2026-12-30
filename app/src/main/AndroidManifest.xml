@@ -58,6 +58,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:showWhenLocked="true"
+            android:theme="@style/MainTheme"
             android:turnScreenOn="true"
             android:windowSoftInputMode="adjustPan">
             <intent-filter>

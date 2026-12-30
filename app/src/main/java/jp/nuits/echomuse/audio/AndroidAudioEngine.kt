@@ -201,9 +201,9 @@ object EarconPlayer {
         return playPcmAsync(enterPcm)
     }
     /** Returns when it has ended, or as soon as it is no longer [wanted]. */
-    internal fun playStart(wanted: () -> Boolean) = playPcm(startPcm, CallVolume.VOICE_USAGE, wanted)
+    internal fun playStart(begun: () -> Unit, wanted: () -> Boolean) = playPcm(startPcm, CallVolume.VOICE_USAGE, begun, wanted)
     /** Returns when it has ended. */
-    internal fun playIphoneNotice(wanted: () -> Boolean) = playPcm(iphoneNoticePcm, CallVolume.VOICE_USAGE, wanted)
+    internal fun playIphoneNotice(wanted: () -> Boolean) = playPcm(iphoneNoticePcm, CallVolume.VOICE_USAGE, wanted = wanted)
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
@@ -297,7 +297,7 @@ object EarconPlayer {
 
     private fun durationMs(pcm: ByteArray) = pcm.size / 2L * 1000L / SAMPLE_RATE
 
-    private fun playPcm(pcm: ByteArray, usage: Int, wanted: () -> Boolean = { true }) {
+    private fun playPcm(pcm: ByteArray, usage: Int, begun: () -> Unit = {}, wanted: () -> Boolean = { true }) {
         if (!wanted()) return
         var track: AudioTrack? = null
         try {
@@ -321,6 +321,7 @@ object EarconPlayer {
             track.write(pcm, 0, pcm.size)
             track.setVolume(if (usage == CallVolume.VOICE_USAGE) CallVolume.voiceGain else 1f)
             track.play()
+            begun()
             val end = System.nanoTime() + (durationMs(pcm) + TAIL_MS) * 1_000_000
             while (wanted()) {
                 val restMs = (end - System.nanoTime()) / 1_000_000
