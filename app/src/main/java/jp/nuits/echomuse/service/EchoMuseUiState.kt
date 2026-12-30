@@ -207,6 +207,9 @@ data class EchoMuseUiState(
     /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
     val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
 
+    /** A notification of the iPhone is on the screen and may wake the avatar. Those of ignored apps never get here. */
+    val iphoneStirs get() = iphoneNotice != null && !nightDimEnabled
+
     /** The camera takes a picture without a call, or shows for a moment what it took. */
     val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
 

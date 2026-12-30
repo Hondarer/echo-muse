@@ -1511,7 +1511,10 @@ class MainActivity : Activity() {
         phoneMusicButton = if (!reaches) null
             else iphone.row(R.string.settings_row_phone_music, 1).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
         readsIphoneSwitch = settingSwitch(R.string.settings_row_read_iphone, EchoMuseRuntime::setReadsIphone)
-        iphone.row(R.string.settings_row_read_iphone, notices).addView(readsIphoneSwitch, 80, SETTINGS_ROW)
+        iphone.row(R.string.settings_row_read_iphone, notices).apply {
+            explained(getString(R.string.settings_read_iphone_help))
+            addView(readsIphoneSwitch, 80, SETTINGS_ROW)
+        }
         noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
             noticeVolumeNote = explained("")
             slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
@@ -2463,7 +2466,7 @@ class MainActivity : Activity() {
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
      * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
-     * a sound goes on in the room, or a card of news or a warning is on the screen, and the time starts again at the end of it.
+     * a sound goes on in the room, or a card of news, a warning or a notification of the iPhone is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
@@ -2474,7 +2477,7 @@ class MainActivity : Activity() {
             return
         }
         val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
-            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.iphoneStirs)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2732,7 +2735,7 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = st.cameraEnabled
         remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
         remoteCameraSwitch.isEnabled = st.cameraEnabled
-        ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
+        ongoingSoundRow.alpha = if (st.autoCalls || st.readsIphone) 1f else 0.4f
         ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
         ongoingSoundValue.text = "${st.ongoingSoundFrom}"
         quietTimeRow.alpha = ongoingSoundRow.alpha

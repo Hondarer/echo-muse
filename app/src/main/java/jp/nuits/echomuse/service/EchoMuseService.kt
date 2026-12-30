@@ -37,7 +37,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -438,12 +437,22 @@ object EchoMuseRuntime {
         }
         // With the hands-free, a ringing call has the whole screen.
         // They do not disturb a call or the settings. The iPhone keeps them.
-        if (!_state.value.noCall || _state.value.settingsOpen || (notice.ringing && phone != null)) return
-        if (_state.value.iphoneNotice?.ringing == true && !notice.ringing) return
+        if (!canShow(notice)) return
+        if (!notice.ringing) return noticeTurns.add(notice)
+        // A call does not wait.
+        showIphoneNotice(notice, IPHONE_RING_MS)
+        wakeDisplayAndBringToFront()
+    }
+
+    private fun canShow(notice: PhoneNotice) = _state.value.let {
+        it.noCall && !it.settingsOpen && if (notice.ringing) phone == null else it.iphoneNotice?.ringing != true
+    }
+
+    /** On the main thread. */
+    private fun showIphoneNotice(notice: PhoneNotice, forMs: Long) {
         _state.update { it.copy(iphoneNotice = notice) }
         mainHandler.removeCallbacks(iphoneNoticeEnd)
-        mainHandler.postDelayed(iphoneNoticeEnd, if (notice.ringing) IPHONE_RING_MS else notice.readingMs)
-        if (notice.ringing) wakeDisplayAndBringToFront() else soundIphoneNotice(notice)
+        mainHandler.postDelayed(iphoneNoticeEnd, forMs)
     }
 
     private val noticeApps = NoticeApps(
@@ -476,44 +485,60 @@ object EchoMuseRuntime {
         },
         record = { CallDiagnostics.record(NoticeVoice.OPERATION, it) },
     )
-    /** Read aloud one after the other. Of many at once, only the latest. */
-    private val toRead = Channel<PhoneNotice>(3, BufferOverflow.DROP_OLDEST)
-    private var readingJob: Job? = null
-    /** Raised when the user closes a notification, who then does not want to hear it either. */
-    private val closedNotices = java.util.concurrent.atomic.AtomicInteger()
+    private val noticeTurns = NoticeTurns(scope, ::tellIphoneNotice)
 
-    private fun soundIphoneNotice(notice: PhoneNotice) {
-        scope.launch {
-            val sounded = announcer.iphone { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playIphoneNotice(wanted) } }
-            // Where the soft sound would disturb, the text does not leave the device either.
-            if (sounded && reads(notice)) toRead.trySend(notice)
+    private suspend fun tellIphoneNotice(notice: PhoneNotice) {
+        // A call may have begun while it waited, and the user may have changed what to do with the app.
+        val shown = withContext(Dispatchers.Main) {
+            (noticeApps.choice(notice.app) != NoticeChoice.IGNORE && canShow(notice)).also { if (it) showIphoneNotice(notice, notice.readingMs) }
         }
-        if (readingJob?.isActive != true) readingJob = scope.launch { for (next in toRead) readIphoneNotice(next) }
+        if (!shown) return
+        // With sound in the room, the user is busy with something. It then only appears, with its soft sound, like a notice.
+        val quiet = quietForReading()
+        val sounded = announcer.iphone { wanted -> asOwnSound { withContext(Dispatchers.IO) { EarconPlayer.playIphoneNotice(wanted) } } }
+        // Where the soft sound would disturb, the text does not leave the device either.
+        if (sounded && reads(notice)) {
+            if (quiet) readIphoneNotice(notice) else CallDiagnostics.record(NoticeVoice.OPERATION, "not_quiet")
+        }
+        // Until then, it keeps the screen even if another one waits.
+        delay(READ_NOTICE_MS)
     }
 
+    private fun quietForReading() = AutoCalls.mayRead(_state.value, roomQuiet())
+
     private suspend fun readIphoneNotice(notice: PhoneNotice) {
-        // The user may have changed it while others were read.
-        if (!reads(notice)) return
-        val closed = closedNotices.get()
         val text = NoticeVoice.words(notice, s(R.string.iphone_voice_link, "link"), s(R.string.iphone_voice_more, "And more."))
         if (text.isEmpty()) return
         val mp3 = noticeVoice.load(text) ?: return
+        // Making the speech takes a while.
+        if (!quietForReading()) return CallDiagnostics.record(NoticeVoice.OPERATION, "not_quiet")
         val speech = MuseSpeech { CallDiagnostics.record(NoticeVoice.OPERATION, it) }
-        fun wanted() = closedNotices.get() == closed && reads(notice) && _state.value.let { !it.nightDimEnabled && it.iphoneNotice?.ringing != true }
+        fun wanted() = reads(notice) && _state.value.let { !it.nightDimEnabled && it.iphoneNotice?.ringing != true }
         val begun = wanted() && announcer.iphone { free ->
             CallDiagnostics.record(NoticeVoice.OPERATION, "started")
-            // The one that is read is on the screen until its end.
+            // It is on the screen until its end.
             withContext(Dispatchers.Main) {
                 mainHandler.removeCallbacks(iphoneNoticeEnd)
-                _state.update { it.copy(iphoneNotice = notice) }
+                _state.update { if (it.iphoneNotice?.ringing == true) it else it.copy(iphoneNotice = notice) }
             }
             try {
                 speakNotice(speech, mp3) { free() && wanted() }
             } finally {
-                mainHandler.postDelayed(iphoneNoticeEnd, READ_NOTICE_MS)
+                // A call that has begun to ring has its own time. The next one takes over without a gap.
+                if (_state.value.iphoneNotice?.ringing != true) mainHandler.postDelayed(iphoneNoticeEnd, READ_NOTICE_MS + 500)
             }
         }
         if (!begun) CallDiagnostics.record(NoticeVoice.OPERATION, "skipped")
+    }
+
+    /** The microphone hears it, but it must not count as sound in the room. Otherwise nothing would be read after the first one. */
+    private suspend fun <T> asOwnSound(play: suspend () -> T): T {
+        room.beginOwnSound(SystemClock.elapsedRealtime())
+        try {
+            return play()
+        } finally {
+            room.endOwnSound(SystemClock.elapsedRealtime())
+        }
     }
 
     /** In the volume that the user chose for notifications. */
@@ -521,10 +546,12 @@ object EchoMuseRuntime {
         val ctx = appContext ?: return
         CallVolume.beginReading(ctx, _state.value.noticeVolume)
         try {
-            coroutineScope {
-                val speaking = launch { speech.play(MuseSpeech.Clip(mp3, null)) }
-                while (speaking.isActive && wanted()) delay(100)
-                speaking.cancelAndJoin()
+            asOwnSound {
+                coroutineScope {
+                    val speaking = launch { speech.play(MuseSpeech.Clip(mp3, null)) }
+                    while (speaking.isActive && wanted()) delay(100)
+                    speaking.cancelAndJoin()
+                }
             }
         } finally {
             CallVolume.endReading(ctx)
@@ -556,7 +583,7 @@ object EchoMuseRuntime {
                     val ctx = appContext ?: return@yielding
                     CallVolume.beginReading(ctx, _state.value.noticeVolume)
                     try {
-                        withContext(Dispatchers.IO) { EarconPlayer.playSample(wanted) }
+                        asOwnSound { withContext(Dispatchers.IO) { EarconPlayer.playSample(wanted) } }
                     } finally {
                         CallVolume.endReading(ctx)
                     }
@@ -573,9 +600,8 @@ object EchoMuseRuntime {
     internal fun noticeVoiceReport() = noticeVoices.report()
 
     internal fun closeIphoneNotice() {
-        closedNotices.incrementAndGet()
-        while (toRead.tryReceive().isSuccess) Unit
         _state.update { it.copy(iphoneNotice = null) }
+        noticeTurns.close()
     }
 
     private fun phoneChanged(call: PhoneCall?) {
@@ -1391,8 +1417,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             "iphone_notice" -> {
                 val sample = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm."))
-                _state.update { it.copy(iphoneNotice = sample) }
-                soundIphoneNotice(sample)
+                noticeTurns.add(sample)
             }
             "iphone_ringing" -> _state.update {
                 it.copy(iphoneNotice = PhoneNotice(0, "", s(R.string.phone_sample_name, "Hanako Yamada"), "", ringing = true))
