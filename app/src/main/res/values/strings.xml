@@ -617,6 +617,12 @@
     <string name="room_no_record" formatted="false">No record</string>
     <string name="camera_remote">Asked for from afar</string>
     <string name="settings_row_auto_calls">Start calls for messages, news and disasters</string>
+    <string name="settings_row_ongoing_sound">No calls while sound goes on, from</string>
+    <string name="settings_room_quiet">Now %1$d: quiet</string>
+    <string name="settings_room_ongoing">Now %1$d: a sound goes on, no calls</string>
+    <string name="settings_room_loud">Now %1$d: there was a loud noise</string>
+    <string name="settings_room_measuring">Now %1$d: measuring for 30 seconds</string>
+    <string name="settings_room_not_heard">Not measured now</string>
     <string name="cd_camera">Live picture of the camera. Tap to stop.</string>
     <string name="camera_soon">Starting soon  •  Tap to stop</string>
     <string name="camera_photo_in">Photo in %1$d s  •  Tap to stop</string>

@@ -426,6 +426,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 _state.update {
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true))
                 }
+                setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))
                 LastLux.load(ctx)
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
                 showWeather(display.getBoolean("weather", true), savedRegion())
@@ -851,6 +852,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("notice_calls", enabled)?.apply()
         _state.update { it.copy(autoCalls = enabled) }
     }
+
+    fun setOngoingSoundFrom(level: Int) {
+        val value = level.coerceIn(RoomNoise.ONGOING_CHOICES)
+        room.ongoingFrom = value
+        if (_state.value.ongoingSoundFrom == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("ongoing_sound_from", value)?.apply()
+        _state.update { it.copy(ongoingSoundFrom = value) }
+    }
+
+    /** Null while the device does not listen to the room. */
+    internal fun roomSound() = room.read(SystemClock.elapsedRealtime())
 
     /** For dumpsys. */
     internal fun roomNoise() = room.describe(SystemClock.elapsedRealtime())

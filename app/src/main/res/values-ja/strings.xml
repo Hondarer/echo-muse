@@ -615,6 +615,12 @@
     <string name="room_no_record" formatted="false">記録なし</string>
     <string name="camera_remote">遠隔で頼まれた撮影です</string>
     <string name="settings_row_auto_calls">お知らせ・速報・災害情報で会話を始める</string>
+    <string name="settings_row_ongoing_sound">会話を始めない音の大きさ</string>
+    <string name="settings_room_quiet">いまの音 %1$d: 静か</string>
+    <string name="settings_room_ongoing">いまの音 %1$d: 続いているので始めない</string>
+    <string name="settings_room_loud">いまの音 %1$d: 大きな物音があった</string>
+    <string name="settings_room_measuring">いまの音 %1$d: 30 秒間、測っています</string>
+    <string name="settings_room_not_heard">いまは測っていません</string>
     <string name="cd_camera">カメラの映像。タップで中止します</string>
     <string name="camera_soon">まもなく撮影　タップで中止</string>
     <string name="camera_photo_in">%1$d 秒後に撮影　タップで中止</string>
