@@ -203,7 +203,6 @@ class MainActivity : Activity() {
     private lateinit var dateTextView: TextView
     private lateinit var callClock: TextView
     private lateinit var callDate: TextView
-    private lateinit var callPictureShade: View
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
     private lateinit var standbyAutoCallBtn: TextView
@@ -719,6 +718,11 @@ class MainActivity : Activity() {
         place(label(getString(R.string.suspended_footer), 24), 0, 383, 960, 48)
     }
 
+    /** Darkens the scenery behind a clock on the left. */
+    private fun clockShade() = View(this).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
+    }
+
     private fun buildStandbyLayout() = FrameLayout(this).apply {
         standbyScenery = ImageView(context).apply {
             setImageResource(R.drawable.lake)
@@ -727,11 +731,7 @@ class MainActivity : Activity() {
         }
         place(standbyScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
         // Pictures can be bright, so darken them behind the white clock.
-        standbyPictureShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
-                intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
-            visibility = View.GONE
-        }
+        standbyPictureShade = clockShade().apply { visibility = View.GONE }
         place(standbyPictureShade, 0, 0, 720, 480)
         val shade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -918,6 +918,8 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_XY
         }
         place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
+        // The clock is on the left in every call, so its shade is always there.
+        place(clockShade(), 0, 0, 720, 480)
         // Captions are read for longer than the clock, so this is darker than the standby shade.
         val captionShade = View(context).apply {
             background = GradientDrawable().apply {
@@ -932,12 +934,6 @@ class MainActivity : Activity() {
                 intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
         }
         place(bottomShade, 0, 300, 960, 180)
-        // Pictures can be bright, so darken them behind the small clock.
-        callPictureShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xB40A1536.toInt(), 0x000A1536))
-            visibility = View.GONE
-        }
-        place(callPictureShade, 0, 0, 960, 140)
         // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
         callClock = label("", 43).apply {
             typeface = resources.getFont(R.font.clock)
@@ -1672,7 +1668,6 @@ class MainActivity : Activity() {
         suspendedScenery.setImageDrawable(image())
         callScenery.setImageDrawable(image())
         standbyPictureShade.visibility = if (file == null) View.GONE else View.VISIBLE
-        callPictureShade.visibility = standbyPictureShade.visibility
     }
 
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
