@@ -165,4 +165,22 @@ class NoticeAnnouncerTest {
         inCall = true
         assertFalse(announcer.yielding { })
     }
+
+    @Test fun aNoticeOfTheIphoneOnlySoundsWhereItCanBeSeenAndNotAtNight() = runBlocking {
+        announce()
+        val seen = ready.copy(standbyInFront = true)
+        suspend fun sounds(st: EchoMuseUiState): Boolean {
+            state.value = st
+            var played = false
+            assertEquals(announcer.iphone { played = it() }, played)
+            return played
+        }
+        assertTrue(sounds(seen))
+        assertFalse(sounds(ready))
+        assertFalse(sounds(seen.copy(nightDimEnabled = true)))
+        assertFalse(sounds(seen.copy(wakeTuning = true)))
+        assertFalse(sounds(seen.copy(callPhase = CallPhase.LISTENING)))
+        inCall = true
+        assertFalse(sounds(seen))
+    }
 }

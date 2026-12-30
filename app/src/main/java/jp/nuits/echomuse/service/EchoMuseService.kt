@@ -406,7 +406,11 @@ object EchoMuseRuntime {
         _state.update { it.copy(iphoneNotice = notice) }
         mainHandler.removeCallbacks(iphoneNoticeEnd)
         mainHandler.postDelayed(iphoneNoticeEnd, if (notice.ringing) IPHONE_RING_MS else notice.readingMs)
-        if (notice.ringing) wakeDisplayAndBringToFront()
+        if (notice.ringing) wakeDisplayAndBringToFront() else soundIphoneNotice()
+    }
+
+    private fun soundIphoneNotice() {
+        scope.launch { announcer.iphone { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playIphoneNotice(wanted) } } }
     }
 
     internal fun closeIphoneNotice() = _state.update { it.copy(iphoneNotice = null) }
@@ -1161,8 +1165,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             "phone_talking" -> _state.update {
                 it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada"), soundHere = true))
             }
-            "iphone_notice" -> _state.update {
-                it.copy(iphoneNotice = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm.")))
+            "iphone_notice" -> {
+                _state.update {
+                    it.copy(iphoneNotice = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm.")))
+                }
+                soundIphoneNotice()
             }
             "iphone_ringing" -> _state.update {
                 it.copy(iphoneNotice = PhoneNotice(0, "", s(R.string.phone_sample_name, "Hanako Yamada"), "", ringing = true))

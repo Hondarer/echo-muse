@@ -161,6 +161,13 @@ internal class NoticeAnnouncer(
         return true
     }
 
+    /** The soft sound for a notification of the iPhone that has just appeared on the standby screen. Returns false if nothing sounded. */
+    suspend fun iphone(sound: suspend (wanted: () -> Boolean) -> Unit): Boolean {
+        val st = state.value
+        if (!st.standbyInFront || st.nightDimEnabled || st.wakeTuning || st.alertPanel != null || st.earlyWarning != null || st.callCamera != null) return false
+        return yielding(sound)
+    }
+
     companion object {
         const val OPERATION = "chat.notice"
         private const val AFTER_CALL_MS = 1_500L
