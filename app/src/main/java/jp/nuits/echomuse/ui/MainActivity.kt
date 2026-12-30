@@ -1002,13 +1002,15 @@ class MainActivity : Activity() {
             // Keeps the scrollbar in the right padding, clear of the caption text.
             setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
-            isVerticalScrollBarEnabled = true
+            // Only while the user scrolls. New captions scroll by themselves and need none.
+            isVerticalScrollBarEnabled = false
             // Lets a hint stand in the middle.
             isFillViewport = true
             setOnTouchListener { v, ev ->
                 // A touch at the bottom leaves nothing newer to jump to.
                 if (ev.action != MotionEvent.ACTION_CANCEL && v.canScrollVertically(1)) {
                     userScrolledUp = true
+                    v.isVerticalScrollBarEnabled = true
                     jumpLatestBtn.visibility = View.VISIBLE
                     scheduleAutoScrollResume()
                 }
@@ -1992,6 +1994,7 @@ class MainActivity : Activity() {
     private fun followCaptions() {
         lastAutoScrollResetJob?.cancel()
         userScrolledUp = false
+        captionScrollView.isVerticalScrollBarEnabled = false
         jumpLatestBtn.visibility = View.GONE
     }
 
