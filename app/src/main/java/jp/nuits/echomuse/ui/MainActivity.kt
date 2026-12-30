@@ -714,6 +714,9 @@ class MainActivity : Activity() {
 
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
+    // Dark enough for a white text or icon.
+    private val talkFill = 0xFF117A6B.toInt()
+    private val endFill = 0xFFC9414B.toInt()
 
     private fun noteLines(note: String): String {
         val lines = note.lines().filter { it.isNotBlank() }
@@ -918,7 +921,6 @@ class MainActivity : Activity() {
         }
         standbyPrimaryCard.place(standbyPrimaryTitle, 28, 46, 176, 140)
         talk = label("", 24, true).apply {
-            setTextColor(ink)
             maxLines = 2
             // Without the second click sound of performClick.
             setOnClickListener { standbyPrimaryCard.callOnClick() }
@@ -1158,22 +1160,18 @@ class MainActivity : Activity() {
             }
         }
         place(jumpLatestBtn, 739, 334, 176, 54)
-        bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
-            setTextColor(ink)
-            background = roundedBg(mint, 32f)
-            setOnClickListener {
-                if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
-            }
+        bargeInBtn = roundButton(R.drawable.ic_stop, getString(R.string.call_barge_in)) {
+            if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
+        }.apply {
+            background = roundedBg(talkFill, 32f)
+            icon(R.drawable.ic_stop, 36)
         }
-        place(bargeInBtn, 544, 400, 190, 64)
-        callHangup = label(getString(R.string.call_hangup), 23, true).apply {
-            background = roundedBg(0xFFFA686D.toInt(), 32f)
-            setTextColor(0xFF240D14.toInt())
-            icon(R.drawable.ic_phone, 26, 0xFF240D14.toInt())
-            setPadding(30, 0, 30, 0)
-            setOnClickListener { EchoMuseRuntime.hangupCall() }
+        place(bargeInBtn, 792, 400, 64, 64)
+        callHangup = roundButton(R.drawable.ic_hang_up, getString(R.string.call_hangup)) { EchoMuseRuntime.hangupCall() }.apply {
+            background = roundedBg(endFill, 32f)
+            icon(R.drawable.ic_hang_up, 36)
         }
-        place(callHangup, 766, 400, 154, 64)
+        place(callHangup, 880, 400, 64, 64)
         arrangeCall(picture = false)
     }
 
@@ -2321,10 +2319,9 @@ class MainActivity : Activity() {
             // The microphone fills only the middle of its icon, which would make everything look too far to the right.
             val shift = if (plain) 0 else ((if (besideCard) 24 else 30) * MIC_BLANK / 2 - 0.5f).roundToInt()
             talk.setPadding(inset - shift, if (rows) 3 else 0, inset + shift, 0)
-            talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
-            talk.setTextColor(if (blocked) Color.WHITE else ink)
+            talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else talkFill, 30f)
             if (plain) talk.setCompoundDrawables(null, null, null, null)
-            else talk.icon(R.drawable.ic_mic, if (besideCard) 24 else 30, ink)
+            else talk.icon(R.drawable.ic_mic, if (besideCard) 24 else 30)
             if (besideCard) talk.compoundDrawablePadding = 6
         }
         if (micState.tag != muted) {
