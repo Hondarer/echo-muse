@@ -52,7 +52,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, ORANGE, 2)
+        background = fill(NOTICE_FILL, if (compact) WeatherCard.COMPACT_RADIUS else WeatherCard.CARD_RADIUS, ORANGE, 2)
         // The heading looks as far from the left edge as from the top.
         if (compact) setPadding(14, 0, 11, 0) else setPadding(10, 0, 18, 0)
         visibility = GONE
