@@ -393,6 +393,7 @@ object EchoMuseRuntime {
 
     internal var iphoneData: IphoneData? = null
         private set
+    private const val PHONE_MUSIC_MS = 12_000L
     /** Null where it is not possible. */
     internal var phoneReach: PhoneReach? = null
         private set
@@ -499,7 +500,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 _state.update { it.copy(phoneReach = phoneReach?.on) }
                 iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
-                }, onPhone = { address ->
+                }, onPhone = { address, music ->
+                    _state.update { it.copy(phoneMusic = music.takeIf { address != null }) }
                     data.follow(address != null)
                     phoneReach?.follow(address)
                 }).also { it.start() }
@@ -929,6 +931,25 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             ctx.assets.open("municipalities.tsv").bufferedReader().use { reader ->
                 PostalCodes({ reader.lineSequence() }).find(postalCode)
             }
+        }
+    }
+
+    fun askPhoneMusic() { scope.launch { connectPhoneMusic() } }
+
+    /** Brings the music of a phone here that is connected only for calls. Returns whether it has come. */
+    internal suspend fun connectPhoneMusic(): Boolean {
+        val reach = phoneReach ?: return false
+        if (_state.value.phoneMusic != false) return false
+        reach.connectMusic()
+        _state.update { it.copy(phoneMusicAsked = true) }
+        try {
+            // The remote control, which plays and pauses, comes a moment after the sound.
+            return withTimeoutOrNull(PHONE_MUSIC_MS) {
+                while (_state.value.phoneMusic != true || BluetoothMusic.phone() == null) delay(250)
+                true
+            } == true
+        } finally {
+            _state.update { it.copy(phoneMusicAsked = false) }
         }
     }
 
@@ -3290,6 +3311,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         if (commandPermissions.isPending(name, ownerKey, SystemClock.elapsedRealtime())) {
             throw CommandPermissions.pendingError()
         }
+        // Connected only for calls, the phone cannot be told to play.
+        if (name == "echo_muse.media.play" && store?.matchesPairing(ownerKey) == true) connectPhoneMusic()
         return try {
             executeDeviceCommand(name, params, ownerKey)
         } catch (e: CommandFailure) {

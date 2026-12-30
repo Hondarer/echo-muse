@@ -333,6 +333,7 @@ class MainActivity : Activity() {
     private lateinit var iphonePanel: IphonePanel
     private lateinit var iphoneGroup: View
     private lateinit var phoneReachSwitch: android.widget.Switch
+    private var phoneMusicButton: TextView? = null
     private lateinit var weatherCard: WeatherCard
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
@@ -1456,10 +1457,12 @@ class MainActivity : Activity() {
             }
         }
         cardRows = listOf(interval, always, sometimes)
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = if (EchoMuseRuntime.phoneReach == null) 1 else 2)
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = if (EchoMuseRuntime.phoneReach == null) 1 else 3)
         iphone.row(R.string.settings_row_iphone, 0).option(getString(R.string.settings_iphone_open)) { showIphone() }
         phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
         if (EchoMuseRuntime.phoneReach != null) iphone.row(R.string.settings_row_phone_reach, 1).addView(phoneReachSwitch, 80, SETTINGS_ROW)
+        phoneMusicButton = if (EchoMuseRuntime.phoneReach == null) null
+            else iphone.row(R.string.settings_row_phone_music, 2).option("") { EchoMuseRuntime.askPhoneMusic() }
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2683,6 +2686,16 @@ class MainActivity : Activity() {
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
         phoneReachSwitch.isChecked = st.phoneReach == true
+        phoneMusicButton?.apply {
+            setText(when {
+                st.phoneMusicAsked -> R.string.settings_phone_music_asked
+                st.phoneMusic == true -> R.string.settings_phone_music_here
+                st.phoneMusic == null -> R.string.settings_phone_away
+                else -> R.string.settings_phone_music_connect
+            })
+            isEnabled = st.phoneMusic == false && !st.phoneMusicAsked
+            alpha = if (isEnabled) 1f else 0.45f
+        }
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""

@@ -30,8 +30,8 @@ internal class IphoneNotices(
     private val context: Context,
     onNotice: (PhoneNotice) -> Unit,
     onGone: (Int) -> Unit,
-    /** The address of the phone that is connected, or null, on the main thread. */
-    private val onPhone: (String?) -> Unit = {},
+    /** The address of the phone that is connected, or null, and whether it is for its music, too. On the main thread. */
+    private val onPhone: (String?, Boolean) -> Unit = { _, _ -> },
 ) {
     /** Where the link stands, for dumpsys and the watchdogs. */
     enum class Phase(private val text: String) {
@@ -81,8 +81,9 @@ internal class IphoneNotices(
         val links = java.util.concurrent.ConcurrentHashMap<Int, BluetoothProfile>()
         fun look() {
             val phone = PHONE_LINKS.firstNotNullOfOrNull { id -> runCatching { links[id]?.connectedDevices?.firstOrNull()?.address }.getOrNull() }
+            val music = phone != null && runCatching { links[A2DP_SINK]?.connectedDevices.orEmpty().any { it.address == phone } }.getOrDefault(false)
             main.post {
-                onPhone(phone)
+                onPhone(phone, music)
                 apply(phone, phone != null)
             }
         }
@@ -341,7 +342,8 @@ internal class IphoneNotices(
     companion object {
         private const val TAG = "EchoMusePhone"
         /** Hidden in the public SDK: A2DP_SINK and HEADSET_CLIENT of BluetoothProfile, and the changes of the two. */
-        private val PHONE_LINKS = listOf(11, 16)
+        private const val A2DP_SINK = 11
+        private val PHONE_LINKS = listOf(A2DP_SINK, 16)
         private const val HANDS_FREE_CHANGED = "android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED"
         private const val SINK_CHANGED = "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED"
         private val SERVICE = UUID.fromString("7905F431-B5CE-4E99-A40F-4B1E122D00D0")

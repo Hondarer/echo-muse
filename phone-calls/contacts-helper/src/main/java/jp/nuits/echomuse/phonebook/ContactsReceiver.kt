@@ -15,7 +15,7 @@ import java.lang.reflect.InvocationTargetException
 /**
  * Connects to the contacts and the messages of the phone whose music or calls come here. Android then copies the contacts and the
  * call history into its own, and sends each message on to apps that may receive SMS. Asked again once the messages are
- * connected, it has the unread ones sent as well. With [EXTRA_REACH] it only connects to that phone as its hands-free. BluetoothPbapClient and BluetoothMapClient are hidden in the public SDK. From MuseRooms (MIT License), see THIRD_PARTY_NOTICES.md.
+ * connected, it has the unread ones sent as well. With [EXTRA_REACH] it only connects to that phone, as its hands-free or, with [EXTRA_MUSIC], for its music. BluetoothPbapClient and BluetoothMapClient are hidden in the public SDK. From MuseRooms (MIT License), see THIRD_PARTY_NOTICES.md.
  */
 @SuppressLint("MissingPermission")
 class ContactsReceiver : BroadcastReceiver() {
@@ -27,7 +27,7 @@ class ContactsReceiver : BroadcastReceiver() {
         val asked = mutableSetOf<Int>()
         val empty = intent.getBooleanExtra(EXTRA_EMPTY, false)
         val reach = intent.getStringExtra(EXTRA_REACH)
-        val wanted = if (reach == null) PROFILES else listOf(HEADSET_CLIENT)
+        val wanted = if (reach == null) PROFILES else listOf(if (intent.getBooleanExtra(EXTRA_MUSIC, false)) A2DP_SINK else HEADSET_CLIENT)
         var over = false
         fun finish() {
             if (over) return
@@ -105,6 +105,7 @@ class ContactsReceiver : BroadcastReceiver() {
         const val EXTRA_EMPTY = "empty"
         /** From Echo Muse: the address of a phone to connect to. */
         const val EXTRA_REACH = "reach"
+        const val EXTRA_MUSIC = "music"
         /** Hidden constants of BluetoothProfile. */
         const val A2DP_SINK = 11
         const val HEADSET_CLIENT = 16

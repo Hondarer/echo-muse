@@ -48,7 +48,8 @@ internal class ReachPlan {
  * device that does not exist for the one whose music it plays. It never lets go of that one, so the phone would stay silent here.
  *
  * Connects to the phone that was here last, when it comes home or this device restarts: an iPhone does not always do so by itself.
- * Only as a hands-free, not for music, so that the music of the phone is not asked to come here. Android allows this
+ * Only as a hands-free: with a connection for music, an iPhone would play its music here. The user asks for that one,
+ * see [connectMusic]. Android allows this
  * only to a system app, so the helper of phone-calls/contacts-helper does it. Everything runs on the main thread.
  */
 @SuppressLint("MissingPermission")
@@ -131,12 +132,17 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
         plan.due(on)?.let { main.postDelayed(attempt, it) }
     }
 
-    private fun reach() {
+    /** The phone is here only for calls. Its list of outputs does not show this device then. */
+    fun connectMusic() = main.post { if (plan.connected == true) reach(music = true) }
+
+    private fun reach(music: Boolean = false) {
         val adapter = BluetoothAdapter.getDefaultAdapter()?.takeIf { it.isEnabled } ?: return
         val last = prefs.getString(LAST, null) ?: return
         if (adapter.bondedDevices.orEmpty().none { it.address.equals(last, ignoreCase = true) }) return
-        if (asked++ == 0) Log.i(TAG, "asking the phone to connect, every minute while it is away")
-        context.sendBroadcast(Intent().setComponent(IphoneData.HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES).putExtra("reach", last))
+        if (music) Log.i(TAG, "asking the phone for its music")
+        else if (asked++ == 0) Log.i(TAG, "asking the phone to connect, every minute while it is away")
+        context.sendBroadcast(Intent().setComponent(IphoneData.HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+            .putExtra("reach", last).putExtra("music", music))
     }
 
     /** For dumpsys. It holds no address. */
@@ -157,7 +163,7 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
         /** Hidden in the public SDK. */
         private const val HID_HOST = 4
         /** The first version of the helper that can do it. */
-        private const val HELPER_VERSION = 3L
+        private const val HELPER_VERSION = 4L
 
         /** Whether scripts/setup-phone-calls.ps1 has set up the calls, with a helper that is new enough. */
         fun possible(context: Context): Boolean = CallAudioSocket.installed() && runCatching {
