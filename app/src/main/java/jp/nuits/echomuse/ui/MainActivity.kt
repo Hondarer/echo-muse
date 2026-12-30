@@ -26,6 +26,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.media.AudioAttributes
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaScannerConnection
@@ -2826,6 +2827,10 @@ class MainActivity : Activity() {
             player.setDataSource(started.file.absolutePath)
             player.setSurface(surface)
             player.setVolume(0f, 0f)
+            // A silent clip would count as music too, and hide whether a phone plays through this device.
+            player.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build(),
+            )
             player.isLooping = true
             player.setOnVideoSizeChangedListener { mp, w, h ->
                 if (mp === clip?.player) applyAspectFitMatrix(started.view, w, h)
