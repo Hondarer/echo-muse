@@ -34,6 +34,17 @@ internal class StartSound(
         }
     }
 
+    /**
+     * The screen is black until the sound begins, or until [run] ends without one, for example at night.
+     * Returns earlier, with the reason, if something needs the screen or that takes too long.
+     */
+    suspend fun holdScreen(limitMs: Long = BLACK_MS): String {
+        val state = withTimeoutOrNull(limitMs) {
+            state.first { !it.starting || !it.isPaired || !it.hasMicPermission || !free() }
+        } ?: return "timeout"
+        return if (!state.starting) "shown" else if (!state.isPaired || !state.hasMicPermission) "setup" else "busy"
+    }
+
     /** Automatic night mode takes some seconds to begin after a start, so the light counts before that. */
     private fun atNight() = state.value.let { it.nightDimEnabled || it.autoNightDim && (lux() ?: LIGHT_LUX) <= DARK_LUX }
 
@@ -43,6 +54,8 @@ internal class StartSound(
 
     companion object {
         const val OPERATION = "app.start_sound"
+        const val SCREEN = "app.start_screen"
+        const val BLACK_MS = 30_000L
         const val WAIT_MS = 60_000L
         const val REPEAT_MS = 180_000L
     }

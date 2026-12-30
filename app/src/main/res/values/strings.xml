@@ -125,6 +125,7 @@
     <string name="settings_row_transparency">Background transparency</string>
     <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_row_background">Standby background</string>
+    <string name="settings_row_talk_button">Show the talk button on standby</string>
     <string name="settings_row_motions">Let Muse make new standby clips</string>
     <string name="settings_motions_count">%1$d of %2$d</string>
     <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first (awake, asleep and enjoying music), then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen without music or another sound that goes on. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
@@ -862,11 +863,17 @@
     <string name="phone_to_echo">Talk here</string>
     <string name="phone_hide">Hide</string>
     <string name="phone_sample_name">Hanako Yamada</string>
-    <string name="iphone_notice">iPhone</string>
-    <string name="iphone_notice_from">iPhone · %1$s</string>
+    <string name="iphone_notice">Notification</string>
     <string name="iphone_sample_text">I\'ll be there around 6 pm.</string>
     <string name="settings_group_iphone">iPhone</string>
     <string name="settings_row_iphone">Calls and messages</string>
+    <string name="settings_row_phone_reach">Connect by itself when it is near</string>
+    <string name="settings_row_phone_music">Play the music of the iPhone here</string>
+    <string name="settings_phone_music_connect">Connect speaker</string>
+    <string name="settings_phone_music_asked">Connecting…</string>
+    <string name="settings_phone_music_end">Disconnect speaker</string>
+    <string name="settings_phone_music_ending">Disconnecting…</string>
+    <string name="settings_phone_away">No iPhone</string>
     <string name="settings_iphone_open">Open</string>
     <string name="iphone_title">iPhone</string>
     <string name="iphone_calls">Recent calls</string>

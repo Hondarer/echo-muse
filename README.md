@@ -348,6 +348,8 @@ After the app starts, a chord that swells tells that Echo Muse listens for the w
 
 It stays silent in night mode, in a dark room with automatic night mode on, during a call, while a warning, a picture or another chime has the attention, within 3 minutes after it last sounded, and if the device is not ready within a minute. A call or another chime that begins cuts it short. The line `app.start_sound` in the output of `dumpsys activity service jp.nuits.echomuse/.service.EchoMuseService` tells what happened.
 
+The screen is black until the sound begins and then fades in with it. When the sound stays silent, for example in night mode, the screen fades in at the same moment without it. It appears earlier if the setup is not finished, if a call or a warning needs it, or when you touch it, and after 30 seconds at the latest. The line `app.start_screen` tells why.
+
 ## When Muse is suspended
 
 If "Muse is suspended" appears, open [muse.ai](https://muse.ai/) on your phone or PC and sign in with the account you used for pairing. Echo Muse reconnects automatically once the VM resumes.

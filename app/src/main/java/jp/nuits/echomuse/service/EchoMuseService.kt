@@ -67,6 +67,7 @@ import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneNotice
+import jp.nuits.echomuse.phone.PhoneReach
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -400,6 +401,11 @@ object EchoMuseRuntime {
 
     internal var iphoneData: IphoneData? = null
         private set
+    private const val PHONE_MUSIC_MS = 12_000L
+    private val phoneMusicMutex = Mutex()
+    /** Null where it is not possible. */
+    internal var phoneReach: PhoneReach? = null
+        private set
     internal var iphoneNotices: IphoneNotices? = null
         private set
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -456,8 +462,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - For an image file on this VM, use `echo_muse.display.draw_file`.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
+- `${NightMode.STATUS}` and `.set`: 夜間モード.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
-- For music, use the `echo_muse.media.` commands, first for a phone connected over Bluetooth, and prefer these commands over Spotify or other services. "Play music" or "音楽をかけて" means `echo_muse.media.play`. Use Spotify only if the user names it, asks for a particular song, artist or playlist, or the command returns no_active_media_session.
+- For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait. Do not repeat the command or claim success. The device retries once on return and shows the result."""
 
     fun initialize(context: Context) {
@@ -493,15 +500,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
                 LastLux.load(ctx)
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
+                _state.update { it.copy(talkButton = display.getBoolean("talk_button", true)) }
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
                 phone = EchoPhone.install(ctx, micLoan, ::phoneChanged)
                 val data = IphoneData(ctx).also { it.start() }
                 iphoneData = data
+                if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx) { isCallActive || onPhone || !_state.value.isPaired }
+                _state.update { it.copy(phoneReach = phoneReach?.on) }
                 iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
-                }, onPhone = data::follow).also { it.start() }
+                }, onPhone = { address, music ->
+                    _state.update { it.copy(phoneMusic = music.takeIf { address != null }) }
+                    data.follow(address != null)
+                    phoneReach?.follow(address)
+                }).also { it.start() }
                 scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
@@ -529,14 +543,29 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     private suspend fun soundStart(ctx: Context) {
         val saved = ctx.getSharedPreferences("start_sound", Context.MODE_PRIVATE)
-        val result = StartSound(
+        val sound = StartSound(
             state, System::currentTimeMillis,
             lastMs = { saved.getLong("last", -1L).takeIf { it >= 0 } },
             save = { saved.edit().putLong("last", it).apply() },
             lux = { LastLux.value },
-            play = { free -> announcer.yielding { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playStart { wanted() && free() } } } },
-        ).run()
-        CallDiagnostics.record(StartSound.OPERATION, result)
+            play = { free ->
+                announcer.yielding { wanted ->
+                    withContext(Dispatchers.IO) { EarconPlayer.playStart(begun = { showScreen("with_sound") }) { wanted() && free() } }
+                }
+            },
+        )
+        scope.launch { showScreen(sound.holdScreen()) }
+        try {
+            CallDiagnostics.record(StartSound.OPERATION, sound.run())
+        } finally {
+            // At night, soon after the last sound, or if it could not be played, the screen fades in silently.
+            showScreen("without_sound")
+        }
+    }
+
+    /** Ends the black screen of the start. The first [reason] counts, for the diagnostics. */
+    internal fun showScreen(reason: String) {
+        if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
     /** Keeps the music low when it starts during a call. */
@@ -931,6 +960,31 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
+    fun askPhoneMusic(on: Boolean) { scope.launch { setPhoneMusic(on) } }
+
+    /** Connects the music of a phone that is here for its calls, or ends that alone. Returns once it has changed, or after [PHONE_MUSIC_MS]. */
+    internal suspend fun setPhoneMusic(on: Boolean) = phoneMusicMutex.withLock {
+        val reach = phoneReach ?: return@withLock
+        if (_state.value.phoneMusic != !on) return@withLock
+        _state.update { it.copy(phoneMusicAsked = on) }
+        try {
+            reach.music(on)
+            // The remote control, which plays and pauses, comes a moment after the sound.
+            withTimeoutOrNull(PHONE_MUSIC_MS) {
+                while (_state.value.phoneMusic == !on || on && BluetoothMusic.phone() == null) delay(250)
+            }
+        } finally {
+            _state.update { it.copy(phoneMusicAsked = null) }
+        }
+        Unit
+    }
+
+    fun setPhoneReach(enabled: Boolean) {
+        val reach = phoneReach ?: return
+        reach.turn(enabled)
+        _state.update { it.copy(phoneReach = enabled) }
+    }
+
     fun toggleAutoCalls() = setAutoCalls(!_state.value.autoCalls)
 
     fun setAutoCalls(enabled: Boolean) {
@@ -971,8 +1025,18 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     /** For dumpsys. */
     internal fun roomNoise() = room.describe(SystemClock.elapsedRealtime())
 
+    /** Like the button, this holds until the room gets dark or light, if night mode follows the light. */
+    fun setNightDim(enabled: Boolean) {
+        _state.update { it.copy(nightDimEnabled = enabled) }
+    }
+
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
+    }
+
+    fun setTalkButton(shown: Boolean) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)?.edit()?.putBoolean("talk_button", shown)?.apply()
+        _state.update { it.copy(talkButton = shown) }
     }
 
     fun setAutoNightDim(enabled: Boolean) {
@@ -3277,6 +3341,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
             set = ::setAutoCalls,
+        ) + NightMode.commands(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            state = { _state.value },
+            set = ::setNightDim,
         ) + RoomSensors.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             lux = { appContext?.let { RoomSensors.lux(it) } },
@@ -3305,6 +3373,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             japanese = { java.util.Locale.getDefault().language == "ja" },
             draw = { notice -> appContext?.let { withContext(Dispatchers.Main) { NoticeDetail.picture(it, _state.value.museName, notice) } } },
             show = { showPanel(ownerKey, it) },
+        ) + PhoneSpeaker.commands(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            state = { _state.value },
+            set = ::setPhoneMusic,
         ) + MediaControls.descriptions.map { (name, description) ->
             Command(name = name, description = description) { params -> invokeGuarded(name, params) }
         }
@@ -3314,6 +3386,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (commandPermissions.isPending(name, ownerKey, SystemClock.elapsedRealtime())) {
             throw CommandPermissions.pendingError()
         }
+        // Connected only for calls, the phone cannot be told to play.
+        if (name == "echo_muse.media.play" && store?.matchesPairing(ownerKey) == true) setPhoneMusic(true)
         return try {
             executeDeviceCommand(name, params, ownerKey)
         } catch (e: CommandFailure) {
@@ -3358,6 +3432,7 @@ class EchoMuseService : Service() {
         writer.println(EchoMuseRuntime.resources())
         writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
+        EchoMuseRuntime.phoneReach?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
     }
 
