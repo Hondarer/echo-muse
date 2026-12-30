@@ -8,7 +8,7 @@ iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのよう
 | 連絡先とメッセージ | 連絡先と通話の履歴を写し、SMS と iMessage を受け取る | ファイルを追加し、再起動する |
 | 通話 | Echo Show で応答し、ハンズフリーで話す | 追加に加えて、既存の 2 ファイルを計 7 バイト書き換え、再起動する |
 
-対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。連絡先とメッセージ、通話は、まだ実機で確かめていません。同じ方法を使う [MuseRooms](https://github.com/muserooms/echo) は、第 1 世代 (`checkers`) だけを対象にしています。
+対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。連絡先、通話の履歴、通話機能の接続までは実機で動きました。メッセージの受信と通話の声は、まだ実機で確かめていません。同じ方法を使う [MuseRooms](https://github.com/muserooms/echo) は、第 1 世代 (`checkers`) だけを対象にしています。
 
 受け取った内容は、Muse にもログにも渡しません。緊急通報には使わないでください。
 
