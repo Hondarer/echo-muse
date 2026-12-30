@@ -252,6 +252,15 @@ The device starts calls by itself for new notices, news flashes and earthquakes 
 - `echo_muse.auto_call.set` takes `enabled` (true or false) and returns the same as the status. Its description asks Muse to use it only when the user asks.
 - `device.guide` names both commands. Results are listed by `dumpsys activity service` under the names of the commands.
 
+## Night mode (`echo_muse.night_mode.*`)
+
+Muse can read and change the night mode, like the moon button on the standby screen. The implementation is in [NightMode.kt](../app/src/main/java/jp/nuits/echomuse/service/NightMode.kt).
+
+- `echo_muse.night_mode.status` returns `enabled` (how it is now), `automatic` (whether it follows the light in the room, as set under **Settings → Display**) and `in_call`.
+- `echo_muse.night_mode.set` takes `enabled` (true or false) and returns the same. Its description asks Muse to use it only when the user asks.
+- With `automatic`, a change by Muse holds until the room gets dark or light, as after a touch on the button. Muse cannot change the automatic setting.
+- During a call the screen keeps its brightness, so the change shows after the call.
+
 ## Reading the operation log (`echo_muse.log.read`)
 
 Muse can read what the device did, to answer questions such as "why did that message not start a call?". The answer goes to Meta's servers, so [DeviceLog.kt](../app/src/main/java/jp/nuits/echomuse/service/DeviceLog.kt) passes on only lines of a known form. Anything else, also a new kind of line, stays on the device. The command changes nothing.
