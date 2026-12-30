@@ -169,6 +169,12 @@ data class EchoMuseUiState(
     val phone: PhoneCall? = null,
     /** Just arrived on the iPhone. Only for the screen: Muse does not get it. */
     val iphoneNotice: PhoneNotice? = null,
+    /** Whether this device connects to the phone by itself. Null where it cannot. */
+    val phoneReach: Boolean? = null,
+    /** Whether the phone is connected for its music. Null without a phone. */
+    val phoneMusic: Boolean? = null,
+    /** What was asked of it, until it is done. */
+    val phoneMusicAsked: Boolean? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

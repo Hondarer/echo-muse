@@ -273,6 +273,12 @@ When Echo Muse is allowed under "Notification access" in LineageOS, it can contr
 
 None of these commands take arguments. If there is no active session, they return an error without launching an app.
 
+With the calls of the iPhone set up ([phone-calls.md](phone-calls.md)), Muse can also see and change whether the device is a speaker for the music of the iPhone. The implementation is in [PhoneSpeaker.kt](../app/src/main/java/jp/nuits/echomuse/service/PhoneSpeaker.kt).
+
+- `echo_muse.speaker.status` returns `available` (the calls are set up), `phone_connected` and `speaker_connected`.
+- `echo_muse.speaker.set` takes `connected` (true or false) and returns the same. Only the connection for music changes, not the one for calls. It waits up to 12 seconds, and returns `speaker_unchanged` when the connection did not change.
+- `echo_muse.media.play` connects the speaker first when the iPhone is connected only for calls.
+
 ## Volume and screen brightness
 
 Both commands take an integer from 0 to 100 in `percent`.

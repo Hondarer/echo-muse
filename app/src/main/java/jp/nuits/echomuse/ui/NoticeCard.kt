@@ -135,8 +135,8 @@ internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean 
         tag = notice
         val source = when {
             notice.ringing -> context.getString(R.string.phone_ringing)
-            notice.appName.isEmpty() -> context.getString(R.string.iphone_notice)
-            else -> context.getString(R.string.iphone_notice_from, notice.appName)
+            // Its color tells that it is from the iPhone.
+            else -> notice.appName.ifEmpty { context.getString(R.string.iphone_notice) }
         }
         when {
             notice.ringing -> put(source, "", notice.title.ifEmpty { context.getString(R.string.phone_unknown) }, 0)
