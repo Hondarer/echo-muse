@@ -2787,7 +2787,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     R.string.notice_offer_unspoken, "\u0020not something the user said. ",
                 ) + approvalText else if (started) sf(
                     R.string.notice_guide,
-                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\n%9\$s Ask the user to say \"%3\$s\". Then call %4\$s with count=1, or %5\$s if they refuse.",
+                    " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\n%9\$s Ask the user to say \"%3\$s\" or to pick one of its options. Then call %4\$s with count=1, or %5\$s if they refuse.",
                     count, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
                     s(R.string.notice_phrase, "I got the message"), UnreadNotices.MARK_READ, UnreadNotices.LATER, MusePictures.COMMAND,
                     Disasters.SHOW, Disasters.WEATHER, opening,
