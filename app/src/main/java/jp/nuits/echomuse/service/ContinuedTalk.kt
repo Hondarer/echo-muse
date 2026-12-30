@@ -98,7 +98,7 @@ internal class ContinuedTalks(
             "Hand the present talk over to this Echo Show. Call it when the user, in the chat or in a call on the phone, wants to go on here, " +
                 "such as \"続きは Echo で\", \"エコーに引き継いで\" or \"continue on the Echo\". The Echo Show knows nothing of the talk, so pass all it needs. " +
                 "It shows a card and waits: the talk goes on when the user taps the card or says the wake word. " +
-                "Then tell the user in one short sentence that it is ready there. Only the newest talk is kept, for a day.",
+                "Then tell the user in one short sentence that it is ready there. Only the newest talk is kept, for an hour.",
             required = mapOf(
                 "topic" to Parameter(JsonType.STRING, "What the talk is about, for the card. At most 20 Japanese or 40 Latin characters, in the language of the user."),
                 "summary" to Parameter(JsonType.STRING, "What was said and decided, with the names, numbers and dates needed to go on. At most $SUMMARY characters."),
@@ -142,7 +142,7 @@ internal class ContinuedTalks(
         const val HAND_OVER = "echo_muse.talk.hand_over"
         const val READ = "echo_muse.talk.read"
         const val OPERATION = "talk.continue"
-        val KEPT: Duration = Duration.ofHours(24)
+        val KEPT: Duration = Duration.ofHours(1)
         private const val TOPIC = 60
         private const val SUMMARY = 1_500
         private const val NEXT = 200

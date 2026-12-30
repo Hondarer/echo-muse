@@ -105,7 +105,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
 /** Waits for the user to go on with a talk from the phone. Takes the place of a notice, whose orange ring stays. */
 @SuppressLint("ViewConstructor")
 internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, private val compact: Boolean = false) : LinearLayout(context) {
-    private val title = context.text(if (compact) 15 else 18, true, MINT).apply { isFallbackLineSpacing = false }
+    private val title = context.text(if (compact) 15 else 19, true, MINT)
     private val count = context.text(if (compact) 13 else 16, true, ORANGE).apply {
         gravity = Gravity.CENTER
         background = fill(0x2EFFD38A, if (compact) 9f else 13f)
@@ -118,20 +118,28 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
     init {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, MINT, 2)
-        setPadding(if (compact) 14 else 20, 0, if (compact) 11 else 18, 0)
+        setPadding(if (compact) 14 else 10, 0, if (compact) 11 else 18, 0)
         visibility = GONE
         setOnClickListener { start() }
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
+            // The heading stands where that of a notice does.
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 22).apply { marginStart = 12 })
+                addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = 12 })
+            }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = if (compact) 7 else 9 })
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(topic, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                if (!compact) addView(next, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 2 })
+            }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
+                marginStart = if (compact) 0 else 10
+                bottomMargin = if (compact) 4 else 10
             })
-            addView(topic, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = if (compact) 4 else 3 })
-            if (!compact) addView(next, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 2 })
         }
-        addView(texts, LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(texts, LayoutParams(0, MATCH_PARENT, 1f))
         addView(button, LayoutParams(if (compact) 128 else 168, if (compact) 48 else 58).apply { marginStart = 14 })
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = if (compact) 10 else 14 })
     }
