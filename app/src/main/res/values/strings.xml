@@ -827,7 +827,7 @@
     <string name="settings_row_iphone">Calls and messages</string>
     <string name="settings_row_phone_reach">Connect by itself when it is near</string>
     <string name="settings_row_phone_music">Play the music of the iPhone here</string>
-    <string name="settings_phone_music_connect">Connect</string>
+    <string name="settings_phone_music_connect">Connect speaker</string>
     <string name="settings_phone_music_asked">Connecting…</string>
     <string name="settings_phone_music_here">Connected</string>
     <string name="settings_phone_away">No iPhone</string>

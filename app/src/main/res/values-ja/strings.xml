@@ -825,7 +825,7 @@
     <string name="settings_row_iphone">履歴とメッセージ</string>
     <string name="settings_row_phone_reach">近くに来たら自動でつなぐ</string>
     <string name="settings_row_phone_music">iPhone の音楽を Echo で鳴らす</string>
-    <string name="settings_phone_music_connect">つなぐ</string>
+    <string name="settings_phone_music_connect">スピーカーをつなぐ</string>
     <string name="settings_phone_music_asked">つないでいます…</string>
     <string name="settings_phone_music_here">接続済み</string>
     <string name="settings_phone_away">iPhone なし</string>
