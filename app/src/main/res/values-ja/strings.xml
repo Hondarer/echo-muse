@@ -70,6 +70,7 @@
     <string name="standby_date_pattern">M月d日　EEEE</string>
     <string name="cd_settings">設定</string>
     <string name="cd_auto_calls_on">自動会話ON</string>
+    <string name="cd_auto_calls_waiting">自動会話ON (いまは始まりません)</string>
     <string name="cd_auto_calls_off">自動会話OFF</string>
     <string name="cd_night_mode">夜間モード</string>
     <string name="cd_normal_brightness">通常の明るさ</string>
