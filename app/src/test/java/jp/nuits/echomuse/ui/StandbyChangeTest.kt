@@ -58,6 +58,7 @@ class StandbyChangeTest {
         clock.layoutParams = if (cards) FrameLayout.LayoutParams(100, 50) else FrameLayout.LayoutParams(200, 100).apply { leftMargin = 40 }
         talk.layoutParams = if (cards) FrameLayout.LayoutParams(178, 54) else FrameLayout.LayoutParams(300, 60)
         talk.textSize = if (cards) 18f else 24f
+        if (cards) talk.setPadding(10, 0, 14, 0) else talk.setPadding(20, 0, 26, 0)
         card.visibility = if (cards) View.VISIBLE else View.GONE
         plain.visibility = if (cards) View.GONE else View.VISIBLE
     }
@@ -81,7 +82,7 @@ class StandbyChangeTest {
         // Adding 0 turns -0 into 0.
         for (view in listOf(clock, talk, muse)) assertEquals(listOf(1f, 0f, 0f, 0f), listOf(view.scaleX, view.translationX, view.translationY, view.rotation).map { it + 0f })
         assertEquals(if (cards) 178 to 54 else 300 to 60, talk.layoutParams.width to talk.layoutParams.height)
-        assertEquals(0, talk.paddingLeft)
+        assertEquals(if (cards) 10 to 14 else 20 to 26, talk.paddingLeft to talk.paddingRight)
     }
 
     @Test fun comesToItsEnd() {

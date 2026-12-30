@@ -365,6 +365,8 @@ class MainActivity : Activity() {
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
         private const val FADE_MS = 300L
+        /** The empty share of ic_mic on its left. */
+        private const val MIC_BLANK = 4.05f / 24
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
         private const val HIDDEN = 0.01f
     }
@@ -2134,7 +2136,9 @@ class MainActivity : Activity() {
             if (rows) talk.lineHeight = (talk.textSize * 1.25f).roundToInt()
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
             val inset = if (plain) 12 else (((if (besideCard) 178 - 30 else 300 - 40) - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(if (besideCard) 6 else 12)
-            talk.setPadding(inset, if (rows) 3 else 0, inset, 0)
+            // The microphone fills only the middle of its icon, which would make everything look too far to the right.
+            val shift = if (plain) 0 else ((if (besideCard) 24 else 30) * MIC_BLANK / 2 - 0.5f).roundToInt()
+            talk.setPadding(inset - shift, if (rows) 3 else 0, inset + shift, 0)
             talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
             if (plain) talk.setCompoundDrawables(null, null, null, null)

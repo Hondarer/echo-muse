@@ -147,22 +147,63 @@ class StandbyDeckTest {
         // The next card follows at once.
         assertEquals("weather", after(1_000))
         assertNull(state.value.openNotice)
-        // Back does the same.
+        // So it does after the last one was confirmed.
         deck.read(notice)
         after(1_000)
         assertEquals(notice, state.value.openNotice)
-        deck.leaveNotice()
+        deck.endNotices()
         assertEquals("summary", after(0))
         assertNull(state.value.openNotice)
     }
 
-    @Test fun backDoesNotWaitForTheEnd() = runBlocking {
+    @Test fun backLeadsToWhatWasThereBefore() = runBlocking {
+        // The screen without a card, for the time of a card.
+        assertNull(after(0))
+        assertNull(after(25_000))
+        deck.read(notice)
+        assertNull(after(20_000))
+        // Another notice does not change where it leads.
+        deck.read(notice.copy(id = "2"))
+        assertNull(after(20_000))
+        deck.leaveNotice()
+        assertNull(state.value.openNotice)
+        assertNull(after(9_000))
+        assertEquals("summary", after(1_000))
+        // A card, also if it is at its end.
+        assertEquals("summary", after(9_000))
+        deck.read(notice)
+        assertEquals("summary", after(29_000))
+        assertEquals(notice, state.value.openNotice)
+        deck.leaveNotice()
+        assertNull(state.value.openNotice)
+        assertEquals("summary", after(9_000))
+        assertEquals("weather", after(1_000))
+        // What the user had opened from a card.
+        deck.open(Picture("rain by hand"))
+        deck.read(notice)
+        after(1_000)
+        deck.leaveNotice()
+        assertEquals("rain by hand", after(9_000))
+        assertEquals("summary", after(1_000))
+        // Without cards, and at night.
+        for (st in listOf(state.value.copy(cards = CardSettings(enabled = false)), state.value.copy(nightDimEnabled = true))) {
+            state.value = st
+            assertNull(after(0))
+            deck.read(notice)
+            after(1_000)
+            deck.leaveNotice()
+            assertNull(after(60_000))
+            assertNull(state.value.openNotice)
+        }
+    }
+
+    @Test fun confirmingDoesNotWaitForTheEnd() = runBlocking {
         val running = launch { deck.run() }
         delay(30)
         deck.read(notice)
         delay(30)
         assertEquals(notice, state.value.openNotice)
-        deck.leaveNotice()
+        deck.endNotices()
         delay(30)
         assertNull(state.value.openNotice)
         assertEquals("summary", shown)

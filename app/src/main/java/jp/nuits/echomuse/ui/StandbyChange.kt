@@ -186,7 +186,8 @@ internal class StandbyChange(
         private val top = space.topMargin
         private val width = space.width
         private val height = space.height
-        private val padding = talk.paddingLeft
+        private val start = talk.paddingLeft
+        private val end = talk.paddingRight
 
         fun show(t: Float) {
             val scale = if (t == 1f) 1f else (from.size / to.size).let { it + (1 - it) * t }
@@ -198,8 +199,8 @@ internal class StandbyChange(
             talk.translationY = y + (from.y - to.y) * (1 - t)
             val more = (now - width) / 2
             // Rounded sizes must not break the line.
-            val side = if (t < 1f) padding + more - 3 else padding
-            talk.setPadding(side, talk.paddingTop, side, talk.paddingBottom)
+            val side = if (t < 1f) more - 3 else 0
+            talk.setPadding(start + side, talk.paddingTop, end + side, talk.paddingBottom)
             // The middle is the same with any size.
             space.width = now
             space.height = high

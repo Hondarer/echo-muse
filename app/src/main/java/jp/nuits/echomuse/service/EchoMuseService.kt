@@ -2098,6 +2098,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         standbyDeck?.read(notice)
     }
 
+    /** Back from the open notice, which stays unread, to the screen before it. */
     fun leaveNotice() {
         standbyDeck?.leaveNotice()
     }
@@ -2107,7 +2108,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         val st = _state.value
         val notice = st.openNotice ?: return
         val next = StandbyDeck.after(notice, st.standbyNotices)
-        if (next != null) openNotice(next) else leaveNotice()
+        if (next != null) openNotice(next) else standbyDeck?.endNotices()
         closeNotice(notice.id)
     }
 
