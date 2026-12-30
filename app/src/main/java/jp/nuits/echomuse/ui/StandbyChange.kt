@@ -63,10 +63,14 @@ internal class StandbyChange(
                 canvas.concat(link.matrix)
             }
             if (view.alpha < 1f) canvas.saveLayerAlpha(null, (view.alpha * 255).toInt())
-            view.draw(canvas)
+            try {
+                view.draw(canvas)
+            } catch (_: IllegalArgumentException) {
+                // A bitmap that only the graphics chip can draw. The rest of this view disappears at once then.
+            }
             canvas.restoreToCount(save)
         }
-        end()
+        settle()
         ghost.setImageBitmap(image)
         before = shown
         button = pressed
@@ -125,14 +129,14 @@ internal class StandbyChange(
             duration = (move + fade).toLong()
             addUpdateListener { show(it.animatedValue as Float) }
             addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) = end()
+                override fun onAnimationEnd(animation: Animator) = settle()
             })
             start()
         }
     }
 
-    /** Shows the new screen at once. */
-    fun end() {
+    /** Shows the new screen at once. Not called "end", which in the listener would be the one of the animator. */
+    fun settle() {
         before = null
         val current = animator ?: return
         animator = null

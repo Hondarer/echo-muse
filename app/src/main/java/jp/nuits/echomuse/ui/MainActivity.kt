@@ -546,7 +546,7 @@ class MainActivity : Activity() {
         musicLevel.listen(false)
         super.onPause()
         walk.stop()
-        standbyChange.end()
+        standbyChange.settle()
         releaseClip()
     }
 
@@ -769,7 +769,7 @@ class MainActivity : Activity() {
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             walk.stop()
-            standbyChange.end()
+            standbyChange.settle()
             openSettings()
         }
         panel.place(gear, 424, 28, 54, 54)
@@ -2057,7 +2057,7 @@ class MainActivity : Activity() {
 
         if (stage != ScreenStage.STANDBY || showSuspended) {
             walk.stop()
-            standbyChange.end()
+            standbyChange.settle()
         }
         // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
@@ -2099,7 +2099,7 @@ class MainActivity : Activity() {
         if (turns) {
             // Not while it cannot be seen, such as after a call.
             if (resumed && standbyContainer.isShown && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
-            else standbyChange.end()
+            else standbyChange.settle()
             besideCard = beside
             arrangeStandby(besideCard)
             standbyBesideCard.forEach { it.visibility = if (besideCard) View.VISIBLE else View.GONE }
@@ -2123,7 +2123,7 @@ class MainActivity : Activity() {
         }
         if (talk.tag != action to besideCard) {
             // On its way, the button would keep the shape for its old text.
-            if (!turns) standbyChange.end()
+            if (!turns) standbyChange.settle()
             talk.tag = action to besideCard
             standbyPrimaryCard.contentDescription = action
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
