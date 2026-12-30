@@ -16,13 +16,7 @@ data class WakeLevels(
     val max: Int,
     val step: Int,
     val chartMax: Float,
-) {
-    /**
-     * A tenth more than [threshold], while a sound goes on that could be taken for the wake word.
-     * Not above [max], which the user can choose too, so that the wake word can still be heard.
-     */
-    fun raised(threshold: Int): Float = minOf(threshold * 1.1f, max.toFloat()).coerceAtLeast(threshold.toFloat()).div(100f)
-}
+)
 
 /**
  * A wake word to choose in Settings. [id] is its folder name and [model] is the asset path of its ONNX file.

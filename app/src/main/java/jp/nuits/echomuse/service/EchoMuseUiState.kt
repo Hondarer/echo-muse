@@ -24,9 +24,15 @@ enum class ErrorSeverity {
     AUTH_REQUIRED,
 }
 
-/** What a score has to reach now, from 0 to 1. [ongoing] tells whether a sound goes on in the room. The setting stays as it is. */
+/**
+ * What a score has to reach now, from 0 to 1. While a sound goes on in the room ([ongoing]), it is always [WAKE_OFFSET] more,
+ * even above what the user can choose. The setting stays as it is. The detectors take no threshold of 1.
+ */
 internal fun EchoMuseUiState.wakeThresholdNow(ongoing: Boolean): Float =
-    if (ongoing) wakeWord.levels.raised(wakeThreshold) else wakeThreshold / 100f
+    (if (ongoing) (wakeThreshold + WAKE_OFFSET).coerceAtMost(99) else wakeThreshold) / 100f
+
+/** In hundredths. */
+private const val WAKE_OFFSET = 10
 
 data class EchoMuseUiState(
     val initialized: Boolean = false,
