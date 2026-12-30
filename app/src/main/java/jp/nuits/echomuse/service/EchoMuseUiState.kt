@@ -126,6 +126,8 @@ data class EchoMuseUiState(
     val quietSeconds: Int = (RoomNoise.WINDOW_MS / 1_000).toInt(),
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
+    /** Whether the standby screen has a button that starts a call. A touch of the avatar does the same. */
+    val talkButton: Boolean = true,
     val videoCallEnabled: Boolean = false,
     /** Muse may use the camera when the user asks for it. */
     val cameraEnabled: Boolean = false,
