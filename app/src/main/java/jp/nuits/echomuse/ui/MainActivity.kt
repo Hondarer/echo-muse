@@ -885,7 +885,6 @@ class MainActivity : Activity() {
             if (card) dateAndNote.at(0, 74, 178, 28) else dateAndNote.at(9, 174, 451, 68)
             clockTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 72f else 144f)
             dateTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 20f else 26f)
-            dateTextView.typeface = if (card) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             // The avatar has the size and place that it has beside a panel in a call.
             val size = if (card) 150 else 232
             if (card) muse.at(-43, 167, 300, 318) else muse.at(620, 16, 300, 318)
