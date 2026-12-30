@@ -62,6 +62,7 @@ import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.phone.EchoPhone
+import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.echomuse.phone.PhoneCall
@@ -390,6 +391,8 @@ object EchoMuseRuntime {
     private val onPhone: Boolean
         get() = _state.value.phone != null
 
+    internal var iphoneData: IphoneData? = null
+        private set
     internal var iphoneNotices: IphoneNotices? = null
         private set
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -482,9 +485,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
                 phone = EchoPhone.install(ctx, micLoan, ::phoneChanged)
-                iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived) { gone ->
+                val data = IphoneData(ctx).also { it.start() }
+                iphoneData = data
+                iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
-                }.also { it.start() }
+                }, onPhone = data::follow).also { it.start() }
                 scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
@@ -3313,6 +3318,7 @@ class EchoMuseService : Service() {
         writer.println(EchoMuseRuntime.wakeLevel())
         writer.println(EchoMuseRuntime.roomNoise())
         writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
+        EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
     }
 

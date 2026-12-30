@@ -331,6 +331,8 @@ class MainActivity : Activity() {
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
+    private lateinit var iphonePanel: IphonePanel
+    private lateinit var iphoneGroup: View
     private lateinit var weatherCard: WeatherCard
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
@@ -546,6 +548,7 @@ class MainActivity : Activity() {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
+            else if (iphonePanel.visibility == View.VISIBLE) iphonePanel.visibility = View.GONE
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -641,6 +644,7 @@ class MainActivity : Activity() {
         tuning = WakeTuning()
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
+        iphonePanel = IphonePanel(this)
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -652,6 +656,7 @@ class MainActivity : Activity() {
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
+            addView(iphonePanel, MATCH_PARENT, MATCH_PARENT)
         }
 
         dimScrimView = View(this).apply {
@@ -1453,6 +1458,9 @@ class MainActivity : Activity() {
             }
         }
         cardRows = listOf(interval, always, sometimes)
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = 1)
+        iphone.row(R.string.settings_row_iphone, 0).option(getString(R.string.settings_iphone_open)) { showIphone() }
+        iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
@@ -1523,6 +1531,14 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun showIphone() {
+        val data = EchoMuseRuntime.iphoneData ?: return
+        uiScope.launch {
+            val (contacts, calls) = withContext(Dispatchers.IO) { data.contacts() to data.calls() }
+            iphonePanel.show(contacts, calls, data.messages)
+        }
+    }
+
     private fun showRoomSound() {
         val sound = EchoMuseRuntime.roomSound()
         roomSoundView.text = if (sound == null) getString(R.string.settings_room_not_heard) else getString(when {
@@ -1540,6 +1556,8 @@ class MainActivity : Activity() {
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
+        iphonePanel.visibility = View.GONE
+        iphoneGroup.visibility = if (EchoMuseRuntime.iphoneData?.ready() == true) View.VISIBLE else View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()

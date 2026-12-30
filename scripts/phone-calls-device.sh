@@ -2,13 +2,14 @@
 # The part of setup-phone-calls.ps1 that runs on the Echo Show, as root. Says what it finds in lines of OK and NG.
 # Based on https://github.com/muserooms/echo (MIT License), see THIRD_PARTY_NOTICES.md.
 #
-#   sh phone-calls-device.sh check      changes nothing
-#   sh phone-calls-device.sh install    needs a restart afterwards
-#   sh phone-calls-device.sh undo       needs a restart afterwards
-#   sh phone-calls-device.sh status     after a restart
+#   sh phone-calls-device.sh check | check-calls       changes nothing
+#   sh phone-calls-device.sh install | install-calls   needs a restart afterwards
+#   sh phone-calls-device.sh undo                      takes out both; needs a restart afterwards
+#   sh phone-calls-device.sh status | status-calls     after a restart
 #
-# Two files of the system are changed, 7 bytes in all, and only when they are exactly the ones this was made
-# with. undo puts the same bytes back and checks that the original files are there again.
+# install only adds files, for the contacts, the call history and the messages of the iPhone. install-calls also
+# makes the device a hands-free. For that, two files of the system are changed, 7 bytes in all, and only when they are
+# exactly the ones this was made with. undo puts the same bytes back and checks that the original files are there again.
 set -u
 S=${SYS:-}                       # scripts/test-phone-calls-device.sh runs this on a pretend device in a folder
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +27,8 @@ LIBRARY_IS=${TEST_LIBRARY_IS:-ae669fb386337b4caf689a38a3d24221b83df5606dbec851ec
 LIBRARY_AT='642302 642303 642366 642367 642430 642431'   # 0 -> 16
 
 OVERLAY=$S/system/product/overlay
-OVERLAYS='EchoMusePhoneBluetooth EchoMusePhoneAndroid'
+OVERLAYS=EchoMusePhoneData
+CALL_OVERLAYS='EchoMusePhoneBluetooth EchoMusePhoneAndroid'
 CALLAUDIO=$S/system/bin/callaudio
 CALLAUDIO_RC=$S/system/etc/init/callaudio.rc
 RECOVERY=$S/dev/block/by-name/recovery
@@ -35,7 +37,9 @@ HELPER=$S/system/priv-app/EchoMusePhonebook
 PRIVAPP=$S/system/etc/permissions/privapp-permissions-echomuse.xml
 MARK=$S/system/etc/echomuse-phone-calls   # there: this script set hidden_api_policy, so undo takes it out
 BT=com.android.bluetooth
-SERVICES="$BT/.hfpclient.HeadsetClientService $BT/.pbapclient.PbapClientService $BT/.pbapclient.AuthenticationService"
+SERVICES="$BT/.pbapclient.PbapClientService $BT/.pbapclient.AuthenticationService $BT/.mapclient.MapClientService"
+CALL_SERVICES=$BT/.hfpclient.HeadsetClientService
+PERMISSIONS='READ_CONTACTS READ_CALL_LOG RECEIVE_SMS'
 # On, it would hand the calls to Android's own phone app.
 PHONE_APP=$BT/.hfpclient.connserv.HfpClientConnectionService
 
@@ -65,25 +69,31 @@ check_files() {
     esac
 }
 
+needs() { # files
+    for f in "$@"; do [ -s "$HERE/$f" ] || ng "$f is missing."; done
+}
+
 check() {
     [ "$(getprop ro.product.device)" = cronos ] || { ng 'This is not an Echo Show 5, 2nd generation (cronos).'; return; }
-    check_files
-    # callaudio.rc starts it in a context only such a build has.
-    if [ "$(getprop ro.build.type)" = userdebug ] && [ "$(getenforce)" = Permissive ]; then ok 'LineageOS lets callaudio run'
-    else ng 'This LineageOS does not let callaudio run: it needs a userdebug build with SELinux permissive.'; fi
     if [ -n "$(pm path $PKG 2>/dev/null)" ]; then ok 'Echo Muse is installed'; else ng 'Echo Muse is not installed.'; fi
     # The way back for a device that no longer starts. Only a hint: starting TWRP is the real check.
     if [ "$(tr -d '\0' 2>/dev/null <"$RECOVERY" | grep -c -a -i twrp)" -gt 0 ]; then ok 'TWRP is in the recovery area'
     else echo '  ??  Could not tell whether TWRP is there (the recovery area may be compressed): start it once by hand before installing.'; fi
-    if dumpsys package $PKG 2>/dev/null | grep -q android.permission.READ_CONTACTS; then ok 'Echo Muse can take calls'
-    else ng 'This Echo Muse is too old to take calls: update it first.'; fi
-    for f in callaudio callaudio.rc EchoMusePhonebook.apk EchoMusePhoneBluetooth.apk EchoMusePhoneAndroid.apk; do
-        [ -s "$HERE/$f" ] || ng "$f is missing."
-    done
+    if dumpsys package $PKG 2>/dev/null | grep -q android.permission.READ_CALL_LOG; then ok 'Echo Muse knows contacts and messages'
+    else ng 'This Echo Muse is too old for contacts and messages: update it first.'; fi
+    needs EchoMusePhonebook.apk EchoMusePhoneData.apk
     # shellcheck disable=SC2046
     set -- $(df -k "$S/system" | tail -1)
     if [ "${4:-0}" -ge 20480 ]; then ok "Free space in the system area: $(($4 / 1024)) MB"
     else ng 'Too little free space in the system area: 20 MB is needed.'; fi
+}
+
+check_calls() {
+    check_files
+    # callaudio.rc starts it in a context only such a build has.
+    if [ "$(getprop ro.build.type)" = userdebug ] && [ "$(getenforce)" = Permissive ]; then ok 'LineageOS lets callaudio run'
+    else ng 'This LineageOS does not let callaudio run: it needs a userdebug build with SELinux permissive.'; fi
+    needs callaudio callaudio.rc EchoMusePhoneBluetooth.apk EchoMusePhoneAndroid.apk
 }
 
 # Puts a finished file in place in one step: a program that uses the old one keeps it until the restart.
@@ -117,16 +127,20 @@ writable() { mount -o rw,remount / || fail 'The system area cannot be changed. N
 # Often busy; the restart makes it read-only again. Android writes the services' states about 10 seconds later.
 settle() { sync; sleep "${TEST_SLEEP:-12}"; sync; mount -o ro,remount / 2>/dev/null; }
 
-put_in() {
-    for o in $OVERLAYS; do
+overlays() {
+    for o in "$@"; do
         folder "$OVERLAY/$o" && copy "$HERE/$o.apk" "$OVERLAY/$o/$o.apk" 644 || return 1
     done
-    copy "$HERE/callaudio" "$CALLAUDIO" 755 && copy "$HERE/callaudio.rc" "$CALLAUDIO_RC" 644 || return 1
+}
+
+put_in() {
+    # shellcheck disable=SC2086
+    overlays $OVERLAYS || return 1
     # The permission file first: Android does not start when the app is there without it.
     echo "<permissions><privapp-permissions package=\"$HELPER_PKG\"><permission name=\"android.permission.BLUETOOTH_PRIVILEGED\"/></privapp-permissions></permissions>" >"$PRIVAPP.new" &&
         place "$PRIVAPP.new" "$PRIVAPP" 644 && sync &&
         folder "$HELPER" && copy "$HERE/EchoMusePhonebook.apk" "$HELPER/EchoMusePhonebook.apk" 644 || return 1
-    # Echo Muse answers calls through an interface that Android keeps from ordinary apps.
+    # The contacts, the messages and the calls are behind interfaces that Android keeps from other apps.
     case "$(settings get global hidden_api_policy)" in
         null|'')
             echo 'set hidden_api_policy' >"$MARK.new" && place "$MARK.new" "$MARK" 644 &&
@@ -134,8 +148,14 @@ put_in() {
     esac
     # Bluetooth does not start until the services its overlay names are on.
     for c in $SERVICES; do pm enable "$c" >/dev/null || return 1; done
-    pm disable "$PHONE_APP" >/dev/null || return 1
-    pm grant $PKG android.permission.READ_CONTACTS || return 1
+    for p in $PERMISSIONS; do pm grant $PKG "android.permission.$p" || return 1; done
+}
+
+put_in_calls() {
+    # shellcheck disable=SC2086
+    overlays $CALL_OVERLAYS || return 1
+    copy "$HERE/callaudio" "$CALLAUDIO" 755 && copy "$HERE/callaudio.rc" "$CALLAUDIO_RC" 644 || return 1
+    pm enable "$CALL_SERVICES" >/dev/null && pm disable "$PHONE_APP" >/dev/null || return 1
     # shellcheck disable=SC2086
     [ "$(library_kind)" = changed ] || change "$LIBRARY" "$LIBRARY_IS" '\020' $LIBRARY_AT || return 1
     [ "$(driver_kind)" = changed ] || change "$DRIVER" "$DRIVER_IS" '\001' $DRIVER_AT || return 1
@@ -146,47 +166,72 @@ take_out() {
     [ "$(driver_kind)" != changed ] || change "$DRIVER" "$DRIVER_WAS" '\000' $DRIVER_AT || rc=1
     # shellcheck disable=SC2086
     [ "$(library_kind)" != changed ] || change "$LIBRARY" "$LIBRARY_WAS" '\000' $LIBRARY_AT || rc=1
-    for o in $OVERLAYS; do rm -rf "${OVERLAY:?}/$o" || rc=1; done
+    for o in $OVERLAYS $CALL_OVERLAYS; do rm -rf "${OVERLAY:?}/$o" || rc=1; done
     rm -f "$CALLAUDIO" "$CALLAUDIO_RC" || rc=1
-    for c in $SERVICES $PHONE_APP; do pm default-state "$c" >/dev/null || rc=1; done
+    for c in $SERVICES $CALL_SERVICES $PHONE_APP; do pm default-state "$c" >/dev/null || rc=1; done
     # The app before its permission file.
     rm -rf "$HELPER" && sync && rm -f "$PRIVAPP" || rc=1
     if [ -e "$MARK" ]; then settings delete global hidden_api_policy >/dev/null && rm -f "$MARK" || rc=1; fi
-    pm revoke $PKG android.permission.READ_CONTACTS 2>/dev/null   # An older Echo Muse does not ask for it.
+    for p in $PERMISSIONS; do pm revoke $PKG "android.permission.$p" 2>/dev/null; done   # An older Echo Muse does not ask for them.
     return $rc
 }
 
-case "${1:-}" in
-check)
-    check
-    [ $problems = 0 ] ;;
-check-undo)
-    [ "$(getprop ro.product.device)" = cronos ] || { ng 'This is not an Echo Show 5, 2nd generation (cronos).'; exit 1; }
-    check_files
-    [ $problems = 0 ] ;;
-install)
-    check >/dev/null
+install() { # what to put in
     [ $problems = 0 ] || fail 'Something changed since the check. Nothing was changed: run this again.'
     writable
-    if put_in; then settle; echo 'The Echo Show is ready for calls after a restart.'; else
-        if take_out; then settle; fail 'It did not work, and everything was put back as it was.'
+    for part in "$@"; do
+        "$part" && continue
+        if take_out; then settle; fail 'It did not work, and everything this script adds was taken out again. Restart.'
         else settle; fail 'It did not work, and not everything could be put back. Do not restart; run this with -Undo.'; fi
-    fi ;;
-undo)
-    writable
-    take_out || { settle; fail 'Not everything could be put back. Run this with -Undo again.'; }
+    done
     settle
-    [ "$(driver_kind)" = original ] && [ "$(library_kind)" = original ] || fail 'The original Bluetooth files are not back.'
-    echo 'The original Bluetooth files are back.' ;;
-status)
+}
+
+status() {
+    bluetooth=$(dumpsys bluetooth_manager 2>/dev/null)
+    case "$bluetooth" in *"state: ON"*) ok 'Bluetooth is on' ;; *) ng 'Bluetooth is not on.' ;; esac
+    case "$bluetooth" in *"Profile: PbapClientService"*) ok 'Bluetooth takes contacts and call history' ;; *) ng 'Bluetooth does not take contacts.' ;; esac
+    case "$bluetooth" in *"Profile: MapClientService"*) ok 'Bluetooth takes messages' ;; *) ng 'Bluetooth does not take messages.' ;; esac
+    if dumpsys package $HELPER_PKG 2>/dev/null | grep -q 'BLUETOOTH_PRIVILEGED: granted=true'; then ok 'The helper may ask the iPhone'
+    else ng 'The helper for contacts and messages is not ready.'; fi
+    package=$(dumpsys package $PKG 2>/dev/null)
+    for p in $PERMISSIONS; do
+        case "$package" in *"$p: granted=true"*) ok "Echo Muse has $p" ;; *) ng "Echo Muse does not have $p." ;; esac
+    done
+}
+
+status_calls() {
     if [ "$(library_kind)" = changed ]; then ok 'The Bluetooth library is set for calls'; else ng 'The Bluetooth library is not set for calls.'; fi
     if [ "$(driver_kind)" = changed ]; then ok 'The Bluetooth driver is set for calls'; else ng 'The Bluetooth driver is not set for calls.'; fi
     if [ "$(getprop init.svc.callaudio)" = running ]; then ok 'callaudio runs'; else ng 'callaudio does not run.'; fi
-    bluetooth=$(dumpsys bluetooth_manager 2>/dev/null)
-    case "$bluetooth" in *"state: ON"*) ok 'Bluetooth is on' ;; *) ng 'Bluetooth is not on.' ;; esac
     case "$bluetooth" in *"Profile: HeadsetClientService"*) ok 'The Echo Show can take calls' ;; *) ng 'Bluetooth does not offer to take calls.' ;; esac
-    if dumpsys package $HELPER_PKG 2>/dev/null | grep -q 'BLUETOOTH_PRIVILEGED: granted=true'; then ok 'The contacts can be copied'
-    else ng 'The helper for the contacts is not ready.'; fi
-    [ $problems = 0 ] ;;
-*) sed -n '2,12p' "$0"; exit 2 ;;
+}
+
+case "${1:-}" in
+check) check; [ $problems = 0 ] ;;
+check-calls) check; check_calls; [ $problems = 0 ] ;;
+check-undo)
+    # A changed file that is not known cannot be put back by its bytes. Without one, there is nothing to put back.
+    [ "$(getprop ro.product.device)" = cronos ] || { ng 'This is not an Echo Show 5, 2nd generation (cronos).'; exit 1; }
+    check_files
+    [ $problems = 0 ] || [ ! -e "$CALLAUDIO" ] ;;
+install)
+    check >/dev/null
+    install put_in
+    echo 'The Echo Show is ready for contacts and messages after a restart.' ;;
+install-calls)
+    { check; check_calls; } >/dev/null
+    install put_in put_in_calls
+    echo 'The Echo Show is ready for calls after a restart.' ;;
+undo)
+    had_calls=no; [ ! -e "$CALLAUDIO" ] || had_calls=yes
+    writable
+    take_out || { settle; fail 'Not everything could be put back. Run this with -Undo again.'; }
+    settle
+    if [ $had_calls = no ]; then echo 'The added files are gone.'; exit 0; fi
+    [ "$(driver_kind)" = original ] && [ "$(library_kind)" = original ] || fail 'The original Bluetooth files are not back.'
+    echo 'The original Bluetooth files are back.' ;;
+status) status; [ $problems = 0 ] ;;
+status-calls) status; status_calls; [ $problems = 0 ] ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
 esac

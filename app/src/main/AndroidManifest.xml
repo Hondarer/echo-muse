@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- The names of callers. scripts/setup-phone-calls.ps1 grants it. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- The call history and the messages of the iPhone. Granted by the same script. -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -31,12 +34,14 @@
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- The Bluetooth app publishes the music of a connected phone. -->
+    <!-- The Bluetooth app publishes the music of a connected phone. The other asks it for the contacts and messages. -->
     <queries>
         <package android:name="com.android.bluetooth" />
+        <package android:name="jp.nuits.echomuse.phonebook" />
     </queries>
 
     <application

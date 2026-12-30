@@ -11,7 +11,7 @@ fake getenforce 'echo Permissive'
 fake chcon 'exit 0'
 fake chown 'exit 0'
 fake mount 'echo "mount $*" >>"$LOG"'
-fake dumpsys 'echo android.permission.READ_CONTACTS'
+fake dumpsys 'echo android.permission.READ_CALL_LOG'
 fake pm 'echo "pm $*" >>"$LOG"; [ "$1" != path ] || echo package:/data/app/base.apk; case "$*" in *"${TEST_FAIL:-never}"*) exit 1;; esac'
 fake settings 'echo "settings $*" >>"$LOG"; [ "$1" != get ] || echo "${TEST_POLICY:-null}"'
 export PATH="$T/bin:$PATH" LOG="$T/log" SYS="$D" TEST_SLEEP=0
@@ -25,13 +25,13 @@ cp "$LIBRARY" "$T/l"; put "$T/l" '\020' '642302 642303 642366 642367 642430 6424
 TEST_DRIVER_WAS=$(sum "$DRIVER"); TEST_DRIVER_IS=$(sum "$T/d"); TEST_LIBRARY_WAS=$(sum "$LIBRARY"); TEST_LIBRARY_IS=$(sum "$T/l")
 export TEST_DRIVER_WAS TEST_DRIVER_IS TEST_LIBRARY_WAS TEST_LIBRARY_IS
 cp "$ROOT/scripts/phone-calls-device.sh" "$T/push/"
-for f in callaudio callaudio.rc EchoMusePhonebook.apk EchoMusePhoneBluetooth.apk EchoMusePhoneAndroid.apk; do echo "$f" >"$T/push/$f"; done
+for f in callaudio callaudio.rc EchoMusePhonebook.apk EchoMusePhoneData.apk EchoMusePhoneBluetooth.apk EchoMusePhoneAndroid.apk; do echo "$f" >"$T/push/$f"; done
 run() { "${TEST_SHELL:-sh}" "$T/push/phone-calls-device.sh" "$@"; }
 listing() { (cd "$D" && find . | sort; find . -type f -exec sha256sum {} + | sort); }
 bad() { echo "FAILED: $*"; exit 1; }
 listing >"$T/before"
 
-run check >/dev/null || bad 'check of a good device'
+run check-calls >/dev/null || bad 'check of a good device'
 listing | cmp -s - "$T/before" || bad 'check changed something'
 if TEST_DEVICE=checkers run install >/dev/null; then bad 'install on another device'; fi
 listing | cmp -s - "$T/before" || bad 'install on another device changed something'
@@ -40,22 +40,33 @@ echo other >"$D/dev/block/by-name/recovery"
 run check >"$T/out" || bad 'check stops when TWRP cannot be told'
 grep -q '??.*TWRP' "$T/out" || bad 'check does not say that TWRP cannot be told'
 echo 'TWRP 3.7' >"$D/dev/block/by-name/recovery"
+# Contacts and messages alone: files are only added.
 run install >/dev/null || bad install
+[ -s "$D/system/product/overlay/EchoMusePhoneData/EchoMusePhoneData.apk" ] || bad 'the overlay'
+[ "$(sum "$DRIVER")" = "$TEST_DRIVER_WAS" ] && [ "$(sum "$LIBRARY")" = "$TEST_LIBRARY_WAS" ] || bad 'install changed the files for calls'
+[ ! -e "$D/system/bin/callaudio" ] && [ ! -e "$D/system/product/overlay/EchoMusePhoneBluetooth" ] || bad 'install added parts for calls'
+if grep -q 'pm enable .*HeadsetClient' "$LOG"; then bad 'install turned on the hands-free'; fi
+TEST_POLICY=1 run install-calls >/dev/null || bad install-calls
 [ "$(sum "$DRIVER")" = "$TEST_DRIVER_IS" ] && [ "$(sum "$LIBRARY")" = "$TEST_LIBRARY_IS" ] || bad 'the changed files'
 [ -s "$D/system/priv-app/EchoMusePhonebook/EchoMusePhonebook.apk" ] && [ -s "$D/system/etc/permissions/privapp-permissions-echomuse.xml" ] || bad helper
 [ -x "$D/system/bin/callaudio" ] || bad callaudio
 grep -q 'settings put global hidden_api_policy 1' "$LOG" || bad 'hidden_api_policy'
-TEST_POLICY=1 run install >/dev/null || bad 'install again'
+TEST_POLICY=1 run install-calls >/dev/null || bad 'install again'
 run undo >/dev/null || bad undo
 grep -q 'settings delete global hidden_api_policy' "$LOG" || bad 'hidden_api_policy after undo'
 listing | cmp -s - "$T/before" || bad 'undo left something'
 
-if TEST_FAIL='grant ' run install >/dev/null; then bad 'install that fails'; fi
+for what in install install-calls; do
+    if TEST_FAIL='grant ' run $what >/dev/null; then bad "$what that fails"; fi
+done
+if TEST_FAIL=HeadsetClient run install-calls >/dev/null; then bad 'install-calls that fails late'; fi
 listing | cmp -s - "$T/before" || bad 'a failed install left something'
 : >"$LOG"; TEST_POLICY=2 run install >/dev/null && run undo >/dev/null || bad 'with a policy of the user'
 if grep -Eq 'settings (put|delete)' "$LOG"; then bad 'a policy of the user was changed'; fi
 
 put "$DRIVER" '\007' 5; listing >"$T/other"
-if run install >/dev/null; then bad 'install with an unknown driver'; fi
+if run install-calls >/dev/null; then bad 'install-calls with an unknown driver'; fi
 listing | cmp -s - "$T/other" || bad 'an unknown driver was changed'
+run install >/dev/null && run check-undo >/dev/null && run undo >/dev/null || bad 'contacts and messages with an unknown driver'
+listing | cmp -s - "$T/other" || bad 'undo changed an unknown driver'
 echo 'phone-calls-device: ok'

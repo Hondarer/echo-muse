@@ -1,0 +1,144 @@
+package jp.nuits.echomuse.phone
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.CallLog
+import android.provider.ContactsContract
+import android.util.Log
+import java.time.Instant
+
+/** A message (SMS or iMessage) that the iPhone passed on. */
+internal data class PhoneMessage(val handle: String, val sender: String, val text: String, val time: Instant) {
+    /** Names and messages must not end up in a log. */
+    override fun toString() = "PhoneMessage"
+}
+
+/** A call in the history of the iPhone. */
+internal data class PastCall(val name: String, val number: String, val kind: Kind, val time: Instant) {
+    enum class Kind { INCOMING, OUTGOING, MISSED }
+
+    override fun toString() = "PastCall($kind)"
+
+    companion object {
+        /** [type] is one of the CallLog.Calls constants. */
+        fun kindOf(type: Int): Kind = when (type) {
+            CallLog.Calls.INCOMING_TYPE, CallLog.Calls.ANSWERED_EXTERNALLY_TYPE -> Kind.INCOMING
+            CallLog.Calls.OUTGOING_TYPE -> Kind.OUTGOING
+            else -> Kind.MISSED
+        }
+    }
+}
+
+/** The newest messages, newest first, each once. Only in memory. */
+internal class MessageBox {
+    private var kept = emptyList<PhoneMessage>()
+    val messages: List<PhoneMessage> @Synchronized get() = kept
+
+    @Synchronized
+    fun add(message: PhoneMessage) {
+        // Unread ones come again each time they are asked for.
+        kept = (kept.filter { it.handle != message.handle } + message).sortedByDescending { it.time }.take(MAX)
+    }
+
+    /** The numbers of messages only hold while the iPhone stays connected. */
+    @Synchronized
+    fun clear() { kept = emptyList() }
+
+    companion object {
+        const val MAX = 50
+    }
+}
+
+/**
+ * The contacts, the call history and the messages of the connected iPhone. Android's Bluetooth fetches them once
+ * scripts/setup-phone-calls.ps1 has turned that on. They stay on this device: Muse does not get them. See docs/phone-calls.md.
+ */
+internal class IphoneData(private val context: Context) {
+    private val main = Handler(Looper.getMainLooper())
+    private val box = MessageBox()
+    private var connected = false
+    val messages get() = box.messages
+
+    /** The helper is only there after the setup. */
+    fun ready() = runCatching { context.packageManager.getPackageInfo(HELPER.packageName, 0) }.isSuccess
+
+    fun start() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = arrived(intent)
+        }
+        val filter = IntentFilter(MESSAGE)
+        // Only from an app that holds this permission of the system, so from Android's Bluetooth.
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, FROM_BLUETOOTH, main, Context.RECEIVER_EXPORTED)
+        else context.registerReceiver(receiver, filter, FROM_BLUETOOTH, main)
+    }
+
+    /** The iPhone came or went. It refuses until the user allows it there, so it is asked a few times. On the main thread. */
+    fun follow(connected: Boolean) {
+        if (this.connected == connected) return
+        this.connected = connected
+        main.removeCallbacks(ask)
+        if (connected) ASK_AFTER_MS.forEach { main.postDelayed(ask, it) } else box.clear()
+    }
+
+    private val ask = Runnable {
+        context.sendBroadcast(Intent().setComponent(HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+    }
+
+    private fun arrived(intent: Intent) {
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val address = intent.getStringExtra("$EXTRA.SENDER_CONTACT_URI")?.let { Uri.parse(it).schemeSpecificPart }.orEmpty()
+        val name = intent.getStringExtra("$EXTRA.SENDER_CONTACT_NAME").orEmpty().trim()
+        val time = intent.getLongExtra("$EXTRA.MESSAGE_TIMESTAMP", 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+        val handle = intent.getStringExtra("$EXTRA.MESSAGE_HANDLE").orEmpty()
+        box.add(PhoneMessage(handle, name.ifEmpty { address }, text, Instant.ofEpochMilli(time)))
+    }
+
+    private fun may(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    /** How many contacts have been copied, or null without the permission. Takes a moment. */
+    fun contacts(): Int? = if (!may(Manifest.permission.READ_CONTACTS)) null else runCatching {
+        context.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID), null, null, null)?.use { it.count }
+    }.getOrNull()
+
+    /** The newest calls first. Takes a moment. */
+    @SuppressLint("MissingPermission")
+    fun calls(): List<PastCall> = if (!may(Manifest.permission.READ_CALL_LOG)) emptyList() else runCatching {
+        val columns = arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE)
+        context.contentResolver.query(CallLog.Calls.CONTENT_URI, columns, null, null, "${CallLog.Calls.DATE} DESC")?.use {
+            buildList {
+                while (size < MAX_CALLS && it.moveToNext()) add(PastCall(
+                    it.getString(0).orEmpty().trim(), it.getString(1).orEmpty(), PastCall.kindOf(it.getInt(2)), Instant.ofEpochMilli(it.getLong(3)),
+                ))
+            }
+        }
+    }.onFailure { Log.w(TAG, "cannot read the calls: ${it.javaClass.simpleName}") }.getOrNull().orEmpty()
+
+    /** For dumpsys. It holds no names, numbers or messages. */
+    fun report(): String = "iPhone data: ${if (ready()) "set up" else "not set up"}, connected=$connected, " +
+        "contacts=${contacts() ?: "not allowed"}, calls=${calls().size}, messages=${messages.size}, " +
+        "may receive messages=${may(Manifest.permission.RECEIVE_SMS)}"
+
+    private companion object {
+        const val TAG = "EchoMusePhone"
+        const val MAX_CALLS = 50
+        /** Hidden in the public SDK: names and extras of BluetoothMapClient. */
+        const val MESSAGE = "android.bluetooth.mapmce.profile.action.MESSAGE_RECEIVED"
+        const val EXTRA = "android.bluetooth.mapmce.profile.extra"
+        const val FROM_BLUETOOTH = "android.permission.BLUETOOTH_PRIVILEGED"
+        /** The first once the connection for the sound has settled. */
+        val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000, 900_000)
+        /** The system app of phone-calls/contacts-helper. */
+        val HELPER = ComponentName("jp.nuits.echomuse.phonebook", "jp.nuits.echomuse.phonebook.ContactsReceiver")
+    }
+}

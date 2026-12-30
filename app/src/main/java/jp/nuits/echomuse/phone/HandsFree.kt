@@ -7,7 +7,6 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,7 +15,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.ContactsContract.PhoneLookup
 import android.util.Log
@@ -31,7 +29,6 @@ import java.lang.reflect.InvocationTargetException
 internal class HandsFree(private val context: Context, private val onChange: (PhoneCall?) -> Unit) {
     private val worker by lazy { Handler(HandlerThread("hands-free").apply { start() }.looper) }
     private var client: BluetoothProfile? = null
-    private var phone: BluetoothDevice? = null
     private var call: PhoneCall? = null
 
     /** For dumpsys: why calls do not work. */
@@ -87,7 +84,6 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         val next = try {
             val hf = client
             val device = hf?.connectedDevices?.firstOrNull()
-            follow(device)
             problem = if (hf == null) "no Bluetooth service" else if (device == null) "no phone connected" else ""
             if (hf == null || device == null) null else read(hf, device)
         } catch (e: Exception) {
@@ -106,18 +102,6 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         val number = numberOf(calls[index])
         val known = call?.takeIf { it.number == number }?.name.orEmpty()
         return PhoneCall(stage, number, known.ifEmpty { nameOf(number) }, soundHere = hf.tell("getAudioState", device) == AUDIO_CONNECTED)
-    }
-
-    /** The iPhone refuses its contacts until the user allows it there, so it is asked a few times after it connects. */
-    private fun follow(device: BluetoothDevice?) {
-        if (device == phone) return
-        phone = device
-        worker.removeCallbacksAndMessages(CONTACTS)
-        if (device != null) ASK_AFTER_MS.forEach { worker.postAtTime(::askContacts, CONTACTS, SystemClock.uptimeMillis() + it) }
-    }
-
-    private fun askContacts() {
-        context.sendBroadcast(Intent().setComponent(HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
     }
 
     private fun mayReadContacts() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
@@ -156,10 +140,5 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         const val ENDED = 7
         val CHANGES = listOf("AG_CALL_CHANGED", "AUDIO_STATE_CHANGED", "CONNECTION_STATE_CHANGED")
             .map { "android.bluetooth.headsetclient.profile.action.$it" }
-        val CONTACTS = Any()
-        /** The first once the connections for sound and calls have settled. */
-        val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000)
-        /** The system app of phone-calls/contacts-helper. Without it, calls show only the number. */
-        val HELPER = ComponentName("jp.nuits.echomuse.phonebook", "jp.nuits.echomuse.phonebook.ContactsReceiver")
     }
 }

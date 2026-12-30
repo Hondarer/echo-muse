@@ -1,27 +1,33 @@
-# Lets an Echo Show 5 (2nd generation, cronos) take the iPhone's calls. See docs/phone-calls.md.
+# Lets an Echo Show 5 (2nd generation, cronos) take the contacts, call history and messages of an iPhone, and with
+# -Calls also its calls. See docs/phone-calls.md.
 # Based on https://github.com/muserooms/echo (MIT License), see THIRD_PARTY_NOTICES.md.
 #
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Check   only looks
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1          sets it up
+#   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Calls   sets up the calls as well
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Undo    puts everything back
 #
 # Setting up and putting back restart the Echo Show. -Yes does not ask before. Needs USB debugging and
 # Rooted debugging. scripts/phone-calls-device.sh does the part on the device.
 #
 # Written for Windows PowerShell 5.1: ASCII only, and no double quotes in what is passed to adb.
-param([switch]$Check, [switch]$Undo, [switch]$Yes, [string]$Backup = '')
+param([switch]$Check, [switch]$Calls, [switch]$Undo, [switch]$Yes, [string]$Backup = '')
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $DeviceTmp = '/data/local/tmp/echomuse-phone-calls'
 $Files = [ordered]@{
     'phone-calls-device.sh'      = 'scripts/phone-calls-device.sh'
-    'callaudio'                  = 'phone-calls/callaudio/prebuilt/callaudio'
-    'callaudio.rc'               = 'phone-calls/callaudio/callaudio.rc'
     'EchoMusePhonebook.apk'      = 'phone-calls/contacts-helper/build/outputs/apk/debug/contacts-helper-debug.apk'
-    'EchoMusePhoneBluetooth.apk' = 'phone-calls/bluetooth-overlay/build/outputs/apk/debug/bluetooth-overlay-debug.apk'
-    'EchoMusePhoneAndroid.apk'   = 'phone-calls/android-overlay/build/outputs/apk/debug/android-overlay-debug.apk'
+    'EchoMusePhoneData.apk'      = 'phone-calls/data-overlay/build/outputs/apk/debug/data-overlay-debug.apk'
 }
+if ($Calls) {
+    $Files['callaudio'] = 'phone-calls/callaudio/prebuilt/callaudio'
+    $Files['callaudio.rc'] = 'phone-calls/callaudio/callaudio.rc'
+    $Files['EchoMusePhoneBluetooth.apk'] = 'phone-calls/bluetooth-overlay/build/outputs/apk/debug/bluetooth-overlay-debug.apk'
+    $Files['EchoMusePhoneAndroid.apk'] = 'phone-calls/android-overlay/build/outputs/apk/debug/android-overlay-debug.apk'
+}
+$Part = $(if ($Calls) { '-calls' } else { '' })
 $Originals = '/system/vendor/lib/modules/mt76x8_bt.ko', '/system/lib/libbluetooth.so'
 $script:AdbCode = 0
 $script:Pushed = $false
@@ -93,7 +99,7 @@ try {
     $null = New-Item -ItemType Directory -Path $tmp
     Write-Host '== Checking'
     Push-Files
-    $good = Test-OnDevice $(if ($Undo) { 'check-undo' } else { 'check' })
+    $good = Test-OnDevice $(if ($Undo) { 'check-undo' } else { "check$Part" })
     Write-Host $script:Said
     if (-not $good) { throw 'See NG above. Nothing was changed.' }
 
@@ -103,7 +109,7 @@ try {
             Write-Host 'This changes the Bluetooth of the Echo Show and restarts it. A conversation or a phone call would end.'
             if ((Read-Host 'Go on? [y/N]') -notmatch '^\s*y') { throw 'Stopped. Nothing was changed.' }
         }
-        if (-not $Undo -and $script:Said -notmatch 'already set') {
+        if ($Calls -and -not $Undo -and $script:Said -notmatch 'already set') {
             # -Undo does not need these copies. They are for a device that no longer starts.
             if (-not $Backup) { $Backup = Join-Path $Root 'phone-calls/backup' }
             $null = New-Item -ItemType Directory -Path $Backup -Force
@@ -116,7 +122,7 @@ try {
             Write-Host "Copies of the two files to be changed are in $Backup"
         }
         Write-Host $(if ($Undo) { '== Putting everything back' } else { '== Setting up' })
-        $good = Test-OnDevice $(if ($Undo) { 'undo' } else { 'install' })
+        $good = Test-OnDevice $(if ($Undo) { 'undo' } else { "install$Part" })
         Write-Host $script:Said
         if (-not $good) { throw 'See above. The Echo Show was not restarted.' }
 
@@ -127,15 +133,15 @@ try {
             if ($i -ge 60) { throw 'The Echo Show did not come back over USB. Look at its screen, and see docs/phone-calls.md.' }
             Start-Sleep -Seconds 3
         }
-        if ($Undo) { Write-Host 'Done. Calls stay on the iPhone again.' }
+        if ($Undo) { Write-Host 'Done. The Echo Show takes nothing but music and notifications from the iPhone again.' }
         else {
             $null = Invoke-Adb root   # The folder outlasts a restart, but not everything can be read without root.
-            for ($i = 1; -not (Test-OnDevice 'status'); $i++) {
-                if ($i -ge 10) { Write-Host $script:Said; throw 'Calls are not ready. Run this with -Undo to put everything back.' }
+            for ($i = 1; -not (Test-OnDevice "status$Part"); $i++) {
+                if ($i -ge 10) { Write-Host $script:Said; throw 'It is not ready. Run this with -Undo to put everything back.' }
                 Start-Sleep -Seconds 6
             }
             Write-Host $script:Said
-            Write-Host 'Done. Connect the iPhone in its Bluetooth settings, and turn on Sync Contacts for the Echo Show there.'
+            Write-Host 'Done. In the Bluetooth settings of the iPhone, turn on Sync Contacts and Show Message Notifications for the Echo Show.'
         }
     }
 } catch {

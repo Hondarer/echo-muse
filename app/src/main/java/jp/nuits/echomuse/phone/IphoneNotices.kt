@@ -30,6 +30,8 @@ internal class IphoneNotices(
     private val context: Context,
     onNotice: (PhoneNotice) -> Unit,
     onGone: (Int) -> Unit,
+    /** Whether a phone is connected, on the main thread. */
+    private val onPhone: (Boolean) -> Unit = {},
 ) {
     /** Where the link stands, for dumpsys and the watchdogs. */
     enum class Phase(private val text: String) {
@@ -79,7 +81,10 @@ internal class IphoneNotices(
         var sink: BluetoothProfile? = null
         fun look() {
             val phone = runCatching { sink?.connectedDevices?.firstOrNull()?.address }.getOrNull()
-            main.post { apply(phone, phone != null) }
+            main.post {
+                onPhone(phone != null)
+                apply(phone, phone != null)
+            }
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = look()

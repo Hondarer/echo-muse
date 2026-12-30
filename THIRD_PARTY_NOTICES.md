@@ -354,7 +354,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ## 15. `muserooms/echo`
 
 - **Repository**: <https://github.com/muserooms/echo>
-- **Used in**: `phone-calls/callaudio`, `phone-calls/bluetooth-overlay`, `phone-calls/android-overlay`, `scripts/phone-calls-device.sh`, and `scripts/setup-phone-calls.ps1` (the sound of phone calls and the setup of the system)
+- **Used in**: `phone-calls/callaudio`, `phone-calls/bluetooth-overlay`, `phone-calls/android-overlay`, `phone-calls/data-overlay`, `scripts/phone-calls-device.sh`, and `scripts/setup-phone-calls.ps1` (the sound of phone calls and the setup of the system)
 - **License**: MIT License
 
 ```text
