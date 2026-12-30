@@ -20,7 +20,7 @@ class RoomNoiseTest {
         assertFalse(room.quiet(now))
         hear(QUIET, 1_100)
         assertTrue(room.quiet(now))
-        assertEquals("room quiet=true seconds=30 median=30 max=30 loud_ms=0 noises_ms=none limit=120", room.describe(now))
+        assertEquals("room quiet=true seconds=30 median=10 max=10 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=false", room.describe(now))
     }
 
     @Test fun aVoiceCountsForHalfAMinute() {
@@ -40,7 +40,7 @@ class RoomNoiseTest {
             assertTrue(room.quiet(now))
             hear(QUIET, 2_000)
         }
-        assertEquals("room quiet=true seconds=30 median=30 max=3000 loud_ms=1920 noises_ms=480,480,480,480 limit=120", room.describe(now))
+        assertEquals("room quiet=true seconds=30 median=10 max=3000 loud_ms=1920 noises_ms=480,480,480,480 limit=120 low=10 ongoing=false", room.describe(now))
         hear(3_000, 160)
         assertFalse("Too many of them do", room.quiet(now))
     }
@@ -75,8 +75,30 @@ class RoomNoiseTest {
         assertEquals("room not_heard", room.describe(now))
     }
 
+    @Test fun aLowSoundThatGoesOnIsNotQuiet() {
+        hear(QUIET, 40_000)
+        // A video that plays nearby.
+        hear(26, 10_000)
+        assertTrue(room.quiet(now))
+        hear(26, 10_000)
+        assertFalse(room.quiet(now))
+        assertEquals("room quiet=false seconds=30 median=26 max=26 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=true", room.describe(now))
+        // Not clearly lower.
+        hear(21, 60_000)
+        assertFalse(room.quiet(now))
+        hear(18, 20_000)
+        assertTrue(room.quiet(now))
+        hear(21, 60_000)
+        assertTrue("Not clearly higher", room.quiet(now))
+        hear(26, 20_000)
+        assertFalse(room.quiet(now))
+        room.forget()
+        hear(QUIET, 31_000)
+        assertTrue(room.quiet(now))
+    }
+
     private companion object {
         const val FRAME_MS = 40
-        const val QUIET = 30
+        const val QUIET = 10
     }
 }
