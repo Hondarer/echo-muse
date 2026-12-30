@@ -370,7 +370,7 @@ internal class NoticeDetail(
 
         /** For the shadow, on each side. */
         const val ROOM = CallPictureView.ROOM
-        private const val LEFT = 23
+        private const val LEFT = 20
         private const val RIGHT = 717
         private const val TOP = 76
         private const val BODY = 224
