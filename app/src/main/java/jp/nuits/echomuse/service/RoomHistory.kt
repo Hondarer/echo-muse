@@ -184,7 +184,8 @@ internal class RoomHistory(private val file: () -> File?, private val zone: () -
             session: LinkSession,
             allowed: () -> Unit,
             history: () -> RoomHistory,
-            draw: (Trend) -> Drawable?,
+            /** The second value is true for a picture of the chat. */
+            draw: (Trend, Boolean) -> Drawable?,
             /** Shows the graph in a call. Returns false without one. */
             show: (Drawable) -> Boolean,
             clock: () -> Instant = Instant::now,
@@ -215,10 +216,10 @@ internal class RoomHistory(private val file: () -> File?, private val zone: () -
             val trend = history().trend(until, args.optInt("hours", 24).coerceIn(1, KEEP_HOURS))
             val result = describe(trend, history().since(), zone())
             if (trend.points.isEmpty() || !args.optBoolean("graph", true)) return@Command result
-            val graph = draw(trend) ?: return@Command result
-            val shown = show(graph)
+            val shown = show(draw(trend, false) ?: return@Command result)
             result.put("graph_shown", shown)
             if (!shown) try {
+                val graph = draw(trend, true)
                 val name = DIR + FILE_TIME.format(LocalDateTime.ofInstant(now, zone())) + ".png"
                 result.put("graph_path", MuseFiles.upload(session, name, "image/png", png((graph as BitmapDrawable).bitmap)))
                     .put("do", "Post the picture at `graph_path` in this chat, together with your answer.")

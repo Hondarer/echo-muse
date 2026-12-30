@@ -108,6 +108,7 @@ import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
 import jp.nuits.echomuse.ui.NoticeDetail
+import jp.nuits.echomuse.ui.DevicePanel
 import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
 import java.time.LocalDateTime
@@ -273,6 +274,7 @@ object EchoMuseRuntime {
     )
     private val deviceLog = DeviceLog(
         watch = chatWatchLog::snapshot,
+        resources = { resourceHistory.events().map { "${Instant.ofEpochSecond(it.at)} ${DeviceLog.RESOURCES_TAG} ${it.text}" } },
         appStarted = {
             LocalDateTime.now().minus(SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime(), ChronoUnit.MILLIS)
         },
@@ -285,6 +287,11 @@ object EchoMuseRuntime {
     private val room = RoomNoise()
     private val roomHistory = RoomHistory({ appContext?.let { File(it.filesDir, RoomHistory.FILE) } })
     private var roomHistoryJob: Job? = null
+    private val resourceHistory = ResourceHistory({ appContext?.let { File(it.filesDir, ResourceHistory.FILE) } })
+    private val deviceScreen = DeviceScreen(resourceHistory, roomHistory, { page, data, hours -> DevicePanel(requireNotNull(appContext)).draw(page, data, hours) })
+    /** All cards of the standby screen, and what they lead to. */
+    @Volatile private var cardGroups: List<CardGroup> = listOf(deviceScreen)
+    private var resourceJob: Job? = null
     private var autoCallReadyJob: Job? = null
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive || onPhone },
@@ -294,6 +301,7 @@ object EchoMuseRuntime {
         show = unread::show,
         note = { chatWatchLog.add("auto_call $it; ${roomNoise()}") },
     )
+    private const val RESOURCE_CHECK_MS = 30_000L
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
     /** The iPhone tells when it stops ringing. This is for when that gets lost. */
@@ -438,7 +446,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one.
-- `echo_muse.health` gives `sdk_version`, uptime and memory.
+- `echo_muse.health` gives `sdk_version` and uptime. 本体の状態: `${DeviceScreen.COMMAND}`.
 - `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
@@ -1315,14 +1323,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         }
     }
 
+    private suspend fun browse(view: String, show: (Drawable) -> Boolean) {
+        cardGroups.firstOrNull { it.has(view) }?.browse(view, show)
+    }
+
     /** The user pressed a part of a panel that is on the screen. */
     internal fun openDashboard(view: String) {
         scope.launch {
             try {
-                disasters?.browse(view) { panel ->
+                val show = { panel: Drawable ->
                     val callGen = activeCallGen
                     callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
                 }
+                browse(view, show)
             } catch (e: CommandFailure) {
                 CallDiagnostics.record("dashboard", e.code)
             }
@@ -1340,7 +1353,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         deck.hold()
         if (view != null) scope.launch {
             try {
-                disasters?.browse(view) { picture ->
+                browse(view) { picture ->
                     deck.open(picture)
                     true
                 }
@@ -2042,6 +2055,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         ensureAvatarSyncLoop()
         ensureChatWatch()
         ensureRoomHistory()
+        ensureResourceHistory()
         ensureAutoCallReady()
         if (_state.value.hasMicPermission) {
             capture.ensureAudioLoop()
@@ -2060,6 +2074,39 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 LastLux.save(ctx)
                 roomHistory.sample(Instant.now(), lux, room.read(SystemClock.elapsedRealtime()))
             }
+        }
+    }
+
+    private fun ensureResourceHistory() {
+        val ctx = appContext ?: return
+        if (resourceJob?.isActive == true) return
+        resourceJob = scope.launch(Dispatchers.IO) {
+            val meter = ResourceMeter(ctx)
+            meter.start().let { resourceHistory.note(it.at, it.text) }
+            var busy = false
+            var step = 0L
+            while (isActive) {
+                delay(RESOURCE_CHECK_MS)
+                val inCall = isCallActive || onPhone
+                busy = busy || inCall || _state.value.music?.playing == true
+                val now = Instant.now().epochSecond / ResourceHistory.STEP_SECONDS
+                if (now == step) continue
+                step = now
+                // The sound of a call comes first, so what takes longer waits for its end.
+                val reading = meter.read(detailed = !inCall, busy)
+                resourceHistory.add(reading.record, reading.lowMemory)
+                busy = false
+            }
+        }
+    }
+
+    /** For dumpsys. */
+    internal fun resources(): String {
+        val record = resourceHistory.latest() ?: return "resources: not measured yet"
+        val verdict = resourceHistory.verdict()
+        return "resources: ${ResourceHistory.line(record)} growth=" + when {
+            verdict?.known != true -> "unknown wait=${verdict?.wait}s"
+            else -> verdict.growth.entries.joinToString(",") { (measure, value) -> "${measure.name.lowercase()}:${value.toLong()}" } + " rising=${verdict.rising.joinToString(",") { it.name.lowercase() }}"
         }
     }
 
@@ -2129,7 +2176,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             later = { action -> scope.launch { action() } },
         )
         disasters = center
-        startCards(ctx, center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
+        startCards(center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
         _state.update {
             it.copy(
@@ -2169,22 +2216,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         startAxis(ctx, center, early, { areas }, { quakeAreas }, { coasts })
     }
 
-    private fun startCards(ctx: Context, center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
+    private fun startCards(center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
         val rain = RainWatch(radar)
+        val groups = listOf(deviceScreen, DisasterCards(center, rain, { _state.value.weather.region }, draw))
+        cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
-            val region = _state.value.weather.region
-            kinds.sorted().flatMap { kind ->
-                when (kind) {
-                    CardKind.SUMMARY -> listOfNotNull(center.summaryView(rain.now(region))).map { "" to it }
-                    CardKind.WEATHER -> listOfNotNull(center.weatherView()).map { "" to it }
-                    CardKind.RAIN -> listOfNotNull(rain.map(region)).map { "" to DisasterView.Rainfall(it.region, it, 0) }
-                    CardKind.HAZARDS -> center.hazardViews()
-                    CardKind.NEWS -> listOfNotNull(center.newsView()).map { "" to it }
-                    CardKind.ROOM -> emptyList()
-                }.map { (name, view) -> StandbyCard(kind, name) { draw(view) } } + if (kind != CardKind.ROOM) emptyList() else {
-                    listOf(roomHistory.trend(Instant.now(), 24)).filter { it.points.isNotEmpty() }.map { StandbyCard(kind) { RoomChart(ctx).draw(it) } }
-                }
-            }
+            kinds.sorted().flatMap { kind -> groups.first { kind in it.kinds }.cards(kind) }
         }, SystemClock::elapsedRealtime)
         standbyDeck = deck
         scope.launch { deck.run() }
@@ -3250,9 +3287,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             session,
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             history = { roomHistory },
-            draw = { trend -> appContext?.let { RoomChart(it).draw(trend) } },
+            draw = { trend, alone -> appContext?.let { RoomChart(it).draw(trend, alone) } },
             show = { showPanel(ownerKey, it) },
-        ) + deviceLog.command(
+        ) + deviceScreen.command(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) { showPanel(ownerKey, it) } + deviceLog.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },
@@ -3316,6 +3355,7 @@ class EchoMuseService : Service() {
         CallTimeline.audioSnapshot().forEach { writer.println(it) }
         writer.println(EchoMuseRuntime.wakeLevel())
         writer.println(EchoMuseRuntime.roomNoise())
+        writer.println(EchoMuseRuntime.resources())
         writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }

@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.content.SharedPreferences
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,10 +14,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The kinds of cards on the standby screen, in their order. Those that are not [always] there appear only when there is something to show. */
-enum class CardKind(val key: String, val always: Boolean) {
-    SUMMARY("summary", true), WEATHER("weather", true), ROOM("room", true),
-    RAIN("rain", false), HAZARDS("hazards", false), NEWS("news", false),
+/** The kinds of cards on the standby screen, in their order, with the [label] of the settings. The [key] is saved, so it never changes. Those that are not [always] there appear only when there is something to show. */
+enum class CardKind(val key: String, val always: Boolean, val label: Int) {
+    SUMMARY("summary", true, R.string.card_summary), WEATHER("weather", true, R.string.settings_group_weather),
+    DEVICE("device", true, R.string.card_device), ROOM("room", true, R.string.card_room),
+    RAIN("rain", false, R.string.rain_field), HAZARDS("hazards", false, R.string.card_hazards), NEWS("news", false, R.string.disaster_news),
 }
 
 /** What the user chose for the standby cards. It has no effect on warnings that open the screen by themselves. */

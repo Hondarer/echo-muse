@@ -6,7 +6,7 @@ import android.graphics.Matrix
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.SoundEffectConstants
-import jp.nuits.echomuse.service.DisasterPicture
+import jp.nuits.echomuse.service.PagePicture
 
 /** A picture or a card that stands out. The padding is the room for the shadow. */
 internal class CallPictureView(context: Context) : RaisedImageView(context) {
@@ -37,7 +37,7 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
     override fun onTouchEvent(event: MotionEvent) = taps.onTouchEvent(event) || super.onTouchEvent(event)
 
     private fun part(event: MotionEvent): String? {
-        val picture = drawable as? DisasterPicture ?: return null
+        val picture = drawable as? PagePicture ?: return null
         val point = floatArrayOf(event.x - paddingLeft, event.y - paddingTop)
         val inverse = Matrix().also(imageMatrix::invert)
         inverse.mapPoints(point)

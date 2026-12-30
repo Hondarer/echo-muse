@@ -21,6 +21,8 @@ internal class DeviceLog(
     private val watch: () -> List<String>,
     private val timeline: () -> List<String> = CallTimeline::snapshot,
     private val audio: () -> List<String> = CallTimeline::audioSnapshot,
+    /** The lines of [ResourceHistory]. */
+    private val resources: () -> List<String> = { emptyList() },
     /** When the app started. Most records are kept in memory only. */
     private val appStarted: () -> LocalDateTime,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
@@ -43,6 +45,8 @@ internal class DeviceLog(
         CONNECTION("The connections of the device to Muse. Short interruptions are normal."),
         COMMANDS("Commands you called and their results."),
         DISASTERS("Reports on disasters, among them the cards of news flashes and earthquakes (card.arrival), and the connection to their source (axis). news_call and quake_call tell whether a news flash or an earthquake started a call, and after no comes the reason, as for auto_call. Neither the place nor the content is recorded."),
+        RESOURCES("start: the app started, and when it was installed. after tells how it ended before: app_update, device_restart, stopped_by_hand, crash, native_crash, not_responding (it hung), low_memory or killed, and memory what it used then. " +
+            "rising: something grew all the time for a day, by how much, so something may not be released (memory leak). low_memory: the device ran short of memory. over ends either."),
         TIMELINE("Each step within calls."),
         ;
 
@@ -64,7 +68,7 @@ internal class DeviceLog(
             "kind" to Parameter(
                 JsonType.STRING,
                 "\"notices\" for messages you sent on your own and whether they started a call (自動会話), \"calls\" for how calls started and ended, " +
-                    "\"audio\" for breaks in the sound of calls, \"connection\", \"commands\", \"disasters\", \"timeline\" for each step within calls, " +
+                    "\"audio\" for breaks in the sound of calls, \"connection\", \"commands\", \"disasters\", \"resources\" for starts and crashes of the app and for growing memory, \"timeline\" for each step within calls, " +
                     "or \"all\" for everything but timeline. \"all\" if left out.",
             ),
             "minutes" to Parameter(JsonType.INTEGER, "How many minutes back from until, from 1 to $MAX_MINUTES. $DEFAULT_MINUTES if left out."),
@@ -122,6 +126,8 @@ internal class DeviceLog(
             entry(line, CallTimeline.TAG) { text -> Kind.TIMELINE.takeIf { timelineForm.matches(text) } }
         } + audio().mapNotNull { line ->
             entry(line, CallTimeline.AUDIO_TAG) { text -> Kind.AUDIO.takeIf { audioForm.matches(text) } }
+        } + resources().mapNotNull { line ->
+            entry(line, RESOURCES_TAG) { text -> Kind.RESOURCES.takeIf { resourceForm.matches(text) } }
         }
 
     /** Null for a line that must stay on the device, or that is not understood. */
@@ -143,6 +149,7 @@ internal class DeviceLog(
 
     companion object {
         const val COMMAND = "echo_muse.log.read"
+        const val RESOURCES_TAG = "resources"
         private const val ALL = "all"
         private const val DEFAULT_MINUTES = 60
         private const val MAX_MINUTES = 7 * 24 * 60
@@ -182,6 +189,7 @@ internal class DeviceLog(
                 "ready sound (played|skipped) after -?\\d+ms dialing=\\d+ms unsent=\\d+ms|" +
                 "notice question end, tail=(true|false) mic=-?\\d+|notice answer after -?\\d+ms rms=-?\\d+",
         )
+        private val resourceForm = Regex("start installed=[0-9T:-]{16} after=[a-z0-9_]+( memory=\\d+MB)?|rising( [a-z]+=\\+\\d+(MB)?)+|low_memory free=(\\d+MB|unknown)|(rising|low_memory) over")
         private val audioForm = Regex(
             "(gap=\\d+ms|end)( (gaps|longest|transport|audio|reordered|undecodable|queued|noAudio|noVideo|decode|timer|wifi|bluetoothMusic|transparency)=[A-Za-z0-9/-]{0,24})+",
         )

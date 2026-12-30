@@ -164,9 +164,9 @@ Weather for a region in Japan appears at the bottom of the standby screen. Tap *
 
 ## Cards on the standby screen
 
-Turn on **Settings → Standby cards → Show cards in turn** to show the summary, the weather and other cards one after another, with a smaller clock and avatar beside them. This is off by default. All but the light and noise and the news need a region under **Settings → Weather → Region**.
+Turn on **Settings → Standby cards → Show cards in turn** to show the summary of the weather and disasters, the summary of the device and other cards one after another, with a smaller clock and avatar beside them. This is off by default. All but the summary of the device, the light and noise and the news need a region under **Settings → Weather → Region**.
 
-- The summary, the weather, and the light and noise of the last 24 hours are always among the cards. The rain radar comes while it rains or is expected to within the hour, hazards while warnings or the like are in force or for a day after an earthquake, and news flashes for 24 hours. The card of the news has one flash at a time, the latest first, with buttons for up to 10. Each kind can be turned off, and **Change every** sets the time for each card.
+- The summary, the weather, the summary of the device (本体まとめ), and the light and noise of the last 24 hours are always among the cards. The rain radar comes while it rains or is expected to within the hour, hazards while warnings or the like are in force or for a day after an earthquake, and news flashes for 24 hours. The card of the news has one flash at a time, the latest first, with buttons for up to 10. Each kind can be turned off, and **Change every** sets the time for each card.
 - When the app starts, and after the settings or a call, the screen first has the large clock without a card. The first card comes after twice the time set under **Change every**, but at least 30 seconds. The same happens when you touch the time or the date beside a card. The cards then go on with the next one.
 - A news flash shows its card as soon as it arrives, also if the cards or the news are off, for twice the time set under **Change every**, but at least 30 seconds. A chime plays. If a message from Muse [would start a call](#messages-from-muse-in-a-quiet-room), so does the news: Muse reads it, and after a sound you can talk. In night mode nothing happens. During a call, the card waits for its end. The report of an earthquake does the same from [the intensity that you set](#disaster-information), and Muse explains it. In night mode it does so from the intensity set for the night.
 - Touch one of the fields of a card to open more. A card that you touch or open stays for the same time, counted from your last touch, and the order of the cards stays the same. To see only the summary and open the rest when you need it, turn off the other cards.
@@ -174,6 +174,16 @@ Turn on **Settings → Standby cards → Show cards in turn** to show the summar
 - "Explain the card from before" (さっきのカードを説明して) in a call brings back the card, the opened view or the open message that was on the screen when the call started, and Muse explains it. Otherwise Muse takes no notice of the card.
 - Turning off **Hazards** here only takes them out of the cards. Warnings still open the screen by themselves.
 - In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
+
+## Status of the device
+
+The card 本体の状態まとめ shows whether the app keeps using more and more memory, and leads to pages about its memory, its CPU, its threads and open files, the free memory and temperature of the device, and the light and noise around it. In a call you can ask for it, for example "show me the status of the device" or "is the memory growing?". Touch a field to open its page, and the arrow at the upper left to return.
+
+- The device records these values every 5 minutes and keeps them for 14 days, about 300 KB. They are numbers and times only, and leave the device only when you ask Muse for them.
+- Something counts as growing if its lowest value rose in each quarter of the last 24 hours, by more than 20 MB of memory, 20 threads or 50 open files in all. Calls and music are left out, because they need more for a while. The answer takes 25 hours after each start of the app.
+- The device does not restart or warn by itself. The start and end of the app and what grew are also in the [operation log](docs/muse-protocol-scope.md#reading-the-operation-log-echo_muselogread), and `adb shell dumpsys activity service` for the service has the latest values.
+
+For how the cards are built and how to add one, see the [design guide for cards](docs/cards.md).
 
 ## Disaster information
 

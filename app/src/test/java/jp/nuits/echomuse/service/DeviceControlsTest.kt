@@ -79,6 +79,7 @@ class DeviceControlsTest {
                 "echo_muse.camera.record",
                 "echo_muse.sensors.read",
                 "echo_muse.sensors.history",
+                "echo_muse.device_status.show",
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",
