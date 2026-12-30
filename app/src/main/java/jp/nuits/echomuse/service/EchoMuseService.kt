@@ -296,7 +296,6 @@ object EchoMuseRuntime {
     )
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
-    private const val IPHONE_NOTICE_MS = 10_000L
     /** The iPhone tells when it stops ringing. This is for when that gets lost. */
     private const val IPHONE_RING_MS = 120_000L
     private const val WORK_TICK_MS = 250L
@@ -405,7 +404,7 @@ object EchoMuseRuntime {
         if (_state.value.iphoneNotice?.ringing == true && !notice.ringing) return
         _state.update { it.copy(iphoneNotice = notice) }
         mainHandler.removeCallbacks(iphoneNoticeEnd)
-        mainHandler.postDelayed(iphoneNoticeEnd, if (notice.ringing) IPHONE_RING_MS else IPHONE_NOTICE_MS)
+        mainHandler.postDelayed(iphoneNoticeEnd, if (notice.ringing) IPHONE_RING_MS else notice.readingMs)
         if (notice.ringing) wakeDisplayAndBringToFront()
     }
 
@@ -1163,6 +1162,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             }
             "iphone_notice" -> _state.update {
                 it.copy(iphoneNotice = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm.")))
+            }
+            "iphone_ringing" -> _state.update {
+                it.copy(iphoneNotice = PhoneNotice(0, "", s(R.string.phone_sample_name, "Hanako Yamada"), "", ringing = true))
             }
             "speaking" -> _state.update {
                 val question = s(R.string.preview_user_line, "What's on for today?")

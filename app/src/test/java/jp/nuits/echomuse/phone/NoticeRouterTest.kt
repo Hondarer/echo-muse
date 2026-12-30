@@ -35,6 +35,11 @@ class NoticeRouterTest {
         assertEquals("", shown.single().appName)
     }
 
+    @Test fun aLongerTextStaysLonger() {
+        fun ms(length: Int) = PhoneNotice(1, "Chat", "", "a".repeat(length)).readingMs
+        assertEquals(listOf(10_000L, 10_000L, 14_000L, 20_000L), listOf(0, 40, 80, 500).map(::ms))
+    }
+
     @Test fun ignoresOldSilentAndUnaskedOnes() {
         arrives(1, flags = Ancs.FLAG_PRE_EXISTING)
         arrives(2, flags = Ancs.FLAG_SILENT)

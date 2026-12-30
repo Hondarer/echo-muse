@@ -3,6 +3,9 @@ package jp.nuits.echomuse.phone
 
 /** A new notification of the iPhone, or a call that rings there. It stays on this device: never log it or tell Muse. */
 data class PhoneNotice(val uid: Int, val appName: String, val title: String, val message: String, val ringing: Boolean = false) {
+    /** How long it stays on the screen, at least 10 seconds. */
+    val readingMs get() = (10_000L + 100L * (title.length + message.length - 40)).coerceIn(10_000L, 20_000L)
+
     /** Names and messages must not end up in a log. */
     override fun toString() = "PhoneNotice(ringing=$ringing)"
 }

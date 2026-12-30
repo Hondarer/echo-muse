@@ -337,6 +337,7 @@ class MainActivity : Activity() {
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
     private lateinit var talkCard: TalkCard
+    private lateinit var iphoneCard: IphoneCard
     private lateinit var noticeDetail: NoticeDetail
     private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
@@ -789,7 +790,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -912,6 +913,8 @@ class MainActivity : Activity() {
         lower.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         talkCard = TalkCard(context, EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk)
         lower.place(talkCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        iphoneCard = IphoneCard(context, EchoMuseRuntime::closeIphoneNotice)
+        lower.place(iphoneCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
         // It only shows the state, because the switch of the microphone is on the device. So it has no circle like the buttons.
         cardMic = label("", 1).apply {
             setPadding(12, 0, 12, 0)
@@ -2167,11 +2170,13 @@ class MainActivity : Activity() {
         }
         earlyWarningView.show(st.earlyWarning)
         phonePanel.show(st.phone)
-        iphoneBanner.show(st.iphoneNotice.takeIf { st.noCall })
+        // On the standby screen, it is in the lower row.
+        val lowerRow = stage == ScreenStage.STANDBY && st.suspendedVmId == null && st.standbyInFront
+        iphoneBanner.show(st.iphoneNotice.takeIf { st.noCall && !lowerRow })
         // The volume keys change how loud the caller is.
         volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
         // Disaster information without a call must not light up a dark room. The camera has to be noticed.
-        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && st.iphoneNotice?.ringing != true && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -2378,13 +2383,18 @@ class MainActivity : Activity() {
         noticeDetail.show(st.museName, st.openNotice, notices, fade = watched)
         val waiting = notices.firstOrNull()
         // While the user reads one, the others wait as well. The user has just asked for the talk, so they also wait behind it.
-        val notice = waiting.takeIf { st.openNotice == null && st.talk == null }
+        val iphone = st.iphoneNotice.takeIf { st.noCall }
+        iphoneCard.show(iphone)
+        standbyDeck.showIphone(iphone)
+        // They come back when the time of the one from the iPhone is over.
+        val talk = st.talk.takeIf { iphone == null }
+        val notice = waiting.takeIf { st.openNotice == null && st.talk == null && iphone == null }
         noticeCard.show(st.museName, notice, notices.size - 1)
         standbyDeck.showNotice(st.museName, notice, notices.size - 1)
         val behindTalk = if (st.openNotice == null) notices.size else 0
-        talkCard.show(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
-        standbyDeck.showTalk(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
-        coverLowerRow(notice != null || st.talk != null)
+        talkCard.show(st.museName, talk, behindTalk, st.hardwareMicMuted)
+        standbyDeck.showTalk(st.museName, talk, behindTalk, st.hardwareMicMuted)
+        coverLowerRow(notice != null || talk != null || iphone != null)
         // A connection problem has a ring of its own.
         val ring = waiting != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
