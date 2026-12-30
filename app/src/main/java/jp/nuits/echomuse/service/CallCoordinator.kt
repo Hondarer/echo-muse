@@ -45,6 +45,7 @@ internal class CallCoordinator(
     /** When a voice call last told something about what the user says, and whether the user is still talking. */
     @Volatile private var heardAt = 0L
     @Volatile private var userTalks = false
+    @Volatile private var connectedAt = 0L
     private val replyClock = ReplyClock()
     @Volatile private var video = false
     private val speech = SpeechTrack(clock)
@@ -90,6 +91,7 @@ internal class CallCoordinator(
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
         awaitingCue = !preparing
+        connectedAt = clock()
         if (awaitingCue) voice.opens()
         updateCall {
             it.inPhase(if (preparing) resting else CallPhase.CONNECTING).copy(videoTransport = transport ?: it.videoTransport)
@@ -153,7 +155,8 @@ internal class CallCoordinator(
             is UserSpeech.Started -> {
                 userTalks = true
                 // The wake word can still be in the first sound. Then the dots would replace the hint, so words must come first.
-                !speech.opening && transcript.hears(speech.item, "")
+                // The event's own audio_start_ms does not tell it: it was small again for later utterances.
+                heardAt - connectedAt >= OPENING_MS && transcript.hears(speech.item, "")
             }
             is UserSpeech.Words -> transcript.hears(speech.item, sanitizeDisplayText(speech.text), add = true)
             is UserSpeech.Stopped -> {
@@ -541,6 +544,8 @@ internal class CallCoordinator(
 
     companion object {
         const val PICTURE = "call.picture"
+        /** The sound from before the connection is sent first. What the user said 2.7 s after the connection was reported at once. */
+        private const val OPENING_MS = 1_500L
         private val talking = setOf(CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING)
         private const val VIDEO_PAUSE_MS = 1_000L
         /** Pauses inside a reply took up to 1.5 s. */

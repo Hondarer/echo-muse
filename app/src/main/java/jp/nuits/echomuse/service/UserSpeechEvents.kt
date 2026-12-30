@@ -6,8 +6,7 @@ import org.json.JSONObject
 internal sealed interface UserSpeech {
     val item: String
 
-    /** With [opening], it began with the first sound of the call. */
-    data class Started(override val item: String, val opening: Boolean) : UserSpeech
+    data class Started(override val item: String) : UserSpeech
     /** The next piece of the text. */
     data class Words(override val item: String, val text: String) : UserSpeech
     data class Stopped(override val item: String) : UserSpeech
@@ -27,9 +26,8 @@ internal class UserSpeechEvents(private val record: (String) -> Unit, private va
         val item = (event.opt("item_id") as? String)?.takeIf { it.length in 1..512 } ?: return
         when (event.opt("type")) {
             "input_audio_buffer.speech_started" -> {
-                val opening = (event.opt("audio_start_ms") as? Number)?.let { it.toLong() < OPENING_MS } == true
-                record("user starts${if (opening) " with the call" else ""}")
-                heard(UserSpeech.Started(item, opening))
+                record("user starts")
+                heard(UserSpeech.Started(item))
             }
             "$TEXT.delta" -> {
                 val text = event.opt("delta") as? String
@@ -56,7 +54,5 @@ internal class UserSpeechEvents(private val record: (String) -> Unit, private va
 
     private companion object {
         const val TEXT = "conversation.item.input_audio_transcription"
-        /** The end of a wake word is in the first second of the sound. */
-        const val OPENING_MS = 1_000L
     }
 }

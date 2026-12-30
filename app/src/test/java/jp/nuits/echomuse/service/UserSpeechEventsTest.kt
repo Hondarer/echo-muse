@@ -27,18 +27,12 @@ class UserSpeechEventsTest {
         feed("$text.completed", "item_id" to "a", "transcript" to "secret words")
         assertEquals(
             listOf(
-                UserSpeech.Started("a", opening = false), UserSpeech.Words("a", "secret"), UserSpeech.Words("a", " words"),
+                UserSpeech.Started("a"), UserSpeech.Words("a", "secret"), UserSpeech.Words("a", " words"),
                 UserSpeech.Stopped("a"), UserSpeech.Text("a", "secret words"),
             ),
             heard,
         )
         assertEquals(listOf("user starts", "user words", "user stops", "user text length=12"), lines)
-    }
-
-    @Test fun knowsWhatBeganWithTheCall() {
-        feed("input_audio_buffer.speech_started", "item_id" to "a", "audio_start_ms" to 300)
-        feed("input_audio_buffer.speech_started", "item_id" to "b")
-        assertEquals(listOf(UserSpeech.Started("a", opening = true), UserSpeech.Started("b", opening = false)), heard)
     }
 
     @Test fun nothingUnderstoodIsAnEmptyText() {

@@ -540,7 +540,7 @@ class CallCoordinatorTest {
     }
 
     private fun hear(vararg speech: UserSpeech) = speech.forEach(events::onUserSpeech)
-    private fun starts(item: String) = hear(UserSpeech.Started(item, opening = false))
+    private fun starts(item: String) = hear(UserSpeech.Started(item))
     private fun says(item: String, vararg pieces: String) = pieces.forEach { hear(UserSpeech.Words(item, it)) }
     private fun ends(item: String, text: String) = hear(UserSpeech.Stopped(item), UserSpeech.Text(item, text))
 
@@ -556,8 +556,14 @@ class CallCoordinatorTest {
             .map { if (it.waiting) "..." else if (it.user) "> ${it.text}" else it.text }
     }
 
-    @Test fun theBubbleGrowsWithTheWordsOfTheUser() {
+    /** The user does not talk at once. */
+    private fun connect() {
         send(VoiceCallEvent.Ready)
+        now += 2_000
+    }
+
+    @Test fun theBubbleGrowsWithTheWordsOfTheUser() {
+        connect()
         assertEquals(emptyList<String>(), shown())
         starts("a")
         assertEquals(listOf("..."), shown())
@@ -588,15 +594,20 @@ class CallCoordinatorTest {
     @Test fun theEndOfTheWakeWordLeavesTheHint() {
         val (call, cue) = connectWithoutCue()
         assertTrue(cue())
-        call.onUserSpeech(UserSpeech.Started("a", opening = true))
+        now += 800
+        call.onUserSpeech(UserSpeech.Started("a"))
         assertEquals(CallPhase.LISTENING, phase)
         assertEquals("", state.value.transcriptText)
         call.onUserSpeech(UserSpeech.Words("a", "hi"))
         assertEquals(listOf("> hi"), shown())
+        now += 1_000
+        call.onUserSpeech(UserSpeech.Started("b"))
+        assertEquals(listOf("> hi", "..."), shown())
     }
 
     @Test fun whatBringsNoLineLeavesAlone() {
-        send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("r", "hello"))
+        connect()
+        send(VoiceCallEvent.TranscriptDone("r", "hello"))
         starts("a")
         ends("a", "")
         assertEquals("not understood", listOf("hello"), shown())
@@ -619,14 +630,14 @@ class CallCoordinatorTest {
     }
 
     @Test fun theFirstDotsLeadBackToTheHint() {
-        send(VoiceCallEvent.Ready)
+        connect()
         starts("a")
         ends("a", "")
         assertEquals("", state.value.transcriptText)
     }
 
     @Test fun aReplyBeforeTheLineStaysBelowIt() {
-        send(VoiceCallEvent.Ready)
+        connect()
         starts("a")
         says("a", "hi")
         send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDone("r", "hello"))
@@ -636,7 +647,8 @@ class CallCoordinatorTest {
     }
 
     @Test fun theNextSentenceGoesOnBelowTheLineOfTheFirst() {
-        send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("r", "hello"))
+        connect()
+        send(VoiceCallEvent.TranscriptDone("r", "hello"))
         starts("a")
         says("a", "one")
         ends("a", "one")
@@ -652,7 +664,7 @@ class CallCoordinatorTest {
     }
 
     @Test fun nothingIsShownWhileTheUserIsNotAsked() {
-        send(VoiceCallEvent.Ready)
+        connect()
         events.preparing(true)
         starts("a")
         assertEquals(emptyList<String>(), shown())
@@ -664,7 +676,7 @@ class CallCoordinatorTest {
     }
 
     @Test fun aLoudRoomBringsNoDotsInAVoiceCall() {
-        send(VoiceCallEvent.Ready)
+        connect()
         repeat(50) {
             now += 40
             send(VoiceCallEvent.AudioLevel(900, false))
