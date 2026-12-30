@@ -386,6 +386,8 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
     /** The title starts a little below the top of the cover, and the detail follows closely. */
     private fun arrange(above: Int, between: Int) {
         val alone = detail.visibility == GONE
+        // Only the title moves up. The detail and the progress stay where they are. Two lines already start at the top of the cover.
+        title.translationY = if (alone || title.maxLines > 1) 0f else if (compact) -1f else -2f
         for ((view, top) in listOf(title to if (alone) 0 else above, detail to between)) {
             val space = view.layoutParams as LayoutParams
             if (space.topMargin != top) view.layoutParams = space.apply { topMargin = top }
