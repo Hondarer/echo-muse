@@ -57,6 +57,7 @@ class ContactsReceiver : BroadcastReceiver() {
         val type = book.javaClass
         if (id == MAP_CLIENT && state == BluetoothProfile.STATE_CONNECTED) {
             runCatching { type.getMethod("getUnreadMessages", BluetoothDevice::class.java).invoke(book, phone) }
+                .onSuccess { Log.i(TAG, "unread messages: asked=$it") }
                 .onFailure { Log.w(TAG, "no unread messages: ${reason(it)}") }
         }
         if (id == PBAP_CLIENT && empty && state == BluetoothProfile.STATE_CONNECTED) {
