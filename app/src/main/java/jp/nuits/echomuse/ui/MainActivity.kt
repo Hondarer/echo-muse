@@ -1145,12 +1145,7 @@ class MainActivity : Activity() {
     private fun buildSettingsList() = FrameLayout(this).apply {
         setBackgroundColor(0xFF0B1123.toInt())
         isClickable = true
-        place(label(getString(R.string.settings_title), 30, true).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        }, 40, 11, 400, 54)
-        place(roundButton(R.drawable.ic_close, getString(R.string.cd_close)) {
-            settingsOverlay.visibility = View.GONE
-        }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 866, 11, 54, 54)
+        backHeading(label(getString(R.string.settings_title), DisasterPanel.TITLE.toInt(), true), BackButton(context) { settingsOverlay.visibility = View.GONE })
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 18, 14)
@@ -1445,7 +1440,7 @@ class MainActivity : Activity() {
         private var listing: Job? = null
         private val thumbnails = LruCache<String, Bitmap>(48)
         private val decoding = Dispatchers.IO.limitedParallelism(2)
-        private val title = label("", 30, true).apply {
+        private val title = label("", DisasterPanel.TITLE.toInt(), true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -1475,9 +1470,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             isClickable = true
             setBackgroundColor(0xFF0B1123.toInt())
-            place(roundButton(R.drawable.ic_back, getString(R.string.background_back)) { back() }
-                .apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
-            place(title, 112, 8, 808, 60)
+            backHeading(title, BackButton(context, R.string.background_back) { back() }, 867)
             place(grid, 20, 76, 920, 404)
             place(note, 40, 260, 880, 120)
         }
@@ -1675,7 +1668,7 @@ class MainActivity : Activity() {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        private val title = label("", 30, true).apply {
+        private val title = label("", DisasterPanel.TITLE.toInt(), true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1712,10 +1705,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             isClickable = true
             setBackgroundColor(0xFF0B1123.toInt())
-            place(roundButton(R.drawable.ic_back, getString(R.string.tune_back)) {
-                EchoMuseRuntime.endWakeTuning()
-            }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
-            place(title, 112, 8, 650, 60)
+            backHeading(title, BackButton(context, R.string.tune_back) { EchoMuseRuntime.endWakeTuning() })
             save.selectOption(true)
             place(save, 808, 12, 112, 52)
 

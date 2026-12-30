@@ -138,12 +138,7 @@ internal class NoticeDetail(
         clipToPadding = false
         setWillNotDraw(false)
         visibility = GONE
-        addView(object : View(context) {
-            override fun onDraw(canvas: Canvas) = with(DisasterPanel) { canvas.backButton(DisasterPanel.BACK_X, DisasterPanel.BACK_Y) }
-        }.apply {
-            contentDescription = context.getString(R.string.cd_back)
-            setOnClickListener { leave() }
-        }, at(0, 0, 72, 68))
+        addView(BackButton(context) { leave() }, at(0, 0, BackButton.WIDTH, BackButton.HEIGHT))
         addView(LinearLayout(context).apply {
             isBaselineAligned = true
             addView(title)
