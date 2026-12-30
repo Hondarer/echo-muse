@@ -108,6 +108,7 @@ import jp.nuits.echomuse.service.lightSensor
 import jp.nuits.echomuse.service.StandbyDeck
 import jp.nuits.echomuse.service.WakeLevels
 import jp.nuits.echomuse.service.WakeWord
+import jp.nuits.echomuse.service.noCall
 import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.GadgetStateStore
 import java.time.LocalDateTime
@@ -319,6 +320,7 @@ class MainActivity : Activity() {
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
     private lateinit var phonePanel: PhonePanel
+    private lateinit var iphoneBanner: IphoneBanner
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var quakeFromBar: SeekBar
@@ -664,6 +666,11 @@ class MainActivity : Activity() {
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        iphoneBanner = IphoneBanner(this) { EchoMuseRuntime.closeIphoneNotice() }
+        rootFrame.addView(iphoneBanner, FrameLayout.LayoutParams(IphoneBanner.WIDTH, WRAP_CONTENT).apply {
+            leftMargin = IphoneBanner.LEFT
+            topMargin = IphoneBanner.TOP
+        })
         phonePanel = PhonePanel(this) { EchoMuseRuntime.phone }
         rootFrame.addView(phonePanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         earlyWarningView = EarlyWarningView(this).apply {
@@ -2142,6 +2149,7 @@ class MainActivity : Activity() {
         }
         earlyWarningView.show(st.earlyWarning)
         phonePanel.show(st.phone)
+        iphoneBanner.show(st.iphoneNotice.takeIf { st.noCall })
         // The volume keys change how loud the caller is.
         volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
         // Disaster information without a call must not light up a dark room. The camera has to be noticed.

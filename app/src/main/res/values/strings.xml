@@ -820,4 +820,7 @@
     <string name="phone_to_echo">Talk here</string>
     <string name="phone_hide">Hide</string>
     <string name="phone_sample_name">Hanako Yamada</string>
+    <string name="iphone_notice">iPhone</string>
+    <string name="iphone_notice_from">iPhone · %1$s</string>
+    <string name="iphone_sample_text">I\'ll be there around 6 pm.</string>
 </resources>

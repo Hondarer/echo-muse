@@ -220,6 +220,8 @@ The album cover appears to the left of the title when the phone sends one. Linea
 
 ## Phone calls of the iPhone (trial)
 
+With an iPhone connected over Bluetooth, new notifications of the iPhone show at the top of the screen for a few seconds. Turn on "Share System Notifications" for this device in the Bluetooth settings of the iPhone. They are only shown: they are not stored, and Muse does not get them. This has not been tested on a device yet.
+
 With an iPhone connected over Bluetooth, the device can show who calls and take the call hands-free. This is a trial version that has not been tested on a device yet. It needs root and changes the Bluetooth of LineageOS, so it is off until you set it up. [docs/phone-calls.md](docs/phone-calls.md) (Japanese) explains how to set it up and how to undo it. Muse does not listen while the iPhone rings or is in a call. Do not rely on it for emergency calls.
 
 ## Choosing and adding wake words

@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneNotice
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
 
@@ -162,6 +163,8 @@ data class EchoMuseUiState(
     val music: NowPlaying? = null,
     /** A call of the iPhone, which the user can take on this device. */
     val phone: PhoneCall? = null,
+    /** Just arrived on the iPhone. Only for the screen: Muse does not get it. */
+    val iphoneNotice: PhoneNotice? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

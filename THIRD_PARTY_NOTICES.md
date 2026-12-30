@@ -177,7 +177,7 @@ The Apache License 2.0 is at <http://www.apache.org/licenses/LICENSE-2.0>. The M
 ## 8. `muserooms/android`
 
 - **Repository**: <https://github.com/muserooms/android>
-- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream), `BluetoothMusic.kt` (reading the track of a phone from the Bluetooth media browser service), `bt-cover-art-overlay` with `docs/bluetooth-cover-art.md` (turning on cover art in the Bluetooth app), and the `phone` package with its tests and `phone-calls/contacts-helper` (phone calls and contacts of an iPhone)
+- **Used in**: `CallVolume.kt` (lowering the music during a call and playing Muse's voice on the voice call stream), `BluetoothMusic.kt` (reading the track of a phone from the Bluetooth media browser service), `bt-cover-art-overlay` with `docs/bluetooth-cover-art.md` (turning on cover art in the Bluetooth app), and the `phone` package with its tests and `phone-calls/contacts-helper` (phone calls, contacts and notifications of an iPhone)
 - **License**: MIT License
 
 ```text

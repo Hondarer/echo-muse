@@ -818,4 +818,7 @@
     <string name="phone_to_echo">Echo で話す</string>
     <string name="phone_hide">閉じる</string>
     <string name="phone_sample_name">山田花子</string>
+    <string name="iphone_notice">iPhone のお知らせ</string>
+    <string name="iphone_notice_from">iPhone · %1$s</string>
+    <string name="iphone_sample_text">6 時ごろに着きます。</string>
 </resources>
