@@ -20,7 +20,7 @@ class RoomNoiseTest {
         assertFalse(room.quiet(now))
         hear(QUIET, 1_100)
         assertTrue(room.quiet(now))
-        assertEquals("room quiet=true seconds=30 median=10 max=10 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=false", room.describe(now))
+        assertEquals("room quiet=true seconds=30 median=10 max=10 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=false ongoing_from=23", room.describe(now))
     }
 
     @Test fun aVoiceCountsForHalfAMinute() {
@@ -40,7 +40,7 @@ class RoomNoiseTest {
             assertTrue(room.quiet(now))
             hear(QUIET, 2_000)
         }
-        assertEquals("room quiet=true seconds=30 median=10 max=3000 loud_ms=1920 noises_ms=480,480,480,480 limit=120 low=10 ongoing=false", room.describe(now))
+        assertEquals("room quiet=true seconds=30 median=10 max=3000 loud_ms=1920 noises_ms=480,480,480,480 limit=120 low=10 ongoing=false ongoing_from=23", room.describe(now))
         hear(3_000, 160)
         assertFalse("Too many of them do", room.quiet(now))
     }
@@ -82,7 +82,7 @@ class RoomNoiseTest {
         assertTrue(room.quiet(now))
         hear(26, 10_000)
         assertFalse(room.quiet(now))
-        assertEquals("room quiet=false seconds=30 median=26 max=26 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=true", room.describe(now))
+        assertEquals("room quiet=false seconds=30 median=26 max=26 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=true ongoing_from=23", room.describe(now))
         // Not clearly lower.
         hear(21, 60_000)
         assertFalse(room.quiet(now))
@@ -95,6 +95,21 @@ class RoomNoiseTest {
         room.forget()
         hear(QUIET, 31_000)
         assertTrue(room.quiet(now))
+    }
+
+    @Test fun theUserSetsWhereALowSoundBegins() {
+        hear(26, 40_000)
+        assertFalse(room.quiet(now))
+        room.ongoingFrom = 27
+        assertTrue("At once", room.quiet(now))
+        hear(28, 20_000)
+        assertFalse(room.quiet(now))
+        hear(24, 40_000)
+        assertFalse(room.quiet(now))
+        hear(23, 40_000)
+        assertTrue(room.quiet(now))
+        room.ongoingFrom = 23
+        assertFalse(room.quiet(now))
     }
 
     private companion object {

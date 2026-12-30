@@ -11,7 +11,18 @@ internal class RoomNoise {
     private var sinceMs: Long? = null
     /** A sound that goes on, such as that of a television, even if it is much lower than speech close by. */
     private var ongoing = false
-    private var checkedMs = 0L
+    private var checkedMs: Long? = null
+
+    /** The median at which a sound goes on. The user can change it. */
+    @get:Synchronized
+    var ongoingFrom = ONGOING_FROM_RMS
+        @Synchronized set(value) {
+            if (field == value) return
+            field = value
+            // What it is now depends on the new level alone.
+            ongoing = false
+            if (sinceMs != null) ongoing = share(levels(), 50) >= value
+        }
 
     @Synchronized
     fun hear(rms: Int, durationMs: Int, nowMs: Long) {
@@ -19,10 +30,10 @@ internal class RoomNoise {
         if (sinceMs == null) sinceMs = nowMs
         frames.addLast(Frame(nowMs, durationMs, rms))
         while (nowMs - frames.first().atMs > WINDOW_MS) frames.removeFirst()
-        if (nowMs - checkedMs >= CHECK_MS && heardLongEnough(nowMs)) {
+        if (checkedMs.let { it == null || nowMs - it >= CHECK_MS } && heardLongEnough(nowMs)) {
             checkedMs = nowMs
             // It ends at a lower level than it begins, so that a sound in between does not switch back and forth.
-            ongoing = share(levels(), 50) >= if (ongoing) ONGOING_UNTIL_RMS else ONGOING_FROM_RMS
+            ongoing = share(levels(), 50) >= if (ongoing) ongoingFrom - ONGOING_BAND_RMS else ongoingFrom
         }
     }
 
@@ -38,6 +49,7 @@ internal class RoomNoise {
         frames.clear()
         sinceMs = null
         ongoing = false
+        checkedMs = null
     }
 
     /** Whether the device has listened for all of the last 30 seconds and heard no more than a few short noises, and no sound that goes on. */
@@ -88,17 +100,18 @@ internal class RoomNoise {
     fun describe(nowMs: Long): String {
         val now = read(nowMs) ?: return "room not_heard"
         return "room quiet=${now.quiet} seconds=${now.seconds} median=${now.median} max=${now.max} " +
-            "loud_ms=${now.loudMs} noises_ms=${now.noisesMs.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS low=${now.low} ongoing=${now.ongoing}"
+            "loud_ms=${now.loudMs} noises_ms=${now.noisesMs.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS low=${now.low} ongoing=${now.ongoing} ongoing_from=$ongoingFrom"
     }
 
     companion object {
         const val WINDOW_MS = 30_000L
         /**
-         * The median at which a sound goes on, and below which it has ended. Measured on one device: 5 to 9 in a silent room,
-         * 8 to 20 by day, and 25 to 27 with a video playing nearby. To be corrected with more values.
+         * Measured on one device: a median of 5 to 9 in a silent room, 8 to 20 by day, and 25 to 27 with a video playing nearby.
          */
         const val ONGOING_FROM_RMS = 23
-        const val ONGOING_UNTIL_RMS = 20
+        /** A sound has ended when the median is lower than where it began by more than this. */
+        const val ONGOING_BAND_RMS = 3
+        val ONGOING_CHOICES = 10..60
         private const val CHECK_MS = 1_000L
         /** The level that a call takes for speech. */
         const val LOUD_RMS = QuietMoment.SPEECH_RMS

@@ -85,6 +85,7 @@ import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
+import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
@@ -242,6 +243,10 @@ class MainActivity : Activity() {
     private lateinit var cameraSwitch: android.widget.Switch
     private lateinit var remoteCameraSwitch: android.widget.Switch
     private lateinit var remoteCameraRow: View
+    private lateinit var ongoingSoundRow: View
+    private lateinit var ongoingSoundBar: SeekBar
+    private lateinit var ongoingSoundValue: TextView
+    private lateinit var roomSoundView: TextView
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
@@ -404,6 +409,7 @@ class MainActivity : Activity() {
                 updateClockText()
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
+                if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
                 if (!standbyChange.running) walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
@@ -1231,7 +1237,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 7)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 8)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1325,6 +1331,30 @@ class MainActivity : Activity() {
         remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
         remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
         conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
+        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
+            // The sound of the room below the name helps to find the level.
+            val name = getChildAt(0)
+            removeView(name)
+            roomSoundView = label("", 15).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTextColor(0xFFDFE9FF.toInt())
+                maxLines = 1
+            }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(name, LinearLayout.LayoutParams(MATCH_PARENT, 28))
+                addView(roomSoundView, LinearLayout.LayoutParams(MATCH_PARENT, 20))
+            }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
+            val least = RoomNoise.ONGOING_CHOICES.first
+            slider(R.string.settings_row_ongoing_sound, RoomNoise.ONGOING_CHOICES.last - least, 1) {
+                EchoMuseRuntime.setOngoingSoundFrom(least + it)
+                showRoomSound()
+            }.let { (bar, value) ->
+                ongoingSoundBar = bar
+                ongoingSoundValue = value
+            }
+        }
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -1457,11 +1487,22 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun showRoomSound() {
+        val sound = EchoMuseRuntime.roomSound()
+        roomSoundView.text = if (sound == null) getString(R.string.settings_room_not_heard) else getString(when {
+            sound.ongoing -> R.string.settings_room_ongoing
+            sound.quiet -> R.string.settings_room_quiet
+            sound.seconds < RoomNoise.WINDOW_MS / 1_000 -> R.string.settings_room_measuring
+            else -> R.string.settings_room_loud
+        }, sound.median)
+    }
+
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
+        showRoomSound()
         settingsOverlay.visibility = View.VISIBLE
     }
 
@@ -2565,6 +2606,9 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = st.cameraEnabled
         remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
         remoteCameraSwitch.isEnabled = st.cameraEnabled
+        ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
+        ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
+        ongoingSoundValue.text = "${st.ongoingSoundFrom}"
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
