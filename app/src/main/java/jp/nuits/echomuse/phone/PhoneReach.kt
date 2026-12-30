@@ -94,7 +94,7 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
         private const val ON = "on"
         private const val LAST = "last"
         /** The first version of the helper that can do it. */
-        private const val HELPER_VERSION = 2L
+        private const val HELPER_VERSION = 3L
 
         /** Whether scripts/setup-phone-calls.ps1 has set up the calls, with a helper that is new enough. */
         fun possible(context: Context): Boolean = CallAudioSocket.installed() && runCatching {

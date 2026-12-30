@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- What Android asks for the hands-free connection. The others want the privileged one below. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <!-- Every privileged permission here must also be in privapp-permissions-echomuse.xml, or Android does not start. -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_PRIVILEGED"
