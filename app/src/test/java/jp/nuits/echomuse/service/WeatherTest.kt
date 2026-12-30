@@ -43,6 +43,7 @@ class WeatherTest {
         assertEquals(listOf(Sky.RAIN, Sky.CLEAR_NIGHT), next.take(2).map { it.sky })
         assertEquals(14, next[0].temperature)
         assertEquals(2, forecast.upcoming(LocalDateTime.of(2026, 12, 29, 17, 30)).size)
+        assertEquals(listOf(13, 14, 15), forecast.upcoming(LocalDateTime.of(2026, 12, 28, 12, 0), 3, step = 1).map { it.time.hour })
     }
 
     @Test fun groupsWeatherCodes() {

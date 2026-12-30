@@ -72,12 +72,18 @@ class DeviceControlsTest {
                 "echo_muse.disaster.history",
                 "echo_muse.weather.show",
                 "echo_muse.news.show",
+                "echo_muse.rain.show",
                 "echo_muse.standby.add_motion",
+                "echo_muse.standby.explain_card",
                 "echo_muse.camera.capture",
                 "echo_muse.camera.record",
+                "echo_muse.sensors.read",
+                "echo_muse.sensors.history",
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",
+                "echo_muse.talk.hand_over",
+                "echo_muse.talk.read",
                 "echo_muse.auto_call.status",
                 "echo_muse.auto_call.set",
                 "echo_muse.log.read",
@@ -99,6 +105,14 @@ class DeviceControlsTest {
         assertTrue(guide.contains("prefer these commands over Spotify"))
         // The names and messages are longer in Japanese, and the server accepts 4096 bytes.
         assertTrue("${guide.toByteArray().size} bytes", guide.toByteArray().size <= 3_900)
+    }
+
+    @Test fun goingOnWithATalkIsNotAChangeOfTheChat() {
+        val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
+        assertTrue(guide.contains("call `echo_muse.talk.hand_over`, not `echo_muse.chat.switch`"))
+        val undo = ContinuedTalks.undoSwitch("Living Room")
+        for (hint in listOf(ContinuedTalks.NOT_A_SWITCH, undo)) assertTrue(hint, "call echo_muse.talk.hand_over with topic" in hint)
+        assertTrue(undo, "switch back to \"Living Room\"" in undo)
     }
 
     @Test fun guideKeepsWeatherOutOfNotes() {

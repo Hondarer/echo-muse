@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Plays a chime for each notice. Silent in night mode, and waits for the end of a call.
@@ -35,6 +36,8 @@ internal class NoticeAnnouncer(
         delay(CHIME_MS)
     },
 ) {
+    /** How many chimes and sounds of reports play now. */
+    private val sounding = AtomicInteger()
     private val waiting = Channel<MuseNotice>(MuseNotices.MAX_KEPT)
 
     /** Whether a notice that arrives now is likely to start a call, or to be told in one that is about to start. */
@@ -125,19 +128,34 @@ internal class NoticeAnnouncer(
         guard.cancel()
     }
 
+    /** Only the sound, for something that the user has asked for. Nothing sounds at night or while something else has the attention. */
+    suspend fun chime() {
+        if (!idle() || state.value.let { it.nightDimEnabled || it.alertPanel != null || it.earlyWarning != null }) return
+        wakeScreen()
+        stopWhen({ it.callPhase != CallPhase.IDLE }) { play(chime) }
+    }
+
     /** Announces a report on a disaster. */
     suspend fun chime(sound: DisasterSound) = play { DisasterSoundPlayer.play(it, sound).await() }
 
     private suspend fun play(sound: suspend (Context) -> Unit) {
         val ctx = context() ?: return
-        // The music becomes quieter, as in a call.
-        CallVolume.begin(ctx)
+        sounding.incrementAndGet()
         try {
+            // The music becomes quieter, as in a call.
+            CallVolume.begin(ctx)
             sound(ctx)
         } finally {
-            // A call that has begun keeps the music low.
-            if (!inCall()) CallVolume.end(ctx)
+            // A call or another sound that has begun keeps the music low.
+            if (sounding.decrementAndGet() == 0 && !inCall()) CallVolume.end(ctx)
         }
+    }
+
+    /** Plays a sound that gives way to all others. It has to end once its argument returns false. Returns false if it could not begin. */
+    suspend fun yielding(sound: suspend (wanted: () -> Boolean) -> Unit): Boolean {
+        if (sounding.get() > 0 || !idle()) return false
+        play { sound { sounding.get() == 1 && idle() } }
+        return true
     }
 
     companion object {
@@ -148,5 +166,5 @@ internal class NoticeAnnouncer(
 }
 
 /** Night mode, music and a warning on the screen come first. The notice then only has its chime, if any. */
-internal fun EchoMuseUiState.mayCallForNotice() = autoCalls && isPaired && !nightDimEnabled && !wakeTuning &&
-    music?.playing != true && alertPanel == null && earlyWarning == null
+internal fun EchoMuseUiState.mayCallForNotice(atNight: Boolean = false) = autoCalls && isPaired && (atNight || !nightDimEnabled) && !wakeTuning &&
+    music?.playing != true && alertPanel == null && earlyWarning == null && callCamera == null

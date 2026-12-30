@@ -224,10 +224,13 @@ data class NewsFlash(
     /** Who sent it. */
     val source: String,
     override val reported: Instant,
+    /** One text, broken where the sender did. The first line need not be a headline. */
     val lines: List<String>,
     override val sample: Boolean = false,
 ) : DisasterEvent {
-    override val subject get() = "news:${reported.toEpochMilli()}:${lines.hashCode()}"
+    /** The source gives none. */
+    val id get() = "${reported.toEpochMilli()}:${lines.hashCode()}"
+    override val subject get() = "news:$id"
     override val key get() = subject
 
     override fun toJson(): JSONObject =
@@ -244,6 +247,9 @@ data class NewsFlash(
             val reported = runCatching { java.time.OffsetDateTime.parse(message.optString("ReportDateTime")).toInstant() }.getOrNull()
             return if (lines.isEmpty() || reported == null) null else NewsFlash(message.optString("Title").trim(), reported, lines)
         }
+
+        /** For Muse. As JSON, the text of the sender cannot pass for a part of the message around it. */
+        fun toRead(news: List<NewsFlash>) = JSONArray(news.map { JSONObject().put("title", it.source.take(100)).put("text", it.lines.joinToString("\n").take(1_000)) }).toString()
 
         private fun JSONArray.strings() = (0 until length()).map(::getString)
     }

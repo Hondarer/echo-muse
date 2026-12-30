@@ -3,7 +3,6 @@ package jp.nuits.echomuse.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.TypedValue
-import android.view.Gravity
 import android.widget.TextView
 import jp.nuits.echomuse.service.EchoMuseRuntime
 import jp.nuits.echomuse.service.TrackProgress
@@ -15,8 +14,7 @@ internal class CallTimer(context: Context) : TextView(context) {
     private val tick = Runnable { update() }
 
     init {
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f) // Like the time of the music on the standby screen.
-        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f) // Like the kind of the call beside it.
         includeFontPadding = false
         maxLines = 1
     }

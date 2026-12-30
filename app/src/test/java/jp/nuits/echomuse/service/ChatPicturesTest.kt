@@ -131,6 +131,7 @@ class ChatPicturesTest {
         /** Muse speaks after so many looks at the phase. */
         @Volatile var quietTicks = 1
         @Volatile var sounds = 0
+        @Volatile var otherSound = false
         @Volatile var replacing = false
         @Volatile var now = 0L
         @Volatile var progress = ReplyProgress()
@@ -150,6 +151,7 @@ class ChatPicturesTest {
             turn = { turn },
             commandLoading = { command },
             phase = { if (quietTicks-- > 0) CallPhase.THINKING else CallPhase.SPEAKING },
+            soundFirst = { otherSound },
             show = { place(it) },
             isShown = { it === current },
             swap = { old, next -> old === current && place(next) },
@@ -242,6 +244,69 @@ class ChatPicturesTest {
         delay(300)
         job.cancel()
         assertEquals(listOf("one"), screen.shown)
+        assertEquals(false, screen.replacing)
+    }
+
+    /** Lets a picture arrive during the work and Muse speak while the sound for that is played. */
+    private suspend fun duringOtherSound(meanwhile: suspend Screen.() -> Unit): Screen = coroutineScope {
+        val screen = Screen()
+        screen.otherSound = true
+        screen.pictures.feed(link("one"))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        assertEquals(emptyList<String>(), screen.shown)
+        assertEquals("the shown picture stays until then", true, screen.replacing)
+        screen.meanwhile()
+        delay(300)
+        job.cancel()
+        screen
+    }
+
+    @Test fun aPictureAppearsAfterTheSoundThatEndsTheWork() = runBlocking<Unit> {
+        assertEquals(listOf("one"), duringOtherSound { otherSound = false }.shown)
+    }
+
+    @Test fun anotherPictureThatArrivesDuringTheOtherSoundFollows() = runBlocking<Unit> {
+        val screen = duringOtherSound {
+            pictures.feed(link("two"))
+            delay(200)
+            otherSound = false
+            delay(300)
+            progress = ReplyProgress(1, true, 10_000, 5_000)
+            now = 10_000
+            delay(200)
+            assertEquals(listOf("one", "two"), shown)
+            // The next page waits as well.
+            pictures.feed(link("three"))
+            otherSound = true
+            progress = ReplyProgress(1, true, 30_000, 0)
+            now = 30_000
+            delay(300)
+            assertEquals(listOf("one", "two"), shown)
+            otherSound = false
+        }
+        assertEquals(listOf("one", "two", "three"), screen.shown)
+    }
+
+    @Test fun moreWorkDuringTheOtherSoundKeepsThePictureForTheNextWords() = runBlocking<Unit> {
+        val screen = duringOtherSound {
+            quietTicks = Int.MAX_VALUE
+            delay(300)
+            otherSound = false
+            delay(300)
+            assertEquals(emptyList<String>(), shown)
+            quietTicks = 0
+        }
+        assertEquals(listOf("one"), screen.shown)
+    }
+
+    @Test fun theNextTurnDuringTheOtherSoundDropsThePicture() = runBlocking<Unit> {
+        val screen = duringOtherSound {
+            turn = ChatPictures.Turn(2, true)
+            delay(200)
+            otherSound = false
+        }
+        assertEquals(emptyList<String>(), screen.shown)
         assertEquals(false, screen.replacing)
     }
 

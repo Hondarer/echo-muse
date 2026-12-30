@@ -41,13 +41,36 @@ class AutoCallsTest {
         assertEquals(listOf("turned_off", "night_mode"), blocked(state.copy(autoCalls = false, nightDimEnabled = true), "disasters"))
         val music = state.copy(music = NowPlaying("a", "b", playing = true))
         assertEquals(listOf("music_playing"), blocked(music, "notices"))
+        assertEquals(listOf("music_playing"), blocked(music, "news"))
+        assertEquals(listOf("music_playing"), blocked(music, "earthquakes"))
         assertEquals(emptyList<String>(), blocked(music, "disasters"))
         assertEquals(listOf("no_region_set"), blocked(state.copy(weather = WeatherState()), "disasters"))
+        assertEquals(listOf("no_region_set"), blocked(state.copy(weather = WeatherState()), "earthquakes"))
     }
 
     @Test fun tellsInACallHowItIsAfterwards() {
         val call = state.copy(callPhase = CallPhase.LISTENING)
         assertTrue(AutoCalls.describe(call, quiet = false).getBoolean("in_call"))
         assertEquals(emptyList<String>(), blocked(call, "notices", quiet = false))
+    }
+
+    @Test fun theButtonTellsWhetherACallWouldStart() {
+        val ready = state.copy(isPaired = true, hasMicPermission = true, autoCallReady = true)
+        assertTrue(ready.startsCallNow)
+        assertFalse("The room is not quiet", ready.copy(autoCallReady = false).startsCallNow)
+        for (blocked in listOf(
+            ready.copy(autoCalls = false), ready.copy(nightDimEnabled = true), ready.copy(hardwareMicMuted = true), ready.copy(isPaired = false),
+            ready.copy(music = NowPlaying("a", "b", playing = true)), ready.copy(callPhase = CallPhase.LISTENING), ready.copy(suspendedVmId = "vm"),
+        )) assertFalse(blocked.startsCallNow)
+    }
+
+    @Test fun theButtonDoesNotFlicker() {
+        val steady = AutoCalls.Steady()
+        assertFalse(steady.update(true, 1_000))
+        assertFalse(steady.update(true, 3_000))
+        assertTrue(steady.update(true, 4_000))
+        assertFalse(steady.update(false, 5_000))
+        assertFalse(steady.update(true, 6_000))
+        assertTrue(steady.update(true, 9_000))
     }
 }

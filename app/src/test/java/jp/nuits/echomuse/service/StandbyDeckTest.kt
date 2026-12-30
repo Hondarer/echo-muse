@@ -1,0 +1,322 @@
+package jp.nuits.echomuse.service
+
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.drawable.Drawable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StandbyDeckTest {
+    private class Picture(val name: String) : Drawable() {
+        override fun draw(canvas: Canvas) = Unit
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(filter: ColorFilter?) = Unit
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = 0
+    }
+
+    private val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true, cards = CardSettings(enabled = true, seconds = 10)))
+    private var there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "")
+    private var broken = emptySet<CardKind>()
+    // The time stands still unless the test moves it on. Waiting for less than a turn takes no real time.
+    @Volatile private var now = 0L
+    private val deck = StandbyDeck(state, { kinds ->
+        there.filter { it.first in kinds }.map { (kind, name) -> StandbyCard(kind, name) { check(kind !in broken); Picture(kind.key + name) } }
+    }, { now })
+    private val shown get() = (state.value.standbyCard as Picture?)?.name
+
+    /** Runs the deck until it waits, with the clock [ms] later. */
+    private suspend fun after(ms: Long): String? {
+        now += ms
+        // A new collector looks at the clock at once.
+        lateinit var name: Array<String?>
+        kotlinx.coroutines.coroutineScope {
+            val running = launch { deck.run() }
+            delay(30)
+            name = arrayOf(shown)
+            running.cancel()
+        }
+        return name[0]
+    }
+
+    @Test fun showsTheCardsInTurn() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(9_000))
+        assertEquals("weather", after(1_000))
+        // Hazards come between the others, and each has its own turn.
+        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.HAZARDS to "warnings", CardKind.HAZARDS to "earthquake")
+        assertEquals("hazardswarnings", after(10_000))
+        assertEquals("hazardsearthquake", after(10_000))
+        // When the last one is gone, it goes on behind it.
+        there = listOf(CardKind.SUMMARY to "", CardKind.NEWS to "")
+        assertEquals("news", after(10_000))
+        assertEquals("summary", after(10_000))
+    }
+
+    @Test fun leavesOutWhatIsOffOrFails() = runBlocking {
+        broken = setOf(CardKind.SUMMARY)
+        assertNull(after(0))
+        assertEquals("weather", after(30_000))
+        state.update { it.copy(cards = it.cards.copy(kinds = setOf(CardKind.SUMMARY))) }
+        assertNull(after(10_000))
+    }
+
+    @Test fun whatTheUserOpensStaysLongerButKeepsTheOrder() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(9_000))
+        // A touch that opens nothing keeps the card as long.
+        deck.hold()
+        assertEquals("summary", after(29_000))
+        deck.hold()
+        assertEquals("summary", after(29_000))
+        // Even if it is the picture of a later card.
+        deck.open(Picture("weather by hand"))
+        assertEquals("weather by hand", after(29_000))
+        deck.hold()
+        assertEquals("weather by hand", after(29_000))
+        assertEquals("weather", after(1_000))
+        assertEquals("weather", after(9_000))
+        assertEquals("summary", after(1_000))
+        deck.open(Picture("not a card"))
+        assertEquals("not a card", after(29_000))
+        assertEquals("weather", after(1_000))
+    }
+
+    @Test fun returnsToTheOnlyCard() = runBlocking {
+        state.update { it.copy(cards = it.cards.copy(kinds = setOf(CardKind.SUMMARY))) }
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(10_000))
+        deck.open(Picture("weather by hand"))
+        assertEquals("weather by hand", after(29_000))
+        assertEquals("summary", after(1_000))
+        assertEquals("summary", after(10_000))
+    }
+
+    @Test fun restsForTwiceTheTimeOfACard() {
+        assertEquals(listOf(30, 40, 60, 120), CardSettings.SECONDS.map { CardSettings(seconds = it).restSeconds })
+    }
+
+    @Test fun beginsAgainWithoutACard() = runBlocking {
+        val away = listOf<Pair<(EchoMuseUiState) -> EchoMuseUiState, (EchoMuseUiState) -> EchoMuseUiState>>(
+            { st: EchoMuseUiState -> st.copy(callPhase = CallPhase.LISTENING) } to { it.copy(callPhase = CallPhase.IDLE) },
+            // The settings, or another app.
+            { st: EchoMuseUiState -> st.copy(standbyInFront = false) } to { it.copy(standbyInFront = true) },
+            { st: EchoMuseUiState -> st.copy(nightDimEnabled = true) } to { it.copy(nightDimEnabled = false) },
+        )
+        for ((leave, comeBack) in away) {
+            assertNull(after(0))
+            assertEquals("summary", after(30_000))
+            assertEquals("weather", after(10_000))
+            state.update(leave)
+            assertNull(after(60_000))
+            // What was asked for before comes too late.
+            deck.open(Picture("late"))
+            assertNull(shown)
+            state.update(comeBack)
+            assertNull(after(0))
+            assertNull(after(29_000))
+            assertEquals("summary", after(1_000))
+            state.update(leave)
+            after(0)
+            state.update(comeBack)
+        }
+        state.update { it.copy(cards = CardSettings(enabled = false)) }
+        assertNull(after(10_000))
+    }
+
+    private val notice = MuseNotice("1", "そろそろ出かける時間だよ。", java.time.LocalDateTime.of(2026, 12, 30, 9, 0))
+
+    @Test fun anOpenNoticeStaysLikeACardOpenedByHand() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        deck.read(notice)
+        after(29_000)
+        assertEquals(notice, state.value.openNotice)
+        deck.hold()
+        after(29_000)
+        assertEquals(notice, state.value.openNotice)
+        // The next card follows at once.
+        assertEquals("weather", after(1_000))
+        assertNull(state.value.openNotice)
+        // So it does after the last one was confirmed.
+        deck.read(notice)
+        after(1_000)
+        assertEquals(notice, state.value.openNotice)
+        deck.endNotices()
+        assertEquals("summary", after(0))
+        assertNull(state.value.openNotice)
+    }
+
+    @Test fun backLeadsToWhatWasThereBefore() = runBlocking {
+        // The screen without a card, for the time of a card.
+        assertNull(after(0))
+        assertNull(after(25_000))
+        deck.read(notice)
+        assertNull(after(20_000))
+        // Another notice does not change where it leads.
+        deck.read(notice.copy(id = "2"))
+        assertNull(after(20_000))
+        deck.leaveNotice()
+        assertNull(state.value.openNotice)
+        assertNull(after(9_000))
+        assertEquals("summary", after(1_000))
+        // A card, also if it is at its end.
+        assertEquals("summary", after(9_000))
+        deck.read(notice)
+        assertEquals("summary", after(29_000))
+        assertEquals(notice, state.value.openNotice)
+        deck.leaveNotice()
+        assertNull(state.value.openNotice)
+        assertEquals("summary", after(9_000))
+        assertEquals("weather", after(1_000))
+        // What the user had opened from a card.
+        deck.open(Picture("rain by hand"))
+        deck.read(notice)
+        after(1_000)
+        deck.leaveNotice()
+        assertEquals("rain by hand", after(9_000))
+        assertEquals("summary", after(1_000))
+        // Without cards, and at night.
+        for (st in listOf(state.value.copy(cards = CardSettings(enabled = false)), state.value.copy(nightDimEnabled = true))) {
+            state.value = st
+            assertNull(after(0))
+            deck.read(notice)
+            after(1_000)
+            deck.leaveNotice()
+            assertNull(after(60_000))
+            assertNull(state.value.openNotice)
+        }
+    }
+
+    @Test fun theClockLeadsToTheScreenWithoutACard() = runBlocking {
+        after(0)
+        assertEquals("summary", after(30_000))
+        now += 1_000
+        // It is gone at once, for twice the time of a card but at least 30 seconds. The cards go on with the next one.
+        deck.putAway()
+        assertNull(shown)
+        assertNull(after(29_000))
+        assertEquals("weather", after(1_000))
+        state.update { it.copy(cards = CardSettings(enabled = true, seconds = 60)) }
+        deck.putAway()
+        assertNull(after(119_000))
+        assertEquals("summary", after(1_000))
+        // The same with an open notice, which stays unread.
+        deck.read(notice)
+        deck.putAway()
+        assertNull(state.value.openNotice)
+        assertNull(after(119_000))
+        assertEquals("weather", after(1_000))
+    }
+
+    @Test fun whatArrivesShowsAtOnceAndKeepsTheOrder() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(5_000))
+        assertTrue(deck.arrive(Picture("news")))
+        assertEquals("news", after(29_000))
+        assertEquals("weather", after(1_000))
+        // While the cards are off, the plain screen follows.
+        state.update { it.copy(cards = CardSettings(enabled = false, seconds = 20)) }
+        assertNull(after(0))
+        assertTrue(deck.arrive(Picture("news")))
+        assertEquals("news", after(0))
+        assertTrue(StandbyDeck.visible(state.value))
+        // An arrow of the card.
+        deck.open(Picture("older news"))
+        assertEquals("older news", after(39_000))
+        assertNull(after(1_000))
+        assertFalse(state.value.cardArrived)
+        deck.arrive(Picture("news"))
+        deck.putAway()
+        assertNull(after(0))
+        assertFalse(state.value.cardArrived)
+    }
+
+    @Test fun whatArrivesDoesNotCoverWhatIsMoreImportant() = runBlocking {
+        val plain = state.value
+        for (st in listOf(plain.copy(nightDimEnabled = true), plain.copy(standbyInFront = false), plain.copy(callPhase = CallPhase.LISTENING), plain.copy(openNotice = notice))) {
+            state.value = st
+            assertFalse(deck.arrive(Picture("news")))
+            assertNull(shown)
+        }
+        state.value = plain
+        deck.arrive(Picture("news"))
+        state.update { it.copy(nightDimEnabled = true) }
+        assertFalse(StandbyDeck.visible(state.value))
+        assertNull(after(0))
+        assertFalse(state.value.cardArrived)
+        assertTrue(deck.arrive(Picture("strong"), atNight = true))
+        assertEquals("strong", after(29_000))
+        assertTrue(StandbyDeck.visible(state.value))
+        assertNull(after(1_000))
+        assertFalse(StandbyDeck.visible(state.value))
+    }
+
+    @Test fun confirmingDoesNotWaitForTheEnd() = runBlocking {
+        val running = launch { deck.run() }
+        delay(30)
+        deck.read(notice)
+        delay(30)
+        assertEquals(notice, state.value.openNotice)
+        deck.endNotices()
+        delay(30)
+        assertNull(state.value.openNotice)
+        assertEquals("summary", shown)
+        running.cancel()
+    }
+
+    @Test fun withoutCardsANoticeLeadsBackToThePlainScreen() = runBlocking {
+        for (st in listOf(state.value.copy(cards = CardSettings(enabled = false)), state.value.copy(nightDimEnabled = true))) {
+            state.value = st
+            assertNull(after(0))
+            deck.read(notice)
+            after(29_000)
+            assertEquals(notice, state.value.openNotice)
+            after(31_000)
+            assertNull(state.value.openNotice)
+            assertNull(shown)
+        }
+        // Also if there is no card to show.
+        state.update { it.copy(nightDimEnabled = false, cards = CardSettings(enabled = true, seconds = 10)) }
+        there = emptyList()
+        deck.read(notice)
+        assertNull(after(30_000))
+        assertNull(state.value.openNotice)
+    }
+
+    @Test fun aCallClosesTheNotice() = runBlocking {
+        deck.read(notice)
+        after(1_000)
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        after(0)
+        assertNull(state.value.openNotice)
+    }
+
+    @Test fun aLongNoticeStaysLonger() {
+        val settings = CardSettings(seconds = 20)
+        assertEquals(40_000, StandbyDeck.readingMs(notice, settings))
+        assertEquals(60_000, StandbyDeck.readingMs(notice.copy(text = "あ".repeat(300)), settings))
+        assertEquals(60_000, StandbyDeck.readingMs(notice.copy(text = "a".repeat(900)), settings))
+    }
+
+    @Test fun theNextNoticeFollowsAConfirmedOne() {
+        val (a, b, c) = listOf("a", "b", "c").map { notice.copy(id = it) }
+        assertEquals(b, StandbyDeck.after(a, listOf(a, b, c)))
+        assertEquals(c, StandbyDeck.after(b, listOf(a, b, c)))
+        assertEquals(b, StandbyDeck.after(c, listOf(a, b, c)))
+        assertNull(StandbyDeck.after(a, listOf(a)))
+        assertEquals(b, StandbyDeck.after(a, listOf(b, c)))
+    }
+}

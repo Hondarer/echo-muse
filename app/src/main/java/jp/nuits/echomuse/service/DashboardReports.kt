@@ -19,10 +19,16 @@ internal class ReportPlace(
     val parts: Set<String> = setOf(city),
     /** The areas of the city between it and [area], which only the report on the storm of a typhoon uses. */
     val districts: Set<String> = emptySet(),
+    /** How the reports on earthquakes can end the name of the ward. Empty outside of the large cities, which only those reports divide so. */
+    private val ward: List<String> = emptyList(),
 ) {
     fun isCity(code: String) = code.take(5) == city.take(5)
 
+    /** True for the city, or the ward of a large city, of a report on an earthquake. */
+    fun isQuakeCity(code: String, name: String) = if (ward.isEmpty()) isCity(code) else code.take(2) == area.take(2) && ward.any(name::endsWith)
+
     companion object {
+        private val WARD = Regex("^(.+?)市(.+区)$")
         const val FORECASTS = "disaster/forecast.tsv"
 
         /** [cities] are the lines of [JmaReports.CITIES], and [forecasts] those of [FORECASTS]. */
@@ -31,12 +37,16 @@ internal class ReportPlace(
             // The postal service writes the county before a town. The agency divides some cities, such as 静岡市南部.
             val base = region.city.substringBefore('市') + "市"
             val whole = names.filter { region.city.endsWith(it[2]) || region.city.startsWith(it[2]) }.maxByOrNull { it[2].length }
-            val divided = names.filter { it[2].startsWith(base) }.let { parts -> parts.filter { it[1] == area }.ifEmpty { parts } }
+            // Also some towns, such as 日高町日高.
+            val town = region.shortName(japanese = true)
+            val divided = names.filter { it[2].startsWith(base) || town.isNotEmpty() && it[2].startsWith(town) }.let { parts -> parts.filter { it[1] == area }.ifEmpty { parts } }
             val parts = listOfNotNull(whole).ifEmpty { divided }.ifEmpty { names.filter { it[1] == area }.take(1) }
             val forecast = forecasts.map { it.split('\t') }.firstOrNull { it[0] == area }
             return ReportPlace(
                 area, parts.firstOrNull()?.get(0).orEmpty(), forecast?.get(1).orEmpty(),
                 forecast?.get(2)?.split(' ')?.map { it.substringBefore(':') to it.substringAfter(':') }.orEmpty(), parts.map { it[0] }.toSet(), parts.map { it[3] }.toSet(),
+                // 横浜市南区 is 横浜南区 there, and 堺市南区 is 大阪堺市南区. 横浜港南区 is another ward, so the ward alone is not enough.
+                WARD.find(region.city)?.destructured?.let { (city, ward) -> listOf(city + ward, "${city}市$ward") }.orEmpty(),
             )
         }
     }

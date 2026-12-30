@@ -29,8 +29,8 @@ internal class DeviceLog(
     enum class Kind(val help: String) {
         NOTICES(
             "chat.notice and notice.offer tell what happened to messages you sent on your own. auto_call tells whether such a message started a call. " +
-                "After no comes the reason. room is the sound in the 30 seconds before: noises_ms is the length of each noise, loud_ms their total, " +
-                "and median and max are levels, where limit and above counts as noise. seconds under 30 means that the device had not listened long enough.",
+                "After no comes the reason. room is the sound before it. The user sets for how many seconds it has to be quiet (quiet_for, 30 if missing): noises_ms is the length of each noise, loud_ms their total, " +
+                "and median and max are levels, where limit and above counts as noise. ongoing=true means a lower sound that went on, such as a television, with a median from ongoing_from on (a setting of the user), and ongoing_ago how many seconds ago it was last there. seconds under quiet_for means that the device had not listened long enough.",
         ),
         CALLS(
             "The first word after call tells how it started: wake (wake word), manual (tap), notice or briefing (by the device). The later ones tell how it went on and ended: " +
@@ -42,7 +42,7 @@ internal class DeviceLog(
         ),
         CONNECTION("The connections of the device to Muse. Short interruptions are normal."),
         COMMANDS("Commands you called and their results."),
-        DISASTERS("Reports on disasters and the connection to their source (axis). Neither the place nor the content is recorded."),
+        DISASTERS("Reports on disasters, among them the cards of news flashes and earthquakes (card.arrival), and the connection to their source (axis). news_call and quake_call tell whether a news flash or an earthquake started a call, and after no comes the reason, as for auto_call. Neither the place nor the content is recorded."),
         TIMELINE("Each step within calls."),
         ;
 
@@ -159,9 +159,9 @@ internal class DeviceLog(
             val operation = resultForm.matchEntire(text)?.groupValues?.get(1) ?: return null
             return when (operation) {
                 NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture" -> Kind.NOTICES
-                "call", "chat.events", "chat.work", CallCoordinator.PICTURE, ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION -> Kind.CALLS
-                "control" -> Kind.CONNECTION
-                Disasters.OPERATION, EarlyWarnings.OPERATION, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION, AxisLink.OPERATION -> Kind.DISASTERS
+                "call", "chat.events", "chat.work", CallCoordinator.PICTURE, ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, ContinuedTalks.OPERATION -> Kind.CALLS
+                "control", ToolNews.OPERATION -> Kind.CONNECTION
+                Disasters.OPERATION, EarlyWarnings.OPERATION, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION, CardArrival.OPERATION, AxisLink.OPERATION -> Kind.DISASTERS
                 "sound.play", "device.guide" -> Kind.COMMANDS
                 else -> Kind.COMMANDS.takeIf { operation.startsWith("echo_muse.") }
             }
@@ -170,6 +170,7 @@ internal class DeviceLog(
         /** Leaves out the messages in the chats, the field names of events and the identity of Muse. */
         private val watchForms = listOf(
             Regex("auto_call (yes|no [a-z0-9_,]+)(; room( not_heard|( [a-z_]+=[a-z0-9,]+)+))?") to Kind.NOTICES,
+            Regex("(news|quake)_call (yes|no [a-z0-9_,]+)(; room( not_heard|( [a-z_]+=[a-z0-9,]+)+))?") to Kind.DISASTERS,
             Regex("notice (main|selected) pictures=\\d+") to Kind.NOTICES,
             Regex("watching|connection (open|timeout|failed [A-Za-z]+|ended [A-Za-z_]+ after=\\d+s)") to Kind.CONNECTION,
             Regex("subscribed (main|selected)|subscription (ended|timeout) (main|selected)|subscription failed (main|selected) [A-Za-z]+") to Kind.CONNECTION,

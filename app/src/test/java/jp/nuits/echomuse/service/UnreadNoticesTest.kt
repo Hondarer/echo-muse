@@ -109,6 +109,19 @@ class UnreadNoticesTest {
         assertTrue(ids.isEmpty())
     }
 
+    @Test fun pickingAnOptionConfirmsTheNotice() {
+        listOf("Tea or coffee?", "b").forEach { unread.put(notice(it)) }
+        unread.forgetTold(guide = true)
+        assertTrue("picks any of the options, call ${UnreadNotices.MARK_READ}" in list().getString("do"))
+        unread.awaitAnswer()
+        unread.heard("coffee")
+        val next = confirm()
+        assertEquals(listOf("b"), ids)
+        assertTrue("What was picked comes before the next one", next.getString("do").startsWith("If the user picked an option"))
+        unread.heard("ok")
+        assertTrue("Also after the last one", confirm().getString("do").startsWith("If the user picked an option"))
+    }
+
     @Test fun aNoticeThatArrivesWhileTheCallConnectsHasItsTurn() {
         listOf("a", "b").forEach { unread.put(notice(it)) }
         unread.forgetTold(guide = true)
@@ -215,15 +228,14 @@ class UnreadNoticesTest {
                 log += "play ${line.id}"
                 state.update { it.copy(callPhase = CallPhase.SPEAKING) }
             },
-            preparing = { log += if (it) "closed" else "open" },
-            ready = { log += "ready" },
+            first = MuseFirst(NoticeOffer.OPERATION, 5_000, { log += if (it) "closed" else "open" }, { log += "ready" }),
         ).run()
         log
     }
 
     @Test fun aCallForTheNoticesAsksWithoutWaitingForTheUser() {
         unread.put(notice("a"))
-        assertEquals(listOf("closed", "ask at once", "play r", "open"), openStartedCall())
+        assertEquals(listOf("closed", "ask at once", "play r", "open", "ready"), openStartedCall())
     }
 
     @Test fun aCallForTheNoticesLetsTheUserTalkIfThereIsNoQuestion() {
@@ -231,6 +243,41 @@ class UnreadNoticesTest {
         assertEquals(listOf("closed", "ask at once", "open", "ready"), openStartedCall(reply = null))
         unread.remove(listOf("a"))
         assertEquals("Closed while the call connected", listOf("closed", "open", "ready"), openStartedCall())
+    }
+
+    /** Runs the start of a call that the user started with unread notices. Muse needs [replyMs] to reply. */
+    private fun openAskedCall(replyMs: Long, reply: ReplyLine? = ReplyLine("r", "聞きますか?", done = true), limitMs: Long = 1_000): List<String> = runBlocking {
+        val log = java.util.Collections.synchronizedList(mutableListOf<String>())
+        state.update { it.copy(callPhase = CallPhase.THINKING) }
+        NoticeOffer(
+            state, unread, CallSilenceTimer {},
+            ask = { _, _ ->
+                delay(replyMs)
+                reply
+            },
+            load = { MuseSpeech.Clip(ByteArray(1), null) },
+            play = { line, _ ->
+                log += "play ${line.id}"
+                // Longer than the limit, which must not cut the question off.
+                delay(1_200)
+                state.update { it.copy(callPhase = CallPhase.SPEAKING) }
+            },
+            first = MuseFirst(NoticeOffer.OPERATION, limitMs, { log += if (it) "closed" else "open" }, { log += "ready" }),
+        ).run()
+        log.toList()
+    }
+
+    @Test fun theUserTalksAfterTheQuestion() {
+        unread.put(notice("a"))
+        assertEquals(listOf("closed", "play r", "open", "ready"), openAskedCall(replyMs = 100))
+        assertEquals(listOf("a"), ids)
+    }
+
+    @Test fun theUserTalksIfTheQuestionDoesNotCome() {
+        unread.put(notice("a"))
+        assertEquals("Too late", listOf("closed", "open", "ready"), openAskedCall(replyMs = 5_000, limitMs = 300))
+        assertEquals("No reply", listOf("closed", "open", "ready"), openAskedCall(replyMs = 0, reply = null))
+        assertEquals("Muse asks again in the next call", listOf("a"), ids)
     }
 
     @Test fun asksOnceAndKeepsTheNoticesUnread() {

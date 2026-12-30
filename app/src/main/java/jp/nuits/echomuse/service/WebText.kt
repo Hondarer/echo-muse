@@ -33,6 +33,14 @@ internal object WebText {
         Reply(it.code, body.decodeToString())
     }
 
+    /** A small file, only if the server has it. */
+    suspend fun bytes(url: HttpUrl): ByteArray = read(url) {
+        if (it.code != 200) throw IOException("HTTP ${it.code}")
+        val (body, cut) = WebPictures.readUpTo(it.body?.byteStream() ?: ByteArray(0).inputStream(), MAX_BYTES)
+        if (cut) throw IOException("The reply is too long")
+        body
+    }
+
     /** Hands over a long text line by line, because all of it at once can take more memory than the device has. */
     suspend fun lines(url: HttpUrl, line: (String) -> Unit): Unit = read(url) {
         if (it.code != 200) throw IOException("HTTP ${it.code}")

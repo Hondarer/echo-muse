@@ -83,9 +83,13 @@ internal class CustomWakeWordDetector(model: ByteArray) : WakeEngine {
     override fun takePeakScore(): Float = peak.also { peak = 0f }
 
     override fun resetWithThreshold(value: Float) {
+        changeThreshold(value)
+        reset()
+    }
+
+    override fun changeThreshold(value: Float) {
         require(value > 0f && value < 1f)
         threshold = value
-        reset()
     }
 
     override fun reset() {
