@@ -320,7 +320,6 @@ class MainActivity : Activity() {
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
     private lateinit var phonePanel: PhonePanel
-    private lateinit var iphoneBanner: IphoneBanner
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var quakeFromBar: SeekBar
@@ -457,7 +456,7 @@ class MainActivity : Activity() {
     }
 
     /** The cards begin again after the user returns to the standby screen. */
-    private fun tellStandby() = EchoMuseRuntime.setStandbyInFront(started && settingsOverlay.visibility != View.VISIBLE)
+    private fun tellStandby() = (settingsOverlay.visibility == View.VISIBLE).let { EchoMuseRuntime.setScreen(started && !it, started && it) }
 
     override fun onResume() {
         super.onResume()
@@ -672,11 +671,6 @@ class MainActivity : Activity() {
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        iphoneBanner = IphoneBanner(this) { EchoMuseRuntime.closeIphoneNotice() }
-        rootFrame.addView(iphoneBanner, FrameLayout.LayoutParams(IphoneBanner.WIDTH, WRAP_CONTENT).apply {
-            leftMargin = IphoneBanner.LEFT
-            topMargin = IphoneBanner.TOP
-        })
         phonePanel = PhonePanel(this) { EchoMuseRuntime.phone }
         rootFrame.addView(phonePanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         earlyWarningView = EarlyWarningView(this).apply {
@@ -2170,13 +2164,10 @@ class MainActivity : Activity() {
         }
         earlyWarningView.show(st.earlyWarning)
         phonePanel.show(st.phone)
-        // On the standby screen, it is in the lower row.
-        val lowerRow = stage == ScreenStage.STANDBY && st.suspendedVmId == null && st.standbyInFront
-        iphoneBanner.show(st.iphoneNotice.takeIf { st.noCall && !lowerRow })
         // The volume keys change how loud the caller is.
         volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
         // Disaster information without a call must not light up a dark room. The camera has to be noticed.
-        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && st.iphoneNotice?.ringing != true && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && (st.iphoneNotice?.ringing != true || st.settingsOpen) && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness

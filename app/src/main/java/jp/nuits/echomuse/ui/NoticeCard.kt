@@ -133,7 +133,11 @@ internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean 
         visibility = if (notice == null) GONE else VISIBLE
         if (notice == null || tag == notice) return
         tag = notice
-        val source = context.iphoneSource(notice)
+        val source = when {
+            notice.ringing -> context.getString(R.string.phone_ringing)
+            notice.appName.isEmpty() -> context.getString(R.string.iphone_notice)
+            else -> context.getString(R.string.iphone_notice_from, notice.appName)
+        }
         when {
             notice.ringing -> put(source, "", notice.title.ifEmpty { context.getString(R.string.phone_unknown) }, 0)
             notice.message.isEmpty() -> put(source, "", notice.title, 0)
@@ -141,12 +145,6 @@ internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean 
             else -> put(source, notice.title, notice.message, 0)
         }
     }
-}
-
-internal fun Context.iphoneSource(notice: PhoneNotice): String = when {
-    notice.ringing -> getString(R.string.phone_ringing)
-    notice.appName.isEmpty() -> getString(R.string.iphone_notice)
-    else -> getString(R.string.iphone_notice_from, notice.appName)
 }
 
 /** Waits for the user to go on with a talk from the phone. Takes the place of a notice, whose orange ring stays. */

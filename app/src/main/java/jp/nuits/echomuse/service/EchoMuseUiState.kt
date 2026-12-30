@@ -157,6 +157,8 @@ data class EchoMuseUiState(
     val cardAtNight: Boolean = false,
     /** The app is on the screen, and the settings are not over it. */
     val standbyInFront: Boolean = false,
+    /** The user is in the settings. */
+    val settingsOpen: Boolean = false,
     /** The connection that brings disaster information. */
     val axis: AxisStatus = AxisStatus(),
     /** Music of a phone that plays through this device over Bluetooth. */

@@ -400,7 +400,8 @@ object EchoMuseRuntime {
     /** On the main thread. A notice does not wait for the end of a call: it is still on the iPhone. */
     private fun iphoneNoticeArrived(notice: PhoneNotice) {
         // With the hands-free, a ringing call has the whole screen.
-        if (!_state.value.noCall || (notice.ringing && phone != null)) return
+        // They do not disturb a call or the settings. The iPhone keeps them.
+        if (!_state.value.noCall || _state.value.settingsOpen || (notice.ringing && phone != null)) return
         if (_state.value.iphoneNotice?.ringing == true && !notice.ringing) return
         _state.update { it.copy(iphoneNotice = notice) }
         mainHandler.removeCallbacks(iphoneNoticeEnd)
@@ -847,7 +848,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     }
 
     /** Whether the app is on the screen without its settings. */
-    fun setStandbyInFront(front: Boolean) = _state.update { it.copy(standbyInFront = front) }
+    fun setScreen(standbyInFront: Boolean, settingsOpen: Boolean) = _state.update { it.copy(standbyInFront = standbyInFront, settingsOpen = settingsOpen) }
 
     fun setMotionsEnabled(enabled: Boolean) {
         appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)
