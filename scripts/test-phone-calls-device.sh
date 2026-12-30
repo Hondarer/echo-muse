@@ -54,6 +54,7 @@ grep -q 'settings put global hidden_api_policy 1' "$LOG" || bad 'hidden_api_poli
 TEST_POLICY=1 run install-calls >/dev/null || bad 'install again'
 run undo >/dev/null || bad undo
 grep -q 'settings delete global hidden_api_policy' "$LOG" || bad 'hidden_api_policy after undo'
+grep -q 'pm uninstall jp.nuits.echomuse.phonebook' "$LOG" || bad 'the newer helper stays after undo'
 listing | cmp -s - "$T/before" || bad 'undo left something'
 
 for what in install install-calls; do

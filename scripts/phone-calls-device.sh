@@ -169,6 +169,8 @@ take_out() {
     for o in $OVERLAYS $CALL_OVERLAYS; do rm -rf "${OVERLAY:?}/$o" || rc=1; done
     rm -f "$CALLAUDIO" "$CALLAUDIO_RC" || rc=1
     for c in $SERVICES $CALL_SERVICES $PHONE_APP; do pm default-state "$c" >/dev/null || rc=1; done
+    # A newer version of the helper, installed over the one in the system area, is in /data.
+    case "$(pm path $HELPER_PKG 2>/dev/null)" in *:/data/*) pm uninstall $HELPER_PKG >/dev/null || rc=1 ;; esac
     # The app before its permission file.
     rm -rf "$HELPER" && sync && rm -f "$PRIVAPP" || rc=1
     if [ -e "$MARK" ]; then settings delete global hidden_api_policy >/dev/null && rm -f "$MARK" || rc=1; fi
