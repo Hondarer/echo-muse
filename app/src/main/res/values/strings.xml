@@ -647,6 +647,10 @@
     <string name="disaster_outlook">Warnings in the next hours</string>
     <string name="disaster_outlook_note">Numbers are official alert levels (2 advisory, 3 warning). A: advisory, W: warning, E: emergency</string>
     <string name="disaster_outlook_calm">No advisory or warning is expected in these hours</string>
+    <string name="disaster_legend_advisory">Advisory</string>
+    <string name="disaster_legend_warning">Warning</string>
+    <string name="disaster_legend_danger">Danger warning</string>
+    <string name="disaster_legend_emergency">Emergency warning</string>
     <string name="disaster_mark_advisory">A</string>
     <string name="disaster_mark_warning">W</string>
     <string name="disaster_mark_emergency">E</string>
