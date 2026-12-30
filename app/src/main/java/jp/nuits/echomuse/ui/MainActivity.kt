@@ -2041,7 +2041,7 @@ class MainActivity : Activity() {
         }
         earlyWarningView.show(st.earlyWarning)
         // Disaster information without a call must not light up a dark room. The camera has to be noticed.
-        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && st.callCamera == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness

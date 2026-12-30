@@ -153,14 +153,14 @@ internal class StandbyDeck(
 
     /**
      * Shows a card at once that is not in its turn, also while the cards are off, as long as one that was opened by hand.
-     * The next card is still the one after the last that came by itself. Returns false if the standby screen is not there or it is night.
+     * The next card is still the one after the last that came by itself. Returns false if the standby screen is not there or it is night, unless the card is important enough [atNight].
      */
-    fun arrive(picture: Drawable): Boolean {
-        val fits = { st: EchoMuseUiState -> front(st) && !st.nightDimEnabled && st.openNotice == null }
+    fun arrive(picture: Drawable, atNight: Boolean = false): Boolean {
+        val fits = { st: EchoMuseUiState -> front(st) && (atNight || !st.nightDimEnabled) && st.openNotice == null }
         if (!fits(state.value)) return false
         until = clock() + state.value.cards.restSeconds * 1_000L
         var shown = false
-        state.update { st -> fits(st).let { shown = it; if (it) st.copy(standbyCard = picture, cardArrived = true) else st } }
+        state.update { st -> fits(st).let { shown = it; if (it) st.copy(standbyCard = picture, cardArrived = true, cardAtNight = atNight) else st } }
         return shown
     }
 
@@ -208,6 +208,6 @@ internal class StandbyDeck(
         fun shown(st: EchoMuseUiState) = st.cards.enabled && !st.nightDimEnabled
 
         /** Whether the screen has [EchoMuseUiState.standbyCard] on it. */
-        fun visible(st: EchoMuseUiState) = shown(st) || st.cardArrived && !st.nightDimEnabled
+        fun visible(st: EchoMuseUiState) = shown(st) || st.cardArrived && (st.cardAtNight || !st.nightDimEnabled)
     }
 }

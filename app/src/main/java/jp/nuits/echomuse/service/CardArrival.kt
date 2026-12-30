@@ -12,15 +12,15 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Shows a card, such as that of a news flash, as soon as what it is about arrives, whatever the settings for the standby cards are,
- * but never in night mode. Where a notice would start a call, so does this, and Muse tells what has arrived. See [NoticeAnnouncer].
+ * but in night mode only what is important enough. Where a notice would start a call, so does this, and Muse tells what has arrived. See [NoticeAnnouncer].
  */
 internal class CardArrival(
     private val state: StateFlow<EchoMuseUiState>,
     private val inCall: () -> Boolean,
     /** Whether it has been quiet around the device. */
     private val roomQuiet: () -> Boolean,
-    /** Shows it on the standby screen. Returns false if that is not in front. */
-    private val show: (Drawable) -> Boolean,
+    /** Shows it on the standby screen, also in night mode if the second value is true. Returns false if that is not possible. */
+    private val show: (Drawable, Boolean) -> Boolean,
     private val actions: Actions,
     /** Records why there was a call or not. */
     private val note: (String) -> Unit = {},
@@ -52,17 +52,18 @@ internal class CardArrival(
     class Timing(val gatherMs: Long = 2_000L, val afterCallMs: Long = 1_500L)
 
     /** [late] means that it came while another one was handled or during a call, and then it only has its card. */
-    private class Item(val kind: Kind, val event: DisasterEvent, val late: Boolean)
+    private class Item(val kind: Kind, val event: DisasterEvent, val late: Boolean, val atNight: Boolean)
 
     private val waiting = ArrayDeque<Item>()
     private val signal = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var busy = false
 
-    fun arrived(kind: Kind, event: DisasterEvent) {
-        if (state.value.nightDimEnabled) return CallDiagnostics.record(OPERATION, "silent")
+    /** In night mode, nothing happens without [atNight]. With it, all is as by day. */
+    fun arrived(kind: Kind, event: DisasterEvent, atNight: Boolean = false) {
+        if (state.value.nightDimEnabled && !atNight) return CallDiagnostics.record(OPERATION, "silent")
         synchronized(waiting) {
             if (waiting.size == MAX_WAITING) waiting.removeFirst()
-            waiting.addLast(Item(kind, event, busy || inCall() || state.value.callPhase != CallPhase.IDLE))
+            waiting.addLast(Item(kind, event, busy || inCall() || state.value.callPhase != CallPhase.IDLE, atNight))
         }
         CallDiagnostics.record(OPERATION, "received")
         signal.trySend(Unit)
@@ -91,8 +92,9 @@ internal class CardArrival(
         if (panel == null || items.isEmpty()) return
         // Before the chime, which the microphone hears, too.
         val quiet = roomQuiet()
-        val calls = items.any { !it.late } && state.value.mayCallForNotice() && quiet
-        note("${kind.name}_call " + if (calls) "yes" else "no " + (if (items.all { it.late }) "arrived_during_call" else AutoCalls.noticeBlocks(state.value, quiet).joinToString(",").ifEmpty { "other" }))
+        val atNight = items.any { it.atNight }
+        val calls = items.any { !it.late } && state.value.mayCallForNotice(atNight) && quiet
+        note("${kind.name}_call " + if (calls) "yes" else "no " + (if (items.all { it.late }) "arrived_during_call" else AutoCalls.noticeBlocks(state.value, quiet).filter { it != "night_mode" || !atNight }.joinToString(",").ifEmpty { "other" }))
         val briefing = DisasterBriefing(panel, kind.request(items.events()), cue = true)
         var called = false
         busy = true
@@ -102,7 +104,7 @@ internal class CardArrival(
                 briefing.early = voice
                 actions.chime(kind.sound)
                 // The user may have touched the card or started a call, or a report on a disaster may have arrived.
-                if (calls && idle() && state.value.mayCallForNotice() && state.value.standbyCard === panel) {
+                if (calls && idle() && state.value.mayCallForNotice(atNight) && state.value.standbyCard === panel) {
                     called = actions.call(briefing)
                     if (!called) CallDiagnostics.record(OPERATION, "unavailable")
                     while (inCall()) delay(CHECK_MS)
@@ -130,7 +132,8 @@ internal class CardArrival(
                 // Leaves room for the chime that ends the call.
                 delay(timing.afterCallMs)
             }
-            if (state.value.nightDimEnabled || clock() - from > LATEST_MS) {
+            val atNight = items().any { it.atNight }
+            if (state.value.nightDimEnabled && !atNight || clock() - from > LATEST_MS) {
                 CallDiagnostics.record(OPERATION, "skipped")
                 return null
             }
@@ -142,7 +145,7 @@ internal class CardArrival(
                 continue
             }
             val panel = kind.card(items().events()) ?: return null
-            if (show(panel)) return panel.also { CallDiagnostics.record(OPERATION, "shown") }
+            if (show(panel, atNight)) return panel.also { CallDiagnostics.record(OPERATION, "shown") }
             delay(CHECK_MS)
         }
     }

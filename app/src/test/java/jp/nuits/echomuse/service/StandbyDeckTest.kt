@@ -257,6 +257,11 @@ class StandbyDeckTest {
         assertFalse(StandbyDeck.visible(state.value))
         assertNull(after(0))
         assertFalse(state.value.cardArrived)
+        assertTrue(deck.arrive(Picture("strong"), atNight = true))
+        assertEquals("strong", after(29_000))
+        assertTrue(StandbyDeck.visible(state.value))
+        assertNull(after(1_000))
+        assertFalse(StandbyDeck.visible(state.value))
     }
 
     @Test fun confirmingDoesNotWaitForTheEnd() = runBlocking {

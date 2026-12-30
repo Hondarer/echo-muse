@@ -1972,7 +1972,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         disasterJob = scope.launch { center.run() }
         val arrival = CardArrival(
             state, { isCallActive }, roomQuiet = { room.quiet(SystemClock.elapsedRealtime()) },
-            show = { standbyDeck?.arrive(it) == true },
+            show = { card, atNight -> standbyDeck?.arrive(card, atNight) == true },
             actions = object : CardArrival.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
                 override suspend fun chime(sound: DisasterSound) = announcer.chime(sound)

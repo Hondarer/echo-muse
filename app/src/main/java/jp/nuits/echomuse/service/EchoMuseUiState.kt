@@ -123,6 +123,8 @@ data class EchoMuseUiState(
     val standbyCard: Drawable? = null,
     /** [standbyCard] came because of news, so it also shows while the cards are off. */
     val cardArrived: Boolean = false,
+    /** That card is important enough for night mode, where it has the usual brightness. */
+    val cardAtNight: Boolean = false,
     /** The app is on the screen, and the settings are not over it. */
     val standbyInFront: Boolean = false,
     /** The connection that brings disaster information. */

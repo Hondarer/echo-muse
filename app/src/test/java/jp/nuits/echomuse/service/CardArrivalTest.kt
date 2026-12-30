@@ -27,9 +27,9 @@ class CardArrivalTest {
 
     private val arrival = CardArrival(
         state, { false }, { quiet },
-        show = { card ->
+        show = { card, atNight ->
             log += "card"
-            state.update { it.copy(standbyCard = card, cardArrived = true) }
+            state.update { it.copy(standbyCard = card, cardArrived = true, cardAtNight = atNight) }
             true
         },
         actions = object : CardArrival.Actions {
@@ -80,6 +80,13 @@ class CardArrivalTest {
             delay(50)
             state.update { it.copy(callPhase = CallPhase.IDLE, nightDimEnabled = true) }
         })
+    }
+
+    @Test fun whatIsImportantEnoughComesAtNightAsByDay() {
+        state.update { it.copy(nightDimEnabled = true) }
+        assertEquals(listOf("card", "news_call yes", "chime", "call a"), happens { arrival.arrived(news, flash("a"), atNight = true) })
+        quiet = false
+        assertEquals(listOf("card", "news_call no room_not_quiet_for_30_seconds", "chime"), happens { arrival.arrived(news, flash("a"), atNight = true) })
     }
 
     @Test fun severalShareOneCall() {
