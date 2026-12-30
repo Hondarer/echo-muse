@@ -104,6 +104,8 @@ data class EchoMuseUiState(
     val openNotice: MuseNotice? = null,
     /** The device starts calls by itself: for a new notice in a quiet room, and for a report on a disaster. */
     val autoCalls: Boolean = true,
+    /** The room has been quiet and nothing else has kept a new notice from starting a call for a moment. See [startsCallNow]. */
+    val autoCallReady: Boolean = false,
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,

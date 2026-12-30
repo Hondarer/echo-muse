@@ -9,6 +9,9 @@ internal class RoomNoise {
 
     private val frames = ArrayDeque<Frame>()
     private var sinceMs: Long? = null
+    /** A sound that goes on, such as that of a television, even if it is much lower than speech close by. */
+    private var ongoing = false
+    private var checkedMs = 0L
 
     @Synchronized
     fun hear(rms: Int, durationMs: Int, nowMs: Long) {
@@ -16,20 +19,31 @@ internal class RoomNoise {
         if (sinceMs == null) sinceMs = nowMs
         frames.addLast(Frame(nowMs, durationMs, rms))
         while (nowMs - frames.first().atMs > WINDOW_MS) frames.removeFirst()
+        if (nowMs - checkedMs >= CHECK_MS && heardLongEnough(nowMs)) {
+            checkedMs = nowMs
+            // It ends at a lower level than it begins, so that a sound in between does not switch back and forth.
+            ongoing = share(levels(), 50) >= if (ongoing) ONGOING_UNTIL_RMS else ONGOING_FROM_RMS
+        }
     }
+
+    private fun heardLongEnough(nowMs: Long) = sinceMs?.let { nowMs - it >= WINDOW_MS } == true
+
+    private fun levels() = frames.map { it.rms }.sorted()
+
+    private fun share(levels: List<Int>, percent: Int) = levels[levels.size * percent / 100]
 
     /** Call while the sound says nothing about the room: during a call, and while the microphone is off. */
     @Synchronized
     fun forget() {
         frames.clear()
         sinceMs = null
+        ongoing = false
     }
 
-    /** Whether the device has listened for all of the last 30 seconds and heard no more than a few short noises. */
+    /** Whether the device has listened for all of the last 30 seconds and heard no more than a few short noises, and no sound that goes on. */
     @Synchronized
     fun quiet(nowMs: Long): Boolean {
-        val since = sinceMs ?: return false
-        return nowMs - since >= WINDOW_MS && nowMs - frames.last().atMs <= GAP_MS && noises(nowMs).let { all ->
+        return heardLongEnough(nowMs) && !ongoing && nowMs - frames.last().atMs <= GAP_MS && noises(nowMs).let { all ->
             all.none { it.lastedMs > SHORT_NOISE_MS } && all.sumOf { it.loudMs } <= ALL_NOISE_MS
         }
     }
@@ -54,18 +68,18 @@ internal class RoomNoise {
         return noises
     }
 
-    /** Levels of the last [seconds], at most 30. */
-    class Reading(val quiet: Boolean, val seconds: Int, val median: Int, val max: Int, val loudMs: Int, val noisesMs: List<Long>)
+    /** Levels of the last [seconds], at most 30. A tenth of the time was at [low] or below. */
+    class Reading(val quiet: Boolean, val seconds: Int, val median: Int, val max: Int, val loudMs: Int, val noisesMs: List<Long>, val low: Int = median, val ongoing: Boolean = false)
 
     /** Null while the device has not listened. */
     @Synchronized
     fun read(nowMs: Long): Reading? {
         val since = sinceMs ?: return null
-        val levels = frames.map { it.rms }.sorted()
+        val levels = levels()
         val noises = noises(nowMs)
         return Reading(
-            quiet(nowMs), (minOf(nowMs - since, WINDOW_MS) / 1_000).toInt(), levels[levels.size / 2], levels.last(),
-            noises.sumOf { it.loudMs }, noises.map { it.lastedMs },
+            quiet(nowMs), (minOf(nowMs - since, WINDOW_MS) / 1_000).toInt(), share(levels, 50), levels.last(),
+            noises.sumOf { it.loudMs }, noises.map { it.lastedMs }, share(levels, 10), ongoing,
         )
     }
 
@@ -74,11 +88,18 @@ internal class RoomNoise {
     fun describe(nowMs: Long): String {
         val now = read(nowMs) ?: return "room not_heard"
         return "room quiet=${now.quiet} seconds=${now.seconds} median=${now.median} max=${now.max} " +
-            "loud_ms=${now.loudMs} noises_ms=${now.noisesMs.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS"
+            "loud_ms=${now.loudMs} noises_ms=${now.noisesMs.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS low=${now.low} ongoing=${now.ongoing}"
     }
 
     companion object {
         const val WINDOW_MS = 30_000L
+        /**
+         * The median at which a sound goes on, and below which it has ended. Measured on one device: 5 to 9 in a silent room,
+         * 8 to 20 by day, and 25 to 27 with a video playing nearby. To be corrected with more values.
+         */
+        const val ONGOING_FROM_RMS = 23
+        const val ONGOING_UNTIL_RMS = 20
+        private const val CHECK_MS = 1_000L
         /** The level that a call takes for speech. */
         const val LOUD_RMS = QuietMoment.SPEECH_RMS
         /** A knock or a door is shorter than this. A sentence is longer. */

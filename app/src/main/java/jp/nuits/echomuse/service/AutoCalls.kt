@@ -60,6 +60,19 @@ internal object AutoCalls {
         "wake_word_setup".takeIf { st.wakeTuning },
     )
 
+    /** Tells when the button may show that a new notice starts a call. Only what has held for [HOLD_MS] counts, so that it does not flicker. */
+    class Steady {
+        private var since: Long? = null
+
+        fun update(ready: Boolean, nowMs: Long): Boolean {
+            if (!ready) since = null else if (since == null) since = nowMs
+            return since?.let { nowMs - it >= HOLD_MS } == true
+        }
+    }
+
+    const val CHECK_MS = 1_000L
+    const val HOLD_MS = 3_000L
+
     /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
@@ -70,3 +83,10 @@ internal object AutoCalls {
         "room_not_quiet_for_30_seconds".takeIf { st.callPhase == CallPhase.IDLE && !st.hardwareMicMuted && !quiet },
     )
 }
+
+/** Whether a notice that arrived now would start a call, for the button on the standby screen. The few reports that start one in night mode do not count. */
+internal val EchoMuseUiState.startsCallNow: Boolean
+    get() = autoCallReady && mayStartCall()
+
+/** All but the sound in the room. */
+internal fun EchoMuseUiState.mayStartCall() = mayCallForNotice() && callPhase == CallPhase.IDLE && hasMicPermission && !hardwareMicMuted && suspendedVmId == null

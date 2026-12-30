@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 
 class RoomSensorsTest {
     private val standby = EchoMuseUiState(hasMicPermission = true)
-    private val heard = RoomNoise().apply { for (ms in 80L..40_000L step 80) hear(if (ms in 30_000L..30_800L) 300 else 30, 80, ms) }.read(40_000L)
+    private val heard = RoomNoise().apply { for (ms in 80L..40_000L step 80) hear(if (ms in 30_000L..30_800L) 300 else 10, 80, ms) }.read(40_000L)
 
     @Test fun tellsLightAndSound() {
         val result = RoomSensors.describe(12.34f, heard, standby)
@@ -16,7 +16,7 @@ class RoomSensorsTest {
         assertTrue("レベル" in result.getJSONObject("light").getString("unit"))
         val sound = result.getJSONObject("sound")
         assertTrue(sound.getBoolean("available") && sound.getBoolean("quiet"))
-        assertEquals(listOf(30, 30, 300, 1), listOf("seconds", "median", "max", "noises").map(sound::getInt))
+        assertEquals(listOf(30, 10, 300, 1), listOf("seconds", "median", "max", "noises").map(sound::getInt))
         assertEquals(0.8, sound.getDouble("loud_seconds"), 0.0)
     }
 

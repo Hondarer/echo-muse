@@ -275,6 +275,7 @@ object EchoMuseRuntime {
     private val room = RoomNoise()
     private val roomHistory = RoomHistory({ appContext?.let { File(it.filesDir, RoomHistory.FILE) } })
     private var roomHistoryJob: Job? = null
+    private var autoCallReadyJob: Job? = null
     private val announcer = NoticeAnnouncer(
         { appContext }, state, { isCallActive },
         wakeScreen = ::wakeDisplayAndBringToFront,
@@ -1926,6 +1927,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         ensureAvatarSyncLoop()
         ensureChatWatch()
         ensureRoomHistory()
+        ensureAutoCallReady()
         if (_state.value.hasMicPermission) {
             capture.ensureAudioLoop()
         }
@@ -1942,6 +1944,20 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 delay(RoomHistory.SAMPLE_MS)
                 LastLux.save(ctx)
                 roomHistory.sample(Instant.now(), lux, room.read(SystemClock.elapsedRealtime()))
+            }
+        }
+    }
+
+    /** For the color of the button on the standby screen. */
+    private fun ensureAutoCallReady() {
+        if (autoCallReadyJob?.isActive == true) return
+        autoCallReadyJob = scope.launch {
+            val steady = AutoCalls.Steady()
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val ready = steady.update(_state.value.mayStartCall() && !isCallActive && room.quiet(now), now)
+                if (_state.value.autoCallReady != ready) _state.update { it.copy(autoCallReady = ready) }
+                delay(AutoCalls.CHECK_MS)
             }
         }
     }

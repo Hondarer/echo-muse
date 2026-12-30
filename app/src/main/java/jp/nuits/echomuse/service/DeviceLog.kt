@@ -30,7 +30,7 @@ internal class DeviceLog(
         NOTICES(
             "chat.notice and notice.offer tell what happened to messages you sent on your own. auto_call tells whether such a message started a call. " +
                 "After no comes the reason. room is the sound in the 30 seconds before: noises_ms is the length of each noise, loud_ms their total, " +
-                "and median and max are levels, where limit and above counts as noise. seconds under 30 means that the device had not listened long enough.",
+                "and median and max are levels, where limit and above counts as noise. ongoing=true means a lower sound that went on, such as a television. seconds under 30 means that the device had not listened long enough.",
         ),
         CALLS(
             "The first word after call tells how it started: wake (wake word), manual (tap), notice or briefing (by the device). The later ones tell how it went on and ended: " +

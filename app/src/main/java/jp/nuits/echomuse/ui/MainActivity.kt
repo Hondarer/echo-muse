@@ -85,6 +85,7 @@ import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
+import jp.nuits.echomuse.service.startsCallNow
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
@@ -355,6 +356,8 @@ class MainActivity : Activity() {
         private const val REQ_PERMISSIONS = 2001
         private const val REQ_PICTURES = 2002
         private const val REQ_CAMERA = 2003
+        /** For a button that is on but has nothing to do for now. */
+        private const val RESTING = 0xFFA3AEC4.toInt()
         private const val SCENERY_WIDTH = 1094
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
@@ -2183,17 +2186,23 @@ class MainActivity : Activity() {
             cardMic.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 30,
                 if (muted) 0xFFFF949A.toInt() else mint)
         }
-        if (standbyAutoCallBtn.tag != st.autoCalls) {
-            standbyAutoCallBtn.tag = st.autoCalls
-            // Yellow rather than the red of the muted microphone.
+        val starts = st.startsCallNow
+        if (standbyAutoCallBtn.tag != st.autoCalls to starts) {
+            standbyAutoCallBtn.tag = st.autoCalls to starts
+            // The color of the microphone while a new notice would start a call, gray while something prevents that,
+            // and yellow rather than the red of the muted microphone when it is turned off.
             for (button in listOf(standbyAutoCallBtn, cardAutoCallBtn)) {
-                if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26)
+                if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26, if (starts) mint else RESTING)
                 else button.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
             }
             for ((button, radius) in listOf(standbyAutoCallBtn to 27f, cardAutoCallBtn to 25f)) {
                 button.background = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
             }
-            standbyAutoCallBtn.contentDescription = getString(if (st.autoCalls) R.string.cd_auto_calls_on else R.string.cd_auto_calls_off)
+            standbyAutoCallBtn.contentDescription = getString(when {
+                !st.autoCalls -> R.string.cd_auto_calls_off
+                starts -> R.string.cd_auto_calls_on
+                else -> R.string.cd_auto_calls_waiting
+            })
             cardAutoCallBtn.contentDescription = standbyAutoCallBtn.contentDescription
         }
         if (standbyNightBtn.tag != st.nightDimEnabled) {
