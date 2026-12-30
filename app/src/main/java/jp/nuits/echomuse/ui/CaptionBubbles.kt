@@ -25,19 +25,28 @@ private const val CAPTION_LINE = 1.42f
 /** One bubble, with the emoji that Muse gave it. A hint of the app itself is [plain] text in the middle, without a bubble. */
 internal data class CaptionMessage(
     val text: String, val user: Boolean, val reaction: String? = null, val plain: Boolean = false,
+    /** Moving dots stand for the text, which is still to come. */
+    val waiting: Boolean = false,
 )
 
 /** Splits the captions into bubbles. A reply of Muse gets one for each of its paragraphs, like in the Muse app. */
-internal fun captionMessages(transcript: String, userParts: List<IntRange>, reactions: List<IntRange>): List<CaptionMessage> {
+internal fun captionMessages(
+    transcript: String, userParts: List<IntRange>, reactions: List<IntRange>, waiting: IntRange? = null,
+): List<CaptionMessage> {
     val messages = mutableListOf<CaptionMessage>()
     fun reply(from: Int, to: Int) {
         if (from < to) transcript.substring(from, to).split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
             .forEach { messages += CaptionMessage(it, user = false) }
     }
     var next = 0
-    for (part in userParts) {
+    for (part in (userParts + listOfNotNull(waiting)).sortedBy { it.first }) {
         if (part.first < next || part.last >= transcript.length) continue
         reply(next, part.first)
+        if (part == waiting) {
+            messages += CaptionMessage("", user = true, waiting = true)
+            next = part.last + 1
+            continue
+        }
         // One space stands between the text and its emoji.
         val reaction = reactions.find { it.first == part.last + 2 && it.last < transcript.length }
         messages += CaptionMessage(transcript.substring(part), user = true, reaction = reaction?.let(transcript::substring))
@@ -52,10 +61,11 @@ internal enum class BadgePop { NONE, EMOJI, BADGE }
 
 /** Only the last line of the user gets an emoji or another one, so an older badge never moves again. */
 internal fun badgePop(before: List<CaptionMessage>, after: List<CaptionMessage>): BadgePop {
-    val line = after.lastOrNull { it.user }
+    fun List<CaptionMessage>.lines() = filter { it.user && !it.waiting }
+    val line = after.lines().lastOrNull()
     if (line?.reaction == null) return BadgePop.NONE
     // The first line can leave the captions, and the text of a line can still change. So neither its index nor its text tells it.
-    val known = before.lastOrNull { it.user }.takeIf { before.count { it.user } >= after.count { it.user } }
+    val known = before.lines().lastOrNull().takeIf { before.lines().size >= after.lines().size }
     return when (known?.reaction) {
         line.reaction -> BadgePop.NONE
         null -> BadgePop.BADGE
@@ -100,7 +110,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             popAtMs = SystemClock.uptimeMillis()
         }
         shown = messages
-        val lastOfUser = messages.indexOfLast { it.user }
+        val lastOfUser = messages.indexOfLast { it.user && !it.waiting }
         gravity = if (messages.any { it.plain }) Gravity.CENTER else Gravity.TOP
         removeView(dots)
         while (childCount > messages.size) removeViewAt(childCount - 1)
@@ -143,9 +153,12 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
 
     private inner class Bubble(context: Context) : TextView(context) {
         private var reaction: String? = null
+        /** The dots have the place of the text, so that the bubble stays where it is when the text arrives. */
+        private var waiting = false
         /** Whether the current or last [pop] is that of this bubble. */
         var popping = false
         private val badge = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val waitingDots = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = USER_TEXT }
         private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = BADGE_EMOJI
             textAlign = Paint.Align.CENTER
@@ -162,6 +175,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         fun show(message: CaptionMessage, before: CaptionMessage?, after: CaptionMessage?) {
             text = message.text
             reaction = message.reaction
+            waiting = message.waiting
             contentDescription = message.reaction?.let { "${message.text} $it" }
             alpha = if (message.plain) HINT else 1f
             setTextColor(if (message.user) USER_TEXT else REPLY_TEXT)
@@ -183,6 +197,10 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             fun longest() = paddingLeft + (0 until layout.lineCount).maxOf(::lineWidth) + paddingRight
             fun withBadge() = if (reaction == null) 0 else paddingLeft + lineWidth(layout.lineCount - 1) + BADGE_ROOM
             if (layout == null) return
+            if (waiting) {
+                setMeasuredDimension(DOTS_WIDTH, measuredHeight)
+                return
+            }
             if (withBadge() > limit) {
                 // The text breaks earlier, and the badge gets what is left on the right.
                 super.onMeasure(MeasureSpec.makeMeasureSpec(limit - BADGE_ROOM + paddingRight, MeasureSpec.AT_MOST), heightMeasureSpec)
@@ -200,6 +218,10 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
          */
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            if (waiting) {
+                drawDots(canvas, waitingDots)
+                return
+            }
             val text = reaction ?: return
             val right = width - BADGE_RIGHT
             val bottom = (height - BADGE_EDGE).toFloat()
@@ -241,7 +263,12 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             setMeasuredDimension(DOTS_WIDTH, (text * CAPTION_LINE).roundToInt() + 2 * PADDING_Y)
         }
 
-        override fun onDraw(canvas: Canvas) {
+        override fun onDraw(canvas: Canvas) = drawDots(canvas, paint)
+    }
+
+    private companion object {
+        /** Draws the next moment of the moving dots into the middle of the view. */
+        fun View.drawDots(canvas: Canvas, paint: Paint) {
             val now = SystemClock.uptimeMillis() % DOTS_MS / DOTS_MS.toFloat()
             for (i in 0..2) {
                 // Each dot rises and fades within the first half of its turn, and rests in the other one.
@@ -252,9 +279,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
             }
             postInvalidateDelayed(DOTS_FRAME_MS)
         }
-    }
 
-    private companion object {
         /** Stands for the reply that Muse is thinking about. */
         val REPLY = CaptionMessage("", user = false)
         const val DOTS_WIDTH = 72

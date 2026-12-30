@@ -67,6 +67,8 @@ data class EchoMuseUiState(
     val transcriptUserParts: List<IntRange> = emptyList(),
     /** Emojis in the transcript that Muse gave to what the user said. */
     val transcriptReactions: List<IntRange> = emptyList(),
+    /** Stands in the transcript for what the user is saying, until its text arrives. */
+    val transcriptWaiting: IntRange? = null,
     /** Shown instead of the transcript until Muse answers the next request. */
     val callPicture: Drawable? = null,
     /** The picture comes from the chat, not from a command. */
