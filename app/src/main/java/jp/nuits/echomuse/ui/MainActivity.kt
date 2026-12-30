@@ -326,6 +326,7 @@ class MainActivity : Activity() {
     private var besideCard = false
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
+    private var clockTouched = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -903,6 +904,12 @@ class MainActivity : Activity() {
             }
             // The digits have some room of their own above and on the left.
             if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
+            // Beside a card, a touch leads to the screen without one.
+            clock.setOnClickListener {
+                clockTouched = true
+                EchoMuseRuntime.putCardAway()
+            }
+            clock.isClickable = card
             if (card) clockTextView.at(-4, -20, 190, 108) else clockTextView.at(0, 0, 440, 170)
             if (card) dateAndNote.at(0, 74, 178, 28) else dateAndNote.at(9, 174, 451, 68)
             clockTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 72f else 144f)
@@ -2090,9 +2097,10 @@ class MainActivity : Activity() {
         val card = st.standbyCard?.takeIf { StandbyDeck.shown(st) }
         val beside = card != null || st.openNotice != null
         val turns = besideCard != beside
-        val quick = noticeWasOpen != (st.openNotice != null)
+        val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         if (turns) {
+            clockTouched = false
             if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside

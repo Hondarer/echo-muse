@@ -197,6 +197,27 @@ class StandbyDeckTest {
         }
     }
 
+    @Test fun theClockLeadsToTheScreenWithoutACard() = runBlocking {
+        after(0)
+        assertEquals("summary", after(30_000))
+        now += 1_000
+        // It is gone at once, for twice the time of a card but at least 30 seconds. The cards go on with the next one.
+        deck.putAway()
+        assertNull(shown)
+        assertNull(after(29_000))
+        assertEquals("weather", after(1_000))
+        state.update { it.copy(cards = CardSettings(enabled = true, seconds = 60)) }
+        deck.putAway()
+        assertNull(after(119_000))
+        assertEquals("summary", after(1_000))
+        // The same with an open notice, which stays unread.
+        deck.read(notice)
+        deck.putAway()
+        assertNull(state.value.openNotice)
+        assertNull(after(119_000))
+        assertEquals("weather", after(1_000))
+    }
+
     @Test fun confirmingDoesNotWaitForTheEnd() = runBlocking {
         val running = launch { deck.run() }
         delay(30)

@@ -142,6 +142,13 @@ internal class StandbyDeck(
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }
 
+    /** The user wants the screen without a card. It stays as long as whenever they return to it, and then the next card follows. */
+    fun putAway() {
+        until = clock() + state.value.cards.restSeconds * 1_000L
+        state.update { it.copy(standbyCard = null, openNotice = null) }
+        leave.trySend(Unit)
+    }
+
     /** Shows the whole [notice] in the place of a card, also while the cards are off or at night. */
     fun read(notice: MuseNotice) {
         until = clock() + readingMs(notice, state.value.cards)
