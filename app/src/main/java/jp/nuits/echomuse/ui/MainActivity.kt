@@ -201,6 +201,9 @@ class MainActivity : Activity() {
     private var backgroundJob: Job? = null
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
+    private lateinit var callClock: TextView
+    private lateinit var callDate: TextView
+    private lateinit var callPictureShade: View
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
     private lateinit var standbyAutoCallBtn: TextView
@@ -929,6 +932,24 @@ class MainActivity : Activity() {
                 intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
         }
         place(bottomShade, 0, 300, 960, 180)
+        // Pictures can be bright, so darken them behind the small clock.
+        callPictureShade = View(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xB40A1536.toInt(), 0x000A1536))
+            visibility = View.GONE
+        }
+        place(callPictureShade, 0, 0, 960, 140)
+        // Above the avatar and beside the captions and pictures. It keeps its place in every state of the call.
+        callClock = label("", 43).apply {
+            typeface = resources.getFont(R.font.clock)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        place(callClock, 22, 5, 176, 65)
+        callDate = label("", 12, true).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        place(callDate, 24, 61, 176, 17)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -1651,6 +1672,7 @@ class MainActivity : Activity() {
         suspendedScenery.setImageDrawable(image())
         callScenery.setImageDrawable(image())
         standbyPictureShade.visibility = if (file == null) View.GONE else View.VISIBLE
+        callPictureShade.visibility = standbyPictureShade.visibility
     }
 
     private inner class WakeTuning : FrameLayout(this@MainActivity) {
@@ -1983,11 +2005,13 @@ class MainActivity : Activity() {
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
             clockTextView.text = timeText
+            callClock.text = timeText
             if (::weatherCard.isInitialized) weatherCard.refresh()
             if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
             dateTextView.text = dateText
+            callDate.text = dateText
         }
     }
 
