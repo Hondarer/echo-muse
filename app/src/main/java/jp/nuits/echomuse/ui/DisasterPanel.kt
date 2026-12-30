@@ -1026,6 +1026,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val BUTTON = 0xFF33457A.toInt()
         /** Between the number of a card, such as 1 / 10, and the buttons that go through the cards. */
         const val POSITION_GAP = 16
+        /** Level with the lower edge of the buttons, the number looks too low. */
+        const val POSITION_LIFT = 5
         /** A button that leads nowhere now, and its arrow. */
         const val OFF = 0xFF1C2A55.toInt()
         const val OFF_ARROW = 0xFF56648F.toInt()
@@ -1170,12 +1172,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
         /**
          * The number of a card, such as 1 / 10, left of the buttons that go through the cards.
-         * What is seen of it ends at [bottom], whatever the height of a line is in the fonts of the device.
+         * What is seen of it ends a little above [bottom], the lower edge of the buttons, whatever the height of a line is in the fonts of the device.
          */
         fun Canvas.position(value: String, right: Float, bottom: Float) {
             val font = paint(18f, false, SOFT)
             val seen = Rect().also { font.getTextBounds(value, 0, value.length, it) }
-            drawText(value, right - font.measureText(value), bottom - seen.bottom, font)
+            drawText(value, right - font.measureText(value), bottom - POSITION_LIFT - seen.bottom, font)
         }
 
         fun Canvas.centered(value: String, x: Float, y: Float, size: Float, color: Int, maxWidth: Float = Float.MAX_VALUE) {
