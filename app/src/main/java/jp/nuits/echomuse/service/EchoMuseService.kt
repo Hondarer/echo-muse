@@ -1293,6 +1293,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 s.copy(
                     callPhase = CallPhase.CONNECTING,
                     workText = "",
+                    callPreparing = false,
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     callTalkSince = null,

@@ -2322,7 +2322,8 @@ class MainActivity : Activity() {
                 countdown -> getString(R.string.call_phase_countdown, st.hangupSeconds)
                 else -> getString(R.string.call_phase_listening)
             }
-            CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
+            CallPhase.THINKING -> if (st.callPreparing) getString(R.string.call_phase_preparing)
+                else workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
             CallPhase.IDLE -> if (st.callCamera?.remote == true) getString(R.string.camera_remote) else ""
         }

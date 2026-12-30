@@ -60,6 +60,8 @@ data class EchoMuseUiState(
     val replyQueued: Boolean = false,
     /** What Muse is doing while it works, in the words of the chat. Empty if unknown. */
     val workText: String = "",
+    /** Muse gets ready to speak first in a call. Then [workText] is not shown. */
+    val callPreparing: Boolean = false,
     val transcriptText: String = "",
     /** Parts of the transcript that the user said. */
     val transcriptUserParts: List<IntRange> = emptyList(),

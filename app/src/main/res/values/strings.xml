@@ -105,6 +105,7 @@
     <string name="call_phase_muted">Microphone is off</string>
     <string name="call_phase_muted_countdown">Ending in %1$ds — microphone is off</string>
     <string name="call_phase_thinking">Thinking</string>
+    <string name="call_phase_preparing">Getting ready</string>
     <string name="call_work_responding">Responding</string>
     <string name="call_phase_speaking">%1$s is speaking</string>
     <string name="call_prompt_speak">Go ahead, I\'m listening.</string>

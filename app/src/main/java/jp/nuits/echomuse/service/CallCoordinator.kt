@@ -78,6 +78,7 @@ internal class CallCoordinator(
         copy(
             callPhase = phase,
             workText = chatWork ?: if (phase == CallPhase.THINKING) workText else "",
+            callPreparing = preparing && phase == CallPhase.THINKING,
             callTalkSince = callTalkSince ?: if (phase in talking) clock() else null,
         )
 

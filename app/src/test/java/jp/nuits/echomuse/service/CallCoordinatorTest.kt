@@ -45,8 +45,10 @@ class CallCoordinatorTest {
         level(speaking = false)
         assertEquals(CallPhase.THINKING, phase)
         assertEquals(0, chimes)
+        assertTrue(state.value.callPreparing)
         events.preparing(false)
         assertEquals(CallPhase.LISTENING, phase)
+        assertFalse(state.value.callPreparing)
     }
 
     @Test fun callTimeStartsWhenTheUserCanTalk() {
@@ -106,8 +108,10 @@ class CallCoordinatorTest {
             call.preparing(true)
             if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
             assertEquals(CallPhase.THINKING, phase)
+            assertTrue(state.value.callPreparing)
             call.announcing(true)
             assertEquals(CallPhase.SPEAKING, phase)
+            assertFalse(state.value.callPreparing)
             call.preparing(false)
             assertEquals(CallPhase.SPEAKING, phase)
             call.announcing(false)
