@@ -86,6 +86,7 @@ internal class CallCoordinator(
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
         awaitingCue = !preparing
+        if (awaitingCue) voice.opens()
         updateCall {
             it.inPhase(if (preparing) resting else CallPhase.CONNECTING).copy(videoTransport = transport ?: it.videoTransport)
         }
@@ -144,7 +145,7 @@ internal class CallCoordinator(
         // The text has arrived since the last level.
         if (voice.talks && !transcript.waits) voice.understood()
         if (!voice.hear(rms, clock(), music = _state.value.music?.playing == true)) return
-        CallTimeline.record("user talks")
+        CallTimeline.record("user talks after ${voice.soundMs}ms of sound")
         if (transcript.waitForText()) showTranscript()
     }
 

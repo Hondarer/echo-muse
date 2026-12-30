@@ -570,8 +570,21 @@ class CallCoordinatorTest {
         assertEquals(listOf("hi", "hello", "more"), shown())
     }
 
+    @Test fun theEndOfTheWakeWordLeavesTheHint() {
+        val (call, cue) = connectWithoutCue()
+        fun mic(rms: Int, frames: Int) = repeat(frames) { call.onVoice(VoiceCallEvent.AudioLevel(rms, false)) }
+        mic(900, 15)
+        mic(40, 20)
+        assertTrue(cue())
+        assertEquals(CallPhase.LISTENING, phase)
+        assertEquals("", state.value.transcriptText)
+        mic(200, 10)
+        assertNotNull(state.value.transcriptWaiting)
+    }
+
     @Test fun onlyTheDotsLeaveWithoutAText() {
         send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("a", "hello"))
+        mic(40, 1_000)
         mic(200, 800)
         assertEquals(listOf("hello", "..."), shown())
         mic(40, 5_000)
@@ -585,6 +598,7 @@ class CallCoordinatorTest {
 
     @Test fun theFirstDotsLeadBackToTheHint() {
         send(VoiceCallEvent.Ready)
+        mic(40, 1_000)
         mic(200, 800)
         mic(40, 5_000)
         assertEquals("", state.value.transcriptText)
@@ -592,6 +606,7 @@ class CallCoordinatorTest {
 
     @Test fun aReplyBeforeTheTextStaysBelowIt() {
         send(VoiceCallEvent.Ready)
+        mic(40, 1_000)
         mic(200, 800)
         send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDone("a", "hello"))
         assertEquals(listOf("...", "hello"), shown())
@@ -601,6 +616,7 @@ class CallCoordinatorTest {
 
     @Test fun thereIsOneSetOfDotsForSeveralSentences() {
         send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("a", "hello"))
+        mic(40, 1_000)
         repeat(3) {
             mic(200, 800)
             mic(40, 600)
@@ -613,6 +629,7 @@ class CallCoordinatorTest {
 
     @Test fun museAndAClosedMicrophoneBringNoDots() {
         send(VoiceCallEvent.Ready)
+        mic(40, 1_000)
         repeat(20) {
             now += 40
             send(VoiceCallEvent.AudioLevel(500, true))
@@ -630,7 +647,7 @@ class CallCoordinatorTest {
 
     @Test fun videoCallsShowTheDotsToo() {
         events.onVideo(VideoCallEvent.Connected("udp"))
-        repeat(20) {
+        repeat(35) {
             now += 40
             events.onVideo(VideoCallEvent.AudioLevel(200, false))
         }
