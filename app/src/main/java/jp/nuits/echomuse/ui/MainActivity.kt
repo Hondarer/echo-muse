@@ -963,17 +963,17 @@ class MainActivity : Activity() {
         // The same shade as on the standby screen with its clock on the left, and no other one.
         place(clockShade(), 0, 0, 720, 480)
         // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
-        callClock = label("", 43).apply {
+        callClock = label("", 52).apply {
             typeface = resources.getFont(R.font.clock)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callClock, 14, 5, 176, 65)
-        callDate = label("", 16).apply {
+        place(callClock, 14, 2, 212, 78)
+        callDate = label("", 19).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callDate, 15, 61, 176, 22)
+        place(callDate, 15, 69, 212, 26)
         // The kind of the call and its time, just below the state.
         val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
