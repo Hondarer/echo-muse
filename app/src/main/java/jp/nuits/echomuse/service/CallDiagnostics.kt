@@ -33,7 +33,7 @@ internal object CallDiagnostics {
         "permission_required", "permission_pending", "no_active_media_session",
         "white", "black", "neither", "approval", "no_answer", "damaged", "no_region",
         "camera_off", "remote_off", "call_started", "warning", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
-        "played", "repeated", "cached", "night_mode", "not_ready", "with_sound", "without_sound", "setup", "touched",
+        "played", "repeated", "cached", "not_quiet", "night_mode", "not_ready", "with_sound", "without_sound", "setup", "touched",
     )
 
     internal fun message(operation: String, event: String): String? {
