@@ -171,6 +171,12 @@ data class EchoMuseUiState(
     val readsIphone: Boolean = true,
     /** The apps of the iPhone that have sent notifications, the latest first. */
     val noticeApps: List<NoticeApp> = emptyList(),
+    /** Whether this device connects to the phone by itself. Null where it cannot. */
+    val phoneReach: Boolean? = null,
+    /** Whether the phone is connected for its music. Null without a phone. */
+    val phoneMusic: Boolean? = null,
+    /** What was asked of it, until it is done. */
+    val phoneMusicAsked: Boolean? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,

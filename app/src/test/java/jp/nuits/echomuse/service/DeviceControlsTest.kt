@@ -91,6 +91,8 @@ class DeviceControlsTest {
                 "echo_muse.log.read",
                 "echo_muse.audio.set_volume",
                 "echo_muse.display.set_brightness",
+                "echo_muse.speaker.status",
+                "echo_muse.speaker.set",
                 "echo_muse.media.play",
                 "echo_muse.media.pause",
                 "echo_muse.media.next",
