@@ -85,6 +85,8 @@ internal class Disasters(
     private val later: (suspend () -> Unit) -> Unit = {},
     /** A news flash has just been sent. It is stored already. */
     private val newsArrived: (NewsFlash) -> Unit = {},
+    /** An earthquake was strong enough here for the time of day, or a report on such a one was taken back. */
+    private val quakeArrived: (Quake) -> Unit = {},
 ) {
     interface Actions {
         fun wakeScreen()
@@ -111,7 +113,7 @@ internal class Disasters(
 
     private fun Region.area() = areas().at(latitude, longitude).code
 
-    /** Stores a report and lets [run] show it if it is important, but never during a call. A report that cannot be stored is shown all the same. */
+    /** Stores a report and lets [run] show it if it is important, but never during a call. Earthquakes and news have a card instead, see [CardArrival]. A report that cannot be stored is shown all the same. */
     fun receive(event: DisasterEvent) {
         var previous: DisasterEvent? = null
         var repeated = false
@@ -130,6 +132,7 @@ internal class Disasters(
         val reaction = DisasterRules.react(event, previous, clock(), state.value.nightDimEnabled, state.value.run { if (nightDimEnabled) quakeNightFrom else quakeFrom })
         CallDiagnostics.record(OPERATION, if (reaction == DisasterReaction.NONE) "skipped" else "received")
         if (reaction == DisasterReaction.NONE) return
+        if (event is Quake) return quakeArrived(event)
         waiting.trySend(Item(event, silent = reaction == DisasterReaction.SCREEN))
     }
 
@@ -355,7 +358,7 @@ internal class Disasters(
         val place = region ?: return
         val view = view(report) ?: return
         val shown = panel(view)
-        val silent = quiet || state.value.nightDimEnabled && report !is Quake && !DisasterRules.severe(report)
+        val silent = quiet || state.value.nightDimEnabled && !DisasterRules.severe(report)
         state.update { it.copy(alertPanel = shown) }
         actions.wakeScreen()
         CallDiagnostics.record(OPERATION, if (silent) "silent" else "shown")
@@ -498,6 +501,22 @@ internal class Disasters(
     fun weatherView(): DisasterView? = region?.let { place -> latestWeek(place)?.let { DisasterView.Week(place, it, heat()) } }
 
     fun newsView(): DisasterView? = news("")
+
+    /** The newest of the earthquakes that arrived, also if its report was taken back. */
+    fun quakeView(arrived: List<DisasterEvent>): DisasterView? = newest(arrived).firstOrNull()?.let(::view)
+
+    fun quakeSound(arrived: List<DisasterEvent>) = newest(arrived).map(DisasterRules::sound).minOrNull() ?: DisasterSound.INFO
+
+    /** The facts of all of them for Muse. */
+    fun quakeFacts(arrived: List<DisasterEvent>): String {
+        val place = region ?: return ""
+        val facts = newest(arrived).map { DisasterFacts.of(it, place, japanese()) }
+        return (facts.singleOrNull() ?: JSONArray(facts)).toString()
+    }
+
+    /** Fuller reports may have come while they waited. */
+    private fun newest(arrived: List<DisasterEvent>) = arrived.filterIsInstance<Quake>().sortedByDescending { it.reported }.distinctBy { it.id }
+        .map { quake -> runCatching { store.latest(quake.subject) as? Quake }.getOrNull()?.takeIf { it.reported >= quake.reported } ?: quake }
 
     /** What is worth a look now, by the name of its view, the most urgent first. Advisories are in the summary only, because there is nearly always one. */
     fun hazardViews(): List<Pair<String, DisasterView>> {

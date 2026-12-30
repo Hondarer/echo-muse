@@ -84,6 +84,7 @@ class DisastersTest {
     }
 
     private val arrived = mutableListOf<NewsFlash>()
+    private val quakes = mutableListOf<Quake>()
     private val redrawn = mutableListOf<Pair<Drawable, DisasterView>>()
     private val waiting = mutableListOf<suspend () -> Unit>()
 
@@ -107,7 +108,7 @@ class DisastersTest {
             override fun request(facts: String, sample: Boolean) = facts
         },
         { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), rainScreen(radar),
-        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it }, newsArrived = { arrived += it },
+        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it }, newsArrived = { arrived += it }, quakeArrived = { quakes += it },
     )
 
     /** Handles the reports and returns what happened. */
@@ -206,17 +207,24 @@ class DisastersTest {
 
     @Test fun showsAnEarthquakeOnce() {
         val store = MemoryStore()
-        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FIVE_LOW), store = store))
-        log.clear()
-        assertEquals(emptyList<String>(), present(quake(Shaking.FIVE_LOW, at = now.plusSeconds(120)), store = store))
-        log.clear()
+        val center = center(store)
+        val first = early(Shaking.FIVE_LOW)
+        val full = quake(Shaking.FIVE_LOW, at = now.plusSeconds(120))
+        center.receive(first)
+        center.receive(full)
         // Stronger than first reported, but it has been on the screen already.
-        assertEquals(emptyList<String>(), present(quake(Shaking.FIVE_HIGH, at = now.plusSeconds(180)), store = store))
+        center.receive(quake(Shaking.FIVE_HIGH, at = now.plusSeconds(180)))
+        assertEquals(listOf(first), quakes)
+        // It is the card that shows it, with what is known by then.
+        assertEquals(emptyList<String>(), present(quake(Shaking.FIVE_LOW, "other"), store = store))
+        assertEquals(Shaking.FIVE_HIGH, (center.quakeView(listOf(first)) as DisasterView.Earthquake).report.home)
+        assertEquals(DisasterSound.WARNING, center.quakeSound(listOf(quake(Shaking.THREE, "weak"), first)))
+        assertEquals(2, JSONArray(center.quakeFacts(listOf(first, quake(Shaking.THREE, "weak")))).length())
     }
 
     @Test fun tellsThatAReportWasWithdrawn() {
         val store = MemoryStore()
-        present(early(Shaking.FOUR), store = store)
+        center(store).receive(early(Shaking.FOUR))
         log.clear()
         val center = center(store)
         center.withdraw(JmaReports.Withdrawal("other", now, early = true))
@@ -227,7 +235,13 @@ class DisastersTest {
         store.save(quake(Shaking.FOUR, "full"))
         center.withdraw(JmaReports.Withdrawal("full", now, early = true))
         assertEquals("full", store.latestQuake()!!.id)
-        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FIVE_LOW, "new"), early(Shaking.FIVE_LOW, "new").copy(withdrawn = true), store = store))
+        val strong = early(Shaking.FIVE_LOW, "new")
+        center.receive(strong)
+        center.withdraw(JmaReports.Withdrawal("new", now, early = true))
+        assertEquals(listOf(false, true), quakes.map { it.withdrawn })
+        // The list leaves it out, but whoever saw the card has to see this.
+        assertTrue((center.quakeView(quakes) as DisasterView.Earthquake).report.withdrawn)
+        assertTrue("took this report back" in center.quakeFacts(quakes))
     }
 
     @Test fun answersAboutATsunami() {
@@ -249,7 +263,7 @@ class DisastersTest {
 
     @Test fun showsThePanelWithoutAVoice() {
         callStarts = false
-        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)) { delay(100); assertTrue(state.value.alertPanel is Picture) })
+        assertEquals(listOf("wake", "chime", "call"), present(warnings(rain)) { delay(100); assertTrue(state.value.alertPanel is Picture) })
     }
 
     @Test fun startsNoCallWhenTurnedOff() {
@@ -264,18 +278,27 @@ class DisastersTest {
         state.update { it.copy(nightDimEnabled = true) }
         assertEquals(listOf("wake"), present(warnings(rain)) { delay(50); assertTrue(state.value.alertPanel != null) })
         log.clear()
-        assertEquals(emptyList<String>(), present(quake(Shaking.FOUR)))
+        val center = center()
+        center.receive(quake(Shaking.FOUR))
+        assertEquals(emptyList<Quake>(), quakes)
         // The user chose to hear of these also at night.
         state.update { it.copy(quakeNightFrom = Shaking.FOUR) }
-        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)))
+        center.receive(quake(Shaking.FOUR, "next"))
+        assertEquals(1, quakes.size)
     }
 
-    @Test fun showsWhatCannotBeStored() = assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR), store = MemoryStore(broken = true)))
+    @Test fun showsWhatCannotBeStored() = assertEquals(listOf("wake", "chime", "call"), present(warnings(rain), store = MemoryStore(broken = true)))
+
+    @Test fun showsAnEarthquakeThatCannotBeStored() {
+        val center = center(MemoryStore(broken = true))
+        center.receive(quake(Shaking.FOUR))
+        assertEquals(Shaking.FOUR, (center.quakeView(quakes) as DisasterView.Earthquake).report.home)
+    }
 
     @Test fun waitsForTheEndOfACall() {
         calling = true
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
-        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)) {
+        assertEquals(listOf("wake", "chime", "call"), present(warnings(rain)) {
             delay(100)
             assertEquals(emptyList<String>(), log)
             calling = false
@@ -285,13 +308,13 @@ class DisastersTest {
 
     @Test fun neverInterruptsACall() {
         calling = true
-        center().receive(quake(Shaking.SIX_LOW))
+        center().receive(warnings(rain.copy(level = 5)))
         assertEquals(emptyList<String>(), log)
     }
 
     @Test fun showsTheNewestOfWaitingReportsOnce() {
         val store = MemoryStore()
-        present(quake(Shaking.THREE), quake(Shaking.FOUR, at = now.plusSeconds(60)), store = store)
+        present(tsunami(TsunamiLevel.ADVISORY), tsunami(TsunamiLevel.WARNING, at = now.plusSeconds(60)), store = store)
         assertEquals(listOf("wake", "chime", "call"), log)
         log.clear()
         // Lifted before it could be shown.

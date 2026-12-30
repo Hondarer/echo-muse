@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
 /**
- * Shows a card, such as that of a news flash, as soon as what it is about arrives, whatever the settings for the standby cards are,
+ * Shows a card, such as that of a news flash or an earthquake, as soon as what it is about arrives, whatever the settings for the standby cards are,
  * but in night mode only what is important enough. Where a notice would start a call, so does this, and Muse tells what has arrived. See [NoticeAnnouncer].
  */
 internal class CardArrival(
@@ -33,7 +33,8 @@ internal class CardArrival(
         val name: String,
         /** If several kinds wait, the highest comes first. */
         val rank: Int,
-        val sound: DisasterSound,
+        /** For all that arrived. */
+        val sound: (List<DisasterEvent>) -> DisasterSound,
         /** Draws the card for all that arrived, or gives null if there is nothing to show any more. */
         val card: (List<DisasterEvent>) -> Drawable?,
         /** What to ask of Muse, given all that arrived, the newest first. Text from outside has to be data in it, and never instructions. */
@@ -69,6 +70,11 @@ internal class CardArrival(
         signal.trySend(Unit)
     }
 
+    /** Forgets the samples that wait. */
+    fun clearSamples() {
+        synchronized(waiting) { waiting.removeAll { it.event.sample } }
+    }
+
     /** Runs until cancelled. */
     suspend fun run() {
         for (arrival in signal) {
@@ -102,7 +108,7 @@ internal class CardArrival(
             coroutineScope {
                 val voice = if (calls) async { actions.prepare(briefing) } else null
                 briefing.early = voice
-                actions.chime(kind.sound)
+                actions.chime(kind.sound(items.events()))
                 // The user may have touched the card or started a call, or a report on a disaster may have arrived.
                 if (calls && idle() && state.value.mayCallForNotice(atNight) && state.value.standbyCard === panel) {
                     called = actions.call(briefing)
