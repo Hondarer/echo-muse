@@ -87,6 +87,7 @@ import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
+import jp.nuits.echomuse.service.wakeThresholdNow
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
@@ -293,6 +294,7 @@ class MainActivity : Activity() {
     private lateinit var modeButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
+    private lateinit var sensitivityNote: TextView
     private lateinit var callMusicBar: SeekBar
     private lateinit var callMusicValue: TextView
     private lateinit var voiceBoostBar: SeekBar
@@ -1218,6 +1220,23 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
+        /** Puts a second, smaller line below the name of the row. */
+        fun LinearLayout.explained(text: String): TextView {
+            val name = getChildAt(0)
+            removeView(name)
+            val explanation = label(text, 15).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTextColor(0xFFDFE9FF.toInt())
+                maxLines = 1
+            }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(name, LinearLayout.LayoutParams(MATCH_PARENT, 28))
+                addView(explanation, LinearLayout.LayoutParams(MATCH_PARENT, 20))
+            }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
+            return explanation
+        }
         fun LinearLayout.slider(
             description: Int, limit: Int, step: Int, released: () -> Unit = {}, action: (Int) -> Unit,
         ): Pair<SeekBar, TextView> {
@@ -1285,6 +1304,7 @@ class MainActivity : Activity() {
         }
         wakeRow.addView(wakeSwitch, 80, SETTINGS_ROW)
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
+        sensitivityNote = sensitivityRow.explained("")
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
             setPadding(24, 0, 14, 0)
@@ -1334,23 +1354,6 @@ class MainActivity : Activity() {
         remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
         remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
         conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
-        /** Puts a second, smaller line below the name of the row. */
-        fun LinearLayout.explained(text: String): TextView {
-            val name = getChildAt(0)
-            removeView(name)
-            val explanation = label(text, 15).apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setTextColor(0xFFDFE9FF.toInt())
-                maxLines = 1
-            }
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(name, LinearLayout.LayoutParams(MATCH_PARENT, 28))
-                addView(explanation, LinearLayout.LayoutParams(MATCH_PARENT, 20))
-            }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
-            return explanation
-        }
         ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
             // The sound of the room helps to find the level.
             roomSoundView = explained("")
@@ -1513,6 +1516,11 @@ class MainActivity : Activity() {
             EchoMuseRuntime.roomQuiet() -> R.string.settings_room_quiet
             else -> R.string.settings_room_waiting
         }, sound.median)
+        val st = EchoMuseRuntime.state.value
+        val now = st.wakeThresholdNow(sound?.ongoing == true)
+        val raised = st.wakeWordEnabled && now * 100 > st.wakeThreshold
+        sensitivityNote.visibility = if (raised) View.VISIBLE else View.GONE
+        if (raised) sensitivityNote.text = getString(R.string.settings_sensitivity_raised, formatThreshold((now * 100).roundToInt()))
     }
 
     private fun openSettings() {

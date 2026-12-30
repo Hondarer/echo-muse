@@ -24,6 +24,10 @@ enum class ErrorSeverity {
     AUTH_REQUIRED,
 }
 
+/** What a score has to reach now, from 0 to 1. [ongoing] tells whether a sound goes on in the room. The setting stays as it is. */
+internal fun EchoMuseUiState.wakeThresholdNow(ongoing: Boolean): Float =
+    if (ongoing) wakeWord.levels.raised(wakeThreshold) else wakeThreshold / 100f
+
 data class EchoMuseUiState(
     val initialized: Boolean = false,
     val hasMicPermission: Boolean = false,
