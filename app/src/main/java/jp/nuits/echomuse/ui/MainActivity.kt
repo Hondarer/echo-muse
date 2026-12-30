@@ -378,8 +378,8 @@ class MainActivity : Activity() {
         private const val SCENERY_WIDTH = 1094
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
-        /** What the icon and the margins leave of the 300 px button. */
-        private const val TALK_ROOM = 232f
+        /** What the icon and the margins leave of the 272 px button. */
+        private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
         private const val TALK_ROOM_BESIDE_CARD = 124f
         private const val SETTINGS_ROW = 52
@@ -894,7 +894,7 @@ class MainActivity : Activity() {
             // Without the second click sound of performClick.
             setOnClickListener { standbyPrimaryCard.callOnClick() }
         }
-        muse.place(talk, 0, 258, 300, 60)
+        muse.place(talk, 14, 258, 272, 60)
         // The cards stay in place, so that the music buttons are always where the hand expects them.
         val lower = FrameLayout(context)
         panel.addView(lower, MATCH_PARENT, MATCH_PARENT)
@@ -966,7 +966,7 @@ class MainActivity : Activity() {
             standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
             noticeRing.around(size + 2 * MuseRingView.MARGIN)
             // The faint edge of the box beside it seems to end 1px higher, so the button does.
-            if (card) talk.at(61, 246, 178, 54) else talk.at(0, 258, 300, 60)
+            if (card) talk.at(61, 246, 178, 54) else talk.at(14, 258, 272, 60)
             // It shrinks with the avatar.
             standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
             walk.arrange(card)
@@ -2264,7 +2264,7 @@ class MainActivity : Activity() {
             talk.setLineSpacing(0f, 1f)
             if (rows) talk.lineHeight = (talk.textSize * 1.25f).roundToInt()
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
-            val inset = if (plain) 12 else (((if (besideCard) 178 - 30 else 300 - 40) - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(if (besideCard) 6 else 12)
+            val inset = if (plain) 12 else (((if (besideCard) 178 - 30 else 272 - 40) - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(if (besideCard) 6 else 12)
             // The microphone fills only the middle of its icon, which would make everything look too far to the right.
             val shift = if (plain) 0 else ((if (besideCard) 24 else 30) * MIC_BLANK / 2 - 0.5f).roundToInt()
             talk.setPadding(inset - shift, if (rows) 3 else 0, inset + shift, 0)
