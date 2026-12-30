@@ -43,6 +43,8 @@ class CardArrivalTest {
             override fun call(briefing: DisasterBriefing): Boolean {
                 log += "call ${briefing.text}"
                 briefing.heard = heard
+                // The standby screen puts its card away for the call.
+                state.update { it.copy(standbyCard = null, cardArrived = false) }
                 duringCall()
                 return true
             }
@@ -144,6 +146,10 @@ class CardArrivalTest {
     @Test fun theCardReturnsWithoutTheVoice() {
         heard = false
         assertEquals(listOf("card", "news_call yes", "chime", "call a", "card"), happens { arrival.arrived(news, flash("a")) })
+        // The user ended the call with the button, so the card stayed.
+        duringCall = { state.update { it.copy(standbyCard = ColorDrawable(), cardArrived = true) } }
+        assertEquals(listOf("card", "news_call yes", "chime", "call a"), happens { arrival.arrived(news, flash("a")) })
+        duringCall = {}
         // The user has gone on to another card, or a report has come.
         duringChime = { state.update { it.copy(standbyCard = ColorDrawable()) } }
         assertEquals(listOf("card", "news_call yes", "chime"), happens { arrival.arrived(news, flash("a")) })

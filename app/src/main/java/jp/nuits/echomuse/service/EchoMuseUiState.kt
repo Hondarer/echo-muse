@@ -155,9 +155,9 @@ data class EchoMuseUiState(
     val cards: CardSettings = CardSettings(),
     /** The card on the standby screen. Without one, the screen has the large clock. */
     val standbyCard: Drawable? = null,
-    /** [standbyCard] came because of news, so it also shows while the cards are off. */
+    /** [standbyCard] came because of news or stayed after a call, so it also shows while the cards are off. */
     val cardArrived: Boolean = false,
-    /** That card is important enough for night mode, where it has the usual brightness. */
+    /** That card also shows in night mode, with the usual brightness: it is important enough, or stayed after a call at night. */
     val cardAtNight: Boolean = false,
     /** The app is on the screen, and the settings are not over it. */
     val standbyInFront: Boolean = false,

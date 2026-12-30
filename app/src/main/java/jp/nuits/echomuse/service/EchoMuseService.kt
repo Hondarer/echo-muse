@@ -2208,7 +2208,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         wakeCalls.reset()
         h264Decoder.resetSession()
         _state.update {
-            it.copy(
+            val ended = it.copy(
                 callPhase = CallPhase.IDLE,
                 pinnedNotice = it.noteAfterCall(end),
                 noteWrittenInCall = false,
@@ -2220,6 +2220,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 videoTransport = "",
                 postHangupGuardUntilElapsedMs = guardUntil,
             )
+            // Whoever ends the call by talking has the bubbles on the screen by then, and not the card.
+            if (end == CallEnd.BUTTON) standbyDeck?.keep(ended, it.callPicture) ?: ended else ended
         }
     }
 

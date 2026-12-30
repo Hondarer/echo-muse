@@ -48,8 +48,9 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 - When the user returns to the screen, it first has no card for twice that time, but at least 30 seconds. A card that the user touches or opens stays for the same time, counted from the last touch.
 - After an opened page comes the card after the last one that came by itself. Opening pages does not change the order.
 - What arrives by itself (`CardArrival`) shows at once, also while the cards are off.
-- In night mode there are no cards, except for what is important enough to arrive at night.
+- In night mode there are no cards, except for what is important enough to arrive at night and what stays after a call.
 - In a call the same card opens in the call, with the same parts and the same way back.
+- If the user ends the call with the button while a card is open in it, the card stays on the standby screen (`StandbyDeck.keep`), as long as one that the user opened, also while the cards are off. A photo does not stay, and neither does a card after a call that ends by talking, because the bubbles have taken its place by then.
 - `echo_muse.standby.explain_card` gives Muse the `facts` of the card that was there when the call began, so they have to match the picture.
 - What is private, such as the text of a message, stands on a page and not on the summary, and never in the `facts`. See `IphoneCards`.
 

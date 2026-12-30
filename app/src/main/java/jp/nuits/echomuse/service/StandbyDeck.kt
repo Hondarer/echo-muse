@@ -201,6 +201,17 @@ internal class StandbyDeck(
         return shown
     }
 
+    /**
+     * The user ended a call with the button while it showed [picture]. If that is a card, it stays on the standby screen as long as one that was opened by hand,
+     * also while the cards are off or at night. [ended] is the state after the call, and the card is in it from the start, so that the plain screen does not flash up.
+     */
+    fun keep(ended: EchoMuseUiState, picture: Drawable?): EchoMuseUiState {
+        // A photo opens in the same place, but it is not a card.
+        if (picture !is ExplainedPicture) return ended
+        until = clock() + ended.cards.restSeconds * 1_000L
+        return ended.copy(standbyCard = picture, openNotice = null, cardArrived = true, cardAtNight = ended.nightDimEnabled)
+    }
+
     /** Shows the whole [notice] in the place of a card, also while the cards are off or at night. */
     fun read(notice: MuseNotice) {
         until = clock() + readingMs(notice, state.value.cards)
