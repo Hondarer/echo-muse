@@ -16,4 +16,7 @@ class EarconPlayerTest {
         val picture = loudness(EarconPlayer.pictureShownPcm)
         assertEquals(picture + 20 * log10(0.33), loudness(EarconPlayer.enterPcm), 1.0)
     }
+
+    @Test fun aNoticeOfTheIphoneIsAsLoudAsAPicture() =
+        assertEquals(loudness(EarconPlayer.pictureShownPcm), loudness(EarconPlayer.iphoneNoticePcm), 1.0)
 }

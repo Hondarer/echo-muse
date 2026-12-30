@@ -89,6 +89,17 @@ object EarconPlayer {
         )
     }
 
+    /** Tells of a notification of the iPhone. As short and soft as [pictureShownPcm], but with other notes. */
+    internal val iphoneNoticePcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 210,
+            tones = listOf(
+                ToneSpec(freqHz = 880.00, durationMs = 90, startOffsetMs = 0, amplitude = 0.08, decayRate = 10.0),
+                ToneSpec(freqHz = 1174.66, durationMs = 140, startOffsetMs = 70, amplitude = 0.09, decayRate = 11.0),
+            ),
+        )
+    }
+
     /** One short, soft tone, the quietest of all, because it marks something small. */
     internal val reactionPcm: ByteArray by lazy {
         synthesize(
@@ -191,6 +202,8 @@ object EarconPlayer {
     }
     /** Returns when it has ended, or as soon as it is no longer [wanted]. */
     internal fun playStart(wanted: () -> Boolean) = playPcm(startPcm, CallVolume.VOICE_USAGE, wanted)
+    /** Returns when it has ended. */
+    internal fun playIphoneNotice(wanted: () -> Boolean) = playPcm(iphoneNoticePcm, CallVolume.VOICE_USAGE, wanted)
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
