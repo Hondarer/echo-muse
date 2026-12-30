@@ -85,8 +85,11 @@ internal class Disasters(
     private val later: (suspend () -> Unit) -> Unit = {},
     /** A news flash has just been sent. It is stored already. */
     private val newsArrived: (NewsFlash) -> Unit = {},
-    /** An earthquake was strong enough here for the time of day, or a report on such a one was taken back. */
-    private val quakeArrived: (Quake) -> Unit = {},
+    /**
+     * An earthquake was strong enough here for the time of day, or a report on such a one was taken back.
+     * The second value tells whether it is so also for the night, which can begin while the card waits.
+     */
+    private val quakeArrived: (Quake, Boolean) -> Unit = { _, _ -> },
 ) {
     interface Actions {
         fun wakeScreen()
@@ -132,7 +135,7 @@ internal class Disasters(
         val reaction = DisasterRules.react(event, previous, clock(), state.value.nightDimEnabled, state.value.run { if (nightDimEnabled) quakeNightFrom else quakeFrom })
         CallDiagnostics.record(OPERATION, if (reaction == DisasterReaction.NONE) "skipped" else "received")
         if (reaction == DisasterReaction.NONE) return
-        if (event is Quake) return quakeArrived(event)
+        if (event is Quake) return quakeArrived(event, DisasterRules.felt(event, state.value.quakeNightFrom))
         waiting.trySend(Item(event, silent = reaction == DisasterReaction.SCREEN))
     }
 

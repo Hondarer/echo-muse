@@ -252,7 +252,7 @@ internal object DisasterRules {
     fun quakeFrom(day: Shaking, night: Shaking, changed: Shaking) = if (day <= night) day to night else changed to changed
 
     /** True if the shaking at the user's place is worth showing. [from] is what the user chose for this time of day. */
-    private fun felt(quake: Quake, from: Shaking) = quake.home != null && quake.home >= (if (quake.early) maxOf(from, AREA_FROM) else from)
+    fun felt(quake: Quake, from: Shaking) = quake.home != null && quake.home >= (if (quake.early) maxOf(from, AREA_FROM) else from)
 
     /**
      * [previous] is the last report on the same subject. Something that was already announced opens the screen

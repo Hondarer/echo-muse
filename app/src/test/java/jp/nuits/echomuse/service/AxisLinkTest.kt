@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 
 class AxisLinkTest {
     private val now = Instant.parse("2026-12-28T12:00:00Z")
@@ -44,14 +46,15 @@ class AxisLinkTest {
         return part("""{"alg":"HS256"}""") + "." + part("""{"exp":${expires.epochSecond}}""") + "." + mark
     }
 
-    private class Memory(override var token: String? = null, override var renewAfter: Instant = Instant.EPOCH, override var failures: Int = 0, override var connectAfter: Instant = Instant.EPOCH) : AxisLink.Storage
+    private open class Memory(override var token: String? = null, override var renewAfter: Instant = Instant.EPOCH, override var failures: Int = 0, override var connectAfter: Instant = Instant.EPOCH) : AxisLink.Storage
 
     private fun feed() = DisasterFeed(
         { MapAreas(File("src/main/assets/${MapAreas.ASSET}").readLines().asSequence()) }, { emptySequence() }, { emptySequence() }, { error("not needed") }, { error("not needed") }, { emptySequence() }, { emptySequence() }, { null }, {}, {}, {},
         object : DisasterFeed.Mark { override var value = "" },
     )
 
-    private fun start(storage: Memory, test: suspend (AxisLink) -> Unit) = runBlocking {
+    /** Returns the address of the server. */
+    private fun serve(): String {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 asked += request
@@ -72,7 +75,11 @@ class AxisLinkTest {
             }
         }
         server.start()
-        val link = AxisLink(storage, feed(), MutableStateFlow(null), { true }, { now }, server.url("/").toString().trimEnd('/'))
+        return server.url("/").toString().trimEnd('/')
+    }
+
+    private fun start(storage: Memory, test: suspend (AxisLink) -> Unit) = runBlocking {
+        val link = AxisLink(storage, feed(), MutableStateFlow(null), { true }, { now }, serve())
         val job: Job = CoroutineScope(Dispatchers.IO).launch { link.run() }
         try {
             withTimeout(20_000) { test(link) }
@@ -90,6 +97,38 @@ class AxisLinkTest {
         assertEquals(mapOf("eew (unused)" to 1), status.counts)
         assertEquals(listOf("/api/server/list/", "/socket"), asked.map { it.path })
         assertTrue(asked.all { it.getHeader("Authorization") == "Bearer $secret" })
+    }
+
+    /** The user sets the token while the link starts. */
+    @Test
+    fun connectsOnceWhenTheTokenComesAtTheStart() {
+        val saving = CountDownLatch(1)
+        val storage = object : Memory() {
+            override var failures: Int
+                get() = super.failures
+                set(value) {
+                    super.failures = value
+                    // The link starts just now, in the middle of the call that sets the token.
+                    if (value == 0) {
+                        saving.countDown()
+                        Thread.sleep(300)
+                    }
+                }
+        }
+        val link = AxisLink(storage, feed(), MutableStateFlow(null), { true }, { now }, serve())
+        runBlocking {
+            val setting = launch(Dispatchers.IO) { link.setToken(token(now.plus(Duration.ofDays(30)))) }
+            val job = launch(Dispatchers.IO) {
+                saving.await()
+                link.run()
+            }
+            setting.join()
+            withTimeout(20_000) { link.status.first { it.counts.isNotEmpty() && it.phase == AxisStatus.Phase.CONNECTED } }
+            // Time for a second connection, which must not come.
+            delay(300)
+            job.cancelAndJoin()
+        }
+        assertEquals(listOf("/api/server/list/", "/socket"), asked.map { it.path })
     }
 
     @Test
