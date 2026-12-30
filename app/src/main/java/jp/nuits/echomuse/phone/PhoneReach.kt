@@ -2,6 +2,7 @@ package jp.nuits.echomuse.phone
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothProfile
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -15,15 +16,22 @@ internal class ReachPlan {
     var connected: Boolean? = null
         private set
 
+    /** The phone was here and has gone, and Bluetooth has not started over since. */
+    var stale = false
+        private set
+
     /** Returns whether anything changed. */
     fun follow(connected: Boolean): Boolean {
         if (this.connected == connected) return false
+        stale = this.connected == true
         this.connected = connected
         tries = 0
         return true
     }
 
     fun tried() { tries++ }
+
+    fun startedOver() { stale = false }
 
     fun due(on: Boolean): Long? = if (!on || connected != false) null else if (tries == 0) FIRST_MS else EVERY_MS
 
@@ -36,6 +44,9 @@ internal class ReachPlan {
 }
 
 /**
+ * Also starts Bluetooth over once each time the phone has gone. When the phone ends the connection, Android 11 can take a
+ * device that does not exist for the one whose music it plays. It never lets go of that one, so the phone would stay silent here.
+ *
  * Connects to the phone that was here last, when it comes home or this device restarts: an iPhone does not always do so by itself.
  * Only as a hands-free, not for music, so that the music of the phone is not asked to come here. Android allows this
  * only to a system app, so the helper of phone-calls/contacts-helper does it. Everything runs on the main thread.
@@ -47,6 +58,7 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
     private val plan = ReachPlan()
     /** For dumpsys. */
     @Volatile private var asked = 0
+    @Volatile private var restarts = 0
 
     var on = prefs.getBoolean(ON, true)
         private set
@@ -63,7 +75,49 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
     fun follow(address: String?) {
         // It stays on this device, and never goes to a log.
         if (address != null && address != prefs.getString(LAST, null)) prefs.edit().putString(LAST, address).apply()
-        if (plan.follow(address != null)) next()
+        if (!plan.follow(address != null)) return
+        next()
+        main.removeCallbacks(startOver)
+        if (plan.stale) main.postDelayed(startOver, START_OVER_MS)
+    }
+
+    init {
+        // The app stopped between the two.
+        if (prefs.getBoolean(OFF, false)) main.post { turnOn(TURN_ON_TRIES) }
+    }
+
+    private val startOver: Runnable = object : Runnable {
+        override fun run() {
+            val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
+            // The user may have turned it off, which does the same.
+            if (!plan.stale || !adapter.isEnabled) return
+            if (busy() || inUse(adapter)) {
+                main.postDelayed(this, BUSY_MS)
+                return
+            }
+            plan.startedOver()
+            prefs.edit().putBoolean(OFF, true).commit()
+            @Suppress("DEPRECATION")
+            val taken = adapter.disable()
+            Log.i(TAG, "the phone has gone: starting Bluetooth over, ${if (taken) "asked" else "refused"}")
+            restarts++
+            turnOn(TURN_ON_TRIES)
+        }
+    }
+
+    /** Another device is connected, or the user looks for one. */
+    private fun inUse(adapter: BluetoothAdapter) = adapter.isDiscovering ||
+        listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET, HID_HOST).any { adapter.getProfileConnectionState(it) != BluetoothProfile.STATE_DISCONNECTED }
+
+    /** Android takes this only once Bluetooth is off for good, which takes a few seconds. */
+    private fun turnOn(left: Int) {
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
+        @Suppress("DEPRECATION")
+        if (adapter.state == BluetoothAdapter.STATE_OFF) adapter.enable()
+        if (left == 0) Log.w(TAG, "Bluetooth did not start over in time")
+        // Right after disable, the state can still be on.
+        if (left == 0 || left < TURN_ON_TRIES - 2 && adapter.state == BluetoothAdapter.STATE_ON) prefs.edit().remove(OFF).apply()
+        else main.postDelayed({ turnOn(left - 1) }, TURN_ON_STEP_MS)
     }
 
     private val attempt = Runnable {
@@ -87,12 +141,21 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
 
     /** For dumpsys. It holds no address. */
     fun report(): String = "phone reach: ${if (on) "on" else "off"}, connected=${plan.connected}, " +
-        "known=${prefs.contains(LAST)}, asked $asked times"
+        "known=${prefs.contains(LAST)}, asked $asked times, Bluetooth started over $restarts times"
 
     companion object {
         private const val TAG = "EchoMusePhone"
         private const val ON = "on"
         private const val LAST = "last"
+        /** While Bluetooth is off because of this class. */
+        private const val OFF = "off"
+        /** Soon, because the phone may come back within seconds. */
+        private const val START_OVER_MS = 1_000L
+        private const val BUSY_MS = 5_000L
+        private const val TURN_ON_STEP_MS = 1_000L
+        private const val TURN_ON_TRIES = 30
+        /** Hidden in the public SDK. */
+        private const val HID_HOST = 4
         /** The first version of the helper that can do it. */
         private const val HELPER_VERSION = 3L
 

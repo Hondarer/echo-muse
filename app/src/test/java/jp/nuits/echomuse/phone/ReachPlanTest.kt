@@ -29,6 +29,23 @@ class ReachPlanTest {
     }
 
     @Test
+    fun startsBluetoothOverOnceWhenThePhoneHasGone() {
+        plan.follow(false)
+        assertFalse("nothing to clear at the start", plan.stale)
+        plan.follow(true)
+        assertFalse(plan.stale)
+        plan.follow(false)
+        assertTrue(plan.stale)
+        plan.startedOver()
+        plan.follow(false)
+        assertFalse(plan.stale)
+        plan.follow(true)
+        plan.follow(false)
+        plan.follow(true)
+        assertFalse("never while the phone is here", plan.stale)
+    }
+
+    @Test
     fun theSameStateAgainDoesNotStartOver() {
         plan.follow(false)
         plan.tried()
