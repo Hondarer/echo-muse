@@ -1865,18 +1865,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
     private fun wakeDisplayAndBringToFront() {
         val ctx = appContext ?: return
-        try {
-            val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            @Suppress("DEPRECATION")
-            val pulse = pm?.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
-                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                    PowerManager.ON_AFTER_RELEASE,
-                "echomuse:wakeword_wakeup",
-            )
-            pulse?.acquire(10_000L)
-        } catch (_: Exception) {
-        }
+        lightUpDisplay(ctx, 10_000L)
         try {
             val launch = Intent(ctx, MainActivity::class.java).apply {
                 addFlags(
@@ -3513,9 +3502,27 @@ class AdminCommandReceiver : BroadcastReceiver() {
     }
 }
 
+/** Turns the screen on, if it is off, and keeps it on for [ms]. */
+private fun lightUpDisplay(context: Context, ms: Long) {
+    try {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        @Suppress("DEPRECATION")
+        val pulse = pm?.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+                PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                PowerManager.ON_AFTER_RELEASE,
+            "echomuse:wakeword_wakeup",
+        )
+        pulse?.acquire(ms)
+    } catch (_: Exception) {
+    }
+}
+
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            // The lock screen turns the screen off after a few seconds, which can be before MainActivity is drawn and keeps it on.
+            lightUpDisplay(context, BOOT_LIGHT_MS)
             EchoMuseService.start(context)
             try {
                 context.startActivity(
@@ -3524,5 +3531,9 @@ class BootReceiver : BroadcastReceiver() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private companion object {
+        const val BOOT_LIGHT_MS = 60_000L
     }
 }
