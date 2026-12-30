@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import jp.nuits.echomuse.phone.PhoneCall
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -21,13 +22,15 @@ class StartSoundTest {
     private var wanted: () -> Boolean = { false }
     private var played = 0
 
-    private suspend fun start() = StartSound(state, { now }, { last }, { last = it }, { lux }) {
+    private suspend fun start() = sound().run()
+
+    private fun sound() = StartSound(state, { now }, { last }, { last = it }, { lux }) {
         if (!otherSound) {
             wanted = it
             played++
         }
         !otherSound
-    }.run()
+    }
 
     private fun startNow() = runBlocking { start() }
 
@@ -73,6 +76,49 @@ class StartSoundTest {
         assertTrue(wanted())
         state.value = ready.copy(callPhase = CallPhase.CONNECTING)
         assertFalse(wanted())
+    }
+
+    @Test fun theScreenWaitsForTheSound() = runBlocking {
+        state.value = ready.copy(wakeListeningActive = false)
+        val hold = async { sound().holdScreen() }
+        delay(100)
+        assertTrue(hold.isActive)
+        state.update { it.copy(starting = false) }
+        assertEquals("shown", hold.await())
+    }
+
+    /** The screen then fades in when [StartSound.run] ends. */
+    @Test fun theScreenWaitsForTheDeviceAlsoWithoutASound() = runBlocking {
+        state.value = ready.copy(nightDimEnabled = true, wakeListeningActive = false)
+        val hold = async { sound().holdScreen() }
+        val run = async { start() }
+        delay(100)
+        assertTrue(hold.isActive && run.isActive)
+        state.update { it.copy(wakeListeningActive = true) }
+        assertEquals("night_mode", run.await())
+        assertTrue(hold.isActive)
+        hold.cancel()
+        assertEquals(0, played)
+    }
+
+    @Test fun theScreenDoesNotWaitDuringTheSetup() = runBlocking {
+        state.value = ready.copy(isPaired = false)
+        assertEquals("setup", sound().holdScreen())
+        state.value = ready.copy(hasMicPermission = false)
+        assertEquals("setup", sound().holdScreen())
+    }
+
+    @Test fun aCallThatComesInShowsTheScreen() = runBlocking {
+        state.value = ready.copy(wakeListeningActive = false)
+        val hold = async { sound().holdScreen() }
+        delay(100)
+        state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.RINGING)) }
+        assertEquals("busy", hold.await())
+    }
+
+    @Test fun theScreenNeverStaysBlack() = runBlocking {
+        state.value = ready.copy(wakeListeningActive = false)
+        assertEquals("timeout", sound().holdScreen(limitMs = 50))
     }
 
     @Test fun repeatedStartsSoundOnce() {

@@ -124,6 +124,7 @@
     <string name="settings_row_transparency">キャラクター背景の透過度</string>
     <string name="settings_transparency_percent">%1$d%%</string>
     <string name="settings_row_background">待機画面の背景</string>
+    <string name="settings_row_talk_button">待機画面に「話す」ボタンを出す</string>
     <string name="settings_row_motions">Muse に新しい動きを作ってもらう</string>
     <string name="settings_motions_count">%1$d / %2$d 本</string>
     <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に通常、眠る姿、音楽を楽しむ姿の %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、音のしない待機画面が 20 分続くと表示します。別の 1 本は音楽を楽しむ姿で、Bluetooth で曲を再生している間に表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
@@ -818,11 +819,17 @@
     <string name="phone_to_echo">Echo で話す</string>
     <string name="phone_hide">閉じる</string>
     <string name="phone_sample_name">山田花子</string>
-    <string name="iphone_notice">iPhone のお知らせ</string>
-    <string name="iphone_notice_from">iPhone · %1$s</string>
+    <string name="iphone_notice">通知</string>
     <string name="iphone_sample_text">6 時ごろに着きます。</string>
     <string name="settings_group_iphone">iPhone</string>
     <string name="settings_row_iphone">履歴とメッセージ</string>
+    <string name="settings_row_phone_reach">近くに来たら自動でつなぐ</string>
+    <string name="settings_row_phone_music">iPhone の音楽を Echo で鳴らす</string>
+    <string name="settings_phone_music_connect">スピーカーをつなぐ</string>
+    <string name="settings_phone_music_asked">つないでいます…</string>
+    <string name="settings_phone_music_end">スピーカーを切る</string>
+    <string name="settings_phone_music_ending">切っています…</string>
+    <string name="settings_phone_away">iPhone なし</string>
     <string name="settings_iphone_open">開く</string>
     <string name="settings_row_read_iphone">通知を声で読み上げる</string>
     <string name="iphone_voice_link">リンク</string>

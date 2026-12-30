@@ -147,17 +147,17 @@ internal class IphoneData(private val context: Context) {
         "contacts=${contacts() ?: "not allowed"}, calls=${calls().size}, messages=${messages.size}, " +
         "may receive messages=${may(Manifest.permission.RECEIVE_SMS)}"
 
-    private companion object {
-        const val TAG = "EchoMusePhone"
-        const val MAX_CALLS = 50
+    companion object {
+        private const val TAG = "EchoMusePhone"
+        private const val MAX_CALLS = 50
         /** Hidden in the public SDK: names and extras of BluetoothMapClient. */
-        const val MESSAGE = "android.bluetooth.mapmce.profile.action.MESSAGE_RECEIVED"
-        const val EXTRA = "android.bluetooth.mapmce.profile.extra"
-        const val FROM_BLUETOOTH = "android.permission.BLUETOOTH_PRIVILEGED"
+        private const val MESSAGE = "android.bluetooth.mapmce.profile.action.MESSAGE_RECEIVED"
+        private const val EXTRA = "android.bluetooth.mapmce.profile.extra"
+        private const val FROM_BLUETOOTH = "android.permission.BLUETOOTH_PRIVILEGED"
         /** The first once the connection for the sound has settled. */
-        val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000)
-        const val ASK_ON_MS = 900_000L
-        const val REOPEN_MS = 5_000L
+        private val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000)
+        private const val ASK_ON_MS = 900_000L
+        private const val REOPEN_MS = 5_000L
         /** The system app of phone-calls/contacts-helper. */
         val HELPER = ComponentName("jp.nuits.echomuse.phonebook", "jp.nuits.echomuse.phonebook.ContactsReceiver")
     }
