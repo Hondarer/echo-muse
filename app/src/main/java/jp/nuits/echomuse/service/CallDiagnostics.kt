@@ -17,7 +17,7 @@ internal object CallDiagnostics {
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, NightMode.STATUS, NightMode.SET, ContinuedTalks.HAND_OVER, ContinuedTalks.READ, ContinuedTalks.OPERATION, DeviceLog.COMMAND,
         StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, MuseReactions.COMMAND,
-        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION, ToolNews.OPERATION, StartSound.OPERATION, StartSound.SCREEN,
+        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION, ToolNews.OPERATION, StartSound.OPERATION, StartSound.SCREEN, NoticeVoice.OPERATION,
     )
     private val events = setOf(
         "registered", "wake", "manual", "briefing", "notice", "voice_ready", "video_ready", "no_speech", "idle_timeout",
@@ -33,7 +33,7 @@ internal object CallDiagnostics {
         "permission_required", "permission_pending", "no_active_media_session",
         "white", "black", "neither", "approval", "no_answer", "damaged", "no_region",
         "camera_off", "remote_off", "call_started", "warning", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
-        "played", "repeated", "night_mode", "not_ready", "with_sound", "without_sound", "setup", "touched",
+        "played", "repeated", "cached", "not_quiet", "night_mode", "not_ready", "with_sound", "without_sound", "setup", "touched",
     )
 
     internal fun message(operation: String, event: String): String? {

@@ -36,6 +36,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -57,6 +59,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.voicecall.RealtimeVoiceCall
 import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
@@ -95,7 +98,6 @@ import jp.nuits.muse.protocol.MuseVmEntry
 import jp.nuits.muse.protocol.EndCallResult
 import jp.nuits.muse.protocol.RealtimeCall
 import jp.nuits.muse.protocol.Parameter
-import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
 import jp.nuits.muse.protocol.sendAndWait
@@ -299,6 +301,8 @@ object EchoMuseRuntime {
     private const val ECHO_MS = 250L
     /** The iPhone tells when it stops ringing. This is for when that gets lost. */
     private const val IPHONE_RING_MS = 120_000L
+    /** How long a notification stays on the screen after it was read aloud. */
+    private const val READ_NOTICE_MS = 3_000L
     private const val WORK_TICK_MS = 250L
     private const val TAKEN_MS = 5_000L
     private const val RAIN_CHECK_MS = 30_000L
@@ -405,21 +409,176 @@ object EchoMuseRuntime {
 
     /** On the main thread. A notice does not wait for the end of a call: it is still on the iPhone. */
     private fun iphoneNoticeArrived(notice: PhoneNotice) {
+        if (!notice.ringing) {
+            // Also those that do not appear now, so that the list is complete.
+            changeNoticeApps { arrived(notice.app, notice.appName) }
+            if (noticeApps.choice(notice.app) == NoticeChoice.IGNORE) return
+        }
         // With the hands-free, a ringing call has the whole screen.
         // They do not disturb a call or the settings. The iPhone keeps them.
-        if (!_state.value.noCall || _state.value.settingsOpen || (notice.ringing && phone != null)) return
-        if (_state.value.iphoneNotice?.ringing == true && !notice.ringing) return
+        if (!canShow(notice)) return
+        if (!notice.ringing) return noticeTurns.add(notice)
+        // A call does not wait.
+        showIphoneNotice(notice, IPHONE_RING_MS)
+        wakeDisplayAndBringToFront()
+    }
+
+    private fun canShow(notice: PhoneNotice) = _state.value.let {
+        it.noCall && !it.settingsOpen && if (notice.ringing) phone == null else it.iphoneNotice?.ringing != true
+    }
+
+    /** On the main thread. */
+    private fun showIphoneNotice(notice: PhoneNotice, forMs: Long) {
         _state.update { it.copy(iphoneNotice = notice) }
         mainHandler.removeCallbacks(iphoneNoticeEnd)
-        mainHandler.postDelayed(iphoneNoticeEnd, if (notice.ringing) IPHONE_RING_MS else notice.readingMs)
-        if (notice.ringing) wakeDisplayAndBringToFront() else soundIphoneNotice()
+        mainHandler.postDelayed(iphoneNoticeEnd, forMs)
     }
 
-    private fun soundIphoneNotice() {
-        scope.launch { announcer.iphone { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playIphoneNotice(wanted) } } }
+    private val noticeApps = NoticeApps(
+        load = { appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.getString("iphone_apps", null) },
+        save = { appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putString("iphone_apps", it)?.apply() },
+    )
+
+    private fun changeNoticeApps(change: NoticeApps.() -> Unit) {
+        noticeApps.change()
+        _state.update { it.copy(noticeApps = noticeApps.all()) }
     }
 
-    internal fun closeIphoneNotice() = _state.update { it.copy(iphoneNotice = null) }
+    fun setNoticeApp(id: String, choice: NoticeChoice) = changeNoticeApps { choose(id, choice) }
+
+    fun clearNoticeApps() = changeNoticeApps { clear() }
+
+    internal fun noticeAppsReport() = noticeApps.report()
+
+    /** Whether the text of this notification may leave the device to become speech. */
+    private fun reads(notice: PhoneNotice) = _state.value.let { it.readsIphone && it.noticeVolume != 0 } && noticeApps.choice(notice.app) == NoticeChoice.READ
+
+    private val noticeVoices = NoticeVoiceCache({ appContext?.let { File(it.filesDir, NoticeVoiceCache.FOLDER) } })
+    private val noticeVoice = NoticeVoice(
+        noticeVoices,
+        server = {
+            activeControlLink.get()?.takeIf { it.ownerKey == _state.value.pairedOwnerKey && it.session.isReadyAndOpen }?.let { NoticeVoice.Vm(it.session) }
+        },
+        record = { CallDiagnostics.record(NoticeVoice.OPERATION, it) },
+    )
+    private val noticeTurns = NoticeTurns(scope, ::tellIphoneNotice)
+
+    private suspend fun tellIphoneNotice(notice: PhoneNotice) {
+        // A call may have begun while it waited, and the user may have changed what to do with the app.
+        val shown = withContext(Dispatchers.Main) {
+            (noticeApps.choice(notice.app) != NoticeChoice.IGNORE && canShow(notice)).also { if (it) showIphoneNotice(notice, notice.readingMs) }
+        }
+        if (!shown) return
+        // With sound in the room, the user is busy with something. It then only appears, with its soft sound, like a notice.
+        val quiet = quietForReading()
+        val sounded = announcer.iphone { wanted -> asOwnSound { withContext(Dispatchers.IO) { EarconPlayer.playIphoneNotice(wanted) } } }
+        // Where the soft sound would disturb, the text does not leave the device either.
+        if (sounded && reads(notice)) {
+            if (quiet) readIphoneNotice(notice) else CallDiagnostics.record(NoticeVoice.OPERATION, "not_quiet")
+        }
+        // Until then, it keeps the screen even if another one waits.
+        delay(READ_NOTICE_MS)
+    }
+
+    private fun quietForReading() = AutoCalls.mayRead(_state.value, roomQuiet())
+
+    private suspend fun readIphoneNotice(notice: PhoneNotice) {
+        val text = NoticeVoice.words(notice, s(R.string.iphone_voice_link, "link"), s(R.string.iphone_voice_more, "And more."))
+        if (text.isEmpty()) return
+        val mp3 = noticeVoice.load(text) ?: return
+        // Making the speech takes a while.
+        if (!quietForReading()) return CallDiagnostics.record(NoticeVoice.OPERATION, "not_quiet")
+        val speech = MuseSpeech { CallDiagnostics.record(NoticeVoice.OPERATION, it) }
+        fun wanted() = reads(notice) && _state.value.let { !it.nightDimEnabled && it.iphoneNotice?.ringing != true }
+        val begun = wanted() && announcer.iphone { free ->
+            CallDiagnostics.record(NoticeVoice.OPERATION, "started")
+            // It is on the screen until its end.
+            withContext(Dispatchers.Main) {
+                mainHandler.removeCallbacks(iphoneNoticeEnd)
+                _state.update { if (it.iphoneNotice?.ringing == true) it else it.copy(iphoneNotice = notice) }
+            }
+            try {
+                speakNotice(speech, mp3) { free() && wanted() }
+            } finally {
+                // A call that has begun to ring has its own time. The next one takes over without a gap.
+                if (_state.value.iphoneNotice?.ringing != true) mainHandler.postDelayed(iphoneNoticeEnd, READ_NOTICE_MS + 500)
+            }
+        }
+        if (!begun) CallDiagnostics.record(NoticeVoice.OPERATION, "skipped")
+    }
+
+    /** The microphone hears it, but it must not count as sound in the room. Otherwise nothing would be read after the first one. */
+    private suspend fun <T> asOwnSound(play: suspend () -> T): T {
+        room.beginOwnSound(SystemClock.elapsedRealtime())
+        try {
+            return play()
+        } finally {
+            room.endOwnSound(SystemClock.elapsedRealtime())
+        }
+    }
+
+    /** In the volume that the user chose for notifications. */
+    private suspend fun speakNotice(speech: MuseSpeech, mp3: ByteArray, wanted: () -> Boolean) {
+        val ctx = appContext ?: return
+        CallVolume.beginReading(ctx, _state.value.noticeVolume)
+        try {
+            asOwnSound {
+                coroutineScope {
+                    val speaking = launch { speech.play(MuseSpeech.Clip(mp3, null)) }
+                    while (speaking.isActive && wanted()) delay(100)
+                    speaking.cancelAndJoin()
+                }
+            }
+        } finally {
+            CallVolume.endReading(ctx)
+        }
+    }
+
+    fun setNoticeVolume(percent: Int) {
+        val value = percent.coerceIn(0, 100)
+        if (_state.value.noticeVolume == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("notice_volume", value)?.apply()
+        _state.update { it.copy(noticeVolume = value) }
+    }
+
+    /** The volume of the device, in percent. */
+    fun volumePercent() = appContext?.getSystemService(AudioManager::class.java)?.let(CallVolume::percent) ?: 0
+
+    private var noticeSampleJob: Job? = null
+
+    /** Lets the user hear the volume while choosing it. It is the same sentence each time, so the voice is made only once. */
+    fun playNoticeSample() {
+        val before = noticeSampleJob
+        if (_state.value.noticeVolume == 0) return before?.cancel() ?: Unit
+        noticeSampleJob = scope.launch {
+            before?.cancelAndJoin()
+            val mp3 = noticeVoice.load(s(R.string.notice_volume_sample, "Notifications are read at this volume."))
+            announcer.yielding { wanted ->
+                if (mp3 != null) speakNotice(MuseSpeech {}, mp3, wanted) else {
+                    // Without the voice, a sound shows how loud it is.
+                    val ctx = appContext ?: return@yielding
+                    CallVolume.beginReading(ctx, _state.value.noticeVolume)
+                    try {
+                        asOwnSound { withContext(Dispatchers.IO) { EarconPlayer.playSample(wanted) } }
+                    } finally {
+                        CallVolume.endReading(ctx)
+                    }
+                }
+            }
+        }
+    }
+
+    fun setReadsIphone(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("read_iphone", enabled)?.apply()
+        _state.update { it.copy(readsIphone = enabled) }
+    }
+
+    internal fun noticeVoiceReport() = noticeVoices.report()
+
+    internal fun closeIphoneNotice() {
+        _state.update { it.copy(iphoneNotice = null) }
+        noticeTurns.close()
+    }
 
     private fun phoneChanged(call: PhoneCall?) {
         val before = _state.getAndUpdate { it.copy(phone = call) }.phone
@@ -488,7 +647,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     )
                 }
                 _state.update {
-                    it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true))
+                    it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
+                        readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
+                        noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
+                        noticeApps = noticeApps.all())
                 }
                 setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))
                 setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
@@ -1241,10 +1403,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada"), soundHere = true))
             }
             "iphone_notice" -> {
-                _state.update {
-                    it.copy(iphoneNotice = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm.")))
-                }
-                soundIphoneNotice()
+                val sample = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm."))
+                noticeTurns.add(sample)
             }
             "iphone_ringing" -> _state.update {
                 it.copy(iphoneNotice = PhoneNotice(0, "", s(R.string.phone_sample_name, "Hanako Yamada"), "", ringing = true))
@@ -1794,6 +1954,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             silenceTimer = silenceTimer,
                             overallTimeoutSec = limitMs / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
+                            onServerEvent = UserSpeechEvents(CallTimeline::record, events::onUserSpeech)::feed,
                             onEvent = events::onVoice,
                         )
                     }
@@ -2797,6 +2958,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 pendingEndCalls.clear()
                 if (baseDir != null) AvatarSync.clearCache(baseDir)
             }
+            noticeVoices.clear()
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3412,6 +3574,8 @@ class EchoMuseService : Service() {
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
         EchoMuseRuntime.phoneReach?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
+        writer.println(EchoMuseRuntime.noticeVoiceReport())
+        writer.println(EchoMuseRuntime.noticeAppsReport())
     }
 
     companion object {

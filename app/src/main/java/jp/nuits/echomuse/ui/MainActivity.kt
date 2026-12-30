@@ -66,6 +66,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.service.AxisStatus
 import jp.nuits.echomuse.service.DisasterRules
 import jp.nuits.echomuse.service.EarlyWarnings
@@ -292,6 +293,7 @@ class MainActivity : Activity() {
     private lateinit var autoNightSwitch: android.widget.Switch
     private lateinit var talkButtonSwitch: android.widget.Switch
     private lateinit var autoCallsSwitch: android.widget.Switch
+    private lateinit var readsIphoneSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -334,6 +336,13 @@ class MainActivity : Activity() {
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
     private lateinit var iphonePanel: IphonePanel
+    private lateinit var noticeAppsPanel: NoticeAppsPanel
+    private lateinit var iphoneDataRow: View
+    private lateinit var noticeAppsButton: TextView
+    private lateinit var noticeVolumeRow: View
+    private lateinit var noticeVolumeNote: TextView
+    private lateinit var noticeVolumeBar: SeekBar
+    private lateinit var noticeVolumeValue: TextView
     private lateinit var iphoneGroup: View
     private lateinit var phoneReachSwitch: android.widget.Switch
     private var phoneMusicButton: TextView? = null
@@ -560,6 +569,7 @@ class MainActivity : Activity() {
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
             else if (iphonePanel.visibility == View.VISIBLE) iphonePanel.visibility = View.GONE
+            else if (noticeAppsPanel.visibility == View.VISIBLE) noticeAppsPanel.visibility = View.GONE
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -656,6 +666,7 @@ class MainActivity : Activity() {
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
         iphonePanel = IphonePanel(this)
+        noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -668,6 +679,7 @@ class MainActivity : Activity() {
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
             addView(iphonePanel, MATCH_PARENT, MATCH_PARENT)
+            addView(noticeAppsPanel, MATCH_PARENT, MATCH_PARENT)
         }
 
         dimScrimView = View(this).apply {
@@ -1272,6 +1284,16 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
+        /** A button that opens a screen of its own. It always has what is chosen there as its text. */
+        fun LinearLayout.opens(action: () -> Unit) = option("", action).apply {
+            minWidth = 128
+            maxWidth = 416
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(24, 0, 14, 0)
+            compoundDrawablePadding = 12
+            setCompoundDrawables(null, null, getDrawable(R.drawable.ic_next)!!.mutate().apply { setTint(mint); setBounds(0, 0, 26, 26) }, null)
+        }
         /** Puts a second, smaller line below the name of the row. */
         fun LinearLayout.explained(text: String): TextView {
             val name = getChildAt(0)
@@ -1497,12 +1519,31 @@ class MainActivity : Activity() {
             }
         }
         cardRows = listOf(interval, always, sometimes)
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = if (EchoMuseRuntime.phoneReach == null) 1 else 3)
-        iphone.row(R.string.settings_row_iphone, 0).option(getString(R.string.settings_iphone_open)) { showIphone() }
+        // Without the part of the system for it, the rows for the connection are missing.
+        val reaches = EchoMuseRuntime.phoneReach != null
+        val notices = if (reaches) 3 else 1
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 3)
+        iphoneDataRow = iphone.row(R.string.settings_row_iphone, 0).option(getString(R.string.settings_iphone_open)) { showIphone() }
         phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
-        if (EchoMuseRuntime.phoneReach != null) iphone.row(R.string.settings_row_phone_reach, 1).addView(phoneReachSwitch, 80, SETTINGS_ROW)
-        phoneMusicButton = if (EchoMuseRuntime.phoneReach == null) null
+        if (reaches) iphone.row(R.string.settings_row_phone_reach, 1).addView(phoneReachSwitch, 80, SETTINGS_ROW)
+        phoneMusicButton = if (!reaches) null
             else iphone.row(R.string.settings_row_phone_music, 2).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
+        readsIphoneSwitch = settingSwitch(R.string.settings_row_read_iphone, EchoMuseRuntime::setReadsIphone)
+        iphone.row(R.string.settings_row_read_iphone, notices).apply {
+            explained(getString(R.string.settings_read_iphone_help))
+            addView(readsIphoneSwitch, 80, SETTINGS_ROW)
+        }
+        noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
+            noticeVolumeNote = explained("")
+            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+                noticeVolumeBar = bar
+                noticeVolumeValue = value
+            }
+        }
+        noticeAppsButton = iphone.row(R.string.settings_row_notice_apps, notices + 2).opens {
+            noticeAppsPanel.open()
+            renderSettings(EchoMuseRuntime.state.value)
+        }.apply { maxWidth = 446 } // Room for two digits each.
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -1600,7 +1641,14 @@ class MainActivity : Activity() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
         iphonePanel.visibility = View.GONE
-        iphoneGroup.visibility = if (EchoMuseRuntime.iphoneData?.ready() == true) View.VISIBLE else View.GONE
+        noticeAppsPanel.visibility = View.GONE
+        // The notifications work without the part for the contacts and messages.
+        val ready = EchoMuseRuntime.iphoneData?.ready() == true
+        val notices = EchoMuseRuntime.iphoneNotices?.status.let { it != null && it != IphoneNotices.Phase.IDLE } ||
+            EchoMuseRuntime.state.value.noticeApps.size > 1
+        iphoneGroup.visibility = if (ready || notices) View.VISIBLE else View.GONE
+        iphoneDataRow.isEnabled = ready
+        iphoneDataRow.alpha = if (ready) 1f else 0.4f
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()
@@ -2022,6 +2070,15 @@ class MainActivity : Activity() {
             .setTitle(getString(R.string.settings_row_avatar_color))
             .setMessage(getString(R.string.dialog_avatar_color_body, color, MotionSet.INITIAL))
             .setPositiveButton(getString(R.string.dialog_avatar_color_change)) { _, _ -> EchoMuseRuntime.setAvatarBlack(black) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun confirmClearNoticeApps() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.notice_apps_clear))
+            .setMessage(getString(R.string.dialog_notice_apps_body))
+            .setPositiveButton(getString(R.string.notice_apps_clear)) { _, _ -> EchoMuseRuntime.clearNoticeApps() }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
@@ -2458,7 +2515,7 @@ class MainActivity : Activity() {
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
      * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
-     * a sound goes on in the room, or a card of news or a warning is on the screen, and the time starts again at the end of it.
+     * a sound goes on in the room, or a card of news, a warning or a notification of the iPhone is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
@@ -2469,7 +2526,7 @@ class MainActivity : Activity() {
             return
         }
         val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
-            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.iphoneStirs)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2727,7 +2784,7 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = st.cameraEnabled
         remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
         remoteCameraSwitch.isEnabled = st.cameraEnabled
-        ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
+        ongoingSoundRow.alpha = if (st.autoCalls || st.readsIphone) 1f else 0.4f
         ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
         ongoingSoundValue.text = "${st.ongoingSoundFrom}"
         quietTimeRow.alpha = ongoingSoundRow.alpha
@@ -2735,6 +2792,16 @@ class MainActivity : Activity() {
         quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
+        readsIphoneSwitch.isChecked = st.readsIphone
+        noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
+        noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
+        noticeVolumeBar.isEnabled = st.readsIphone
+        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
+        // While the user drags it, the bar is ahead of this.
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
+        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {

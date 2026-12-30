@@ -40,7 +40,12 @@ internal class CallCoordinator(
     /** The text of a reply in a video call grows until its voice is almost over. */
     @Volatile private var videoReplyOpen = false
     private val goodbye = CallFarewell()
+    /** Only for video calls, which do not report what they hear. */
     private val voice = UserVoice()
+    /** When a voice call last told something about what the user says, and whether the user is still talking. */
+    @Volatile private var heardAt = 0L
+    @Volatile private var userTalks = false
+    @Volatile private var connectedAt = 0L
     private val replyClock = ReplyClock()
     @Volatile private var video = false
     private val speech = SpeechTrack(clock)
@@ -86,6 +91,8 @@ internal class CallCoordinator(
     private fun ready(transport: String? = null) {
         CallDiagnostics.record("call", if (transport == null) "voice_ready" else "video_ready")
         awaitingCue = !preparing
+        connectedAt = clock()
+        if (awaitingCue) voice.opens()
         updateCall {
             it.inPhase(if (preparing) resting else CallPhase.CONNECTING).copy(videoTransport = transport ?: it.videoTransport)
         }
@@ -129,13 +136,50 @@ internal class CallCoordinator(
     /** Call regularly during the call. The sounds of long work repeat, but not while the user [talks]. */
     fun tickWork(talks: Boolean) {
         // The microphone may be closed, so its levels cannot tell the time.
-        if (active() && voice.overdue(clock(), working || videoWorkMs != null)) stopWaiting("no_text_in_time")
+        val works = working || videoWorkMs != null
+        if (active() && (voice.overdue(clock(), works) || speechOverdue(works))) stopWaiting("no_text_in_time")
         workSounds.tick(workIsSilent, talks)
+    }
+
+    /** Whether what the microphone hears now can be meant for Muse. */
+    private val hearsUser get() = !quiet && !preparing && !announcing && !goodbye.answered
+
+    /**
+     * What a voice call hears of the user, word by word. The chat brings the whole line only when the user has finished.
+     * It takes the place of these words, so what Muse does not take for a request leaves the screen again.
+     */
+    fun onUserSpeech(speech: UserSpeech) {
+        if (!active() || !connected || !hearsUser) return
+        heardAt = clock()
+        val changed = when (speech) {
+            is UserSpeech.Started -> {
+                userTalks = true
+                // The wake word can still be in the first sound. Then the dots would replace the hint, so words must come first.
+                // The event's own audio_start_ms does not tell it: it was small again for later utterances.
+                heardAt - connectedAt >= OPENING_MS && transcript.hears(speech.item, "")
+            }
+            is UserSpeech.Words -> transcript.hears(speech.item, sanitizeDisplayText(speech.text), add = true)
+            is UserSpeech.Stopped -> {
+                userTalks = false
+                false
+            }
+            is UserSpeech.Text -> {
+                userTalks = false
+                transcript.heard(speech.item, sanitizeDisplayText(speech.text).trim())
+            }
+        }
+        if (changed) showTranscript()
+    }
+
+    private fun speechOverdue(works: Boolean): Boolean {
+        if (video || !transcript.waits) return false
+        val wait = if (userTalks) UserVoice.LONGEST_MS else if (works) UserVoice.WORK_TEXT_MS else UserVoice.TEXT_MS
+        return clock() - heardAt >= wait
     }
 
     /** Shows that the user talks as soon as the microphone hears it. The text arrives much later. */
     private fun hearUser(rms: Int, museSpeaks: Boolean) {
-        val listens = !museSpeaks && !quiet && !preparing && !announcing && !goodbye.answered &&
+        val listens = !museSpeaks && hearsUser &&
             (awaitingCue || _state.value.callPhase.let { it == CallPhase.LISTENING || it == CallPhase.THINKING })
         if (!listens) {
             voice.pause()
@@ -144,12 +188,13 @@ internal class CallCoordinator(
         // The text has arrived since the last level.
         if (voice.talks && !transcript.waits) voice.understood()
         if (!voice.hear(rms, clock(), music = _state.value.music?.playing == true)) return
-        CallTimeline.record("user talks")
+        CallTimeline.record("user talks after ${voice.soundMs}ms of sound")
         if (transcript.waitForText()) showTranscript()
     }
 
     private fun stopWaiting(reason: String) {
         voice.giveUp()
+        userTalks = false
         if (!transcript.stopWaiting()) return
         CallDiagnostics.record(ChatUserLines.OPERATION, reason)
         showTranscript()
@@ -459,7 +504,6 @@ internal class CallCoordinator(
             VoiceCallEvent.InputSuppressed -> stopWaiting("suppressed")
         }
         showVoicePhase(rms)
-        if (ev is VoiceCallEvent.AudioLevel) hearUser(ev.micRms, ev.speaking)
     }
 
     fun onVideo(ev: VideoCallEvent) {
@@ -500,6 +544,8 @@ internal class CallCoordinator(
 
     companion object {
         const val PICTURE = "call.picture"
+        /** The sound from before the connection is sent first. What the user said 2.7 s after the connection was reported at once. */
+        private const val OPENING_MS = 1_500L
         private val talking = setOf(CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING)
         private const val VIDEO_PAUSE_MS = 1_000L
         /** Pauses inside a reply took up to 1.5 s. */
@@ -520,7 +566,7 @@ internal class CallTranscript {
         var chosen = false
         val shown get() = reaction?.let { "$text$REACTION_GAP$it" } ?: text
     }
-    /** [waiting] is not one of the [userParts], because nothing is known of what the user said. */
+    /** What the user is still saying is one of the [userParts]. [waiting] is not, because nothing is known of it. */
     data class Snapshot(val text: String, val userParts: List<IntRange>, val reactions: List<IntRange>, val waiting: IntRange? = null)
 
     private val entries = mutableListOf<Entry>()
@@ -536,27 +582,58 @@ internal class CallTranscript {
     private class Early(val emoji: String, val chosen: Boolean, val atMs: Long)
     private var early: Early? = null
     private var newReaction = false
-    /** The user talks, and the text is still to come. */
-    var waits = false
-        @Synchronized get
-        private set
+    /** What the user says that the chat has not brought yet, in the order of its beginning. */
+    private class Heard(val item: String) {
+        var text = ""
+        /** The user has finished it. */
+        var complete = false
+    }
+    private val awaited = mutableListOf<Heard>()
+    /** What the chat has brought, or what is not to come any more. Late words of it are not shown again. */
+    private val settled = ArrayDeque<String>()
+    /** The user talks, and the line of the chat is still to come. */
+    val waits @Synchronized get() = awaited.isNotEmpty()
     /** The last entry when the user began to talk, or null if there was none. */
     private var waitsAfter: Entry? = null
 
     /** The text of the user will appear below everything that is there now. Returns whether that is new. */
     @Synchronized
-    fun waitForText(): Boolean {
-        if (waits) return false
-        waits = true
-        waitsAfter = entries.lastOrNull()
-        return true
+    fun waitForText() = !waits && hears("", "")
+
+    /** The user begins to say [item], or says [text]. With [add], that is only the next piece. Returns whether that changes the captions. */
+    @Synchronized
+    fun hears(item: String, text: String, add: Boolean = false): Boolean {
+        if (item in settled) return false
+        val known = awaited.find { it.item == item }
+        val heard = known ?: Heard(item).also {
+            if (!waits) waitsAfter = entries.lastOrNull()
+            awaited += it
+        }
+        val before = heard.text
+        heard.text = (if (add) before + text else text).takeLast(MAX_CHARS)
+        return known == null || heard.text != before
+    }
+
+    /** The user has finished [item]. Without a [text], there was nothing to understand. */
+    @Synchronized
+    fun heard(item: String, text: String): Boolean {
+        if (text.isEmpty()) return settle(awaited.filter { it.item == item })
+        val changed = hears(item, text)
+        awaited.find { it.item == item }?.complete = true
+        return changed
     }
 
     /** Returns whether it was still waiting. */
     @Synchronized
-    fun stopWaiting() = waits.also {
-        waits = false
-        waitsAfter = null
+    fun stopWaiting() = settle(awaited.toList())
+
+    private fun settle(items: List<Heard>): Boolean {
+        awaited -= items.toSet()
+        // Without a name, the next one could not be told from it.
+        items.filter { it.item.isNotEmpty() }.forEach { settled.addLast(it.item) }
+        while (settled.size > MAX_SETTLED) settled.removeFirst()
+        if (!waits) waitsAfter = null
+        return items.isNotEmpty()
     }
 
     /** Where the awaited text belongs. The entry before it may have left the captions. */
@@ -634,7 +711,9 @@ internal class CallTranscript {
             late >= 0 && !(waits && waitingAt() <= late) -> entries.add(late, entry)
             waits -> {
                 entries.add(waitingAt(), entry)
-                stopWaiting()
+                // The user may already say the next thing, which goes on below this line.
+                settle(awaited.firstOrNull { it.complete }?.let(::listOf) ?: awaited.toList())
+                if (waits) waitsAfter = entry
             }
             else -> entries.add(entry)
         }
@@ -681,8 +760,9 @@ internal class CallTranscript {
 
     @Synchronized
     fun snapshot(): Snapshot {
-        val waiting = if (waits) Entry("waiting", user = true, text = WAITING) else null
-        val entries = if (waiting == null) entries else entries.toMutableList().apply { add(waitingAt(), waiting) }
+        val words = awaited.filter { it.text.isNotBlank() }.map { Entry("heard:${it.item}", user = true, text = it.text.trim()) }
+        val waiting = if (awaited.any { it.text.isBlank() }) Entry("waiting", user = true, text = WAITING) else null
+        val entries = if (!waits) entries else entries.toMutableList().apply { addAll(waitingAt(), words + listOfNotNull(waiting)) }
         var waitingPart: IntRange? = null
         val full = entries.joinToString(SEPARATOR) { it.shown }
         val cut = maxOf(0, full.length - MAX_CHARS)
@@ -708,6 +788,7 @@ internal class CallTranscript {
         /** Does not break, so that the emoji never stands alone on a line. */
         const val REACTION_GAP = "\u00a0"
         const val HOLD_MS = 5_000L
+        const val MAX_SETTLED = 32
     }
 }
 

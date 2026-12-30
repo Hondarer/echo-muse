@@ -23,6 +23,18 @@ class UserVoiceTest {
         assertNull("only once", hear(160, 1_000))
     }
 
+    @Test fun theWakeWordAtTheStartIsNotSpeech() {
+        voice.opens()
+        assertNull(hear(900, 800))
+        assertNull(hear(40, 1_000))
+        assertEquals(280, hear(200, 1_000))
+    }
+
+    @Test fun whoGoesOnAfterTheWakeWordIsHeard() {
+        voice.opens()
+        assertEquals(1_280, hear(300, 2_000))
+    }
+
     @Test fun aKnockIsNotSpeech() {
         repeat(5) {
             assertNull(hear(2_000, 200))

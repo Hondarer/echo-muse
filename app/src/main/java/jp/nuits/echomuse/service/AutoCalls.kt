@@ -73,6 +73,9 @@ internal object AutoCalls {
     const val CHECK_MS = 1_000L
     const val HOLD_MS = 3_000L
 
+    /** Whether a notification of the iPhone may be read aloud: when a notice would start a call. [EchoMuseUiState.autoCalls] is only for calls. */
+    fun mayRead(st: EchoMuseUiState, quiet: Boolean) = noticeBlocks(st.copy(autoCalls = true), quiet).isEmpty()
+
     /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
