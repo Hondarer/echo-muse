@@ -7,13 +7,18 @@
 #define TO_PHONE "/dev/snd/pcmC0D10p"
 #define FROM_PHONE "/dev/snd/pcmC0D11c"
 
+/* test/try.c is built with other values, to measure them. */
+#ifndef OUT_MS
+#define OUT_MS 24
+#define OUT_PERIODS 4
+#endif
 /* Measured on the device: with periods of 32 ms device 10 gets stuck, with 16 ms the microphone has gaps. */
-enum { OUT_PERIOD = 24 * MS, IN_PERIOD = 16 * MS, PERIODS = 4 };
+enum { OUT_PERIOD = OUT_MS * MS, IN_PERIOD = 16 * MS, PERIODS = 4 };
 enum {
     LEAST = 24 * MS,    /* enough until the next block, 16 ms away */
     FILL = 40 * MS,     /* silence brings a dry device back up to this */
     MOST = 48 * MS,     /* the rest waits in the queue, where it can still be dropped */
-    REST_MOST = OUT_PERIOD * PERIODS - 30 * MS,  /* more would make the write wait */
+    REST_MOST = OUT_PERIOD * OUT_PERIODS - 30 * MS,  /* more would make the write wait */
     REST_LEAST = 50 * MS,  /* nobody listens after a call, so play safe: running dry also stops the interrupt */
     LOOK_TURNS = 4,     /* look at the speaker every 64 ms */
     SETTLE_TURNS = 10,  /* the speaker has started: let it settle for 160 ms */
@@ -50,7 +55,7 @@ int chip_start(chip_t *c) {
     queue_init(&c->voice);
     c->turn = c->restart_at = 0;
     if (c->out < 0) {
-        if ((c->out = pcm_open(TO_PHONE, 1, OUT_PERIOD, PERIODS)) < 0) return -1;
+        if ((c->out = pcm_open(TO_PHONE, 1, OUT_PERIOD, OUT_PERIODS)) < 0) return -1;
         if (fill(c, LEAST, FILL) < 0) return -1;
     }
     if (c->in < 0) c->in = pcm_open(FROM_PHONE, 0, IN_PERIOD, PERIODS);
