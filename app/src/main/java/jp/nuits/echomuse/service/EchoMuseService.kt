@@ -2285,7 +2285,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val groups = listOf(deviceScreen, DisasterCards(center, rain, { _state.value.weather.region }, draw))
         cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
-            kinds.sorted().flatMap { kind -> groups.first { kind in it.kinds }.cards(kind) }
+            groups.flatMap { it.cards(kinds) }.sortedBy { it.kind }
         }, SystemClock::elapsedRealtime)
         standbyDeck = deck
         scope.launch { deck.run() }

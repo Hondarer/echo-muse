@@ -1,6 +1,8 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
+import android.os.Environment
+import android.os.StatFs
 import jp.nuits.echomuse.ui.DevicePage
 import jp.nuits.echomuse.ui.DevicePages
 import jp.nuits.muse.protocol.Command
@@ -16,7 +18,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /** What the pages about the device are made from. Each graph is read only once. */
-internal class DeviceData(private val resources: ResourceHistory, private val room: RoomHistory, private val until: Instant, val zone: ZoneId) {
+internal class DeviceData(private val resources: ResourceHistory, private val room: RoomHistory, private val until: Instant, val zone: ZoneId, /** The size in KB. */ val storage: Long) {
     /** Null until something is measured, less than a minute after the app has started. */
     val latest = resources.latest()
     val verdict = resources.verdict()
@@ -62,15 +64,18 @@ internal class DeviceScreen(
     private val pages: List<DevicePage> = DevicePages.ALL,
     private val clock: () -> Instant = Instant::now,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    /** The size of the storage that apps use, in KB. */
+    private val storage: () -> Long = { StatFs(Environment.getDataDirectory().path).totalBytes / 1024 },
 ) : CardGroup {
-    override val kinds = setOf(CardKind.DEVICE) + pages.mapNotNull { it.card }
+    override val kinds = setOf(CardKind.DEVICE) + pages.map { it.card }
 
-    private fun data(until: Instant = clock()) = DeviceData(resources, room, until, zone())
+    private fun data(until: Instant = clock()) = DeviceData(resources, room, until, zone(), storage())
 
-    override fun cards(kind: CardKind): List<StandbyCard> {
+    override fun cards(wanted: Set<CardKind>): List<StandbyCard> {
+        if (kinds.none { it in wanted }) return emptyList()
         val data = data()
-        if (kind == CardKind.DEVICE) return if (data.latest == null) emptyList() else listOf(StandbyCard(kind) { panel(null, data, DAY) })
-        return pages.filter { it.card == kind && it.known(data) }.map { StandbyCard(kind) { panel(it, data, DAY) } }
+        val summary = if (CardKind.DEVICE in wanted && data.latest != null) listOf(StandbyCard(CardKind.DEVICE) { panel(null, data, DAY) }) else emptyList()
+        return summary + pages.filter { it.card in wanted && it.known(data) }.map { StandbyCard(it.card) { panel(it, data, DAY) } }
     }
 
     override fun has(view: String) = view.startsWith(VIEW)
@@ -84,7 +89,7 @@ internal class DeviceScreen(
         val name = view.removePrefix(VIEW)
         val page = pages.firstOrNull { it.id == name.substringBeforeLast('_') } ?: return
         val hours = name.substringAfterLast('_').toIntOrNull()?.takeIf { it in page.spans } ?: return
-        show(panel(page, data, hours).also { (it as? PagePicture)?.back = SUMMARY })
+        show(panel(page, data, hours))
     }
 
     fun show(view: String, hours: Int, until: String, show: (Drawable) -> Boolean): JSONObject {
@@ -106,7 +111,7 @@ internal class DeviceScreen(
 
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
         COMMAND,
-        "Show the status of this device (本体まとめ, 本体の状態) on its screen and return it: the memory (メモリ), the CPU, the threads and open files of the app, the free memory, storage and temperature of the device, and the light and noise around it. " +
+        "Show the status of this device (本体の状態まとめ, 本体まとめ) on its screen and return it: the memory (メモリ), the CPU, the threads and open files of the app, the free memory, storage and temperature of the device, and the light and noise around it. " +
             "Always call it when the user asks for example \"本体まとめを出して\", \"本体の状態を見せて\", \"メモリは増え続けてない?\", \"メモリリークしてない?\", \"Echo は熱くない?\" or \"is the memory growing?\", also in the middle of a call. " +
             MEANING + " With \"not_known_yet\", say that it cannot be told yet and in how many hours it can, and never that there is no problem. " +
             "\"suspected\" is not certain either. Tell the user the result and what stands out in one to three short sentences, not the list.",

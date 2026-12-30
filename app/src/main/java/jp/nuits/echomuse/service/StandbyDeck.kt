@@ -14,30 +14,61 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The kinds of cards on the standby screen, in their order, with the [label] of the settings. The [key] is saved, so it never changes. Those that are not [always] there appear only when there is something to show. */
-enum class CardKind(val key: String, val always: Boolean, val label: Int) {
-    SUMMARY("summary", true, R.string.card_summary), WEATHER("weather", true, R.string.settings_group_weather),
-    DEVICE("device", true, R.string.card_device), ROOM("room", true, R.string.card_room),
-    RAIN("rain", false, R.string.rain_field), HAZARDS("hazards", false, R.string.card_hazards), NEWS("news", false, R.string.disaster_news),
+/**
+ * The kinds of cards on the standby screen, in the order of their turns and of the settings. A card stands below its [parent], the card that its arrow leads to.
+ * [title] is that of the card itself, and [shown] tells when there is something to show. The [key] is saved, so it never changes. Only a card without a parent needs an [icon].
+ */
+enum class CardKind(val key: String, val title: Int, val parent: CardKind? = null, val shown: Int = R.string.cards_always, val icon: Int = 0, val startsOn: Boolean = true) {
+    SUMMARY("summary", R.string.disaster_summary, icon = R.drawable.ic_cloud),
+    WEATHER("weather", R.string.disaster_forecast, SUMMARY),
+    RAIN("rain", R.string.rain_title, SUMMARY, R.string.cards_rain),
+    TSUNAMI("tsunami", R.string.disaster_tsunami_title, SUMMARY, R.string.cards_tsunami),
+    GREAT_QUAKE("great_quake", R.string.cards_great_quake_title, SUMMARY, R.string.cards_great_quake),
+    WARNINGS("warnings", R.string.disaster_warnings, SUMMARY, R.string.cards_warnings),
+    OUTLOOK("outlook", R.string.disaster_outlook, WARNINGS, R.string.cards_warnings, startsOn = false),
+    BULLETINS("bulletins", R.string.disaster_bulletin, SUMMARY, R.string.cards_bulletins),
+    FLOOD("flood", R.string.disaster_flood, SUMMARY, R.string.cards_flood),
+    TYPHOON("typhoon", R.string.cards_typhoon_title, SUMMARY, R.string.cards_typhoon),
+    VOLCANO("volcano", R.string.disaster_volcano_title, SUMMARY, R.string.cards_volcano),
+    QUAKE("quake", R.string.disaster_quake, SUMMARY, R.string.cards_quake),
+    DEVICE("device", R.string.resource_title, icon = R.drawable.ic_device),
+    MEMORY("device_memory", R.string.resource_memory, DEVICE, startsOn = false),
+    CPU("device_cpu", R.string.resource_cpu_title, DEVICE, startsOn = false),
+    THREADS("device_threads", R.string.resource_threads_title, DEVICE, startsOn = false),
+    SPACE("device_space", R.string.resource_device, DEVICE, startsOn = false),
+    ROOM("room", R.string.room_title, DEVICE),
+    NEWS("news", R.string.disaster_news, shown = R.string.cards_news, icon = R.drawable.ic_info);
+
+    /** How many cards are above it, up to the one without a parent. */
+    val level: Int get() = parent?.let { it.level + 1 } ?: 0
+    val root: CardKind get() = parent?.root ?: this
 }
 
 /** What the user chose for the standby cards. It has no effect on warnings that open the screen by themselves. */
-data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val kinds: Set<CardKind> = CardKind.entries.toSet()) {
+data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val kinds: Set<CardKind> = START) {
     /** How long the screen stays that the user returned to, touched or opened by hand. */
     val restSeconds get() = maxOf(30, 2 * seconds)
 
     fun save(saved: SharedPreferences) = saved.edit().putBoolean("cards", enabled).putInt("card_seconds", seconds)
-        // What is off, so that a kind of a later version starts as on.
-        .putStringSet("cards_off", CardKind.entries.filter { it !in kinds }.map { it.key }.toSet()).apply()
+        // Only what differs from the start, so that a kind of a later version begins as it should.
+        .putStringSet("cards_off", (START - kinds).map { it.key }.toSet())
+        .putStringSet("cards_on", (kinds - START).map { it.key }.toSet()).apply()
 
     companion object {
         val SECONDS = listOf(10, 20, 30, 60)
+        private val START = CardKind.entries.filter { it.startsOn }.toSet()
+        /** They had one key in common, which can still be saved as off. */
+        private const val HAZARDS = "hazards"
+        private val OF_HAZARDS = setOf(
+            CardKind.TSUNAMI, CardKind.GREAT_QUAKE, CardKind.WARNINGS, CardKind.BULLETINS, CardKind.FLOOD, CardKind.TYPHOON, CardKind.VOLCANO, CardKind.QUAKE,
+        )
 
         fun load(saved: SharedPreferences): CardSettings {
             val off = saved.getStringSet("cards_off", null).orEmpty()
+            val on = saved.getStringSet("cards_on", null).orEmpty()
             return CardSettings(
                 saved.getBoolean("cards", false), saved.getInt("card_seconds", 20).takeIf { it in SECONDS } ?: 20,
-                CardKind.entries.filter { it.key !in off }.toSet(),
+                CardKind.entries.filter { if (it.startsOn) it.key !in off && !(HAZARDS in off && it in OF_HAZARDS) else it.key in on }.toSet(),
             )
         }
     }

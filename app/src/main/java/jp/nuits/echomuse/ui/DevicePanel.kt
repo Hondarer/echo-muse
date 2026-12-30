@@ -173,7 +173,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
             val after = HEAD + DETAIL_GAP + minOf(paint(TITLE, true).measureText(title), WIDE)
             text("${DAY_AND_TIME.format(local(trend.from, data.zone))} – ${DAY_AND_TIME.format(local(trend.until, data.zone))}", after, 44f, DETAIL, SOFT, maxWidth = WIDTH - EDGE - after)
 
-            val curves = page.curves(trend, w)
+            val curves = page.curves(data, trend, w)
             val verdict = data.verdict?.takeIf { hours == DeviceScreen.DAY && abs(it.from - trend.from) < 3_600 }
             val width = (RIGHT - EDGE - CHART_GAP * (curves.size - 1)) / curves.size
             curves.forEachIndexed { i, curve ->
@@ -211,7 +211,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
             mark(end - width - 8)
             end -= width + 46
         }
-        if (lows != null) key(w(R.string.resource_lows)) { drawLine(it - 20, 77f, it, 77f, line(Color.WHITE, 3f)) }
+        if (lows != null) key(w(R.string.resource_lows)) { drawLine(it - 20, 77f, it, 77f, lowLine()) }
         if (legend && starts.isNotEmpty()) key(w(R.string.resource_start)) { drawLine(it - 4, 69f, it - 4, 84f, startLine()) }
 
         val top = top(curve)
@@ -223,15 +223,18 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
             text(label, plot.left - 8 - paint(15f, false).measureText(label), y(tick) + 5, 15f, SOFT)
         }
         for (at in starts) x(curve, plot, at).let { drawLine(it, plot.top, it, plot.bottom, startLine()) }
-        curve(curve, plot, top, 2f)
         lows?.forEachIndexed { i, low ->
             val from = x(curve, plot, since + i * ResourceHistory.PART_SECONDS).coerceAtLeast(plot.left)
             val to = x(curve, plot, since + (i + 1) * ResourceHistory.PART_SECONDS).coerceAtMost(plot.right)
             // Only for memory, which the chart has in MB.
-            drawLine(from + 4, y(low / 1024), to - 4, y(low / 1024), line(Color.WHITE, 3f))
+            drawLine(from + 4, y(low / 1024), to - 4, y(low / 1024), lowLine())
         }
+        curve(curve, plot, top, 2f)
         times(curve, plot, zone)
     }
+
+    /** Quieter than the curve, which it explains. */
+    private fun lowLine() = line(SOFT, 1.5f).apply { alpha = 170; strokeCap = Paint.Cap.BUTT; pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f) }
 
     private fun startLine() = line(FAINT, 1f).apply { strokeCap = Paint.Cap.BUTT; pathEffect = DashPathEffect(floatArrayOf(3f, 3f), 0f) }
 
@@ -296,6 +299,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
 
     /** The upper end of a scale from zero, with some room above the highest value. */
     private fun top(curve: Curve): Double {
+        curve.top?.let { return it }
         val most = (curve.points.mapNotNull { it.second }.maxOrNull() ?: 0.0) * 1.1
         var unit = 1.0
         while (true) {

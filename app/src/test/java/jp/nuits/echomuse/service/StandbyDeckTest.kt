@@ -52,14 +52,23 @@ class StandbyDeckTest {
         assertEquals("summary", after(30_000))
         assertEquals("summary", after(9_000))
         assertEquals("weather", after(1_000))
-        // Hazards come between the others, and each has its own turn.
-        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.HAZARDS to "warnings", CardKind.HAZARDS to "earthquake")
-        assertEquals("hazardswarnings", after(10_000))
-        assertEquals("hazardsearthquake", after(10_000))
+        // Bulletins come between the others, and each has its own turn.
+        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.BULLETINS to "tornado", CardKind.BULLETINS to "rain")
+        assertEquals("bulletinstornado", after(10_000))
+        assertEquals("bulletinsrain", after(10_000))
         // When the last one is gone, it goes on behind it.
         there = listOf(CardKind.SUMMARY to "", CardKind.NEWS to "")
         assertEquals("news", after(10_000))
         assertEquals("summary", after(10_000))
+    }
+
+    @Test fun everyCardStandsBelowItsParent() {
+        assertEquals(CardKind.entries.size, CardKind.entries.map { it.key }.toSet().size)
+        for (kind in CardKind.entries) {
+            assertEquals(kind.name, kind.parent == null, kind.icon != 0)
+            // Those of a summary are in one piece, and the parent comes first.
+            if (kind.parent != null) assertTrue(kind.name, kind.parent!! < kind && CardKind.entries[kind.ordinal - 1].root == kind.root)
+        }
     }
 
     @Test fun leavesOutWhatIsOffOrFails() = runBlocking {

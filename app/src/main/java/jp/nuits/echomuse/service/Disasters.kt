@@ -279,8 +279,6 @@ internal class Disasters(
         val before = state.value.alertPanel
         val open = { panel: Drawable ->
             next = panel
-            // From one quake to the next, only the arrow leads back, so that a touch beside a button does nothing. The news has nowhere to lead back to.
-            if (panel is DisasterPicture && name != "summary" && !name.startsWith(QUAKE) && !name.startsWith(NEWS_VIEW)) panel.back = "summary"
             if (!show(panel)) state.update {
                 // The radar takes a moment. What has appeared meanwhile stays.
                 if (it.alertPanel != null && it.alertPanel === before) it.copy(alertPanel = panel) else it
@@ -531,10 +529,12 @@ internal class Disasters(
         val great = greatQuakes()
         val typhoons = typhoons(place)
         val rivers = rivers()
+        val outlook = warnings?.let { latestOutlook(place) }
         return listOfNotNull(
             tsunami?.let { "tsunami" to DisasterView.Sea(place, it) },
             if (great.isEmpty()) null else "great_quake" to DisasterView.GreatQuakes(place, great),
-            warnings?.let { "warnings" to DisasterView.Warnings(place, it, latestOutlook(place)) },
+            warnings?.let { "warnings" to DisasterView.Warnings(place, it, outlook) },
+            outlook?.let { "outlook" to DisasterView.Hours(place, it) },
         ) + store.bulletins(clock()).map { it.subject to DisasterView.Words(place, it) } + listOfNotNull(
             if (rivers.isEmpty()) null else "flood" to DisasterView.Rivers(place, rivers),
             if (typhoons.isEmpty()) null else "typhoon" to DisasterView.Typhoons(place, typhoons, chances()),
