@@ -42,7 +42,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
     private val large = if (compact) 23 else LARGE
     private val small = if (compact) 18 else SMALL
     /** The card without its padding and the button. */
-    private val textWidth = if (compact) StandbyDeckView.WIDTH - 14 - 11 - 54 - 12 else WeatherCard.WIDE - 114
+    private val textWidth = if (compact) StandbyDeckView.WIDTH - 13 - 11 - 54 - 12 else WeatherCard.WIDE - 104
     private val title = context.text(if (compact) 15 else 19, true, ORANGE).apply { maxWidth = if (compact) 540 else TITLE_WIDTH }
     private val body = context.text(large, true).apply { if (compact) isFallbackLineSpacing = false }
     private val count = context.text(if (compact) 13 else 16, true, ORANGE).apply {
@@ -56,7 +56,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         gravity = Gravity.CENTER_VERTICAL
         background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, ORANGE, 2)
         // The heading looks as far from the left edge as from the top.
-        if (compact) setPadding(14, 0, 11, 0) else setPadding(10, 0, 18, 0)
+        if (compact) setPadding(11, 0, 11, 0) else setPadding(10, 0, 18, 0)
         visibility = GONE
         setOnClickListener { open() }
         val texts = LinearLayout(context).apply {
@@ -65,10 +65,11 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
                 gravity = Gravity.CENTER_VERTICAL
                 addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = 12 })
-            }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = if (compact) 7 else 9 })
+            }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = 7 })
             // The heading stays in place, and the text is centered below it.
             addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                marginStart = if (compact) 0 else 16
+                marginStart = if (compact) 2 else 6
+                topMargin = if (compact) 0 else 2
                 bottomMargin = if (compact) 4 else 6
             })
         }
@@ -118,7 +119,7 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
     init {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, MINT, 2)
-        setPadding(if (compact) 14 else 10, 0, if (compact) 11 else 18, 0)
+        setPadding(if (compact) 11 else 10, 0, if (compact) 11 else 18, 0)
         visibility = GONE
         setOnClickListener { start() }
         val texts = LinearLayout(context).apply {
@@ -128,14 +129,15 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
                 gravity = Gravity.CENTER_VERTICAL
                 addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = 12 })
-            }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = if (compact) 7 else 9 })
+            }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = 7 })
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(topic, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 if (!compact) addView(next, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 2 })
             }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                marginStart = if (compact) 0 else 10
+                marginStart = if (compact) 2 else 6
+                topMargin = if (compact) 0 else 2
                 bottomMargin = if (compact) 4 else 10
             })
         }
