@@ -898,7 +898,6 @@
     <string name="dialog_notice_apps_body">覚えたアプリと、アプリごとの選択を消します。消すと、Muse は「対象外」、ほかのアプリは「読み上げる」に戻ります。アプリは、次に通知が届いたときにまた加わります。</string>
     <string name="iphone_voice_link">リンク</string>
     <string name="iphone_voice_more">以下省略。</string>
-    <string name="notice_apps_count">読み上げる %1$d / 表示する %2$d / 対象外 %3$d</string>
     <string name="cards_iphone">通知、通話、メッセージがあるとき</string>
     <string name="cards_iphone_notices">24 時間以内の通知があるとき。本文も出る</string>
     <string name="cards_iphone_calls">履歴があるとき。相手の名前も出る</string>

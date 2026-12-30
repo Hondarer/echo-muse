@@ -101,7 +101,6 @@ import jp.nuits.echomuse.service.ErrorSeverity
 import jp.nuits.echomuse.service.MediaAccessService
 import jp.nuits.echomuse.service.Motion
 import jp.nuits.echomuse.service.MotionSet
-import jp.nuits.echomuse.service.NoticeChoice
 import jp.nuits.echomuse.service.MuseCamera
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.MusicLevel
@@ -1523,7 +1522,7 @@ class MainActivity : Activity() {
         noticeAppsButton = iphone.row(R.string.settings_row_notice_apps, notices + 2).opens {
             noticeAppsPanel.open()
             renderSettings(EchoMuseRuntime.state.value)
-        }
+        }.apply { maxWidth = 446 } // Room for two digits each.
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2743,8 +2742,7 @@ class MainActivity : Activity() {
         autoCallsSwitch.isChecked = st.autoCalls
         readsIphoneSwitch.isChecked = st.readsIphone
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
-        fun apps(choice: NoticeChoice) = st.noticeApps.count { it.choice == choice }
-        noticeAppsButton.text = getString(R.string.notice_apps_count, apps(NoticeChoice.READ), apps(NoticeChoice.SHOW), apps(NoticeChoice.IGNORE))
+        noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone
         val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()

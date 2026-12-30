@@ -52,7 +52,7 @@ D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.e
 
 ### アプリごとに選ぶ
 
-設定の「iPhone」にある「アプリごとの通知」で、アプリごとに次の 3 つから選びます。
+設定の「iPhone」にある「アプリごとの通知」で (ボタンには選んだアプリの数が出ます)、アプリごとに次の 3 つから選びます。
 
 | 選択 | 動き |
 | --- | --- |

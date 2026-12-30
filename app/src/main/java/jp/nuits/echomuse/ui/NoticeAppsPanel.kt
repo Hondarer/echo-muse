@@ -77,8 +77,14 @@ internal class NoticeAppsPanel(
         setOnClickListener { action() }
     }
 
-    private companion object {
-        val names = listOf(
+    companion object {
+        /** How many apps are read, shown and ignored. Without [reads], those to read are only shown. */
+        fun summary(context: Context, apps: List<NoticeApp>, reads: Boolean): String {
+            val count = apps.groupingBy { if (it.choice == NoticeChoice.READ && !reads) NoticeChoice.SHOW else it.choice }.eachCount()
+            return names.mapNotNull { (choice, name) -> count[choice]?.let { "${context.getString(name)} $it" } }.joinToString(" / ")
+        }
+
+        private val names = listOf(
             NoticeChoice.READ to R.string.notice_app_read,
             NoticeChoice.SHOW to R.string.notice_app_show,
             NoticeChoice.IGNORE to R.string.notice_app_ignore,

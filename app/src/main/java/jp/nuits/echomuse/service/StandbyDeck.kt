@@ -37,7 +37,7 @@ enum class CardKind(val key: String, val title: Int, val parent: CardKind? = nul
     THREADS("device_threads", R.string.resource_threads_title, DEVICE, startsOn = false),
     SPACE("device_space", R.string.resource_device, DEVICE, startsOn = false),
     ROOM("room", R.string.room_title, DEVICE),
-    IPHONE("iphone", R.string.iphone_summary, shown = R.string.cards_iphone, icon = R.drawable.ic_phone),
+    IPHONE("iphone", R.string.iphone_summary, shown = R.string.cards_iphone, icon = R.drawable.ic_handset),
     IPHONE_NOTICES("iphone_notices", R.string.iphone_notices, IPHONE, R.string.cards_iphone_notices, startsOn = false),
     IPHONE_CALLS("iphone_calls", R.string.iphone_calls, IPHONE, R.string.cards_iphone_calls, startsOn = false),
     IPHONE_MESSAGES("iphone_messages", R.string.iphone_messages, IPHONE, R.string.cards_iphone_messages, startsOn = false),

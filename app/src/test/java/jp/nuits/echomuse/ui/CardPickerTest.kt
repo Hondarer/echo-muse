@@ -29,9 +29,9 @@ class CardPickerTest {
         val picker = CardPicker(RuntimeEnvironment.getApplication()) { kind, on -> chosen += kind to on }
         picker.show(setOf(CardKind.SUMMARY, CardKind.QUAKE))
         picker.open()
-        picker.measure(View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1140, View.MeasureSpec.EXACTLY))
-        picker.layout(0, 0, 960, 1140)
-        val bitmap = Bitmap.createBitmap(960, 1140, Bitmap.Config.ARGB_8888)
+        picker.measure(View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1400, View.MeasureSpec.EXACTLY))
+        picker.layout(0, 0, 960, 1400)
+        val bitmap = Bitmap.createBitmap(960, 1400, Bitmap.Config.ARGB_8888)
         picker.draw(Canvas(bitmap))
         System.getenv("DEVICE_OUT")?.let { out -> File(out, "picker.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         val switches = all(picker).filterIsInstance<Switch>()

@@ -900,7 +900,6 @@
     <string name="dialog_notice_apps_body">This removes the apps and what you chose for them. Muse goes back to \"Ignore\", and all others to \"Read aloud\". Apps are added again when their next notification arrives.</string>
     <string name="iphone_voice_link">link</string>
     <string name="iphone_voice_more">And more.</string>
-    <string name="notice_apps_count">Read aloud %1$d / Show %2$d / Ignore %3$d</string>
     <string name="cards_iphone">With notifications, calls or messages</string>
     <string name="cards_iphone_notices">With some in the last 24 hours. Shows the text</string>
     <string name="cards_iphone_calls">With calls. Shows the names</string>
