@@ -36,20 +36,20 @@ internal class EchoSpeaker(private val probe: CallProbe? = null) : CallSpeaker {
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(CallSound.SPEAKER_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            .setBufferSizeInBytes(least)
+            .setBufferSizeInBytes(maxOf(least, MOST * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        room = PlayRoom(STEP, track.bufferCapacityInFrames)
+        room = PlayRoom(STEP, FIRST, track.bufferCapacityInFrames)
         track.bufferSizeInFrames = room.frames
         try { track.play() } catch (e: Exception) { track.release(); throw e }
     }
 
     override fun play(samples: ShortArray) {
         val sound = converter.convert(lift.feed(samples, 0f))
-        if (room.follow(track.underrunCount)) {
-            track.bufferSizeInFrames = room.frames
+        if (room.follow(track.underrunCount, lost)) {
             track.write(ShortArray(STEP), 0, STEP, AudioTrack.WRITE_NON_BLOCKING)
         }
+        if (track.bufferSizeInFrames < room.frames) track.bufferSizeInFrames = room.frames
         val taken = track.write(sound, 0, sound.size, AudioTrack.WRITE_NON_BLOCKING)
         lost += sound.size - taken.coerceAtLeast(0)
         probe?.went(sound, taken)
@@ -66,5 +66,9 @@ internal class EchoSpeaker(private val probe: CallProbe? = null) : CallSpeaker {
     private companion object {
         /** The Echo Show's audio takes 16 ms at a time. */
         const val STEP = CallSound.SPEAKER_RATE * 16 / 1_000
+        /** 144 ms: one of its bursts and a little more. */
+        const val FIRST = 9 * STEP
+        /** 240 ms: more delay would disturb a talk more than a gap. */
+        const val MOST = 15 * STEP
     }
 }
