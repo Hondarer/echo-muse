@@ -247,6 +247,11 @@ object EchoMuseRuntime {
                 idea.mood?.let { sf(R.string.motion_request_mood, "- Mood: %1\$s", it) },
                 if (kind == Motion.Kind.MUSIC) s(R.string.motion_request_music, "- The avatar is enjoying music") else null,
                 if (kind == Motion.Kind.ASLEEP) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the details yourself"),
+                when (kind) {
+                    Motion.Kind.AWAKE -> s(R.string.motion_request_no_marks, "- Nothing floats apart from the body")
+                    Motion.Kind.MUSIC -> sf(R.string.motion_request_marks, "- Small marks such as %1\$s may float in the background", s(R.string.motion_marks_music, "\"♪\""))
+                    Motion.Kind.ASLEEP -> sf(R.string.motion_request_marks, "- Small marks such as %1\$s may float in the background", s(R.string.motion_marks_asleep, "\"Zzz..\""))
+                },
             ).joinToString("\n")
             val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
             sf(R.string.motion_request, "Make a standby clip. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene)
