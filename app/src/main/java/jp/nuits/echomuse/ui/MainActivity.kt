@@ -938,18 +938,18 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         place(callPictureShade, 0, 0, 960, 140)
-        // Above the avatar and beside the captions and pictures. It keeps its place in every state of the call.
+        // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
         callClock = label("", 43).apply {
             typeface = resources.getFont(R.font.clock)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callClock, 22, 5, 176, 65)
-        callDate = label("", 12, true).apply {
+        place(callClock, 14, 5, 176, 65)
+        callDate = label("", 16, true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
-        place(callDate, 24, 61, 176, 17)
+        place(callDate, 15, 61, 176, 22)
         callName = label("", 24, true).apply {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
