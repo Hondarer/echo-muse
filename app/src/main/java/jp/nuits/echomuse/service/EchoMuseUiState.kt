@@ -78,6 +78,8 @@ data class EchoMuseUiState(
     val earlyWarningSound: Boolean = true,
     /** Set while the camera is on for the user. */
     val callCamera: CameraShot? = null,
+    /** What the camera took last without a call. It is on the screen while it is also [alertPanel]. */
+    val remotePicture: Drawable? = null,
     val hangupSeconds: Int = 0,
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
@@ -140,6 +142,9 @@ data class EchoMuseUiState(
 
     val standbyNotices: List<MuseNotice>
         get() = notices.filter { it.id !in heldNotices }
+
+    /** The camera takes a picture without a call, or shows for a moment what it took. */
+    val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
 
     /** A call waits for the user, who has turned off the microphone. */
     val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING

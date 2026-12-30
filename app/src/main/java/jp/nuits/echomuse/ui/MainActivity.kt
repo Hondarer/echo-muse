@@ -222,6 +222,7 @@ class MainActivity : Activity() {
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
+    private lateinit var callHangup: TextView
     private lateinit var callRing: MuseRingView
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callVideoBackdrop: View
@@ -970,14 +971,14 @@ class MainActivity : Activity() {
             }
         }
         place(bargeInBtn, 544, 400, 190, 64)
-        val hangup = label(getString(R.string.call_hangup), 23, true).apply {
+        callHangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
             icon(R.drawable.ic_phone, 26, 0xFF240D14.toInt())
             setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
-        place(hangup, 766, 400, 154, 64)
+        place(callHangup, 766, 400, 154, 64)
         arrangeCall(picture = false)
     }
 
@@ -2157,7 +2158,10 @@ class MainActivity : Activity() {
             else -> getString(R.string.call_mode_video)
         }
         callTimer.show(st.callTalkSince)
-        callRing.showCall(st.callPhase, st.hangupSeconds, st.listensMuted)
+        // Gray, as while a call is being connected.
+        callRing.showCall(if (st.remoteCamera) CallPhase.CONNECTING else st.callPhase, st.hangupSeconds, st.listensMuted)
+        // There is no call to end. A tap on the live picture stops the camera.
+        callHangup.visibility = if (st.remoteCamera) View.GONE else View.VISIBLE
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown, st.listensMuted))
         callHeaderText.text = when (st.callPhase) {
@@ -2170,7 +2174,7 @@ class MainActivity : Activity() {
             }
             CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
-            CallPhase.IDLE -> if (st.callCamera?.remote == true) getString(R.string.camera_remote) else ""
+            CallPhase.IDLE -> if (st.remoteCamera) getString(R.string.camera_remote) else ""
         }
         val live = st.videoCallEnabled && st.liveVideoActive
         val transparency = avatarTransparency(st)

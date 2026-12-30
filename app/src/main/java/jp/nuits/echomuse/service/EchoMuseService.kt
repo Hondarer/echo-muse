@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -274,7 +275,7 @@ object EchoMuseRuntime {
     /** The sound of the device still reaches the microphone for a moment. */
     private const val ECHO_MS = 250L
     private const val WORK_TICK_MS = 250L
-    private const val TAKEN_MS = 10_000L
+    private const val TAKEN_MS = 5_000L
     private const val NOTICE_PICTURE = "notice.picture"
     private const val MAX_NOTICE_IMAGES = 16
     /** Enough for what the device itself still plays when the call ends. */
@@ -2479,11 +2480,18 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     /** Shows the people in the room for a moment what was taken without a call. */
     private fun showTaken(picture: Drawable): Boolean {
         // A report on a disaster stays.
-        _state.update { if (it.alertPanel == null && it.callPhase == CallPhase.IDLE) it.copy(alertPanel = picture) else it }
+        _state.update { if (it.alertPanel == null && it.callPhase == CallPhase.IDLE) it.copy(alertPanel = picture, remotePicture = picture) else it }
         if (_state.value.alertPanel !== picture) return false
         scope.launch {
+            // The live picture covers it while a clip is being finished.
+            _state.first { it.callCamera == null || it.alertPanel !== picture }
             delay(TAKEN_MS)
-            _state.update { if (it.alertPanel === picture) it.copy(alertPanel = null) else it }
+            _state.update {
+                it.copy(
+                    alertPanel = it.alertPanel.takeIf { shown -> shown !== picture },
+                    remotePicture = it.remotePicture.takeIf { taken -> taken !== picture },
+                )
+            }
         }
         return true
     }

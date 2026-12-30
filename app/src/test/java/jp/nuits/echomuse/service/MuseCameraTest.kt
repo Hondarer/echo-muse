@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.BitmapDrawable
 import jp.nuits.muse.protocol.CommandFailure
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -117,6 +118,17 @@ class MuseCameraTest {
         val standby = EchoMuseUiState(hasSdkToken = true, isPaired = true)
         assertEquals(ScreenStage.STANDBY, standby.copy(callCamera = CameraShot(video = false)).effectiveStage)
         assertEquals(ScreenStage.CALL, standby.copy(callCamera = CameraShot(video = false, remote = true)).effectiveStage)
+    }
+
+    @Test fun theScreenOfARemoteRequestIsNotACall() {
+        val picture = BitmapDrawable()
+        val remote = EchoMuseUiState(callCamera = CameraShot(video = true, remote = true))
+        assertTrue(remote.remoteCamera)
+        assertTrue(EchoMuseUiState(alertPanel = picture, remotePicture = picture).remoteCamera)
+        // A report on a disaster, and a call that began meanwhile.
+        assertFalse(EchoMuseUiState(alertPanel = BitmapDrawable(), remotePicture = picture).remoteCamera)
+        assertFalse(EchoMuseUiState().remoteCamera)
+        assertFalse(remote.copy(callPhase = CallPhase.CONNECTING).remoteCamera)
     }
 
     @Test fun aNoticeDoesNotInterruptTheCamera() {
