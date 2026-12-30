@@ -890,6 +890,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     internal fun roomQuiet() = room.quiet(SystemClock.elapsedRealtime())
 
     /** Null while the device does not listen to the room. */
+    /** Whether a sound goes on in the room, such as that of a television. */
+    internal val soundGoesOn get() = room.ongoing
+
     internal fun roomSound() = room.read(SystemClock.elapsedRealtime())
 
     /** For dumpsys. */

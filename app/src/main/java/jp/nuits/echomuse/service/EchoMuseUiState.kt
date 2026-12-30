@@ -180,6 +180,9 @@ data class EchoMuseUiState(
     val standbyNotices: List<MuseNotice>
         get() = notices.filter { it.id !in heldNotices }
 
+    /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
+    val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
+
     /** The camera takes a picture without a call, or shows for a moment what it took. */
     val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
 

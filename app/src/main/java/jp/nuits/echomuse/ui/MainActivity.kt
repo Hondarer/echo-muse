@@ -2366,8 +2366,8 @@ class MainActivity : Activity() {
 
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
-     * without a call, a touch or a new notice, the avatar falls asleep. Listening counts as rest, so it may sleep
-     * as soon as the music has left the screen.
+     * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
+     * a sound goes on in the room, or a card of news or a warning is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
@@ -2377,7 +2377,8 @@ class MainActivity : Activity() {
             chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,

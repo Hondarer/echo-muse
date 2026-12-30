@@ -127,7 +127,7 @@
     <string name="settings_row_background">Standby background</string>
     <string name="settings_row_motions">Let Muse make new standby clips</string>
     <string name="settings_motions_count">%1$d of %2$d</string>
-    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first (awake, asleep and enjoying music), then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
+    <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first (awake, asleep and enjoying music), then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen without music or another sound that goes on. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
     <string name="dialog_motions_start">Start</string>
     <string name="settings_row_avatar_color">Avatar background</string>
     <string name="settings_avatar_white">White</string>
