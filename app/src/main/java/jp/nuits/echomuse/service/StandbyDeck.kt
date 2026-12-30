@@ -3,14 +3,15 @@ package jp.nuits.echomuse.service
 import android.content.SharedPreferences
 import android.graphics.drawable.Drawable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The kinds of cards on the standby screen, in their order. Those that are not [always] there appear only when there is something to show. */
 enum class CardKind(val key: String, val always: Boolean) {
@@ -50,7 +51,8 @@ internal class StandbyDeck(
     private val cards: (Set<CardKind>) -> List<StandbyCard>,
     private val clock: () -> Long,
 ) {
-    private data class Turn(val settings: CardSettings, val region: Region?)
+    /** Without [cards], only a notice is there. */
+    private data class Turn(val settings: CardSettings, val region: Region?, val cards: Boolean)
 
     private var last: Pair<CardKind, String>? = null
     @Volatile private var until = 0L
@@ -58,41 +60,58 @@ internal class StandbyDeck(
     @Volatile private var opened = false
     /** The user has just returned, so the screen without a card comes first. */
     private var returned = true
+    /** The user goes on to the next card. */
+    private val leave = Channel<Unit>(Channel.CONFLATED)
 
     /** Runs until cancelled. */
     suspend fun run() = state.map { turn(it) }.distinctUntilChanged().collectLatest { turn ->
         if (turn == null) {
             returned = true
             last = null
+            state.update { it.copy(standbyCard = null, openNotice = null) }
+        } else if (!turn.cards) {
+            returned = true
             state.update { it.copy(standbyCard = null) }
+            rest()
+            state.update { it.copy(openNotice = null) }
         } else {
-            if (returned) until = clock() + turn.settings.restSeconds * 1_000L
+            if (returned && state.value.openNotice == null) until = clock() + turn.settings.restSeconds * 1_000L
             returned = false
             while (true) {
-                // A touch in the meantime can move the end.
-                while (clock() < until) delay(until - clock())
-                if (!show(turn.settings)) delay(EMPTY_MS)
+                rest()
+                if (!show(turn.settings)) withTimeoutOrNull(EMPTY_MS) { leave.receive() }
             }
         }
     }
 
-    /** Null while there are no cards at all, or something else is on the screen. */
+    /** Waits for the end of what is shown. A touch in the meantime can move it. */
+    private suspend fun rest() {
+        while (true) {
+            val left = until - clock()
+            if (left <= 0) return
+            withTimeoutOrNull(left) { leave.receive() }
+        }
+    }
+
+    /** Null while there are neither cards nor an open notice, or something else is on the screen. */
     private fun turn(st: EchoMuseUiState) =
-        if (shown(st) && st.standbyInFront && st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null) Turn(st.cards, st.weather.region) else null
+        if ((shown(st) || st.openNotice != null) && st.standbyInFront && st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null)
+            Turn(st.cards, st.weather.region, shown(st)) else null
 
     private suspend fun show(settings: CardSettings): Boolean {
         val all = cards(settings.kinds)
         val (card, picture) = after(all).firstNotNullOfOrNull { card -> draw(card)?.let { card to it } } ?: run {
-            state.update { it.copy(standbyCard = null) }
+            if (state.value.openNotice != null && clock() < until) return true
+            state.update { it.copy(standbyCard = null, openNotice = null) }
             return false
         }
         currentCoroutineContext().ensureActive()
         // Drawing takes a moment, and the user may have touched the card before.
-        if (state.value.standbyCard != null && clock() < until) return true
+        if (state.value.run { standbyCard != null || openNotice != null } && clock() < until) return true
         last = card.kind to card.name
         opened = false
         until = clock() + settings.seconds * 1_000L
-        state.update { if (shown(it)) it.copy(standbyCard = picture) else it }
+        state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null) else it }
         return true
     }
 
@@ -116,7 +135,8 @@ internal class StandbyDeck(
     /** The user touched the card, so the time for it begins again. */
     fun hold() {
         val st = state.value
-        if (st.standbyCard != null) until = clock() + (if (opened) st.cards.restSeconds else st.cards.seconds) * 1_000L
+        if (st.openNotice != null) until = clock() + readingMs(st.openNotice, st.cards)
+        else if (st.standbyCard != null) until = clock() + (if (opened) st.cards.restSeconds else st.cards.seconds) * 1_000L
     }
 
     /** Shows what the user opened from a card. The next card is still the one after the last that came by itself. */
@@ -126,9 +146,35 @@ internal class StandbyDeck(
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }
 
+    /** Shows the whole [notice] in the place of a card, also while the cards are off or at night. */
+    fun read(notice: MuseNotice) {
+        until = clock() + readingMs(notice, state.value.cards)
+        state.update { it.copy(openNotice = notice) }
+    }
+
+    /** Goes on from the notice to the next card, or to the screen without one. The notice stays unread. */
+    fun leaveNotice() {
+        if (state.value.openNotice == null) return
+        until = clock()
+        leave.trySend(Unit)
+    }
+
     companion object {
         const val OPERATION = "standby_card"
+        /** How many Latin letters are read in a second. A Japanese character takes as long as three of them. */
+        private const val LETTERS = 15
+
+        /** As long as a card that was opened by hand, or longer for a long text. */
+        internal fun readingMs(notice: MuseNotice, settings: CardSettings) =
+            maxOf(settings.restSeconds, notice.text.sumOf { if (it.code < 0x2E80) 1L else 3L }.toInt() / LETTERS) * 1_000L
+
         private const val EMPTY_MS = 10_000L
+
+        /** What to read once [notice] is done, of all that [wait]. */
+        internal fun after(notice: MuseNotice, wait: List<MuseNotice>): MuseNotice? {
+            val at = wait.indexOfFirst { it.id == notice.id }
+            return if (at < 0) wait.firstOrNull() else wait.getOrNull(at + 1) ?: wait.getOrNull(at - 1)
+        }
 
         /** At night, the large clock takes the place of the cards. */
         fun shown(st: EchoMuseUiState) = st.cards.enabled && !st.nightDimEnabled

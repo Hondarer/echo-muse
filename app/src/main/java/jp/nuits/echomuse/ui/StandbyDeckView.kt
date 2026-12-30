@@ -18,7 +18,9 @@ import jp.nuits.echomuse.service.WeatherState
  * The memo is always on the side of Muse, so the lower row turns around with the screen.
  */
 @SuppressLint("ViewConstructor")
-internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit) : FrameLayout(context) {
+internal class StandbyDeckView(
+    context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
+) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
         CallPictureView(context).apply {
@@ -57,6 +59,7 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
         clipChildren = false
         val room = CallPictureView.ROOM
         for (picture in pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(detail, -NoticeDetail.ROOM, TOP - NoticeDetail.ROOM, WIDTH + 2 * NoticeDetail.ROOM, MusePictures.HEIGHT + 2 * NoticeDetail.ROOM)
         place(memo, 0, ROW, MEMO, ROW_HEIGHT)
         place(music, 0, ROW, WIDTH, ROW_HEIGHT)
         place(hours, 0, ROW, WIDTH, ROW_HEIGHT)
@@ -68,7 +71,8 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
     fun show(card: Drawable?) {
         if (shown === card) return
         val before = shown
-        val first = before == null
+        // Nothing is seen behind an open notice, so the next card is there when it goes.
+        val first = before == null || detail.isShown
         shown = card
         val (lower, top) = pictures
         // With only one kind of card, the same one comes again and again. Nothing should move then.

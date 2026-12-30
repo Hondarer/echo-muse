@@ -892,11 +892,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     /** Every view but the summary begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
     private fun Canvas.heading(title: String, maxWidth: Float = 272f): Float {
-        // Round like the buttons of the standby screen. Its left edge is that of the boxes below.
-        drawCircle(44f, 34f, 21f, fill(BUTTON))
-        drawCircle(44f, 34f, 20.5f, line(0x2BFFFFFF, 1f))
-        // The middle of its three corners is the middle of the circle. With the middle of its width there, it looks too far to the right.
-        drawPath(Path().apply { moveTo(46f, 27.5f); rLineTo(-6.5f, 6.5f); rLineTo(6.5f, 6.5f) }, line(Color.WHITE, 2.2f))
+        // Its left edge is that of the boxes below.
+        backButton(BACK_X, BACK_Y)
         text(title, HEAD, 44f, TITLE, bold = true, maxWidth = maxWidth)
         return HEAD + 16 + minOf(paint(TITLE, true).measureText(title), maxWidth)
     }
@@ -1023,6 +1020,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val WIDE = 354f
         /** Where the first line begins. In the summary the place of the arrow stays empty, so that the titles are in line. */
         const val HEAD = 76f
+        const val BACK_X = 44f
+        const val BACK_Y = 34f
         /** The size of the title of every card. */
         const val TITLE = 27f
         /** Lines and columns in the table of water levels. */
@@ -1112,6 +1111,19 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             textSize = size
             this.color = color
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+
+        /** Round like the buttons of the standby screen. */
+        fun Canvas.backButton(x: Float, y: Float) {
+            drawCircle(x, y, 21f, fill(BUTTON))
+            drawCircle(x, y, 20.5f, line(0x2BFFFFFF, 1f))
+            arrow(x, y, false, Color.WHITE)
+        }
+
+        /** The middle of its three corners is at the point. With the middle of its width there, it looks too far to its open side. */
+        fun Canvas.arrow(x: Float, y: Float, right: Boolean, color: Int) {
+            val side = if (right) -1 else 1
+            drawPath(Path().apply { moveTo(x + 2 * side, y - 6.5f); rLineTo(-6.5f * side, 6.5f); rLineTo(6.5f * side, 6.5f) }, line(color, 2.2f))
         }
 
         fun Canvas.text(

@@ -2,9 +2,12 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.drawable.Drawable
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -22,11 +25,6 @@ private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
 /** As translucent as the other boxes, so what is in the same place has to disappear. */
 private const val NOTICE_FILL = WeatherCard.CARD
 
-private fun Context.noticeTitle(name: String, notice: MuseNotice, more: Int): String {
-    val title = getString(R.string.notice_title, name, TIME.format(notice.time))
-    return if (more > 0) "$title (${getString(R.string.notice_more, more)})" else title
-}
-
 private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = ImageView(this).apply {
     setImageResource(image)
     contentDescription = context.getString(name)
@@ -35,7 +33,7 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
     setOnClickListener { action() }
 }
 
-/** Covers the weather and the music while a notice of Muse waits. Opaque, because they stay behind it. */
+/** Takes the place of the weather and the music while a notice of Muse waits. */
 @SuppressLint("ViewConstructor")
 internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit, compact: Boolean = false) : LinearLayout(context) {
     private val large = if (compact) 23 else LARGE
@@ -81,7 +79,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         val shown = notice?.let { Triple(name, it, more) }
         if (notice == null || tag == shown) return
         tag = shown
-        title.text = context.noticeTitle(name, notice, 0)
+        title.text = context.getString(R.string.notice_title, name, TIME.format(notice.time))
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
         val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
@@ -101,88 +99,170 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
     }
 }
 
-/** The whole text of a notice. Back keeps the notice, and close removes it. */
+/** The whole text of a notice, in the size and place of the cards of the standby screen. */
 @SuppressLint("ViewConstructor")
-internal class NoticePage(context: Context, close: () -> Unit) : FrameLayout(context) {
-    private val title = context.text(26, true, ORANGE).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val body = context.text(0, true).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, CAPTION_SP)
+internal class NoticeDetail(
+    context: Context,
+    /** The user touches it, so it has to stay. */
+    private val touch: () -> Unit,
+    leave: () -> Unit, confirm: () -> Unit, private val open: (MuseNotice) -> Unit,
+) : FrameLayout(context) {
+    private val shadow = CallPictureView.shadowPaint()
+    private val title = context.text(DisasterPanel.TITLE.toInt(), true).apply { maxWidth = TITLE_WIDTH }
+    private val time = context.text(18, color = SECONDARY)
+    private val body = context.text(20, true).apply {
         maxLines = Int.MAX_VALUE
         ellipsize = null
         setLineSpacing(0f, 1.3f)
+        isFallbackLineSpacing = false
     }
     private val scroll = scrollView().apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
     private val images = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val imageScroll = scrollView().apply { addView(images, MATCH_PARENT, WRAP_CONTENT) }
+    private val position = context.text(18, color = SECONDARY).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    private val earlier = Arrow(R.string.cd_notice_earlier, false)
+    private val later = Arrow(R.string.cd_notice_later, true)
     private var shown: MuseNotice? = null
 
-    /** The notice on the screen, or null while the page is closed. */
-    val current get() = shown?.takeIf { visibility == VISIBLE }
-
     init {
-        setBackgroundColor(0xFF0A1230.toInt())
-        isClickable = true
+        setPadding(ROOM, ROOM, ROOM, ROOM)
+        clipToPadding = false
+        setWillNotDraw(false)
         visibility = GONE
-        addView(context.roundIcon(R.drawable.ic_back, R.string.cd_back) { hide() }, at(40, 28, 54, 54))
-        addView(title, at(112, 28, 730, 54))
-        addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), at(866, 28, 54, 54))
-        addView(scroll, at(40, 104, 880 + BAR_ROOM, 352))
-        addView(imageScroll, at(920 - IMAGE_WIDTH, 104, IMAGE_WIDTH + BAR_ROOM, 352))
+        addView(object : View(context) {
+            override fun onDraw(canvas: Canvas) = with(DisasterPanel) { canvas.backButton(DisasterPanel.BACK_X, DisasterPanel.BACK_Y) }
+        }.apply {
+            contentDescription = context.getString(R.string.cd_back)
+            setOnClickListener { leave() }
+        }, at(0, 0, 72, 68))
+        addView(LinearLayout(context).apply {
+            isBaselineAligned = true
+            addView(title)
+            addView(time, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 16 })
+        }, at(DisasterPanel.HEAD.toInt(), 14, RIGHT - DisasterPanel.HEAD.toInt(), 40))
+        addView(scroll, at(LEFT, TOP, RIGHT - LEFT + BAR_ROOM, BODY))
+        addView(imageScroll, at(RIGHT - IMAGE_WIDTH, TOP, IMAGE_WIDTH + BAR_ROOM, BODY))
+        addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - 16, 40))
+        addView(earlier, at(RIGHT - 2 * ARROW - CONFIRM - 2 * GAP, BUTTONS, ARROW, 40))
+        addView(context.text(18, true).apply {
+            setText(R.string.notice_confirm)
+            gravity = Gravity.CENTER
+            background = fill(DisasterPanel.BUTTON, 12f)
+            setOnClickListener { confirm() }
+        }, at(RIGHT - ARROW - GAP - CONFIRM, BUTTONS, CONFIRM, 40))
+        addView(later, at(RIGHT - ARROW, BUTTONS, ARROW, 40))
     }
 
     private fun at(x: Int, y: Int, w: Int, h: Int) = LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
 
-    /** Its scrollbar is in the right padding, clear of the content. */
+    /** Its scrollbar is in the right padding, clear of the content. The text fades out where it goes on. */
     private fun scrollView() = ScrollView(context).apply {
         setPadding(0, 0, BAR_ROOM, 0)
         scrollBarStyle = SCROLLBARS_OUTSIDE_OVERLAY
+        isScrollbarFadingEnabled = false
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(32)
     }
 
-    fun hide() {
-        visibility = View.GONE
+    private inner class Arrow(name: Int, private val right: Boolean) : View(context) {
+        var target: MuseNotice? = null
+            set(value) {
+                field = value
+                isEnabled = value != null
+                background = fill(if (value != null) DisasterPanel.BUTTON else OFF, 12f)
+                invalidate()
+            }
+
+        init {
+            contentDescription = context.getString(name)
+            setOnClickListener { target?.let(open) }
+        }
+
+        override fun onDraw(canvas: Canvas) = with(DisasterPanel) {
+            canvas.arrow(width / 2f, height / 2f, right, if (isEnabled) Color.WHITE else OFF_ARROW)
+        }
     }
 
-    fun open(name: String, notice: MuseNotice, more: Int) {
-        shown = notice
-        title.text = context.noticeTitle(name, notice, more)
-        body.text = notice.text
-        showImages(notice.images)
-        scroll.scrollTo(0, 0)
-        imageScroll.scrollTo(0, 0)
-        visibility = VISIBLE
+    override fun onDraw(canvas: Canvas) {
+        val edge = ROOM.toFloat()
+        canvas.drawRect(edge + 1, edge + 1, width - edge - 1, height - edge - 1, shadow)
+        canvas.drawRect(edge, edge, width - edge, height - edge, fill)
+    }
+
+    private val fill = Paint().apply { color = DisasterPanel.BACKGROUND }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (shown != null && event.actionMasked != MotionEvent.ACTION_MOVE) touch()
+        return super.dispatchTouchEvent(event)
+    }
+
+    /** Nothing behind it should get a touch. */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) = true
+
+    /** [notices] are all that wait, oldest first. [notice] may have left them, or be null for nothing. */
+    fun show(name: String, notice: MuseNotice?, notices: List<MuseNotice>) {
+        if (notice == null) {
+            if (shown == null) return
+            shown = null
+            animate().alpha(0f).setDuration(FADE_MS).withEndAction { visibility = GONE }
+            return
+        }
+        val index = notices.indexOfFirst { it.id == notice.id }
+        // Its pictures can arrive while it is open.
+        val now = notices.getOrNull(index) ?: notice
+        val before = shown
+        shown = now
+        val heading = context.getString(R.string.notice_heading, name)
+        if (title.text.toString() != heading) title.text = heading
+        if (before?.id != now.id) {
+            time.text = SHORT_TIME.format(now.time)
+            body.text = now.text
+            scroll.scrollTo(0, 0)
+            imageScroll.scrollTo(0, 0)
+        }
+        if (before?.id != now.id || before.images != now.images) showImages(now)
+        position.text = if (index >= 0 && notices.size > 1) context.getString(R.string.notice_position, index + 1, notices.size) else ""
+        earlier.target = notices.getOrNull(index - 1)
+        later.target = if (index < 0) null else notices.getOrNull(index + 1)
+        if (before == null) {
+            animate().cancel()
+            alpha = 1f
+            visibility = VISIBLE
+        }
     }
 
     /** The pictures stand beside the text, one below the other. */
-    private fun showImages(drawables: List<Drawable>) {
+    private fun showImages(notice: MuseNotice) {
         images.removeAllViews()
-        for (drawable in drawables) images.addView(ImageView(context).apply {
+        for (drawable in notice.images) images.addView(ImageView(context).apply {
             setImageDrawable(drawable)
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
-            maxHeight = IMAGE_HEIGHT
+            maxHeight = BODY
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 12 })
-        imageScroll.visibility = if (drawables.isEmpty()) GONE else VISIBLE
-        scroll.layoutParams = at(40, 104, (if (drawables.isEmpty()) 880 else 880 - IMAGE_WIDTH - 24) + BAR_ROOM, 352)
+        imageScroll.visibility = if (notice.images.isEmpty()) GONE else VISIBLE
+        scroll.layoutParams = at(LEFT, TOP, (if (notice.images.isEmpty()) RIGHT - LEFT else RIGHT - LEFT - IMAGE_WIDTH - 18) + BAR_ROOM, BODY)
     }
 
-    /** Goes on to the next notice when the shown one is gone, or closes the page after the last. Keeps the number of the others right. */
-    fun keep(name: String, notices: List<MuseNotice>) {
-        val before = current ?: return
-        val notice = notices.firstOrNull { it.id == before.id }
-        if (notice == null) {
-            val next = notices.firstOrNull() ?: return hide()
-            return open(name, next, notices.size - 1)
-        }
-        if (notice.images != before.images) showImages(notice.images)
-        shown = notice
-        val text = context.noticeTitle(name, notice, notices.size - 1)
-        if (title.text.toString() != text) title.text = text
-    }
-
-    private companion object {
-        const val BAR_ROOM = 16
-        const val IMAGE_WIDTH = 400
-        /** A square picture fits on the page as a whole. */
-        const val IMAGE_HEIGHT = 340
+    companion object {
+        /** For the shadow, on each side. */
+        const val ROOM = CallPictureView.ROOM
+        private const val LEFT = 23
+        private const val RIGHT = 717
+        private const val TOP = 76
+        private const val BODY = 224
+        private const val BUTTONS = 312
+        private const val ARROW = 56
+        private const val CONFIRM = 120
+        private const val GAP = 8
+        private const val BAR_ROOM = 14
+        private const val IMAGE_WIDTH = 338
+        private const val TITLE_WIDTH = 500
+        private const val FADE_MS = 300L
+        /** A button that has nowhere to lead. */
+        private const val OFF = 0xFF1C2A55.toInt()
+        private const val OFF_ARROW = 0xFF56648F.toInt()
+        private val SHORT_TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
 }

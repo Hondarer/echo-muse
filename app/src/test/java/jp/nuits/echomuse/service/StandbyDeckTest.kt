@@ -130,4 +130,83 @@ class StandbyDeckTest {
         state.update { it.copy(cards = CardSettings(enabled = false)) }
         assertNull(after(10_000))
     }
+
+    private val notice = MuseNotice("1", "そろそろ出かける時間だよ。", java.time.LocalDateTime.of(2026, 12, 30, 9, 0))
+
+    @Test fun anOpenNoticeStaysLikeACardOpenedByHand() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        deck.read(notice)
+        after(29_000)
+        assertEquals(notice, state.value.openNotice)
+        deck.hold()
+        after(29_000)
+        assertEquals(notice, state.value.openNotice)
+        // The next card follows at once.
+        assertEquals("weather", after(1_000))
+        assertNull(state.value.openNotice)
+        // Back does the same.
+        deck.read(notice)
+        after(1_000)
+        assertEquals(notice, state.value.openNotice)
+        deck.leaveNotice()
+        assertEquals("summary", after(0))
+        assertNull(state.value.openNotice)
+    }
+
+    @Test fun backDoesNotWaitForTheEnd() = runBlocking {
+        val running = launch { deck.run() }
+        delay(30)
+        deck.read(notice)
+        delay(30)
+        assertEquals(notice, state.value.openNotice)
+        deck.leaveNotice()
+        delay(30)
+        assertNull(state.value.openNotice)
+        assertEquals("summary", shown)
+        running.cancel()
+    }
+
+    @Test fun withoutCardsANoticeLeadsBackToThePlainScreen() = runBlocking {
+        for (st in listOf(state.value.copy(cards = CardSettings(enabled = false)), state.value.copy(nightDimEnabled = true))) {
+            state.value = st
+            assertNull(after(0))
+            deck.read(notice)
+            after(29_000)
+            assertEquals(notice, state.value.openNotice)
+            after(31_000)
+            assertNull(state.value.openNotice)
+            assertNull(shown)
+        }
+        // Also if there is no card to show.
+        state.update { it.copy(nightDimEnabled = false, cards = CardSettings(enabled = true, seconds = 10)) }
+        there = emptyList()
+        deck.read(notice)
+        assertNull(after(30_000))
+        assertNull(state.value.openNotice)
+    }
+
+    @Test fun aCallClosesTheNotice() = runBlocking {
+        deck.read(notice)
+        after(1_000)
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        after(0)
+        assertNull(state.value.openNotice)
+    }
+
+    @Test fun aLongNoticeStaysLonger() {
+        val settings = CardSettings(seconds = 20)
+        assertEquals(40_000, StandbyDeck.readingMs(notice, settings))
+        assertEquals(60_000, StandbyDeck.readingMs(notice.copy(text = "あ".repeat(300)), settings))
+        assertEquals(60_000, StandbyDeck.readingMs(notice.copy(text = "a".repeat(900)), settings))
+    }
+
+    @Test fun theNextNoticeFollowsAConfirmedOne() {
+        val (a, b, c) = listOf("a", "b", "c").map { notice.copy(id = it) }
+        assertEquals(b, StandbyDeck.after(a, listOf(a, b, c)))
+        assertEquals(c, StandbyDeck.after(b, listOf(a, b, c)))
+        assertEquals(b, StandbyDeck.after(c, listOf(a, b, c)))
+        assertNull(StandbyDeck.after(a, listOf(a)))
+        assertEquals(b, StandbyDeck.after(a, listOf(b, c)))
+    }
 }

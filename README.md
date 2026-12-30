@@ -168,7 +168,7 @@ Turn on **Settings → Standby cards → Show cards in turn** to show the summar
 - The summary, the weather, and the light and noise of the last 24 hours are always among the cards. The rain radar comes while it rains or is expected to within the hour, hazards while warnings or the like are in force or for a day after an earthquake, and news flashes for 24 hours. Each kind can be turned off, and **Change every** sets the time for each card.
 - When the app starts, and after the settings or a call, the screen first has the large clock without a card. The first card comes after twice the time set under **Change every**, but at least 30 seconds.
 - Touch one of the fields of a card to open more. What you opened stays for the same time, counted from your last touch, and the order of the cards stays the same. To see only the summary and open the rest when you need it, turn off the other cards.
-- The note of Muse and the music are below the card, with the note always next to the avatar. The weather of the next hours stands in for a missing note or missing music if **Show weather on standby** is on. A message from Muse covers them until you close it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
+- The note of Muse and the music are below the card, with the note always next to the avatar. The weather of the next hours stands in for a missing note or missing music if **Show weather on standby** is on. A message from Muse takes their place until you close it or touch it to read it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
 - Turning off **Hazards** here only takes them out of the cards. Warnings still open the screen by themselves.
 - In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
 
@@ -289,6 +289,8 @@ adb shell am broadcast -n jp.nuits.echomuse/.service.AdminCommandReceiver -a jp.
 ## Messages from Muse in a quiet room
 
 A message that Muse sends on its own, such as a reminder, comes with a chime and stays on the standby screen. If the room was quiet for the 30 seconds before it arrived, Echo Muse instead goes from the chime straight to a call, and Muse reads the message aloud and shows its pictures or the disaster information it is about. After each message Muse asks you to say "お知らせ分かった". If you agree in any words, the message is marked as read and the next one follows. After the last one you can go on talking. If you refuse or do not answer, the call ends, and the message appears on the standby screen as unread.
+
+Touch the message to read all of it in the place of a card, also while the cards are off. **<** and **>** lead to the earlier and later messages, and **OK** (確認) marks the shown one as read and goes on to the next. Back, or 30 seconds without a touch, leads to the next card or the plain standby screen, and the message stays unread. The time is longer with a long **Change every** or a long message.
 
 - In night mode the device stays silent, and while music plays over Bluetooth there is only the chime.
 - The device compares the level of its microphone with that of speech. Noises of up to a second, such as a door, do not count unless they add up to more than 2 seconds. It does not keep the sound. While the microphone is muted, it starts no call.
