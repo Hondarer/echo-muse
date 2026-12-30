@@ -98,6 +98,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
+import jp.nuits.echomuse.ui.NoticeDetail
 import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
 import java.time.LocalDateTime
@@ -304,6 +305,8 @@ object EchoMuseRuntime {
     private var disasters: Disasters? = null
     private var rainScreen: RainScreen? = null
     private var standbyDeck: StandbyDeck? = null
+    /** What was on the screen when the present call started. */
+    @Volatile private var callCard: CallCard? = null
     private var disasterJob: Job? = null
     private var axis: AxisLink? = null
     private var earlyWarnings: EarlyWarnings? = null
@@ -1279,6 +1282,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             wakeCalls.reset()
             activeCallGen = callGen
             activeCallOwnerKey = pairing.pairingId
+            // The next card may come while the chime plays, but the user saw this one.
+            callCard = CallCard.of(state, briefing?.panel)
         }
 
         closeSoundPlayer()
@@ -1798,6 +1803,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     }
 
     private fun resetCallState(guardUntil: Long, end: CallEnd) {
+        callCard = null
         preRollBuffer.reset()
         wakeCalls.reset()
         h264Decoder.resetSession()
@@ -3056,7 +3062,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         ) { showPanel(ownerKey, it) } + RainScreen.command(
             { rainScreen ?: throw CommandFailure("unavailable", "device unavailable") },
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
-        ) { showPanel(ownerKey, it) } + MediaControls.descriptions.map { (name, description) ->
+        ) { showPanel(ownerKey, it) } + CallCard.command(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            card = { callCard?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } },
+            japanese = { java.util.Locale.getDefault().language == "ja" },
+            draw = { notice -> appContext?.let { withContext(Dispatchers.Main) { NoticeDetail.picture(it, _state.value.museName, notice) } } },
+            show = { showPanel(ownerKey, it) },
+        ) + MediaControls.descriptions.map { (name, description) ->
             Command(name = name, description = description) { params -> invokeGuarded(name, params) }
         }
     }

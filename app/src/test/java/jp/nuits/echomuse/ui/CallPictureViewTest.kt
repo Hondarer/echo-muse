@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.SoundEffectConstants
 import android.view.View
 import jp.nuits.echomuse.service.DisasterPicture
+import jp.nuits.echomuse.service.DisasterView
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,7 +38,7 @@ class CallPictureViewTest {
         val view = CallPictureView(activity).apply {
             open = { events += it }
             touched = { events += "touched" }
-            setImageDrawable(DisasterPicture(resources, Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888), listOf(RectF(0f, 0f, 50f, 50f) to "weather")))
+            setImageDrawable(DisasterPicture(resources, Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888), DisasterView.News(emptyList()), listOf(RectF(0f, 0f, 50f, 50f) to "weather")))
         }
         activity.setContentView(view)
         val room = 2 * CallPictureView.ROOM

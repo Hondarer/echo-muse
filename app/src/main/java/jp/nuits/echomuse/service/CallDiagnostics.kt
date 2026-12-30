@@ -11,7 +11,7 @@ internal object CallDiagnostics {
     private const val MAX_SHAPE = 1_500
     private val httpStatus = Regex("http_\\d{3}")
     private val operations = MediaControls.descriptions.keys + setOf(
-        "control", "call", "device.guide", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND,
+        "control", "call", "device.guide", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", CallCard.COMMAND, "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND,
         "echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.switch", "echo_muse.chat.create", "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, ContinuedTalks.HAND_OVER, ContinuedTalks.READ, ContinuedTalks.OPERATION, DeviceLog.COMMAND,
