@@ -74,6 +74,7 @@ class DeviceControlsTest {
                 "echo_muse.news.show",
                 "echo_muse.rain.show",
                 "echo_muse.standby.add_motion",
+                "echo_muse.standby.explain_card",
                 "echo_muse.camera.capture",
                 "echo_muse.camera.record",
                 "echo_muse.sensors.read",

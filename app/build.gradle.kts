@@ -40,6 +40,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // The views in the unit tests have texts and pictures of the app.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 

@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.ui
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -10,6 +11,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.MusePictures
+import jp.nuits.echomuse.service.CallCard
+import jp.nuits.echomuse.service.ExplainedPicture
 import jp.nuits.echomuse.service.RoomHistory
 import jp.nuits.echomuse.service.RoomSensors
 import java.time.Instant
@@ -20,6 +23,12 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.floor
 
 /** Draws the brightness and the noise around the device over time, one chart above the other, as a picture of the call screen. */
+/** The graph with the values that it shows. */
+internal class RoomPicture(resources: Resources, bitmap: Bitmap, private val trend: RoomHistory.Trend, private val zone: ZoneId) :
+    BitmapDrawable(resources, bitmap), ExplainedPicture {
+    override fun facts(japanese: Boolean) = CallCard.facts(trend, zone)
+}
+
 internal class RoomChart(private val context: Context, private val zone: ZoneId = ZoneId.systemDefault()) {
     private class Plot(val top: Float, val bottom: Float)
 
@@ -75,7 +84,7 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
         // The shadow behind the picture needs to know that nothing shows through.
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
-        return BitmapDrawable(context.resources, bitmap)
+        return RoomPicture(context.resources, bitmap, trend, zone)
     }
 
     private fun Canvas.light(trend: RoomHistory.Trend, plot: Plot, place: (RoomHistory.Record) -> Pair<Float, Float?>) {

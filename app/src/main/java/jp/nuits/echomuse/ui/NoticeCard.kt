@@ -2,10 +2,13 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.MuseNotice
+import jp.nuits.echomuse.service.MusePictures
 import java.time.format.DateTimeFormatter
 
 private val TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
@@ -131,14 +135,23 @@ internal class NoticeDetail(
     private val position = context.text(18, color = SECONDARY).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
     private val earlier = Arrow(R.string.cd_notice_earlier, false)
     private val later = Arrow(R.string.cd_notice_later, true)
+    private val back = BackButton(context) { leave() }
+    private val done = context.text(18, true).apply {
+        setText(R.string.notice_confirm)
+        gravity = Gravity.CENTER
+        background = fill(DisasterPanel.BUTTON, 12f)
+        setOnClickListener { confirm() }
+    }
     private var shown: MuseNotice? = null
+    /** For a picture of it, which gets its shadow and light where it is shown. */
+    private var flat = false
 
     init {
         setPadding(ROOM, ROOM, ROOM, ROOM)
         clipToPadding = false
         setWillNotDraw(false)
         visibility = GONE
-        addView(BackButton(context) { leave() }, at(0, 0, BackButton.WIDTH, BackButton.HEIGHT))
+        addView(back, at(0, 0, BackButton.WIDTH, BackButton.HEIGHT))
         addView(LinearLayout(context).apply {
             isBaselineAligned = true
             addView(title)
@@ -148,12 +161,7 @@ internal class NoticeDetail(
         addView(imageScroll, at(RIGHT - IMAGE_WIDTH, TOP, IMAGE_WIDTH + BAR_ROOM, BODY))
         addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - 16, 40))
         addView(earlier, at(RIGHT - 2 * ARROW - CONFIRM - 2 * GAP, BUTTONS, ARROW, 40))
-        addView(context.text(18, true).apply {
-            setText(R.string.notice_confirm)
-            gravity = Gravity.CENTER
-            background = fill(DisasterPanel.BUTTON, 12f)
-            setOnClickListener { confirm() }
-        }, at(RIGHT - ARROW - GAP - CONFIRM, BUTTONS, CONFIRM, 40))
+        addView(done, at(RIGHT - ARROW - GAP - CONFIRM, BUTTONS, CONFIRM, 40))
         addView(later, at(RIGHT - ARROW, BUTTONS, ARROW, 40))
     }
 
@@ -190,9 +198,9 @@ internal class NoticeDetail(
     override fun onDraw(canvas: Canvas) {
         val edge = ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
-        raised.shadow(canvas, area)
+        if (!flat) raised.shadow(canvas, area)
         canvas.drawRect(area, fill)
-        raised.light(canvas, area)
+        if (!flat) raised.light(canvas, area)
     }
 
     private val fill = Paint().apply { color = DisasterPanel.BACKGROUND }
@@ -251,7 +259,32 @@ internal class NoticeDetail(
         scroll.layoutParams = at(LEFT, TOP, (if (notice.images.isEmpty()) RIGHT - LEFT else RIGHT - LEFT - IMAGE_WIDTH - 18) + BAR_ROOM, BODY)
     }
 
+    /** Without the buttons, the text and the pictures reach further down. */
+    private fun flatten() {
+        flat = true
+        for (button in listOf(back, done, earlier, later, position)) button.visibility = GONE
+        for (part in listOf(scroll, imageScroll)) {
+            part.isVerticalScrollBarEnabled = false
+            part.layoutParams = part.layoutParams.apply { height = MusePictures.HEIGHT - TOP - 20 }
+        }
+    }
+
     companion object {
+        /** The [notice] as a picture for a call. Only on the main thread. */
+        fun picture(context: Context, name: String, notice: MuseNotice): Drawable {
+            val view = NoticeDetail(context, {}, {}, {}, {})
+            view.show(name, notice, emptyList())
+            view.flatten()
+            fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(size + 2 * ROOM, MeasureSpec.EXACTLY)
+            view.measure(exactly(MusePictures.WIDTH), exactly(MusePictures.HEIGHT))
+            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            val bitmap = Bitmap.createBitmap(MusePictures.WIDTH, MusePictures.HEIGHT, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap).apply { translate(-ROOM.toFloat(), -ROOM.toFloat()) })
+            bitmap.setHasAlpha(false)
+            bitmap.density = Bitmap.DENSITY_NONE
+            return BitmapDrawable(context.resources, bitmap)
+        }
+
         /** For the shadow, on each side. */
         const val ROOM = CallPictureView.ROOM
         private const val LEFT = 23

@@ -139,12 +139,21 @@ The SDK does not pass the transcript of the user's speech to the app. During a c
 
 ## Standby cards
 
-The cards are a list of their own ([StandbyDeck.kt](../app/src/main/java/jp/nuits/echomuse/service/StandbyDeck.kt)), apart from the disaster information, and Muse has no command for them. `CardKind` has the kinds in their order, and `startCards` in [EchoMuseService.kt](../app/src/main/java/jp/nuits/echomuse/service/EchoMuseService.kt) says when each has something to show.
+The cards are a list of their own ([StandbyDeck.kt](../app/src/main/java/jp/nuits/echomuse/service/StandbyDeck.kt)), apart from the disaster information. Muse cannot choose or change them, and has only the command below for them. `CardKind` has the kinds in their order, and `startCards` in [EchoMuseService.kt](../app/src/main/java/jp/nuits/echomuse/service/EchoMuseService.kt) says when each has something to show.
 
 - The cards are the same panels as in a call, drawn by the same code, at the same place and size. The arrow of the weather, the rain, hazards and news leads to the summary here, too. The light and noise is a card of its own beside the summary and has no arrow. A touch opens the same views as in a call, and what it opened stays for `restSeconds` after the last touch. On a card that came by itself, a touch only begins its time again. The next card is the one after the last that came by itself, whatever the user opened, because that may not be among the cards.
 - Hazards have one card each: a tsunami, 南海トラフ地震臨時情報 and the like, weather warnings from level 3, reports in words such as 竜巻注意情報, river floods, typhoons, a volcano nearby from level 2, and the last earthquake for 24 hours. Advisories are in the summary only.
 - Whenever the standby screen comes to the front (at the start, or after the settings, a call, a report that opened by itself, or night mode), it has the large clock for twice the time of one card, but at least 30 seconds (`restSeconds`). Then the cards begin with the first one.
 - If there is no card at all, the screen has the large clock, as in night mode.
+
+### The card from before the call (`echo_muse.standby.explain_card`)
+
+When a call starts, the device keeps what was on the screen: the card or the view that the user opened from it, an open message, or a report that opened by itself. "さっきのカードを説明して" makes Muse call this command, which shows the same picture again in the place of a picture and returns what is on it as `card`. The implementation is in [CallCard.kt](../app/src/main/java/jp/nuits/echomuse/service/CallCard.kt).
+
+- Nothing about the card is sent to Muse without this command, because most calls have nothing to do with it. The description asks Muse not to mention the card by itself.
+- The facts are those of the picture, not the newest ones, so that both agree. Each picture keeps the data it was drawn from (`ExplainedPicture`). A card that is loading the rain gets it in both.
+- An open message has no picture, so the device draws one without the buttons. A long text ends at the lower edge there, but `card` has all of it.
+- Without a card the result has `reason: no_card`, also outside a call. The card is forgotten when the call ends.
 
 ## Standby clips made by Muse (`echo_muse.standby.add_motion`)
 

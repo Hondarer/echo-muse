@@ -169,6 +169,7 @@ Turn on **Settings → Standby cards → Show cards in turn** to show the summar
 - When the app starts, and after the settings or a call, the screen first has the large clock without a card. The first card comes after twice the time set under **Change every**, but at least 30 seconds.
 - Touch one of the fields of a card to open more. A card that you touch or open stays for the same time, counted from your last touch, and the order of the cards stays the same. To see only the summary and open the rest when you need it, turn off the other cards.
 - The note of Muse and the music are below the card, with the note always next to the avatar. The weather of the next hours stands in for a missing note or missing music if **Show weather on standby** is on. A message from Muse takes their place until you close it or touch it to read it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
+- "Explain the card from before" (さっきのカードを説明して) in a call brings back the card, the opened view or the open message that was on the screen when the call started, and Muse explains it. Otherwise Muse takes no notice of the card.
 - Turning off **Hazards** here only takes them out of the cards. Warnings still open the screen by themselves.
 - In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
 
