@@ -546,7 +546,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         heading(s(R.string.disaster_quake))
         below(s(R.string.disaster_quake_time, day(quake.occurred), clock(quake.reported)), 330f)
         shaking(RectF(20f, 91f, 173f, 173f), s(R.string.disaster_strongest), quake.strongest)
-        shaking(RectF(183f, 91f, 337f, 173f), view.region.shortName(japanese), quake.home)
+        shaking(RectF(183f, 91f, 337f, 173f), 
+            // The first report has only the strongest intensity of a larger area.
+            quake.places.takeIf { quake.early }?.firstOrNull { it.latitude == view.region.latitude && it.longitude == view.region.longitude }?.name ?: view.region.shortName(japanese),
+            quake.home,
+        )
         val long = view.long
         val facts = listOfNotNull(
             s(R.string.disaster_epicenter) to quake.place.ifEmpty { s(R.string.disaster_epicenter_unknown) },

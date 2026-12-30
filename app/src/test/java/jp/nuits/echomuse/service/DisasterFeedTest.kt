@@ -19,6 +19,7 @@ class DisasterFeedTest {
     private val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
     private val quakeAreas = File("src/main/assets/${MapAreas.QUAKE_AREAS}").useLines { MapAreas(it) }
     private val coasts = File("src/main/assets/${MapAreas.COASTS}").useLines { MapAreas(it) }
+    private fun place(region: Region) = ReportPlace.of(region, areas.at(region.latitude, region.longitude).code, lines(JmaReports.CITIES), lines(ReportPlace.FORECASTS))
     private val reports = JmaReports(areas, lines(JmaReports.CITIES), { quakeAreas }, { coasts })
     private val sendai = Region("9800000", "宮城県", "仙台市", "Miyagi", "Sendai", 38.268, 140.869)
     private val chiyoda = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
@@ -91,7 +92,7 @@ class DisasterFeedTest {
 
     @Test
     fun readsEarthquake() {
-        val event = reports.quake(report(quake), tokai)!!
+        val event = reports.quake(report(quake), tokai, place(tokai))!!
         assertEquals("20261228000330", event.id)
         assertEquals("茨城県沖", event.place)
         assertEquals(36.4, event.latitude!!, 0.0)
@@ -102,7 +103,7 @@ class DisasterFeedTest {
         assertEquals(Shaking.THREE, event.home)
         assertEquals("この地震による津波の心配はありません。", event.tsunami)
         assertTrue(event.places.size > 1)
-        assertNull(reports.quake(report(quake), nemuro)!!.home)
+        assertNull(reports.quake(report(quake), nemuro, place(nemuro))!!.home)
     }
 
     @Test
@@ -112,13 +113,37 @@ class DisasterFeedTest {
             "Body": {"Earthquake": [{"OriginTime": "2026-12-28T00:03:00+09:00", "Magnitude": [{"type_": "Mj", "valueOf_": "NaN"}],
               "Hypocenter": {"Area": {"Name": "神奈川県東部", "Coordinate": [{"valueOf_": "+35.4+139.5/"}]}}}],
              "Intensity": {"Observation": {"MaxInt": "5-", "Pref": [{"Area": [{"City": [
-               {"Code": "1410100", "MaxInt": "5-"}, {"Code": "2210200", "MaxInt": "1"}, {"Code": "0920600", "MaxInt": "2"}, {"Code": "1320100", "Condition": "未入電"}]}]}]}}}}""")
-        val event = reports.quake(ReportNode.ofJson(message.toString()), Region("", "", "", "", "", 35.45, 139.63))!!
+               {"Code": "1410100", "Name": "横浜鶴見区", "MaxInt": "5-"}, {"Code": "2210200", "MaxInt": "1"}, {"Code": "0920600", "MaxInt": "2"}, {"Code": "1320100", "Condition": "未入電"}]}]}]}}}}""")
+        val yokohama = Region("", "神奈川県", "横浜市鶴見区", "", "", 35.45, 139.63)
+        val event = reports.quake(ReportNode.ofJson(message.toString()), yokohama, place(yokohama))!!
         assertNull(event.magnitude)
         assertNull(event.depthKm)
         assertEquals(Shaking.FIVE_LOW, event.home)
         // A ward of Yokohama, one of Shizuoka, and Nikko, which the list divides.
         assertEquals(3, event.places.size)
+    }
+
+    @Test
+    fun readsTheIntensityOfTheCity() {
+        fun home(prefecture: String, city: String, latitude: Double, longitude: Double, vararg cities: String): Shaking? {
+            val region = Region("", prefecture, city, "", "", latitude, longitude)
+            val message = """{"Control": {"Status": "通常", "Title": "震源・震度に関する情報"},
+                "Head": {"EventID": "1", "InfoType": "発表", "ReportDateTime": "2026-12-28T00:06:00+09:00"},
+                "Body": {"Earthquake": [{"OriginTime": "2026-12-28T00:03:00+09:00", "Hypocenter": {"Area": {"Name": "沖", "Coordinate": [{"valueOf_": "+35.4+139.5/"}]}}}],
+                 "Intensity": {"Observation": {"MaxInt": "5-", "Pref": [{"Area": [{"City": [${cities.joinToString()}]}]}]}}}}"""
+            return reports.quake(ReportNode.ofJson(message), region, place(region))!!.home
+        }
+        val chiyoda = """{"Code": "1310100", "Name": "東京千代田区", "MaxInt": "2"}"""
+        val hachioji = """{"Code": "1320100", "Name": "八王子市", "MaxInt": "4"}"""
+        // Both are in 東京地方.
+        assertEquals(Shaking.TWO, home("東京都", "千代田区", 35.694, 139.762, chiyoda, hachioji))
+        assertNull(home("東京都", "港区", 35.658, 139.751, chiyoda, hachioji))
+        val konan = """{"Code": "1411100", "Name": "横浜港南区", "MaxInt": "4"}"""
+        val minami = """{"Code": "1410500", "Name": "横浜南区", "MaxInt": "3"}"""
+        assertEquals(Shaking.THREE, home("神奈川県", "横浜市南区", 35.431, 139.609, konan, minami))
+        assertEquals(Shaking.FOUR, home("大阪府", "堺市堺区", 34.573, 135.483, """{"Code": "2714100", "Name": "大阪堺市堺区", "MaxInt": "4"}"""))
+        assertEquals(Shaking.TWO, home("北海道", "沙流郡日高町", 42.48, 142.07, """{"Code": "0160100", "Name": "日高地方日高町", "MaxInt": "2"}"""))
+        assertEquals(Shaking.FIVE_LOW, home("東京都", "千代田区", 35.694, 139.762, """{"Code": "1310100", "Name": "東京千代田区", "Condition": "震度５弱以上未入電"}"""))
     }
 
     @Test
@@ -132,7 +157,7 @@ class DisasterFeedTest {
         assertEquals(Shaking.SIX_HIGH, event.home)
         assertTrue(event.places.size > 10)
         assertNull(reports.earlyQuake(report("sample_VXSE51"), nemuro)!!.home)
-        assertNull(reports.quake(report("sample_VXSE51"), sendai))
+        assertNull(reports.quake(report("sample_VXSE51"), sendai, place(sendai)))
         val withdrawal = reports.withdrawal(ReportNode.ofXml(file("sample_VXSE51").replace("<InfoType>発表", "<InfoType>取消")))!!
         assertEquals("20110311144640" to true, withdrawal.id to withdrawal.early)
         assertNull(reports.withdrawal(report(quake)))
@@ -205,8 +230,8 @@ class DisasterFeedTest {
     @Test
     fun ignoresDrills() {
         assertNull(reports.warnings(ReportNode.ofXml(file(storm).replace("<Status>通常</Status>", "<Status>訓練</Status>"))))
-        assertNull(reports.quake(ReportNode.ofXml(file(quake).replace("<Status>通常</Status>", "<Status>試験</Status>")), tokai))
-        assertNull(reports.quake(ReportNode.ofXml(file(quake).replace("<InfoType>発表", "<InfoType>取消")), tokai))
+        assertNull(reports.quake(ReportNode.ofXml(file(quake).replace("<Status>通常</Status>", "<Status>試験</Status>")), tokai, place(tokai)))
+        assertNull(reports.quake(ReportNode.ofXml(file(quake).replace("<InfoType>発表", "<InfoType>取消")), tokai, place(tokai)))
     }
 
     @Test

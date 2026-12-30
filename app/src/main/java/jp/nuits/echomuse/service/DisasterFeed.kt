@@ -132,7 +132,7 @@ internal class DisasterFeed(
         if (place == null) return false
         if (dashboard(report, reportPlace(place), place) || hazard(report, place)) return true
         reports.withdrawal(report)?.let(withdraw)
-            ?: (reports.quake(report, place) ?: reports.earlyQuake(report, place) ?: reports.tsunami(report, place))?.let(receive)
+            ?: (reports.quake(report, place, reportPlace(place)) ?: reports.earlyQuake(report, place) ?: reports.tsunami(report, place))?.let(receive)
             ?: return false
         true
     }
