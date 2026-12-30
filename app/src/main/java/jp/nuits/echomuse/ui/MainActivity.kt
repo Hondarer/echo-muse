@@ -726,13 +726,13 @@ class MainActivity : Activity() {
         // Pictures can be bright, so darken them behind the white clock.
         standbyPictureShade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
-                intArrayOf(0x000A1536, 0x9E0A1536.toInt(), 0xBB0B1639.toInt()))
+                intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
             visibility = View.GONE
         }
         place(standbyPictureShade, 0, 0, 720, 480)
         val shade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x000A1536, 0x9E0A1536.toInt(), 0xBB0B1639.toInt()))
+                intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
