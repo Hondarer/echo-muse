@@ -823,6 +823,7 @@
     <string name="iphone_sample_text">6 時ごろに着きます。</string>
     <string name="settings_group_iphone">iPhone</string>
     <string name="settings_row_iphone">履歴とメッセージ</string>
+    <string name="settings_row_phone_reach">近くに来たら自動でつなぐ</string>
     <string name="settings_iphone_open">開く</string>
     <string name="iphone_title">iPhone</string>
     <string name="iphone_calls">通話の履歴</string>

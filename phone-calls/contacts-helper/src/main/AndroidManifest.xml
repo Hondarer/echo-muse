@@ -14,7 +14,7 @@
     <application
         android:allowBackup="false"
         android:label="Echo Muse contacts">
-        <!-- Open to all apps: it only asks the phone that is connected for calls, and says nothing back. -->
+        <!-- Open to all apps: it only asks a paired phone, and says nothing back. -->
         <receiver
             android:name=".ContactsReceiver"
             android:exported="true"

@@ -13,9 +13,9 @@ import android.util.Log
 import java.lang.reflect.InvocationTargetException
 
 /**
- * Connects to the contacts and the messages of the phone whose sound comes here. Android then copies the contacts and the
+ * Connects to the contacts and the messages of the phone whose music or calls come here. Android then copies the contacts and the
  * call history into its own, and sends each message on to apps that may receive SMS. Asked again once the messages are
- * connected, it has the unread ones sent as well. BluetoothPbapClient and BluetoothMapClient are hidden in the public SDK. From MuseRooms (MIT License), see THIRD_PARTY_NOTICES.md.
+ * connected, it has the unread ones sent as well. With [EXTRA_REACH] it only connects to that phone as its hands-free. BluetoothPbapClient and BluetoothMapClient are hidden in the public SDK. From MuseRooms (MIT License), see THIRD_PARTY_NOTICES.md.
  */
 @SuppressLint("MissingPermission")
 class ContactsReceiver : BroadcastReceiver() {
@@ -26,6 +26,8 @@ class ContactsReceiver : BroadcastReceiver() {
         val open = mutableMapOf<Int, BluetoothProfile>()
         val asked = mutableSetOf<Int>()
         val empty = intent.getBooleanExtra(EXTRA_EMPTY, false)
+        val reach = intent.getStringExtra(EXTRA_REACH)
+        val wanted = if (reach == null) PROFILES else listOf(HEADSET_CLIENT)
         var over = false
         fun finish() {
             if (over) return
@@ -37,17 +39,26 @@ class ContactsReceiver : BroadcastReceiver() {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 if (over) return adapter.closeProfileProxy(profile, proxy)
                 open[profile] = proxy
-                val phone = (open[A2DP_SINK] ?: return).connectedDevices.firstOrNull()
-                if (phone == null) Log.i(TAG, "no phone")
-                else for (id in listOf(PBAP_CLIENT, MAP_CLIENT)) open[id]?.let { if (asked.add(id)) ask(id, it, phone, empty) }
-                if (phone == null || open.size == PROFILES.size) finish()
+                if (reach != null) {
+                    // Only a phone that the user has paired, and never a second one beside the one that is here.
+                    val phone = adapter.bondedDevices.orEmpty().firstOrNull { it.address.equals(reach, ignoreCase = true) }
+                    if (phone != null && proxy.connectedDevices.isEmpty()) connect(profile, proxy, phone)
+                    return finish()
+                }
+                // It can be connected for one of the two alone.
+                val phone = listOf(A2DP_SINK, HEADSET_CLIENT).firstNotNullOfOrNull { open[it]?.connectedDevices?.firstOrNull() }
+                if (phone != null) for (id in listOf(PBAP_CLIENT, MAP_CLIENT)) open[id]?.let { if (asked.add(id)) ask(id, it, phone, empty) }
+                if (open.size == wanted.size || asked.size == 2) {
+                    if (phone == null) Log.i(TAG, "no phone")
+                    finish()
+                }
             }
 
             override fun onServiceDisconnected(profile: Int) = Unit
         }
         // Never answers where the device has no such profile.
         main.postDelayed(::finish, WAIT_MS)
-        for (profile in PROFILES) {
+        for (profile in wanted) {
             if (!adapter.getProfileProxy(context.applicationContext, listener, profile)) Log.w(TAG, "no profile $profile")
         }
     }
@@ -65,7 +76,12 @@ class ContactsReceiver : BroadcastReceiver() {
             runCatching { type.getMethod("disconnect", BluetoothDevice::class.java).invoke(book, phone) }
             Log.i(TAG, "profile $id: closed to start over")
         }
-        if (state != BluetoothProfile.STATE_DISCONNECTED) return
+        connect(id, book, phone)
+    }
+
+    private fun connect(id: Int, book: BluetoothProfile, phone: BluetoothDevice) {
+        if (book.getConnectionState(phone) != BluetoothProfile.STATE_DISCONNECTED) return
+        val type = book.javaClass
         val device = BluetoothDevice::class.java
         try {
             val asked = if (type.getMethod("getConnectionPolicy", device).invoke(book, phone) == UNDECIDED) {
@@ -87,11 +103,14 @@ class ContactsReceiver : BroadcastReceiver() {
         const val WAIT_MS = 8_000L
         /** From Echo Muse: nothing has been copied yet. */
         const val EXTRA_EMPTY = "empty"
+        /** From Echo Muse: the address of a phone to connect to. */
+        const val EXTRA_REACH = "reach"
         /** Hidden constants of BluetoothProfile. */
         const val A2DP_SINK = 11
+        const val HEADSET_CLIENT = 16
         const val PBAP_CLIENT = 17
         const val MAP_CLIENT = 18
-        val PROFILES = listOf(A2DP_SINK, PBAP_CLIENT, MAP_CLIENT)
+        val PROFILES = listOf(A2DP_SINK, HEADSET_CLIENT, PBAP_CLIENT, MAP_CLIENT)
         const val UNDECIDED = -1
         const val ALLOWED = 100
     }

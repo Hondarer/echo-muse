@@ -67,6 +67,7 @@ import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneNotice
+import jp.nuits.echomuse.phone.PhoneReach
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -392,6 +393,9 @@ object EchoMuseRuntime {
 
     internal var iphoneData: IphoneData? = null
         private set
+    /** Null where it is not possible. */
+    internal var phoneReach: PhoneReach? = null
+        private set
     internal var iphoneNotices: IphoneNotices? = null
         private set
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -491,9 +495,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 phone = EchoPhone.install(ctx, micLoan, ::phoneChanged)
                 val data = IphoneData(ctx).also { it.start() }
                 iphoneData = data
+                if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx) { isCallActive || onPhone }
+                _state.update { it.copy(phoneReach = phoneReach?.on) }
                 iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
-                }, onPhone = data::follow).also { it.start() }
+                }, onPhone = { address ->
+                    data.follow(address != null)
+                    phoneReach?.follow(address)
+                }).also { it.start() }
                 scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
@@ -921,6 +930,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 PostalCodes({ reader.lineSequence() }).find(postalCode)
             }
         }
+    }
+
+    fun setPhoneReach(enabled: Boolean) {
+        val reach = phoneReach ?: return
+        reach.turn(enabled)
+        _state.update { it.copy(phoneReach = enabled) }
     }
 
     fun toggleAutoCalls() = setAutoCalls(!_state.value.autoCalls)
@@ -3318,6 +3333,7 @@ class EchoMuseService : Service() {
         writer.println(EchoMuseRuntime.roomNoise())
         writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
+        EchoMuseRuntime.phoneReach?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
     }
 
