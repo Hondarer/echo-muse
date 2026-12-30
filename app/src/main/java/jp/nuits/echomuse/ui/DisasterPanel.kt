@@ -151,10 +151,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun s(id: Int, vararg args: Any) = context.getString(id, *args)
 
     private fun Canvas.summary(view: DisasterView.Summary) {
-        text(s(R.string.disaster_summary), HEAD, 44f, TITLE, bold = true)
+        text(s(R.string.disaster_summary), EDGE, 44f, TITLE, bold = true)
         val title = paint(TITLE, true).measureText(s(R.string.disaster_summary))
         val marks = marks(view)
-        if (marks.isEmpty()) text(view.region.fullName(japanese), HEAD + 16 + title, 44f, 20f, SOFT, maxWidth = 444f - title)
+        if (marks.isEmpty()) text(view.region.fullName(japanese), EDGE + 16 + title, 44f, 20f, SOFT, maxWidth = 500f - title)
         for (mark in marks) {
             drawRoundRect(mark.box, 9f, 9f, fill(levelColor(mark.level)))
             text(mark.label, mark.box.left + 12, 41f, 19f, levelInk(mark.level), bold = true, maxWidth = mark.box.width() - 24)
@@ -246,7 +246,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             typhoons.firstOrNull()?.let { Triple(it.title(japanese) + if (typhoons.size > 1) " +${typhoons.size - 1}" else "", 2, "typhoon") },
         )
         val font = paint(19f, true)
-        var x = HEAD + 18 + paint(TITLE, true).measureText(s(R.string.disaster_summary))
+        var x = EDGE + 18 + paint(TITLE, true).measureText(s(R.string.disaster_summary))
         // The mark of a sample stands in the corner.
         var space = WIDTH - (if (view.hazards.all.any { it.sample }) 176f else 20f) - x - 8 * (found.size - 1)
         // The short ones first, so that they leave their rest to the long ones.
@@ -1018,8 +1018,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val DAYS = 7
         /** The room for a title without a map beside it. */
         const val WIDE = 354f
-        /** Where the first line begins. In the summary the place of the arrow stays empty, so that the titles are in line. */
+        /** Where the title begins beside the arrow. */
         const val HEAD = 76f
+        /** Where the title of a card without an arrow begins, as the boxes below it do. */
+        const val EDGE = 20f
         const val BACK_X = 44f
         const val BACK_Y = 34f
         /** The size of the title of every card. */
