@@ -27,7 +27,7 @@ internal class StandbyDeckView(
             contentDescription = context.getString(R.string.cd_standby_card)
             visibility = INVISIBLE
             open = touch
-            beside = { touch(null) }
+            touched = { touch(null) }
         }
     }
     /** A shorter memo begins where one with three lines does, as on the screen without a card. */

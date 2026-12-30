@@ -72,9 +72,11 @@ class StandbyDeckTest {
         assertNull(after(0))
         assertEquals("summary", after(30_000))
         assertEquals("summary", after(9_000))
-        // A touch that opens nothing.
+        // A touch that opens nothing keeps the card as long.
         deck.hold()
-        assertEquals("summary", after(9_000))
+        assertEquals("summary", after(29_000))
+        deck.hold()
+        assertEquals("summary", after(29_000))
         // Even if it is the picture of a later card.
         deck.open(Picture("weather by hand"))
         assertEquals("weather by hand", after(29_000))
