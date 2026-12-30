@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -564,11 +565,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         }
         wrapped(if (quake.withdrawn) s(R.string.disaster_withdrawn) else quake.tsunami, 20f, 281f, 18f, 317f)
         view.place?.takeIf { it.count > 1 }?.let { place ->
-            // Beside the buttons and level with them, as in a notice.
-            val position = s(R.string.notice_position, place.number, place.count)
-            val font = paint(18f, false, SOFT)
-            val first = quakeButton(false)
-            drawText(position, first.left - POSITION_GAP - font.measureText(position), first.centerY() - (font.fontMetrics.ascent + font.fontMetrics.descent) / 2, font)
+            quakeButton(false).let { position(s(R.string.notice_position, place.number, place.count), it.left - POSITION_GAP, it.bottom) }
             for ((right, id) in listOf(false to place.newer, true to place.older)) {
                 val button = quakeButton(right)
                 drawRoundRect(button, 12f, 12f, fill(if (id != null) BUTTON else OFF))
@@ -1160,6 +1157,16 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             if (width > maxWidth) font.textSize = maxOf(size * maxWidth / width, size * .75f)
             val shown = if (width > maxWidth) TextUtils.ellipsize(value, font, maxWidth, TextUtils.TruncateAt.END) else value
             drawText(shown, 0, shown.length, x, y, font)
+        }
+
+        /**
+         * The number of a card, such as 1 / 10, left of the buttons that go through the cards.
+         * What is seen of it ends at [bottom], whatever the height of a line is in the fonts of the device.
+         */
+        fun Canvas.position(value: String, right: Float, bottom: Float) {
+            val font = paint(18f, false, SOFT)
+            val seen = Rect().also { font.getTextBounds(value, 0, value.length, it) }
+            drawText(value, right - font.measureText(value), bottom - seen.bottom, font)
         }
 
         fun Canvas.centered(value: String, x: Float, y: Float, size: Float, color: Int, maxWidth: Float = Float.MAX_VALUE) {

@@ -132,7 +132,7 @@ internal class NoticeDetail(
         images.clipToPadding = false
         images.clipChildren = false
     }
-    private val position = context.text(18, color = SECONDARY).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    private val position = Position()
     private val earlier = Arrow(R.string.cd_notice_earlier, false)
     private val later = Arrow(R.string.cd_notice_later, true)
     private val back = BackButton(context) { leave() }
@@ -174,6 +174,18 @@ internal class NoticeDetail(
         isScrollbarFadingEnabled = false
         isVerticalFadingEdgeEnabled = true
         setFadingEdgeLength(32)
+    }
+
+    private inner class Position : View(context) {
+        var value = ""
+            set(new) {
+                if (field == new) return
+                field = new
+                contentDescription = new
+                invalidate()
+            }
+
+        override fun onDraw(canvas: Canvas) = with(DisasterPanel) { canvas.position(value, width.toFloat(), height.toFloat()) }
     }
 
     private inner class Arrow(name: Int, private val right: Boolean) : View(context) {
@@ -236,7 +248,7 @@ internal class NoticeDetail(
             imageScroll.scrollTo(0, 0)
         }
         if (before?.id != now.id || before.images != now.images) showImages(now)
-        position.text = if (index >= 0 && notices.size > 1) context.getString(R.string.notice_position, index + 1, notices.size) else ""
+        position.value = if (index >= 0 && notices.size > 1) context.getString(R.string.notice_position, index + 1, notices.size) else ""
         earlier.target = notices.getOrNull(index - 1)
         later.target = if (index < 0) null else notices.getOrNull(index + 1)
         if (before == null) {
