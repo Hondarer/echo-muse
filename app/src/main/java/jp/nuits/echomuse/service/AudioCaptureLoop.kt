@@ -74,7 +74,9 @@ internal class AudioCaptureLoop(
                 var record: AndroidMic24kCapture? = null
                 var detector: WakeEngine? = null
                 try {
-                    record = AndroidMic24kCapture()
+                    // As the microphone delivers it. The levels of [RoomNoise] and of speech, and the thresholds of the
+                    // wake words, are measured without gain: with it, a silent room counts as one with a sound that goes on.
+                    record = AndroidMic24kCapture(deviceRate = RealtimeVoiceCall.SAMPLE_RATE, highPassHz = 0.0, autoGain = false)
 
                     val frameShorts = ShortArray(RealtimeVoiceCall.FRAME_SAMPLES)
                     var silentSamples = 0

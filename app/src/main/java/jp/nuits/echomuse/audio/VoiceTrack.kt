@@ -13,7 +13,6 @@ import java.io.IOException
  * This one plays as [usage], at the volume that [gain] returns.
  */
 internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmSink, Closeable {
-    override val queueCapacityBytes = RealtimeVoiceCall.FRAME_BYTES * 8
     override val outputLatencyMs = 0L
 
     private var volume = gain()
@@ -30,7 +29,7 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
         )
         .setBufferSizeInBytes(
             maxOf(
-                queueCapacityBytes,
+                WANTED_BYTES,
                 AudioTrack.getMinBufferSize(
                     RealtimeVoiceCall.SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                 ),
@@ -47,6 +46,8 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
                 throw e
             }
         }
+    /** The device may give less than asked for. */
+    override val queueCapacityBytes = minOf(WANTED_BYTES, track.bufferSizeInFrames * 2).coerceAtLeast(RealtimeVoiceCall.FRAME_BYTES)
     private var released = false
     private var writtenFrames = 0L
     private var lastHead = 0L
@@ -72,9 +73,7 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
             volume = wanted
             track.setVolume(wanted)
         }
-        val count = track.write(pcm, 0, pcm.size, AudioTrack.WRITE_NON_BLOCKING)
-        if (count > 0) writtenFrames += count / 2
-        if (count != pcm.size) throw IOException("Incomplete AudioTrack write ($count)")
+        writtenFrames += writeAll(pcm.size, { from, size -> track.write(pcm, from, size, AudioTrack.WRITE_NON_BLOCKING) }) / 2
         return queuedBytes
     }
 
@@ -102,5 +101,31 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
         } finally {
             track.release()
         }
+    }
+
+    private companion object {
+        const val WANTED_BYTES = RealtimeVoiceCall.FRAME_BYTES * 8
+    }
+}
+
+/**
+ * Like the SDK's AndroidPcm24kTrack since v0.5.0: a track that is full for a moment costs a few milliseconds of sound,
+ * not the call. Returns how many bytes [write] took within [waitMs]. The rest is dropped. A broken track still fails.
+ */
+internal fun writeAll(
+    size: Int,
+    write: (from: Int, size: Int) -> Int,
+    waitMs: Long = 40L,
+    now: () -> Long = { System.nanoTime() / 1_000_000 },
+    sleep: (Long) -> Unit = { Thread.sleep(it) },
+): Int {
+    val until = now() + waitMs
+    var done = 0
+    while (true) {
+        val count = write(done, size - done)
+        if (count < 0) throw IOException("AudioTrack write failed ($count)")
+        done += count
+        if (done >= size || now() >= until) return done
+        sleep(5L)
     }
 }
