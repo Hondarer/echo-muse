@@ -1027,7 +1027,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         /** Where the title of a card without an arrow begins, as the boxes below it do. */
         const val EDGE = 20f
         const val BACK_X = 44f
-        const val BACK_Y = 34f
+        const val BACK_Y = 33f
         /** The size of the title of every card. */
         const val TITLE = 27f
         /** The size of what follows the title of every card, and its distance from it. */
