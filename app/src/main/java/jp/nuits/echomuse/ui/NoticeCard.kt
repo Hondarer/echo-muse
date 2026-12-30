@@ -59,7 +59,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         gravity = Gravity.CENTER_VERTICAL
         background = fill(NOTICE_FILL, if (compact) WeatherCard.COMPACT_RADIUS else WeatherCard.CARD_RADIUS, ORANGE, 2)
         // The heading looks as far from the left edge as from the top.
-        if (compact) setPadding(14, 0, 11, 0) else setPadding(10, 0, 18, 0)
+        if (compact) setPadding(8, 0, 11, 0) else setPadding(10, 0, 18, 0)
         visibility = GONE
         setOnClickListener { open() }
         val texts = LinearLayout(context).apply {
@@ -71,11 +71,11 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
                     addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                     addView(time, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = if (compact) 9 else 11 })
                 }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = 12 })
+                addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = if (compact) 16 else 20 })
             }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = if (compact) 7 else 9 })
             // The heading stays in place, and the text is centered below it.
             addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                marginStart = if (compact) 0 else 16
+                marginStart = if (compact) 6 else 16
                 bottomMargin = if (compact) 4 else 6
             })
         }
@@ -305,7 +305,7 @@ internal class NoticeDetail(
 
         /** For the shadow, on each side. */
         const val ROOM = CallPictureView.ROOM
-        private const val LEFT = 23
+        private const val LEFT = 20
         private const val RIGHT = 717
         private const val TOP = 76
         private const val BODY = 224
