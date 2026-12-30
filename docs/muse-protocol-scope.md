@@ -243,6 +243,15 @@ The device starts calls by itself for new notices, news flashes and earthquakes 
 - `echo_muse.auto_call.set` takes `enabled` (true or false) and returns the same as the status. Its description asks Muse to use it only when the user asks.
 - `device.guide` names both commands. Results are listed by `dumpsys activity service` under the names of the commands.
 
+## Night mode (`echo_muse.night_mode.*`)
+
+Muse can read and change the night mode, like the moon button on the standby screen. The implementation is in [NightMode.kt](../app/src/main/java/jp/nuits/echomuse/service/NightMode.kt).
+
+- `echo_muse.night_mode.status` returns `enabled` (how it is now), `automatic` (whether it follows the light in the room, as set under **Settings → Display**) and `in_call`.
+- `echo_muse.night_mode.set` takes `enabled` (true or false) and returns the same. Its description asks Muse to use it only when the user asks.
+- With `automatic`, a change by Muse holds until the room gets dark or light, as after a touch on the button. Muse cannot change the automatic setting.
+- During a call the screen keeps its brightness, so the change shows after the call.
+
 ## Reading the operation log (`echo_muse.log.read`)
 
 Muse can read what the device did, to answer questions such as "why did that message not start a call?". The answer goes to Meta's servers, so [DeviceLog.kt](../app/src/main/java/jp/nuits/echomuse/service/DeviceLog.kt) passes on only lines of a known form. Anything else, also a new kind of line, stays on the device. The command changes nothing.
@@ -272,6 +281,12 @@ When Echo Muse is allowed under "Notification access" in LineageOS, it can contr
 - `echo_muse.media.now_playing` returns the playback state and the track title and artist name provided by the player. A `note` says when a phone plays the track on its own speaker or elsewhere. A paused phone that has not played through the device gets a `note` instead of a title.
 
 None of these commands take arguments. If there is no active session, they return an error without launching an app.
+
+With the calls of the iPhone set up ([phone-calls.md](phone-calls.md)), Muse can also see and change whether the device is a speaker for the music of the iPhone. The implementation is in [PhoneSpeaker.kt](../app/src/main/java/jp/nuits/echomuse/service/PhoneSpeaker.kt).
+
+- `echo_muse.speaker.status` returns `available` (the calls are set up), `phone_connected` and `speaker_connected`.
+- `echo_muse.speaker.set` takes `connected` (true or false) and returns the same. Only the connection for music changes, not the one for calls. It waits up to 12 seconds, and returns `speaker_unchanged` when the connection did not change.
+- `echo_muse.media.play` connects the speaker first when the iPhone is connected only for calls.
 
 ## Volume and screen brightness
 

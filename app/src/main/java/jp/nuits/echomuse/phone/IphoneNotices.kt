@@ -30,8 +30,8 @@ internal class IphoneNotices(
     private val context: Context,
     onNotice: (PhoneNotice) -> Unit,
     onGone: (Int) -> Unit,
-    /** Whether a phone is connected, on the main thread. */
-    private val onPhone: (Boolean) -> Unit = {},
+    /** The address of the phone that is connected, or null, and whether it is for its music, too. On the main thread. */
+    private val onPhone: (String?, Boolean) -> Unit = { _, _ -> },
 ) {
     /** Where the link stands, for dumpsys and the watchdogs. */
     enum class Phase(private val text: String) {
@@ -75,29 +75,31 @@ internal class IphoneNotices(
     /** For dumpsys. It holds no names or messages. */
     fun report(): List<String> = listOf("iPhone notices: $status, $counted received; ${router.counts}") + synchronized(events) { events.map { "  $it" } }
 
-    /** Follows the phone whose sound comes here. */
+    /** Follows the phone whose music or calls come here. It can be connected for one of them alone. */
     fun start() {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
-        var sink: BluetoothProfile? = null
+        val links = java.util.concurrent.ConcurrentHashMap<Int, BluetoothProfile>()
         fun look() {
-            val phone = runCatching { sink?.connectedDevices?.firstOrNull()?.address }.getOrNull()
+            val phone = PHONE_LINKS.firstNotNullOfOrNull { id -> runCatching { links[id]?.connectedDevices?.firstOrNull()?.address }.getOrNull() }
+            val music = phone != null && runCatching { links[A2DP_SINK]?.connectedDevices.orEmpty().any { it.address == phone } }.getOrDefault(false)
             main.post {
-                onPhone(phone != null)
+                onPhone(phone, music)
                 apply(phone, phone != null)
             }
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = look()
         }
-        val changes = IntentFilter(SINK_CHANGED)
+        val changes = IntentFilter(SINK_CHANGED).apply { addAction(HANDS_FREE_CHANGED) }
         // Any app could send this. It only looks again then.
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, changes, Context.RECEIVER_EXPORTED)
         else context.registerReceiver(receiver, changes)
-        val asked = adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) { sink = proxy; look() }
-            override fun onServiceDisconnected(profile: Int) { sink = null; look() }
-        }, A2DP_SINK)
-        if (!asked) note("no Bluetooth music service")
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) { links[profile] = proxy; look() }
+            override fun onServiceDisconnected(profile: Int) { links.remove(profile); look() }
+        }
+        // The hands-free never answers where the calls are not set up.
+        for (id in PHONE_LINKS) if (!adapter.getProfileProxy(context, listener, id)) note("no Bluetooth service $id")
     }
 
     private fun apply(phone: String?, connected: Boolean) {
@@ -339,8 +341,10 @@ internal class IphoneNotices(
 
     companion object {
         private const val TAG = "EchoMusePhone"
-        /** Hidden in the public SDK: BluetoothProfile.A2DP_SINK and the change of BluetoothA2dpSink. */
+        /** Hidden in the public SDK: A2DP_SINK and HEADSET_CLIENT of BluetoothProfile, and the changes of the two. */
         private const val A2DP_SINK = 11
+        private val PHONE_LINKS = listOf(A2DP_SINK, 16)
+        private const val HANDS_FREE_CHANGED = "android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED"
         private const val SINK_CHANGED = "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED"
         private val SERVICE = UUID.fromString("7905F431-B5CE-4E99-A40F-4B1E122D00D0")
         private val NOTIFICATION_SOURCE = UUID.fromString("9FBF120D-6301-42D9-8C58-25E699A21DBD")

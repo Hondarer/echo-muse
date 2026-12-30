@@ -39,6 +39,8 @@ private const val WAKE_OFFSET = 10
 data class EchoMuseUiState(
     val initialized: Boolean = false,
     val hasMicPermission: Boolean = false,
+    /** The app has just started and its screen is black until the start sound begins. See [StartSound.holdScreen]. */
+    val starting: Boolean = true,
     val bleName: String = "MuseGadget------",
     val nodeId: String = "gadget-------",
     val hasSdkToken: Boolean = false,
@@ -124,6 +126,8 @@ data class EchoMuseUiState(
     val quietSeconds: Int = (RoomNoise.WINDOW_MS / 1_000).toInt(),
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
+    /** Whether the standby screen has a button that starts a call. A touch of the avatar does the same. */
+    val talkButton: Boolean = true,
     val videoCallEnabled: Boolean = false,
     /** Muse may use the camera when the user asks for it. */
     val cameraEnabled: Boolean = false,
@@ -169,8 +173,16 @@ data class EchoMuseUiState(
     val iphoneNotice: PhoneNotice? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,
+    /** How loud that is, on the scale of the volume of the device. Null until the user chooses it: as loud as a conversation. */
+    val noticeVolume: Int? = null,
     /** The apps of the iPhone that have sent notifications, the latest first. */
     val noticeApps: List<NoticeApp> = emptyList(),
+    /** Whether this device connects to the phone by itself. Null where it cannot. */
+    val phoneReach: Boolean? = null,
+    /** Whether the phone is connected for its music. Null without a phone. */
+    val phoneMusic: Boolean? = null,
+    /** What was asked of it, until it is done. */
+    val phoneMusicAsked: Boolean? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,
