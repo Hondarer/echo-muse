@@ -926,7 +926,7 @@ class MainActivity : Activity() {
             maxLines = 1
         }
         place(callClock, 14, 5, 176, 65)
-        callDate = label("", 16, true).apply {
+        callDate = label("", 16).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
         }
