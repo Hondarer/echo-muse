@@ -9,6 +9,8 @@
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Rescue  takes out the calls from TWRP,
 #                                                                    for a device that no longer starts
 #
+# Nobody has tried it on the 1st generation (checkers). There it only goes on with -Untested, also for -Check.
+#
 # Setting up and putting back restart the Echo Show. -Yes does not ask before. Needs USB debugging and
 # Rooted debugging. scripts/phone-calls-device.sh does the part on the device.
 #
@@ -16,7 +18,7 @@
 # -Rescue needs the USB cable.
 #
 # Written for Windows PowerShell 5.1: ASCII only, and no double quotes in what is passed to adb.
-param([switch]$Check, [switch]$Calls, [switch]$Undo, [switch]$Rescue, [switch]$Yes, [string]$Backup = '')
+param([switch]$Check, [switch]$Calls, [switch]$Undo, [switch]$Rescue, [switch]$Untested, [switch]$Yes, [string]$Backup = '')
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -33,6 +35,7 @@ if ($Calls) {
     $Files['EchoMusePhoneAndroid.apk'] = 'phone-calls/android-overlay/build/outputs/apk/debug/android-overlay-debug.apk'
 }
 $Part = $(if ($Calls) { '-calls' } else { '' })
+$Word = $(if ($Untested) { ' untested' } else { '' })   # for the part on the device
 $Originals = '/system/vendor/lib/modules/mt76x8_bt.ko', '/system/lib/libbluetooth.so'
 $script:AdbCode = 0
 $script:Pushed = $false
@@ -157,7 +160,12 @@ try {
     $serial = Invoke-Adb get-serialno
     if ($serial -match ':\d+$') { $script:Address = $serial }
     $env:ANDROID_SERIAL = $serial   # Also when another device or the cable comes meanwhile.
-    if ((Invoke-Shell 'getprop ro.product.device') -cne 'cronos') { throw 'This is not an Echo Show 5, 2nd generation (cronos).' }
+    $model = Invoke-Shell 'getprop ro.product.device'
+    if ($model -ceq 'checkers') {
+        if (-not $Untested -and -not $Undo) { throw 'This is an Echo Show 5, 1st generation (checkers). Nobody has tried this on it, and it may not start afterwards. Read docs/phone-calls.md first. To go on all the same, add -Untested.' }
+        Write-Host 'WARNING: NOT TESTED on the 1st generation (checkers).' -ForegroundColor Yellow
+    }
+    elseif ($model -cne 'cronos') { throw 'This is not an Echo Show 5, 1st or 2nd generation (checkers or cronos).' }
     if ((Invoke-Shell 'getprop sys.boot_completed') -ne '1') { throw 'The device is still starting: wait a little.' }
     if (-not (Get-Root)) { throw 'Turn on Rooted debugging in Settings > System > Advanced > Developer options.' }
 
@@ -165,7 +173,7 @@ try {
     $null = New-Item -ItemType Directory -Path $tmp
     Write-Host '== Checking'
     Push-Files
-    $good = Test-OnDevice $(if ($Undo) { 'check-undo' } else { "check$Part" })
+    $good = Test-OnDevice $(if ($Undo) { 'check-undo' } else { "check$Part$Word" })
     Write-Host $script:Said
     if (-not $good) { throw 'See NG above. Nothing was changed.' }
 
@@ -188,7 +196,7 @@ try {
             Write-Host "Copies of the two files to be changed are in $Backup"
         }
         Write-Host $(if ($Undo) { '== Putting everything back' } else { '== Setting up' })
-        $good = Test-Change $(if ($Undo) { 'undo' } else { "install$Part" })
+        $good = Test-Change $(if ($Undo) { 'undo' } else { "install$Part$Word" })
         Write-Host $script:Said
         if (-not $good) { throw 'See above. The Echo Show was not restarted.' }
 

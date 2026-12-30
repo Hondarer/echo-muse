@@ -8,8 +8,10 @@
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 #include "chip.h"
+#include "device.h"
 #include "door.h"
 #include "log.h"
 
@@ -49,11 +51,13 @@ static void end_call(chip_t *chip, int *app) {
 
 int main(void) {
     int door = door_open(), app = -1;
+    char device[PROP_VALUE_MAX] = "";
+    __system_property_get("ro.product.device", device);
     chip_t chip;
-    chip_init(&chip);
+    chip_init(&chip, restarts_after_speaker(device));
     if (door < 0) { LOG("no socket: init starts this program"); return 1; }
     signal(SIGTERM, leave);
-    LOG("ready");
+    LOG("ready on %s: device 10 %s after the speaker", device, chip.restarts ? "starts again" : "stays on");
     while (!leaving || chip_busy(&chip)) {
         int idle = app < 0;
         if (idle && !chip_busy(&chip)) {

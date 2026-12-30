@@ -33,8 +33,15 @@ listing >"$T/before"
 
 run check-calls >/dev/null || bad 'check of a good device'
 listing | cmp -s - "$T/before" || bad 'check changed something'
-if TEST_DEVICE=checkers run install >/dev/null; then bad 'install on another device'; fi
+if TEST_DEVICE=crown run install untested >/dev/null; then bad 'install on another device'; fi
+if TEST_DEVICE=checkers run install-calls >"$T/out"; then bad 'install on the 1st generation without the word'; fi
 listing | cmp -s - "$T/before" || bad 'install on another device changed something'
+if run check | grep -qi 'not tested'; then bad 'the 2nd generation counts as not tested'; fi
+export TEST_DEVICE=checkers
+run check-calls untested | grep -q 'NOT TESTED' || bad 'check of the 1st generation does not say that it is not tested'
+run install-calls untested >/dev/null && run check-undo >/dev/null && run undo >/dev/null || bad 'the 1st generation'
+unset TEST_DEVICE; : >"$LOG"
+listing | cmp -s - "$T/before" || bad 'undo on the 1st generation left something'
 
 echo other >"$D/dev/block/by-name/recovery"
 run check >"$T/out" || bad 'check stops when TWRP cannot be told'

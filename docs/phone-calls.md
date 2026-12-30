@@ -8,9 +8,36 @@ iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのよう
 | 連絡先とメッセージ | 連絡先と通話の履歴を写し、SMS と iMessage を受け取る | ファイルを追加し、再起動する |
 | 通話 | Echo Show で応答し、ハンズフリーで話す | 追加に加えて、既存の 2 ファイルを計 7 バイト書き換え、再起動する |
 
-対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。連絡先、通話の履歴、通話機能の接続までは実機で動きました。メッセージの受信と、通話でこちらの声が相手に届くことは、まだ実機で確かめていません。同じ方法を使う [MuseRooms](https://github.com/muserooms/echo) は、第 1 世代 (`checkers`) だけを対象にしています。
+対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 と、Windows の PC です。実機で確かめたのは第 2 世代 (`C76N8S` / `cronos`) だけです。第 1 世代 (`H23K37` / `checkers`) は、コードを読んで合わせただけで、実機では一度も動かしていません。詳しくは「[世代と版ごとの確認状況](#世代と版ごとの確認状況)」にあります。
 
 受け取った内容は、Muse にもログにも渡しません。緊急通報には使わないでください。
+
+## 世代と版ごとの確認状況
+
+| 内容 | 第 2 世代 (`cronos`) | 第 1 世代 (`checkers`) |
+| - | - | - |
+| 通知 | 実機で確認 | 未確認 |
+| 連絡先と通話の履歴 | 実機で確認 | 未確認 |
+| メッセージの受信 | 未確認 | 未確認 |
+| 通話の相手の声、終了の操作 | 実機で確認 | 未確認 |
+| 着信への「応答」、相手に届くこちらの声 | 未確認 | 未確認 |
+| 自動でつなぎ直す、スピーカーの入り切り | 実機で確認 | 未確認 |
+| TWRP からの復旧 (`-Rescue`) | 未確認 | 未確認 |
+
+確かめた LineageOS は、第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` だけです。ほかの版でも、通知は本体のシステムを変えずに試せます。通話は、書き換える 2 ファイルの内容がこの版と同じときだけ入ります。違うときは `NG` と出て、何も変えずに止まります。書き換える位置も変わっているおそれがあるので、スクリプトの照合用の値だけを直して進めないでください。
+
+世代で違うのは、通話の音声を中継する `callaudio` の動きです。第 1 世代では、スピーカーが鳴り始めた後に通話用の装置を始め直さないと、音を渡す間隔が遅くなります。第 2 世代では逆に、始め直すと相手の声の約半分が失われます。`callaudio` は起動時に機種の名前 (`ro.product.device`) を調べ、第 1 世代のときだけ始め直します。第 1 世代の動きは、第 1 世代の通話を対象にした [MuseRooms](https://github.com/muserooms/echo) に合わせています。
+
+第 1 世代では、`setup-phone-calls.ps1` は `-Untested` を付けたときだけ進みます。本体が起動しなくなるおそれがあります。TWRP が開くことを確かめ、システム全体のバックアップを取ってから、自分の判断で試してください。戻す `-Undo` には要りません。Echo Muse 本体も第 2 世代でだけ確かめています。
+
+## コマンドを使う前に
+
+PowerShell を開き、次の 2 行の場所を自分の PC に合わせて実行します。以降のコマンドは、この PowerShell で続けて実行します。1 行目は `adb.exe` の場所、2 行目はこのリポジトリを置いたフォルダーです。
+
+```powershell
+$env:ADB = 'C:\echo-unlock\platform-tools\adb.exe'
+cd C:\echo-muse
+```
 
 ## 通知を使う
 
@@ -23,7 +50,7 @@ iPhone を Bluetooth で Echo Show につないだまま、数分待ちます。
 次のコマンドで接続の状態を見られます。差出人と本文は出ません。
 
 ```powershell
-D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.echomuse | grep -A 12 'iPhone notices'"
+& $env:ADB shell "dumpsys activity service jp.nuits.echomuse | grep -A 12 'iPhone notices'"
 ```
 
 ## 連絡先とメッセージを使う
@@ -66,8 +93,8 @@ D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.e
 USB ケーブルの代わりに、同じネットワークの Wi-Fi でもつなげます。次のコマンドの 1 行目で本体のアドレスを調べ、2 行目に入れます。
 
 ```powershell
-D:\echo-unlock\platform-tools\adb.exe mdns services
-D:\echo-unlock\platform-tools\adb.exe connect 192.168.0.10:5555
+& $env:ADB mdns services
+& $env:ADB connect 192.168.0.10:5555
 ```
 
 USB と Wi-Fi の両方でつながっているときは、環境変数 `ANDROID_SERIAL` に使うほうを設定します。Wi-Fi の接続は root への切り替えと再起動で切れますが、`setup-phone-calls.ps1` がつなぎ直します。再起動で本体のアドレスが変わると、つなぎ直せずに止まるので、もう一度調べてから同じコマンドを実行します。Wi-Fi でのシステムへの追加は、まだ実機で確かめていません。起動しなくなったときの復旧には USB ケーブルが必要なので、ケーブルは残しておきます。
@@ -75,12 +102,11 @@ USB と Wi-Fi の両方でつながっているときは、環境変数 `ANDROID
 次のコマンドで必要な APK を作り、Echo Muse を先に更新します。
 
 ```powershell
-cd D:\echo-muse
 .\gradlew.bat :app:assembleDebug :phone-calls:contacts-helper:assembleDebug :phone-calls:data-overlay:assembleDebug
-D:\echo-unlock\platform-tools\adb.exe install -r app\build\outputs\apk\debug\app-debug.apk
+& $env:ADB install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-先に `-Check` を付けて、入れられる状態かどうかを確かめます。システムは変えません。確認用のファイルを一時的に本体へ置き、終わると消します。`adb.exe` が見つからないと表示されたときは、環境変数 `ADB` にそのパスを設定します。
+先に `-Check` を付けて、入れられる状態かどうかを確かめます。システムは変えません。確認用のファイルを一時的に本体へ置き、終わると消します。`adb.exe` が見つからないと表示されたときは、「コマンドを使う前に」の 1 行目の場所を確かめます。
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Check
@@ -99,7 +125,7 @@ iPhone の「設定」→「Bluetooth」で Echo Show の横の情報ボタン�
 次のコマンドで状態を見られます。件数だけで、名前と本文は出ません。
 
 ```powershell
-D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.echomuse | grep 'iPhone data'"
+& $env:ADB shell "dumpsys activity service jp.nuits.echomuse | grep 'iPhone data'"
 ```
 
 ## 通話を使う
@@ -135,7 +161,7 @@ LineageOS 18.1 の Bluetooth には、iPhone 側から接続が切れると「�
 | `/system/vendor/lib/modules/mt76x8_bt.ko` の 1 バイト | 通話の音声を、本体の音声デバイスに流す |
 | `/system/lib/libbluetooth.so` の 6 バイト | 高音質の通話音声 (mSBC) の変換を Bluetooth の部品に任せる |
 
-2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が第 1 世代と一致しました。スピーカーの部品は異なり、第 1 世代向けの `callaudio` をそのまま使うと、相手の声の約半分が失われました。そのため、同梱の `callaudio` は第 2 世代に合わせて、通話用の装置を途中で始め直さないようにしています。第 1 世代では動作を確かめていません。
+2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が、MuseRooms が対象にする第 1 世代のものと一致しました。
 
 `:phone-calls:bluetooth-overlay:assembleDebug` と `:phone-calls:android-overlay:assembleDebug` も作ってから、`-Calls` を付けて実行します。元の 2 ファイルを PC の `phone-calls\backup` に保存してから書き換えます。
 
@@ -147,7 +173,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Ca
 別の電話から iPhone にかけて、着信の表示、名前、応答後の双方の声、「iPhone で話す」、終了を確かめます。うまく動かないときは、次のコマンドで状態を見ます。名前と番号は出ません。
 
 ```powershell
-D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.echomuse | grep phone"
+& $env:ADB shell "dumpsys activity service jp.nuits.echomuse | grep phone"
 ```
 
 ## 元に戻す
@@ -170,25 +196,23 @@ TWRP から、通話のために変えたものだけを元へ戻します。連
 4. 本体と PC を USB ケーブルでつなぎ、PC で次のコマンドを実行します。
 
 ```powershell
-$env:ADB = 'D:\echo-unlock\platform-tools\adb.exe'
-powershell.exe -ExecutionPolicy Bypass -File D:\echo-muse\scripts\setup-phone-calls.ps1 -Rescue -Backup D:\echo-muse\phone-calls\backup
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Rescue
 ```
 
-このコマンドは、`-Calls` のときに PC へ保存した元の 2 ファイルを書き戻し、内容が一致することを確かめ、追加したファイルを消してから再起動します。`Done.` と出たら、普段の画面が出るまで待ちます。`ERROR` と出たら再起動しないので、その表示を控えます。
+このコマンドは、`-Calls` のときに `phone-calls\backup` へ保存した元の 2 ファイルを書き戻し、内容が一致することを確かめ、追加したファイルを消してから再起動します。`Done.` と出たら、普段の画面が出るまで待ちます。`ERROR` と出たら再起動しないので、その表示を控えます。
 
 連絡先とメッセージを入れた直後に起動しなくなったときは、TWRP を開いて USB ケーブルをつなぎ、次のコマンドで追加したファイルを消します。
 
 ```powershell
-$adb = 'D:\echo-unlock\platform-tools\adb.exe'
-& $adb shell 'mkdir -p /tmp/sysmnt; umount /system_root 2>/dev/null; umount /system 2>/dev/null; mount -t ext4 -o rw /dev/block/by-name/system /tmp/sysmnt'
-& $adb shell 'cd /tmp/sysmnt/system && rm -rf priv-app/EchoMusePhonebook product/overlay/EchoMusePhoneData && sync && echo OK'
+& $env:ADB shell 'mkdir -p /tmp/sysmnt; umount /system_root 2>/dev/null; umount /system 2>/dev/null; mount -t ext4 -o rw /dev/block/by-name/system /tmp/sysmnt'
+& $env:ADB shell 'cd /tmp/sysmnt/system && rm -rf priv-app/EchoMusePhonebook product/overlay/EchoMusePhoneData && sync && echo OK'
 ```
 
 `OK` が出たら再起動します。
 
 ```powershell
-& $adb shell 'umount /tmp/sysmnt'
-& $adb reboot
+& $env:ADB shell 'umount /tmp/sysmnt'
+& $env:ADB reboot
 ```
 
 どちらの場合も、起動したら「元に戻す」の手順で残りの設定を戻せます。

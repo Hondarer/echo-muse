@@ -14,7 +14,14 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sound/asound.h>
+#include <sys/system_properties.h>
 #include "../src/chip.h"
+#include "../src/device.h"
+
+/* Build with -DRESTART=0 or 1 to try the way of the other generation. */
+#ifndef RESTART
+#define RESTART restarts_after_speaker(device)
+#endif
 
 static volatile sig_atomic_t leaving;
 static void leave(int s) { (void)s; leaving = 1; }
@@ -57,8 +64,10 @@ int main(int argc, char **argv) {
     int seconds = argc > 1 ? atoi(argv[1]) : 8;
     int by_clock = argc > 2;
     if (argc > 1 && !strcmp(argv[1], "ask")) { ask("/dev/snd/pcmC0D10p"); ask("/dev/snd/pcmC0D11c"); return 0; }
+    char device[PROP_VALUE_MAX] = "";
+    __system_property_get("ro.product.device", device);
     chip_t chip;
-    chip_init(&chip);
+    chip_init(&chip, RESTART);
     /* Device 10 must not close while the speaker plays: only SIGKILL ends this early. */
     signal(SIGTERM, leave); signal(SIGINT, leave); signal(SIGHUP, leave); signal(SIGPIPE, SIG_IGN);
     long start = now_ms(), turns = 0;
