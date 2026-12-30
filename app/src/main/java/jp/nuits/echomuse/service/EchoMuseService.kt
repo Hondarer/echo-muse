@@ -1312,6 +1312,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             } else s
         }
 
+        // Without a touch on its card, too, a talk from the phone comes first, unless the user calls about the panel on the screen.
+        val opening = briefing ?: talks.waiting?.takeIf { !forNotices && state.alertPanel == null }?.let { talk ->
+            TalkBriefing(talk, talkRequest(talk)).also { it.early = scope.async { prepareBriefing(it) } }
+        }
         val launchedJob = scope.launch {
             val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall")?.apply {
@@ -1578,11 +1582,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             delay(MUTED_TICK_MS)
                         }
                     }
-                    val offer = if (briefing != null) briefingOpening(briefing, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource)
-                        else talks.waiting?.takeIf { !forNotices }?.let { talkOffer(it, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource) }
-                        ?: noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices) {
-                            launch { runCatching { call.bargeIn() } }
-                        }
+                    val stopCall = { launch { runCatching { call.bargeIn() } }; Unit }
+                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, stopCall)
+                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices, stopCall)
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
@@ -2720,23 +2722,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         /** Stops what the call says by itself. */
         stopCall: () -> Unit,
     ): NoticeOffer {
-        val preparing = { on: Boolean ->
-            input.muted = on
-            if (events.quiet(on)) {
-                CallDiagnostics.record(NoticeOffer.OPERATION, "held")
-                stopCall()
-            }
-            events.preparing(on)
-        }
         // A second connection of the same call stays closed if the first one was.
-        val closed = started || input.muted || _state.value.notices.isNotEmpty()
-        // What the user says right after the wake word must not get through before the question.
-        input.muted = closed
-        // Before the call connects, so that it does not ask the user to talk and says nothing by itself.
-        if (closed) {
-            events.preparing(true)
-            events.quiet(true)
-        }
+        val first = if (!started && !input.muted && _state.value.notices.isEmpty()) null
+            else museFirst(NoticeOffer.OPERATION, byDevice = started, events, input, stopCall)
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
@@ -2764,11 +2752,28 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             play = replyPlayer(events, input),
             approvalDue = { approvals.due(threadId) },
             approvalTold = { approvals.told(threadId) },
-            preparing = preparing.takeIf { closed },
+            first = first,
             awaitAnswer = unread::awaitAnswer,
+        )
+    }
+
+    /** Call before the call connects, so that it does not ask the user to talk and says nothing by itself. */
+    private fun museFirst(operation: String, byDevice: Boolean, events: CallCoordinator, input: CallInput, stopCall: () -> Unit): MuseFirst {
+        // What the user says right after the wake word must not get through either.
+        input.muted = true
+        events.preparing(true)
+        events.quiet(true)
+        return MuseFirst(
+            operation, if (byDevice) MuseFirst.DEVICE_LIMIT_MS else MuseFirst.LIMIT_MS,
+            preparing = { on ->
+                input.muted = on
+                if (events.quiet(on)) {
+                    CallDiagnostics.record(operation, "held")
+                    stopCall()
+                }
+                events.preparing(on)
+            },
             ready = EarconPlayer::playReadyChime,
-            asked = !started,
-            limitMs = NoticeOffer.LIMIT_MS.takeIf { !started },
         )
     }
 
@@ -2799,6 +2804,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         silenceTimer: CallSilenceTimer,
         events: CallCoordinator,
         input: CallInput,
+        /** Stops what the call says by itself. */
+        stopCall: () -> Unit,
     ) = BriefingOpening(
         briefing, state, silenceTimer,
         ask = { text ->
@@ -2808,15 +2815,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         play = replyPlayer(events, input),
         // From here on, the panel belongs to the call, which removes it like any other picture.
         heard = { if (briefing is TalkBriefing) talks.begins(briefing.talk.id) else disasters?.dismiss() },
-        preparing = { on ->
-            input.muted = on
-            events.preparing(on)
-        },
-        ready = EarconPlayer::playReadyChime,
-    ).also {
-        // Before the call connects, so that it does not ask the user to talk.
-        if (!briefing.heard) events.preparing(true)
-    }
+        first = museFirst(briefing.operation, byDevice = briefing is DisasterBriefing, events, input, stopCall),
+    )
 
     private class TalkBriefing(val talk: ContinuedTalk, text: String) : CallBriefing(text, ContinuedTalks.OPERATION)
 
@@ -2824,15 +2824,6 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         R.string.talk_request,
         " not something the user said. The user goes on here with a talk from the phone.\nTopic: %1\$s\nSo far: %2\$s\nNext: %3\$s\nBegin with the topic in a few words, then go on.",
         talk.topic, talk.summary, talk.next.ifEmpty { "-" },
-    )
-
-    private fun talkOffer(
-        talk: ContinuedTalk, ownerKey: String, vmId: String, threadId: String?, silenceTimer: CallSilenceTimer, events: CallCoordinator, input: CallInput,
-    ) = TalkOffer(
-        talk, talks, state, silenceTimer,
-        ask = { controlSession(ownerKey, vmId)?.let { firstReply(ContinuedTalks.OPERATION, it, threadId, noticeOfferStart() + talkRequest(talk)) } },
-        load = replyLoader(ContinuedTalks.OPERATION, ownerKey, vmId),
-        play = replyPlayer(events, input),
     )
 
     /** The user touched the card, so Muse begins with the talk at once. */
