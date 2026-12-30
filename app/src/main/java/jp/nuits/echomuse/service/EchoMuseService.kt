@@ -427,6 +427,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true))
                 }
                 setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))
+                setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
                 LastLux.load(ctx)
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
                 showWeather(display.getBoolean("weather", true), savedRegion())
@@ -860,6 +861,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("ongoing_sound_from", value)?.apply()
         _state.update { it.copy(ongoingSoundFrom = value) }
     }
+
+    fun setQuietSeconds(seconds: Int) {
+        val value = seconds.coerceIn(RoomNoise.QUIET_SECONDS)
+        room.quietMs = value * 1_000L
+        if (_state.value.quietSeconds == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("quiet_seconds", value)?.apply()
+        _state.update { it.copy(quietSeconds = value) }
+    }
+
+    /** Whether it has been quiet for as long as the user wants before a call. */
+    internal fun roomQuiet() = room.quiet(SystemClock.elapsedRealtime())
 
     /** Null while the device does not listen to the room. */
     internal fun roomSound() = room.read(SystemClock.elapsedRealtime())

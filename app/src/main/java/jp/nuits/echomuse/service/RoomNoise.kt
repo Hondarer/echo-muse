@@ -12,6 +12,8 @@ internal class RoomNoise {
     /** A sound that goes on, such as that of a television, even if it is much lower than speech close by. */
     private var ongoing = false
     private var checkedMs: Long? = null
+    /** When a sound was last found to go on. */
+    private var ongoingMs: Long? = null
 
     /** The median at which a sound goes on. The user can change it. */
     @get:Synchronized
@@ -20,26 +22,32 @@ internal class RoomNoise {
             if (field == value) return
             field = value
             // What it is now depends on the new level alone.
-            ongoing = false
-            if (sinceMs != null) ongoing = share(levels(), 50) >= value
+            ongoing = sinceMs != null && share(levels(), 50) >= value
+            ongoingMs = if (ongoing) frames.last().atMs else null
         }
+
+    /** How long it has to be quiet before a call. The user can change it. */
+    @get:Synchronized @set:Synchronized
+    var quietMs = WINDOW_MS
 
     @Synchronized
     fun hear(rms: Int, durationMs: Int, nowMs: Long) {
         if (frames.lastOrNull().let { it != null && nowMs - it.atMs > GAP_MS }) forget()
         if (sinceMs == null) sinceMs = nowMs
         frames.addLast(Frame(nowMs, durationMs, rms))
-        while (nowMs - frames.first().atMs > WINDOW_MS) frames.removeFirst()
-        if (checkedMs.let { it == null || nowMs - it >= CHECK_MS } && heardLongEnough(nowMs)) {
+        while (nowMs - frames.first().atMs > KEEP_MS) frames.removeFirst()
+        if (checkedMs.let { it == null || nowMs - it >= CHECK_MS } && heardFor(nowMs, HALF_WINDOW_MS)) {
             checkedMs = nowMs
             // It ends at a lower level than it begins, so that a sound in between does not switch back and forth.
             ongoing = share(levels(), 50) >= if (ongoing) ongoingFrom - ONGOING_BAND_RMS else ongoingFrom
+            if (ongoing) ongoingMs = nowMs
         }
     }
 
-    private fun heardLongEnough(nowMs: Long) = sinceMs?.let { nowMs - it >= WINDOW_MS } == true
+    private fun heardFor(nowMs: Long, periodMs: Long) = sinceMs?.let { nowMs - it >= periodMs } == true
 
-    private fun levels() = frames.map { it.rms }.sorted()
+    /** Those of the last 30 seconds, whatever [quietMs] is: fewer would let a pause in a video count as its end. */
+    private fun levels() = frames.last().atMs.let { end -> frames.filter { end - it.atMs <= WINDOW_MS }.map { it.rms }.sorted() }
 
     private fun share(levels: List<Int>, percent: Int) = levels[levels.size * percent / 100]
 
@@ -50,25 +58,42 @@ internal class RoomNoise {
         sinceMs = null
         ongoing = false
         checkedMs = null
+        ongoingMs = null
     }
 
-    /** Whether the device has listened for all of the last 30 seconds and heard no more than a few short noises, and no sound that goes on. */
+    /** Whether the device has listened for all of the last [quietMs] and heard no more than a few short noises, and no sound that goes on. */
     @Synchronized
-    fun quiet(nowMs: Long): Boolean {
-        return heardLongEnough(nowMs) && !ongoing && nowMs - frames.last().atMs <= GAP_MS && noises(nowMs).let { all ->
-            all.none { it.lastedMs > SHORT_NOISE_MS } && all.sumOf { it.loudMs } <= ALL_NOISE_MS
+    fun quiet(nowMs: Long): Boolean = quiet(nowMs, quietMs)
+
+    private fun quiet(nowMs: Long, periodMs: Long) = heardFor(nowMs, periodMs) && !ongoing && nowMs - frames.last().atMs <= GAP_MS &&
+        // The median falls only when half of its time is over.
+        ongoingMs.let { it == null || nowMs - it >= periodMs - HALF_WINDOW_MS } &&
+        noises(nowMs, periodMs).none { it.lastedMs > SHORT_NOISE_MS } && fewNoises(nowMs, periodMs)
+
+    /** A longer time allows no more noise at once, and a shorter one less of it. */
+    private fun fewNoises(nowMs: Long, periodMs: Long): Boolean {
+        val spanMs = minOf(periodMs, WINDOW_MS)
+        val loud = ArrayDeque<Frame>()
+        var sumMs = 0
+        for (frame in frames) {
+            if (frame.rms < LOUD_RMS || nowMs - frame.atMs > periodMs) continue
+            loud.addLast(frame)
+            sumMs += frame.durationMs
+            while (frame.atMs - loud.first().atMs > spanMs) sumMs -= loud.removeFirst().durationMs
+            if (sumMs > ALL_NOISE_MS * spanMs / WINDOW_MS) return false
         }
+        return true
     }
 
     /** [lastedMs] runs from the first loud moment to the last, [loudMs] leaves out the pauses. */
     private class Noise(val lastedMs: Long, val loudMs: Int)
 
     /** Loud moments with only a short pause between them are one noise, so that speech is not taken for many short ones. */
-    private fun noises(nowMs: Long): List<Noise> {
+    private fun noises(nowMs: Long, periodMs: Long): List<Noise> {
         val noises = mutableListOf<Noise>()
         var endMs = 0L
         for (frame in frames) {
-            if (frame.rms < LOUD_RMS || nowMs - frame.atMs > WINDOW_MS) continue
+            if (frame.rms < LOUD_RMS || nowMs - frame.atMs > periodMs) continue
             val last = noises.lastOrNull()
             // The time of a frame is that of its end.
             val pauseMs = frame.atMs - frame.durationMs - endMs
@@ -80,7 +105,7 @@ internal class RoomNoise {
         return noises
     }
 
-    /** Levels of the last [seconds], at most 30. A tenth of the time was at [low] or below. */
+    /** Levels of the last [seconds], at most 30, and whether that time was [quiet], for any [quietMs]. A tenth of the time was at [low] or below. */
     class Reading(val quiet: Boolean, val seconds: Int, val median: Int, val max: Int, val loudMs: Int, val noisesMs: List<Long>, val low: Int = median, val ongoing: Boolean = false)
 
     /** Null while the device has not listened. */
@@ -88,23 +113,33 @@ internal class RoomNoise {
     fun read(nowMs: Long): Reading? {
         val since = sinceMs ?: return null
         val levels = levels()
-        val noises = noises(nowMs)
+        val noises = noises(nowMs, WINDOW_MS)
         return Reading(
-            quiet(nowMs), (minOf(nowMs - since, WINDOW_MS) / 1_000).toInt(), share(levels, 50), levels.last(),
+            quiet(nowMs, WINDOW_MS), (minOf(nowMs - since, WINDOW_MS) / 1_000).toInt(), share(levels, 50), levels.last(),
             noises.sumOf { it.loudMs }, noises.map { it.lastedMs }, share(levels, 10), ongoing,
         )
     }
 
-    /** For dumpsys, to compare a room with [LOUD_RMS]. */
+    /** For dumpsys and the log. The time and the noises are those of [quietMs], if that is longer than 30 seconds. */
     @Synchronized
     fun describe(nowMs: Long): String {
         val now = read(nowMs) ?: return "room not_heard"
-        return "room quiet=${now.quiet} seconds=${now.seconds} median=${now.median} max=${now.max} " +
-            "loud_ms=${now.loudMs} noises_ms=${now.noisesMs.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS low=${now.low} ongoing=${now.ongoing} ongoing_from=$ongoingFrom"
+        val periodMs = maxOf(quietMs, WINDOW_MS)
+        val noises = noises(nowMs, periodMs)
+        val seconds = sinceMs?.let { minOf(nowMs - it, periodMs) / 1_000 }
+        val ongoingAgo = ongoingMs?.let { ((nowMs - it) / 1_000).toString() } ?: "none"
+        return "room quiet=${quiet(nowMs)} seconds=$seconds median=${now.median} max=${now.max} " +
+            "loud_ms=${noises.sumOf { it.loudMs }} noises_ms=${noises.map { it.lastedMs }.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS low=${now.low} ongoing=${now.ongoing} ongoing_from=$ongoingFrom " +
+            "ongoing_ago=$ongoingAgo quiet_for=${quietMs / 1_000}"
     }
 
     companion object {
         const val WINDOW_MS = 30_000L
+        private const val HALF_WINDOW_MS = WINDOW_MS / 2
+        /** The end of a sound that goes on cannot be told in less than the first of these. */
+        val QUIET_SECONDS = 15..120
+        const val QUIET_STEP_SECONDS = 5
+        private const val KEEP_MS = 120_000L
         /**
          * Measured on one device: a median of 5 to 9 in a silent room, 8 to 20 by day, and 25 to 27 with a video playing nearby.
          */
@@ -117,7 +152,7 @@ internal class RoomNoise {
         const val LOUD_RMS = QuietMoment.SPEECH_RMS
         /** A knock or a door is shorter than this. A sentence is longer. */
         const val SHORT_NOISE_MS = 1_000L
-        /** What all the short noises may add up to. */
+        /** What all the short noises within 30 seconds may add up to. */
         const val ALL_NOISE_MS = 2_000
         /** Within a sentence, speech pauses for less than this. */
         private const val PAUSE_MS = 500L

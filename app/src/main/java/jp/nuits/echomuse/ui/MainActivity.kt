@@ -247,6 +247,9 @@ class MainActivity : Activity() {
     private lateinit var ongoingSoundBar: SeekBar
     private lateinit var ongoingSoundValue: TextView
     private lateinit var roomSoundView: TextView
+    private lateinit var quietTimeRow: View
+    private lateinit var quietTimeBar: SeekBar
+    private lateinit var quietTimeValue: TextView
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
@@ -1238,7 +1241,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 8)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 9)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1332,11 +1335,11 @@ class MainActivity : Activity() {
         remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
         remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
         conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
-        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
-            // The sound of the room below the name helps to find the level.
+        /** Puts a second, smaller line below the name of the row. */
+        fun LinearLayout.explained(text: String): TextView {
             val name = getChildAt(0)
             removeView(name)
-            roomSoundView = label("", 15).apply {
+            val explanation = label(text, 15).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(0xFFDFE9FF.toInt())
                 maxLines = 1
@@ -1345,8 +1348,13 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 addView(name, LinearLayout.LayoutParams(MATCH_PARENT, 28))
-                addView(roomSoundView, LinearLayout.LayoutParams(MATCH_PARENT, 20))
+                addView(explanation, LinearLayout.LayoutParams(MATCH_PARENT, 20))
             }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
+            return explanation
+        }
+        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
+            // The sound of the room helps to find the level.
+            roomSoundView = explained("")
             val least = RoomNoise.ONGOING_CHOICES.first
             slider(R.string.settings_row_ongoing_sound, RoomNoise.ONGOING_CHOICES.last - least, 1) {
                 EchoMuseRuntime.setOngoingSoundFrom(least + it)
@@ -1354,6 +1362,17 @@ class MainActivity : Activity() {
             }.let { (bar, value) ->
                 ongoingSoundBar = bar
                 ongoingSoundValue = value
+            }
+        }
+        quietTimeRow = conversation.row(R.string.settings_row_quiet_time, 8).apply {
+            explained(getString(R.string.settings_quiet_time_help))
+            val least = RoomNoise.QUIET_SECONDS.first
+            slider(R.string.settings_row_quiet_time, RoomNoise.QUIET_SECONDS.last - least, RoomNoise.QUIET_STEP_SECONDS) {
+                EchoMuseRuntime.setQuietSeconds(least + it)
+                showRoomSound()
+            }.let { (bar, value) ->
+                quietTimeBar = bar
+                quietTimeValue = value
             }
         }
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
@@ -1492,9 +1511,8 @@ class MainActivity : Activity() {
         val sound = EchoMuseRuntime.roomSound()
         roomSoundView.text = if (sound == null) getString(R.string.settings_room_not_heard) else getString(when {
             sound.ongoing -> R.string.settings_room_ongoing
-            sound.quiet -> R.string.settings_room_quiet
-            sound.seconds < RoomNoise.WINDOW_MS / 1_000 -> R.string.settings_room_measuring
-            else -> R.string.settings_room_loud
+            EchoMuseRuntime.roomQuiet() -> R.string.settings_room_quiet
+            else -> R.string.settings_room_waiting
         }, sound.median)
     }
 
@@ -2611,6 +2629,9 @@ class MainActivity : Activity() {
         ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
         ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
         ongoingSoundValue.text = "${st.ongoingSoundFrom}"
+        quietTimeRow.alpha = ongoingSoundRow.alpha
+        quietTimeBar.progress = (st.quietSeconds - RoomNoise.QUIET_SECONDS.first) / RoomNoise.QUIET_STEP_SECONDS
+        quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
