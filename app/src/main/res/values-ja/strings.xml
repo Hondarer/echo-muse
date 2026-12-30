@@ -572,7 +572,6 @@
     <string name="settings_row_voice_boost">Muse の声を大きくする</string>
     <string name="settings_voice_boost_db">+%1$d dB</string>
     <string name="call_volume">音量 %1$d%%</string>
-    <string name="notice_title">%1$s からのお知らせ - %2$s</string>
     <string name="notice_heading">%1$s からのお知らせ</string>
     <string name="notice_confirm">確認</string>
     <string name="notice_position">%1$d / %2$d 件</string>
@@ -773,7 +772,7 @@
     <string name="disaster_typhoon_no_chance">暴風域に入る確率は未受信</string>
     <string name="disaster_typhoon_more">ほか %1$d 個</string>
     <string name="disaster_flood">川の氾濫の予報</string>
-    <string name="disaster_flood_near">お住まいの市区町村に浸水のおそれ</string>
+    <string name="disaster_flood_near">お住まいの地域に浸水のおそれ</string>
     <string name="disaster_flood_prefecture">お住まいの府県の川</string>
     <string name="disaster_flood_now">現況</string>
     <string name="disaster_flood_note">数字は水位 (m)、色はその警戒レベルです。5 は堤防を越えるおそれのある高さです</string>
