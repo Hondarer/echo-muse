@@ -228,7 +228,7 @@ internal class NoticeDetail(
         val heading = context.getString(R.string.notice_heading, name)
         if (title.text.toString() != heading) title.text = heading
         if (before?.id != now.id) {
-            time.text = TIME.format(now.time)
+            time.text = SHORT_TIME.format(now.time)
             body.text = now.text
             scroll.scrollTo(0, 0)
             imageScroll.scrollTo(0, 0)
@@ -276,5 +276,6 @@ internal class NoticeDetail(
         /** A button that has nowhere to lead. */
         private const val OFF = 0xFF1C2A55.toInt()
         private const val OFF_ARROW = 0xFF56648F.toInt()
+        private val SHORT_TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
 }
