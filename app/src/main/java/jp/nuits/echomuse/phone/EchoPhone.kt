@@ -15,10 +15,11 @@ internal class EchoPhone private constructor(
     private val onChange: (PhoneCall?) -> Unit,
 ) {
     private val hands = HandsFree(context, ::follow)
-    private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
+    private val voice = CallVoice(::openPipe, { EchoSpeaker(probe) }, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
     private val level = Runnable { CallVolume.matchVoice(context) }
     private var call: PhoneCall? = null
+    private var probe: CallProbe? = null
     @Volatile private var lastSound = "none"
 
     fun answer() = hands.answer()
@@ -52,6 +53,12 @@ internal class EchoPhone private constructor(
             voice.stop()
         }
         onChange(call)
+    }
+
+    private fun openPipe(): CallPipe {
+        probe = CallProbe.wanted(context.filesDir)
+        val pipe = CallAudioSocket()
+        return probe?.listen(pipe) ?: pipe
     }
 
     /** Nobody can talk here, and a call on the iPhone is better than a silent one. */

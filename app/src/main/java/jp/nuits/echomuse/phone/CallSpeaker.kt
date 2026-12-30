@@ -19,12 +19,14 @@ internal interface CallSpeaker : Closeable {
  * The Echo Show's speaker, on the voice call volume and as loud as Muse's voice: the music volume is muted
  * while the owner is on the phone.
  */
-internal class EchoSpeaker : CallSpeaker {
+internal class EchoSpeaker(private val probe: CallProbe? = null) : CallSpeaker {
     private val converter = PhoneToSpeaker()
     /** Less than for Muse: what comes out of the speaker can go back to the caller. */
     private val lift = VoiceLift(startDb = 6f, mostDb = 10f, rate = CallSound.RATE)
     private val track: AudioTrack
     private val room: PlayRoom
+    /** Frames that found no room. */
+    private var lost = 0
 
     init {
         val least = AudioTrack.getMinBufferSize(CallSound.SPEAKER_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -48,14 +50,17 @@ internal class EchoSpeaker : CallSpeaker {
             track.bufferSizeInFrames = room.frames
             track.write(ShortArray(STEP), 0, STEP, AudioTrack.WRITE_NON_BLOCKING)
         }
-        track.write(sound, 0, sound.size, AudioTrack.WRITE_NON_BLOCKING)
+        val taken = track.write(sound, 0, sound.size, AudioTrack.WRITE_NON_BLOCKING)
+        lost += sound.size - taken.coerceAtLeast(0)
+        probe?.went(sound, taken)
     }
 
-    override val report get() = "speaker: ${room.frames * 1_000 / CallSound.SPEAKER_RATE} ms may wait, ${track.underrunCount} breaks, caller ${lift.speechDb?.roundToInt()} dB, up by ${lift.liftDb.roundToInt()} dB, trim ${0f.roundToInt()} dB"
+    override val report get() = "speaker: ${room.frames * 1_000 / CallSound.SPEAKER_RATE} ms may wait, ${track.underrunCount} breaks, ${lost * 1_000 / CallSound.SPEAKER_RATE} ms lost, caller ${lift.speechDb?.roundToInt()} dB, up by ${lift.liftDb.roundToInt()} dB, trim ${0f.roundToInt()} dB"
 
     override fun close() {
         runCatching { track.pause(); track.flush() }
         track.release()
+        runCatching { probe?.save() }
     }
 
     private companion object {
