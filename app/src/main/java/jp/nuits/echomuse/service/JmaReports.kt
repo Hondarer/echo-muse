@@ -119,17 +119,21 @@ internal class JmaReports(
         })
     }
 
-    /** Null unless the report has both the epicenter and the intensities. [region] is the place of the user. */
-    fun quake(report: ReportNode, region: Region): Quake? {
+    /** Null unless the report has both the epicenter and the intensities. [region] is the place of the user, and [here] the same for the reports. */
+    fun quake(report: ReportNode, region: Region, here: ReportPlace): Quake? {
         if (!real(report) || title(report) != QUAKE) return null
         val quake = report.first("Body", "Earthquake") ?: return null
         val observed = report.first("Body", "Intensity", "Observation") ?: return null
         val place = quake.first("Hypocenter", "Area") ?: return null
         val position = POSITION.find(place.text("Coordinate")) ?: return null
-        val home = areas.at(region.latitude, region.longitude).code
-        val shaken = observed.all("Pref").flatMap { it.all("Area") }.flatMap { it.all("City") }
+        val home = here.area
+        val cities = observed.all("Pref").flatMap { it.all("Area") }.flatMap { it.all("City") }
+        val shaken = cities
             .mapNotNull { city -> shaking(city.text("MaxInt"))?.let { area(city.text("Code")) to it } }
             .groupBy({ it.first }, { it.second }).mapValues { it.value.max() }
+        // The report lists every city that felt it.
+        val felt = if (here.city.isEmpty() || region.city.isEmpty()) shaken[home]
+            else cities.filter { here.isQuakeCity(it.text("Code"), it.text("Name")) }.mapNotNull(::felt).maxOrNull()
         return Quake(
             id = report.text("Head", "EventID").ifEmpty { return null },
             occurred = time(quake.text("OriginTime")) ?: return null,
@@ -139,18 +143,23 @@ internal class JmaReports(
             magnitude = quake.text("Magnitude").toDoubleOrNull()?.takeIf { it.isFinite() },
             depthKm = position.groupValues[3].toIntOrNull()?.let { -it / 1000 },
             strongest = shaking(observed.text("MaxInt")) ?: return null,
-            home = shaken[home],
+            home = felt,
             places = shaken.mapNotNull { (code, shaking) ->
                 // Some areas have several entries on the map. The largest is where the label belongs.
                 val area = areas.all.filter { it.code == code }.maxByOrNull { it.outlines.sumOf { points -> points.size } } ?: return@mapNotNull null
-                if (code == home) ShakenPlace(area.name, region.latitude, region.longitude, shaking)
+                // The area of the user can have shaken more elsewhere.
+                if (code == home && shaking == felt) ShakenPlace(area.name, region.latitude, region.longitude, shaking)
                 else ShakenPlace(area.name, area.middle.first, area.middle.second, shaking)
-            },
+            } + listOfNotNull(felt?.takeIf { it != shaken[home] }?.let { ShakenPlace(region.shortName(japanese = true), region.latitude, region.longitude, it) }),
             tsunami = report.text("Body", "Comments", "ForecastComment", "Text").replace("\n", ""),
         )
     }
 
-    /** The first report on an earthquake, about 90 seconds after it. It has only intensities, and only from 3. */
+    /** Without data from a place that must have shaken strongly, the agency says "震度５弱以上未入電" in its place. */
+    private fun felt(city: ReportNode): Shaking? =
+        listOfNotNull(shaking(city.text("MaxInt")), if ("５弱以上" in city.text("Condition")) Shaking.FIVE_LOW else null).maxOrNull()
+
+    /** The first report on an earthquake, about 90 seconds after it. It has only intensities, only from 3, and only the strongest of each area with several cities. */
     fun earlyQuake(report: ReportNode, region: Region): Quake? {
         if (!real(report) || title(report) != EARLY_QUAKE) return null
         val observed = report.first("Body", "Intensity", "Observation") ?: return null

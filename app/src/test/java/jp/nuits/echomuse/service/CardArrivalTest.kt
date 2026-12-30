@@ -22,7 +22,7 @@ class CardArrivalTest {
     private var duringChime = {}
     private var duringCall = {}
     private fun flash(text: String, at: Long = 0) = NewsFlash("s", now.plusSeconds(at), listOf(text))
-    private fun kind(name: String, rank: Int) = CardArrival.Kind(name, rank, DisasterSound.INFO, { ColorDrawable() }) { all -> all.joinToString("+") { (it as NewsFlash).lines[0] } }
+    private fun kind(name: String, rank: Int) = CardArrival.Kind(name, rank, { DisasterSound.INFO }, { ColorDrawable() }) { all -> all.joinToString("+") { (it as NewsFlash).lines[0] } }
     private val news = kind("news", 0)
 
     private val arrival = CardArrival(
@@ -87,6 +87,14 @@ class CardArrivalTest {
         assertEquals(listOf("card", "news_call yes", "chime", "call a"), happens { arrival.arrived(news, flash("a"), atNight = true) })
         quiet = false
         assertEquals(listOf("card", "news_call no room_not_quiet_for_30_seconds", "chime"), happens { arrival.arrived(news, flash("a"), atNight = true) })
+    }
+
+    @Test fun samplesCanBeTakenBack() {
+        assertEquals(listOf("card", "news_call yes", "chime", "call a"), happens {
+            arrival.arrived(news, flash("a"))
+            arrival.arrived(news, flash("b").copy(sample = true))
+            arrival.clearSamples()
+        })
     }
 
     @Test fun severalShareOneCall() {

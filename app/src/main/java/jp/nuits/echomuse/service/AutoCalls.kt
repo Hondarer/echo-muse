@@ -25,10 +25,10 @@ internal object AutoCalls {
         return listOf(
             Command(
                 name = STATUS,
-                description = "Tell whether this Echo Show starts calls by itself (自動会話) for new messages from you (notices), news flashes (news) and reports on disasters. " +
+                description = "Tell whether this Echo Show starts calls by itself (自動会話) for new messages from you (notices), news flashes (news), earthquakes and other reports on disasters. " +
                     "enabled is the switch of the user. can_call tells whether a call would start as things are, and blocked_by what prevents it. " +
                     "With in_call=true, they tell how it is after the call. For why an earlier message started no call, use ${DeviceLog.COMMAND}. " +
-                    "night_mode still lets the most severe reports start a call. Earthquake early warnings (緊急地震速報) always show and sound.",
+                    "night_mode still lets the most severe reports, and earthquakes from the intensity that the user has set for the night, start a call. Earthquake early warnings (緊急地震速報) always show and sound.",
             ) { answer(STATUS) },
             Command(
                 name = SET,
@@ -47,10 +47,11 @@ internal object AutoCalls {
 
     fun describe(st: EchoMuseUiState, quiet: Boolean): JSONObject {
         val inCall = st.callPhase != CallPhase.IDLE
-        val disasters = general(st) + listOfNotNull("no_region_set".takeIf { st.weather.region == null })
+        val noRegion = listOfNotNull("no_region_set".takeIf { st.weather.region == null })
         fun entry(blocked: List<String>) = JSONObject().put("can_call", blocked.isEmpty()).put("blocked_by", JSONArray(blocked))
         return JSONObject().put("enabled", st.autoCalls).put("in_call", inCall)
-            .put("notices", entry(noticeBlocks(st, quiet))).put("news", entry(noticeBlocks(st, quiet))).put("disasters", entry(disasters))
+            .put("notices", entry(noticeBlocks(st, quiet))).put("news", entry(noticeBlocks(st, quiet)))
+            .put("earthquakes", entry(noticeBlocks(st, quiet) + noRegion)).put("disasters", entry(general(st) + noRegion))
     }
 
     private fun general(st: EchoMuseUiState) = listOfNotNull(
@@ -59,7 +60,7 @@ internal object AutoCalls {
         "wake_word_setup".takeIf { st.wakeTuning },
     )
 
-    /** What keeps a new notice or news flash from starting a call. */
+    /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
         "report_on_screen".takeIf { st.alertPanel != null || st.earlyWarning != null },
