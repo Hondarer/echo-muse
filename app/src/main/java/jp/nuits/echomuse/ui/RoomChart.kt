@@ -29,9 +29,9 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
         canvas.drawColor(SURFACE)
         val from = local(trend.from)
         val until = local(trend.until)
-        canvas.write(context.getString(R.string.room_title), LEFT, 36f, 23f, INK, bold = true)
+        canvas.write(context.getString(R.string.room_title), DisasterPanel.HEAD, 44f, DisasterPanel.TITLE, INK, bold = true)
         val day = DateTimeFormatter.ofPattern("M/d HH:mm")
-        canvas.write("${day.format(from)} – ${day.format(until)}", RIGHT, 36f, 17f, SOFT, Paint.Align.RIGHT)
+        canvas.write("${day.format(from)} – ${day.format(until)}", RIGHT, 44f, 18f, SOFT, Paint.Align.RIGHT)
 
         val x = { at: Long -> LEFT + (RIGHT - LEFT) * (at - trend.from) / (trend.until - trend.from).coerceAtLeast(1L) }
         val end = { p: RoomHistory.Record -> minOf(p.at + trend.stepSeconds, trend.until) }
@@ -156,7 +156,7 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
     private companion object {
-        const val LEFT = 72f
+        const val LEFT = DisasterPanel.HEAD
         const val RIGHT = 716f
         const val SURFACE = 0xFF121F45.toInt()
         const val GAP = 0xFF23335F.toInt()
