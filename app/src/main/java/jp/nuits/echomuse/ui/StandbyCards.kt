@@ -196,7 +196,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         const val NARROW = 312
         private const val TEXT_WIDTH = 150
         private const val HOURS = 5
-        const val CARD = 0xA60A1536.toInt()
+        const val CARD = 0x530A1536
         const val CARD_EDGE = 0x26FFFFFF
         const val CARD_RADIUS = 11f
     }
