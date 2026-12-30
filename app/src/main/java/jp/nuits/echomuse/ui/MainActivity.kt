@@ -201,6 +201,8 @@ class MainActivity : Activity() {
     private var backgroundJob: Job? = null
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
+    private lateinit var callClock: TextView
+    private lateinit var callDate: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
     private lateinit var standbyAutoCallBtn: TextView
@@ -240,7 +242,6 @@ class MainActivity : Activity() {
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
-    private lateinit var callName: TextView
     private lateinit var callMode: TextView
     private lateinit var callTimer: CallTimer
 
@@ -714,6 +715,11 @@ class MainActivity : Activity() {
         place(label(getString(R.string.suspended_footer), 24), 0, 383, 960, 48)
     }
 
+    /** Darkens the scenery behind a clock on the left. */
+    private fun clockShade() = View(this).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
+    }
+
     private fun buildStandbyLayout() = FrameLayout(this).apply {
         standbyScenery = ImageView(context).apply {
             setImageResource(R.drawable.lake)
@@ -722,11 +728,7 @@ class MainActivity : Activity() {
         }
         place(standbyScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
         // Pictures can be bright, so darken them behind the white clock.
-        standbyPictureShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
-                intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
-            visibility = View.GONE
-        }
+        standbyPictureShade = clockShade().apply { visibility = View.GONE }
         place(standbyPictureShade, 0, 0, 720, 480)
         val shade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -913,35 +915,30 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_XY
         }
         place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
-        // Captions are read for longer than the clock, so this is darker than the standby shade.
-        val captionShade = View(context).apply {
-            background = GradientDrawable().apply {
-                orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
-            }
-        }
-        place(captionShade, 240, 0, 720, 480)
-        // The name and the state are at the bottom left, outside the caption shade.
-        val bottomShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
-        }
-        place(bottomShade, 0, 300, 960, 180)
-        callName = label("", 24, true).apply {
-            gravity = Gravity.CENTER_VERTICAL
+        // The same shade as on the standby screen with its clock on the left, and no other one.
+        place(clockShade(), 0, 0, 720, 480)
+        // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
+        callClock = label("", 43).apply {
+            typeface = resources.getFont(R.font.clock)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            icon(R.drawable.ic_wave, 34, mint)
         }
-        place(callName, 24, 430, 256, 46)
+        place(callClock, 14, 5, 176, 65)
+        callDate = label("", 16).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        place(callDate, 15, 61, 176, 22)
+        // The kind of the call and its time, just below the state.
+        val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
-            setTextColor(0xFFB4C1DF.toInt())
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(CallTimer.NORMAL)
             maxLines = 1
         }
-        place(callMode, 284, 430, 176, 24)
+        callInfo.addView(callMode)
         callTimer = CallTimer(context)
-        place(callTimer, 284, 454, 176, 18)
+        callInfo.addView(callTimer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 12 })
+        place(callInfo, 15, 428, 445, 24)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -1000,7 +997,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(mint)
         }
-        place(callHeaderText, 24, 386, 436, 46)
+        place(callHeaderText, 15, 386, 445, 46)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
             setPadding(0, 0, 20, 4)
@@ -1981,11 +1978,13 @@ class MainActivity : Activity() {
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
             clockTextView.text = timeText
+            callClock.text = timeText
             if (::weatherCard.isInitialized) weatherCard.refresh()
             if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
             dateTextView.text = dateText
+            callDate.text = dateText
         }
     }
 
@@ -2300,7 +2299,6 @@ class MainActivity : Activity() {
     private fun renderCall(st: EchoMuseUiState) {
         // The scenery stays where the standby screen left it.
         callScenery.translationX = standbyScenery.translationX
-        callName.text = st.museName
         callMode.text = when {
             st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)

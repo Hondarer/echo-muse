@@ -255,7 +255,7 @@ The local name is used only on this device and is separate from the title in Mus
 
 ### If you cannot change the chat destination by voice
 
-"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation. The call screen shows how long you have been talking. The time turns orange at 13:30 and red at 14:15.
+"Hey Muse" and tapping the screen use the same silence timer. To pick up quiet speech after the wake word as well, the app does not use the SDK's separate 5-second false-wake check. If there is no speech or response, the call ends about 7 seconds after connecting. A call ends after 15 minutes at the latest, even in the middle of a conversation. The call screen shows how long you have been talking. The time turns orange at 13:30 and red at 14:15. The time of day and the date are at the upper left, and stay there while a picture or a card is on the screen.
 
 If you turn off the microphone with the button on top of the device during a call, the call goes on. While Muse waits for you, the screen says that the microphone is off, with a gray ring, and the call ends after about 2 minutes instead of 15 seconds. Turn the microphone on again to go on talking.
 
