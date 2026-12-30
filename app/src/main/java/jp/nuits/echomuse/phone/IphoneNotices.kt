@@ -73,7 +73,7 @@ internal class IphoneNotices(
     }
 
     /** For dumpsys. It holds no names or messages. */
-    fun report(): List<String> = listOf("iPhone notices: $status, $counted received") + synchronized(events) { events.map { "  $it" } }
+    fun report(): List<String> = listOf("iPhone notices: $status, $counted received; ${router.counts}") + synchronized(events) { events.map { "  $it" } }
 
     /** Follows the phone whose sound comes here. */
     fun start() {

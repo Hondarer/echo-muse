@@ -51,11 +51,11 @@ class AncsTest {
         assertArrayEquals(byteArrayOf(1) + "a.b".toByteArray() + byteArrayOf(0, 0), Ancs.askAppName("a.b"))
     }
 
-    @Test fun newsIsANewAudibleNotificationThatIsNotACall() {
+    @Test fun newsIsANewNotificationThatIsNotACall() {
         fun e(flags: Int, category: Int) = Ancs.Event(Ancs.EVENT_ADDED, flags, category, 1)
         assertTrue(Ancs.isNews(e(0x10, 4))) // a social message, important
         assertFalse(Ancs.isNews(e(Ancs.FLAG_PRE_EXISTING, 4))) // already there when the link opened
-        assertFalse(Ancs.isNews(e(Ancs.FLAG_SILENT, 4)))
+        assertTrue(Ancs.isNews(e(Ancs.FLAG_SILENT, 4))) // all of them, on a muted iPhone
         assertFalse(Ancs.isNews(e(0, Ancs.CATEGORY_INCOMING_CALL)))
         assertFalse(Ancs.isNews(e(0, Ancs.CATEGORY_MISSED_CALL)))
         // Category 12 is asked about as a possible call, then shown as news if it is not one.

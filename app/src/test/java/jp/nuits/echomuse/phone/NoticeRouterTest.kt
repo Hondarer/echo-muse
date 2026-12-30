@@ -35,11 +35,18 @@ class NoticeRouterTest {
         assertEquals("", shown.single().appName)
     }
 
-    @Test fun ignoresOldSilentAndUnaskedOnes() {
+    @Test fun ignoresOldAndUnaskedOnes() {
         arrives(1, flags = Ancs.FLAG_PRE_EXISTING)
-        arrives(2, flags = Ancs.FLAG_SILENT)
         says(3)
         assertTrue(asked.isEmpty() && shown.isEmpty())
+    }
+
+    @Test fun showsTheOnesOfAMutedIphone() {
+        arrives(1, flags = Ancs.FLAG_SILENT)
+        says(1)
+        router.onReply(Ancs.AppName("chat", "Chat"))
+        assertEquals(1, shown.size)
+        assertEquals("1 added, of these 1 silent and 0 from before", router.counts)
     }
 
     @Test fun oneRemovedBeforeTheAnswerIsNotShown() {

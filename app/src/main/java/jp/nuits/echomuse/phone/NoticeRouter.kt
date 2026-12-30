@@ -25,7 +25,18 @@ internal class NoticeRouter(
     /** Raised by [reset], so that steps from before it do nothing. */
     private var generation = 0
 
+    /** What came, for dumpsys: only numbers. */
+    @Volatile private var added = 0
+    @Volatile private var silent = 0
+    @Volatile private var old = 0
+    val counts get() = "$added added, of these $silent silent and $old from before"
+
     fun onEvent(e: Ancs.Event) {
+        if (e.id == Ancs.EVENT_ADDED) {
+            added++
+            if (e.flags and Ancs.FLAG_SILENT != 0) silent++
+            if (e.flags and Ancs.FLAG_PRE_EXISTING != 0) old++
+        }
         when (e.id) {
             Ancs.EVENT_ADDED -> if (Ancs.isRinging(e.category) || Ancs.isNews(e)) {
                 pending[e.uid] = e.category
