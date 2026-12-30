@@ -683,8 +683,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val region = view.region
         val now = report.now
         heading(report.title(japanese) + if (japanese && report.kana.isNotEmpty()) " (${report.kana})" else if (report.name.isNotEmpty()) " (${report.name})" else "")
-        val more = if (view.reports.size > 1) " / " + s(R.string.disaster_typhoon_more, view.reports.size - 1) else ""
-        below(s(R.string.disaster_reported, listOf(now.size, now.strength).filter { it.isNotEmpty() }.joinToString("・").ifEmpty { "-" }, day(report.reported)) + more, 322f)
+        val more = if (view.reports.size > 1) s(R.string.disaster_typhoon_more, view.reports.size - 1) else null
+        val kind = listOf(now.size, now.strength).filter { it.isNotEmpty() }.joinToString("・").ifEmpty { "-" }
+        // With the number of the others, only the time itself has room.
+        below(if (more == null) s(R.string.disaster_reported, kind, day(report.reported)) else "$kind / $more / ${day(report.reported, word = false)}", 322f)
         val (at, km) = report.nearest(region.latitude, region.longitude, Instant.now())
         val rows = listOfNotNull(
             s(R.string.disaster_typhoon_center) to listOfNotNull(report.place.ifEmpty { null }, now.pressure?.let { "$it hPa" }).joinToString(" "),
@@ -900,8 +902,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun Canvas.beside(value: String, x: Float, sample: Boolean) =
         text(value, x, 44f, DETAIL, SOFT, maxWidth = (if (sample) sampleBox().left - 12 else WIDTH - EDGE) - x)
 
-    /** The same below the title, where a map on the right leaves no room beside it. */
-    private fun Canvas.below(value: String, maxWidth: Float) = text(value, EDGE, 79f, DETAIL, SOFT, maxWidth = maxWidth)
+    /** The same below the title, where a map on the right leaves no room beside it. The column of [width] begins at the edge, and the text where the title does. */
+    private fun Canvas.below(value: String, width: Float) = text(value, HEAD, 79f, DETAIL, SOFT, maxWidth = EDGE + width - HEAD)
 
     private fun Canvas.icon(id: Int, x: Float, y: Float, size: Int) {
         val icon = requireNotNull(context.getDrawable(id))
@@ -988,9 +990,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         }
     }
 
-    private fun day(at: Instant): String {
+    /** The time, with its day or the [word] for today before it. */
+    private fun day(at: Instant, word: Boolean = true): String {
         val time = LocalDateTime.ofInstant(at, ZoneId.systemDefault())
-        return if (time.toLocalDate() == LocalDate.now()) s(R.string.disaster_today, CLOCK.format(time))
+        return if (time.toLocalDate() == LocalDate.now()) CLOCK.format(time).let { if (word) s(R.string.disaster_today, it) else it }
         else DateTimeFormatter.ofPattern("M/d HH:mm").format(time)
     }
 
