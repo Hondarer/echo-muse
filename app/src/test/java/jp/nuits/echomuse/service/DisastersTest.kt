@@ -85,6 +85,7 @@ class DisastersTest {
 
     private val arrived = mutableListOf<NewsFlash>()
     private val quakes = mutableListOf<Quake>()
+    private val forNight = mutableListOf<Boolean>()
     private val redrawn = mutableListOf<Pair<Drawable, DisasterView>>()
     private val waiting = mutableListOf<suspend () -> Unit>()
 
@@ -108,7 +109,10 @@ class DisastersTest {
             override fun request(facts: String, sample: Boolean) = facts
         },
         { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), rainScreen(radar),
-        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it }, newsArrived = { arrived += it }, quakeArrived = { quakes += it },
+        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it }, newsArrived = { arrived += it }, quakeArrived = { quake, atNight ->
+            quakes += quake
+            forNight += atNight
+        },
     )
 
     /** Handles the reports and returns what happened. */
@@ -285,6 +289,11 @@ class DisastersTest {
         state.update { it.copy(quakeNightFrom = Shaking.FOUR) }
         center.receive(quake(Shaking.FOUR, "next"))
         assertEquals(1, quakes.size)
+        // By day, a weaker one comes too, but not if the night begins while it waits.
+        state.update { it.copy(nightDimEnabled = false) }
+        center.receive(quake(Shaking.THREE, "weak"))
+        center.receive(quake(Shaking.FOUR, "strong"))
+        assertEquals(listOf(true, false, true), forNight)
     }
 
     @Test fun showsWhatCannotBeStored() = assertEquals(listOf("wake", "chime", "call"), present(warnings(rain), store = MemoryStore(broken = true)))
