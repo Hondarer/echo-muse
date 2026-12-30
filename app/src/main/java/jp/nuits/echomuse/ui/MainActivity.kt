@@ -916,7 +916,8 @@ class MainActivity : Activity() {
             rim.around(size + 6)
             standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
             noticeRing.around(size + 2 * MuseRingView.MARGIN)
-            if (card) talk.at(61, 247, 178, 54) else talk.at(0, 258, 300, 60)
+            // The faint edge of the box beside it seems to end 1px higher, so the button does.
+            if (card) talk.at(61, 246, 178, 54) else talk.at(0, 258, 300, 60)
             // It shrinks with the avatar.
             standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
             walk.arrange(card)
