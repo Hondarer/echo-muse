@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -22,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The live picture of the camera with the same shadow as other pictures, and a band at its top that tells what is going on. A tap stops the camera. The view starts [CallPictureView.ROOM] to the left of the picture and above it.
+ * The live picture of the camera that stands out as other pictures do, and a band at its top that tells what is going on. A tap stops the camera. The view starts [CallPictureView.ROOM] to the left of the picture and above it.
  */
 @SuppressLint("ViewConstructor")
 internal class CallCameraView(
@@ -32,7 +33,8 @@ internal class CallCameraView(
     stop: () -> Unit,
 ) : FrameLayout(context) {
     private val pictureWidth = widthFor(pictureHeight)
-    private val shadow = CallPictureView.shadowPaint()
+    private val raised = Raised()
+    private val area = CallPictureView.ROOM.toFloat().let { RectF(it, it, it + pictureWidth, it + pictureHeight) }
     private val bandColor = GradientDrawable().apply { cornerRadius = BAND_HEIGHT / 2f }
     private val band = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f)
@@ -58,8 +60,12 @@ internal class CallCameraView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val room = CallPictureView.ROOM.toFloat()
-        canvas.drawRect(room, room, room + pictureWidth, room + pictureHeight, shadow)
+        raised.shadow(canvas, area)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        raised.light(canvas, area)
     }
 
     fun show(shot: CameraShot?) {

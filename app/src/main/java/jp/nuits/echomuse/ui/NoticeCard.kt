@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -172,7 +173,8 @@ internal class NoticeDetail(
     private val touch: () -> Unit,
     leave: () -> Unit, confirm: () -> Unit, private val open: (MuseNotice) -> Unit,
 ) : FrameLayout(context) {
-    private val shadow = CallPictureView.shadowPaint()
+    private val raised = Raised()
+    private val area = RectF()
     private val title = context.text(DisasterPanel.TITLE.toInt(), true).apply { maxWidth = TITLE_WIDTH }
     private val time = context.text(18, color = SECONDARY)
     private val body = context.text(20, true).apply {
@@ -183,7 +185,14 @@ internal class NoticeDetail(
     }
     private val scroll = scrollView().apply { addView(body, MATCH_PARENT, WRAP_CONTENT) }
     private val images = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val imageScroll = scrollView().apply { addView(images, MATCH_PARENT, WRAP_CONTENT) }
+    private val imageScroll = scrollView().apply {
+        addView(images, MATCH_PARENT, WRAP_CONTENT)
+        // The room for the shadows of the pictures scrolls with them.
+        setPadding(0, 0, 0, 0)
+        images.setPadding(0, 0, BAR_ROOM, SHADOW)
+        images.clipToPadding = false
+        images.clipChildren = false
+    }
     private val position = context.text(18, color = SECONDARY).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
     private val earlier = Arrow(R.string.cd_notice_earlier, false)
     private val later = Arrow(R.string.cd_notice_later, true)
@@ -250,8 +259,10 @@ internal class NoticeDetail(
 
     override fun onDraw(canvas: Canvas) {
         val edge = ROOM.toFloat()
-        canvas.drawRect(edge + 1, edge + 1, width - edge - 1, height - edge - 1, shadow)
-        canvas.drawRect(edge, edge, width - edge, height - edge, fill)
+        area.set(edge, edge, width - edge, height - edge)
+        raised.shadow(canvas, area)
+        canvas.drawRect(area, fill)
+        raised.light(canvas, area)
     }
 
     private val fill = Paint().apply { color = DisasterPanel.BACKGROUND }
@@ -300,12 +311,12 @@ internal class NoticeDetail(
     /** The pictures stand beside the text, one below the other. */
     private fun showImages(notice: MuseNotice) {
         images.removeAllViews()
-        for (drawable in notice.images) images.addView(ImageView(context).apply {
+        for (drawable in notice.images) images.addView(RaisedImageView(context, small = true).apply {
             setImageDrawable(drawable)
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
-            maxHeight = BODY
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = 12 })
+            maxHeight = BODY - SHADOW
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { if (images.childCount > 0) topMargin = 16 })
         imageScroll.visibility = if (notice.images.isEmpty()) GONE else VISIBLE
         scroll.layoutParams = at(LEFT, TOP, (if (notice.images.isEmpty()) RIGHT - LEFT else RIGHT - LEFT - IMAGE_WIDTH - 18) + BAR_ROOM, BODY)
     }
@@ -323,6 +334,7 @@ internal class NoticeDetail(
         private const val GAP = 8
         private const val BAR_ROOM = 14
         private const val IMAGE_WIDTH = 338
+        private const val SHADOW = 11
         private const val TITLE_WIDTH = 500
         private const val FADE_MS = 300L
         /** A button that has nowhere to lead. */
