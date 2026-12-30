@@ -192,12 +192,13 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
                 val box = span(i)
                 val chosen = span == hours
                 drawRoundRect(box, 12f, 12f, fill(if (chosen) Color.WHITE else BUTTON))
-                centered(if (span == DeviceScreen.DAY) w(R.string.resource_day) else w(R.string.resource_days, span / 24), box.centerX(), 328f, 18f, if (chosen) BACKGROUND else Color.WHITE, 78f)
+                centered(if (span == DeviceScreen.DAY) w(R.string.resource_day) else w(R.string.resource_days, span / 24), box.centerX(), 340f, 18f, if (chosen) BACKGROUND else Color.WHITE, 78f)
             }
         }
     }
 
-    private fun span(i: Int) = RectF(446f + 92 * i, 302f, 532f + 92 * i, 342f)
+    /** Ends at the bottom of the figures beside it. */
+    private fun span(i: Int) = RectF(446f + 92 * i, 314f, 532f + 92 * i, 354f)
 
     /** [lows] are the lowest values that decided the verdict, from [since] on. */
     private fun Canvas.chart(curve: Curve, left: Float, right: Float, starts: List<Long>, since: Long, lows: List<Double>?, zone: ZoneId, legend: Boolean) {
