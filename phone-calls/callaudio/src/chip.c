@@ -13,13 +13,14 @@
 #define OUT_PERIODS 4
 #endif
 /* Measured on the device: with periods of 32 ms device 10 gets stuck, with 16 ms the microphone has gaps. */
+_Static_assert(OUT_MS * OUT_PERIODS >= 64, "MOST has to fit");
 enum { OUT_PERIOD = OUT_MS * MS, IN_PERIOD = 16 * MS, PERIODS = 4 };
 enum {
     LEAST = 24 * MS,    /* enough until the next block, 16 ms away */
     FILL = 40 * MS,     /* silence brings a dry device back up to this */
     MOST = 48 * MS,     /* the rest waits in the queue, where it can still be dropped */
-    REST_MOST = OUT_PERIOD * OUT_PERIODS - 30 * MS,  /* more would make the write wait */
-    REST_LEAST = 50 * MS,  /* nobody listens after a call, so play safe: running dry also stops the interrupt */
+    REST_MOST = OUT_PERIOD * OUT_PERIODS - (OUT_PERIODS * OUT_MS < 96 ? 16 : 30) * MS,  /* more would make the write wait */
+    REST_LEAST = REST_MOST - 12 * MS,  /* nobody listens after a call, so play safe: running dry also stops the interrupt */
     LOOK_TURNS = 4,     /* look at the speaker every 64 ms */
     SETTLE_TURNS = 10,  /* the speaker has started: let it settle for 160 ms */
     SHUT_TURNS = 5,     /* closed for 100 ms: really closed */
@@ -73,7 +74,9 @@ int chip_hear(chip_t *c, int16_t *block) {
 static int follow_speaker(chip_t *c) {
     if (++c->turn % LOOK_TURNS == 0) {
         speaker_look(&c->speaker);
+#ifndef NO_RESTART
         if (c->speaker.started) c->restart_at = c->turn + SETTLE_TURNS;
+#endif
     }
     if (!c->restart_at || c->turn < c->restart_at) return 0;
     c->restart_at = 0;
