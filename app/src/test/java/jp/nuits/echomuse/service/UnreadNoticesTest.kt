@@ -215,15 +215,14 @@ class UnreadNoticesTest {
                 log += "play ${line.id}"
                 state.update { it.copy(callPhase = CallPhase.SPEAKING) }
             },
-            preparing = { log += if (it) "closed" else "open" },
-            ready = { log += "ready" },
+            first = MuseFirst(NoticeOffer.OPERATION, 5_000, { log += if (it) "closed" else "open" }, { log += "ready" }),
         ).run()
         log
     }
 
     @Test fun aCallForTheNoticesAsksWithoutWaitingForTheUser() {
         unread.put(notice("a"))
-        assertEquals(listOf("closed", "ask at once", "play r", "open"), openStartedCall())
+        assertEquals(listOf("closed", "ask at once", "play r", "open", "ready"), openStartedCall())
     }
 
     @Test fun aCallForTheNoticesLetsTheUserTalkIfThereIsNoQuestion() {
@@ -250,10 +249,7 @@ class UnreadNoticesTest {
                 delay(1_200)
                 state.update { it.copy(callPhase = CallPhase.SPEAKING) }
             },
-            preparing = { log += if (it) "closed" else "open" },
-            ready = { log += "ready" },
-            asked = true,
-            limitMs = limitMs,
+            first = MuseFirst(NoticeOffer.OPERATION, limitMs, { log += if (it) "closed" else "open" }, { log += "ready" }),
         ).run()
         log.toList()
     }

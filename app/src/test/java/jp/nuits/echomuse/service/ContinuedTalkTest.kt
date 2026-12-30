@@ -73,32 +73,14 @@ class ContinuedTalkTest {
         assertFalse(talks.read("me").getBoolean("found"))
     }
 
-    @Test fun museBeginsWithTheTalkOnceItIsQuiet() = runBlocking {
-        handOver()
-        val talk = state.value.talk!!
-        state.update { it.copy(callPhase = CallPhase.LISTENING) }
-        var asked = 0
-        val played = mutableListOf<String>()
-        fun offer() = TalkOffer(
-            talk, talks, state, CallSilenceTimer {},
-            ask = { asked++; ReplyLine("r", "京都旅行の続きだね", done = true) },
-            load = { MuseSpeech.Clip(ByteArray(1), null) },
-            play = { reply, _ -> played.add(reply.id) },
-        )
-        offer().run()
-        assertEquals(listOf("r"), played)
-        assertTrue(talks.hasBegun(talk.id))
-        // Read by command before the pause, so the device adds nothing.
-        offer().run()
-        assertEquals(1, asked)
-    }
-
     @Test fun readingTheTalkInACallCountsAsItsBeginning() {
         handOver()
         talks.read("me")
-        assertFalse(talks.hasBegun(state.value.talk!!.id))
+        talks.heard("outside a call")
+        assertNotNull(state.value.talk)
         state.update { it.copy(callPhase = CallPhase.THINKING) }
         talks.read("me")
-        assertTrue(talks.hasBegun(state.value.talk!!.id))
+        talks.heard("in the call")
+        assertNull(state.value.talk)
     }
 }

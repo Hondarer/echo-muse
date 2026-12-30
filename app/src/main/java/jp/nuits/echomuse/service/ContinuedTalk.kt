@@ -1,13 +1,10 @@
 package jp.nuits.echomuse.service
 
-import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.Command
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.Parameter
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.time.Duration
@@ -71,8 +68,6 @@ internal class ContinuedTalks(
     fun begins(id: String) {
         begun = id
     }
-
-    fun hasBegun(id: String) = begun == id
 
     /** The user said something. After Muse has begun with the talk, it goes on in this call, and the card has served its purpose. */
     @Synchronized
@@ -156,41 +151,4 @@ internal class ContinuedTalks(
         private const val NEXT = 200
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
-}
-
-/** In a call that the user started by voice or with the usual button. What the user asks for comes first. */
-internal class TalkOffer(
-    private val talk: ContinuedTalk,
-    private val talks: ContinuedTalks,
-    state: StateFlow<EchoMuseUiState>,
-    silenceTimer: CallSilenceTimer,
-    private val ask: suspend () -> ReplyLine?,
-    load: suspend (ReplyLine) -> MuseSpeech.Clip?,
-    play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
-) : CallOpening {
-    private val spoken = SpokenReply(ContinuedTalks.OPERATION, state, silenceTimer, load, play)
-
-    override fun stop() = spoken.stop()
-
-    /** Never fails, so that the user can still talk in the call. */
-    override suspend fun run() {
-        try {
-            val moment = QuietMoment()
-            spoken.waitFor(moment)
-            // The user may have asked for the talk already.
-            if (!isWanted()) return
-            CallDiagnostics.record(ContinuedTalks.OPERATION, "requested")
-            spoken.run(
-                moment, ask,
-                ready = { museSpoke -> isWanted().also { if (it && museSpoke) talks.begins(talk.id) } },
-                begin = { talks.begins(talk.id) },
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            CallDiagnostics.record(ContinuedTalks.OPERATION, "failed")
-        }
-    }
-
-    private fun isWanted() = talks.waiting?.id == talk.id && !talks.hasBegun(talk.id)
 }

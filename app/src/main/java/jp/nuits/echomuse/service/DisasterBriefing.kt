@@ -38,10 +38,7 @@ internal class BriefingOpening(
     load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,
     private val heard: () -> Unit,
-    /** Closes the microphone, and shows that Muse is at work, until the explanation begins. */
-    private val preparing: (Boolean) -> Unit,
-    /** The user can talk now, although there was no explanation. */
-    private val ready: () -> Unit,
+    private val first: MuseFirst,
 ) : CallOpening {
     private var clip: MuseSpeech.Clip? = null
     private val spoken = SpokenReply(briefing.operation, state, silenceTimer, { clip ?: load(it) }, play)
@@ -50,22 +47,14 @@ internal class BriefingOpening(
 
     /** Never fails, so that the user can still talk in the call. */
     override suspend fun run() {
-        try {
-            state.first { it.callPhase == CallPhase.LISTENING || it.callPhase == CallPhase.THINKING }
-            // The call may have been connected a second time.
-            if (briefing.heard) return
-            explain()
-            if (!briefing.heard) ready()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            CallDiagnostics.record(briefing.operation, "failed")
-        }
+        state.first { it.callPhase == CallPhase.LISTENING || it.callPhase == CallPhase.THINKING }
+        // The call may have been connected a second time.
+        if (briefing.heard) return first.end()
+        first.run(::explain)
     }
 
     /** Nobody has said anything yet, so the explanation needs no pause, and the screen must not ask the user to talk before it. */
     private suspend fun explain() {
-        preparing(true)
         try {
             spoken.run(
                 QuietMoment(),
@@ -77,12 +66,14 @@ internal class BriefingOpening(
                         ask(briefing.text)
                     }
                 },
-                ready = { museSpoke -> true.also { if (museSpoke) began() } },
+                ready = { museSpoke -> first.begins().also { if (it && museSpoke) began() } },
                 begin = ::began,
                 closed = true,
             )
-        } finally {
-            preparing(false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CallDiagnostics.record(briefing.operation, "failed")
         }
     }
 
