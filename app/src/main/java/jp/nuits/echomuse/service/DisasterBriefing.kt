@@ -13,6 +13,8 @@ internal class DisasterBriefing(
     val panel: Drawable,
     /** The message to Muse, without its usual start. */
     val text: String,
+    /** A sound tells the user after it that they can talk now. */
+    val cue: Boolean = false,
 ) {
     class Voice(val reply: ReplyLine, val clip: MuseSpeech.Clip)
 
@@ -35,7 +37,7 @@ internal class BriefingOpening(
     private val heard: () -> Unit,
     /** Closes the microphone, and shows that Muse is at work, until the explanation begins. */
     private val preparing: (Boolean) -> Unit,
-    /** The user can talk now, although there was no explanation. */
+    /** The user can talk now, after the explanation or without one. */
     private val ready: () -> Unit,
 ) : CallOpening {
     private var clip: MuseSpeech.Clip? = null
@@ -50,7 +52,7 @@ internal class BriefingOpening(
             // The call may have been connected a second time.
             if (briefing.heard) return
             explain()
-            if (!briefing.heard) ready()
+            if (!briefing.heard || briefing.cue) ready()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

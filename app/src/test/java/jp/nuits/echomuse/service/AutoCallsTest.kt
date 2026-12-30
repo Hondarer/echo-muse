@@ -41,6 +41,7 @@ class AutoCallsTest {
         assertEquals(listOf("turned_off", "night_mode"), blocked(state.copy(autoCalls = false, nightDimEnabled = true), "disasters"))
         val music = state.copy(music = NowPlaying("a", "b", playing = true))
         assertEquals(listOf("music_playing"), blocked(music, "notices"))
+        assertEquals(listOf("music_playing"), blocked(music, "news"))
         assertEquals(emptyList<String>(), blocked(music, "disasters"))
         assertEquals(listOf("no_region_set"), blocked(state.copy(weather = WeatherState()), "disasters"))
     }

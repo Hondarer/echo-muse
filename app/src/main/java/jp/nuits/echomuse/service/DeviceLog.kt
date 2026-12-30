@@ -42,7 +42,7 @@ internal class DeviceLog(
         ),
         CONNECTION("The connections of the device to Muse. Short interruptions are normal."),
         COMMANDS("Commands you called and their results."),
-        DISASTERS("Reports on disasters and the connection to their source (axis). Neither the place nor the content is recorded."),
+        DISASTERS("Reports on disasters, news flashes (card.arrival) and the connection to their source (axis). news_call tells whether a news flash started a call, and after no comes the reason, as for auto_call. Neither the place nor the content is recorded."),
         TIMELINE("Each step within calls."),
         ;
 
@@ -161,7 +161,7 @@ internal class DeviceLog(
                 NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture" -> Kind.NOTICES
                 "call", "chat.events", "chat.work", CallCoordinator.PICTURE, ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION -> Kind.CALLS
                 "control" -> Kind.CONNECTION
-                Disasters.OPERATION, EarlyWarnings.OPERATION, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION, AxisLink.OPERATION -> Kind.DISASTERS
+                Disasters.OPERATION, EarlyWarnings.OPERATION, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION, CardArrival.OPERATION, AxisLink.OPERATION -> Kind.DISASTERS
                 "sound.play", "device.guide" -> Kind.COMMANDS
                 else -> Kind.COMMANDS.takeIf { operation.startsWith("echo_muse.") }
             }
@@ -170,6 +170,7 @@ internal class DeviceLog(
         /** Leaves out the messages in the chats, the field names of events and the identity of Muse. */
         private val watchForms = listOf(
             Regex("auto_call (yes|no [a-z0-9_,]+)(; room( not_heard|( [a-z_]+=[a-z0-9,]+)+))?") to Kind.NOTICES,
+            Regex("news_call (yes|no [a-z0-9_,]+)(; room( not_heard|( [a-z_]+=[a-z0-9,]+)+))?") to Kind.DISASTERS,
             Regex("notice (main|selected) pictures=\\d+") to Kind.NOTICES,
             Regex("watching|connection (open|timeout|failed [A-Za-z]+|ended [A-Za-z_]+ after=\\d+s)") to Kind.CONNECTION,
             Regex("subscribed (main|selected)|subscription (ended|timeout) (main|selected)|subscription failed (main|selected) [A-Za-z]+") to Kind.CONNECTION,

@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StandbyDeckTest {
@@ -195,6 +197,66 @@ class StandbyDeckTest {
             assertNull(after(60_000))
             assertNull(state.value.openNotice)
         }
+    }
+
+    @Test fun theClockLeadsToTheScreenWithoutACard() = runBlocking {
+        after(0)
+        assertEquals("summary", after(30_000))
+        now += 1_000
+        // It is gone at once, for twice the time of a card but at least 30 seconds. The cards go on with the next one.
+        deck.putAway()
+        assertNull(shown)
+        assertNull(after(29_000))
+        assertEquals("weather", after(1_000))
+        state.update { it.copy(cards = CardSettings(enabled = true, seconds = 60)) }
+        deck.putAway()
+        assertNull(after(119_000))
+        assertEquals("summary", after(1_000))
+        // The same with an open notice, which stays unread.
+        deck.read(notice)
+        deck.putAway()
+        assertNull(state.value.openNotice)
+        assertNull(after(119_000))
+        assertEquals("weather", after(1_000))
+    }
+
+    @Test fun whatArrivesShowsAtOnceAndKeepsTheOrder() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertEquals("summary", after(5_000))
+        assertTrue(deck.arrive(Picture("news")))
+        assertEquals("news", after(29_000))
+        assertEquals("weather", after(1_000))
+        // While the cards are off, the plain screen follows.
+        state.update { it.copy(cards = CardSettings(enabled = false, seconds = 20)) }
+        assertNull(after(0))
+        assertTrue(deck.arrive(Picture("news")))
+        assertEquals("news", after(0))
+        assertTrue(StandbyDeck.visible(state.value))
+        // An arrow of the card.
+        deck.open(Picture("older news"))
+        assertEquals("older news", after(39_000))
+        assertNull(after(1_000))
+        assertFalse(state.value.cardArrived)
+        deck.arrive(Picture("news"))
+        deck.putAway()
+        assertNull(after(0))
+        assertFalse(state.value.cardArrived)
+    }
+
+    @Test fun whatArrivesDoesNotCoverWhatIsMoreImportant() = runBlocking {
+        val plain = state.value
+        for (st in listOf(plain.copy(nightDimEnabled = true), plain.copy(standbyInFront = false), plain.copy(callPhase = CallPhase.LISTENING), plain.copy(openNotice = notice))) {
+            state.value = st
+            assertFalse(deck.arrive(Picture("news")))
+            assertNull(shown)
+        }
+        state.value = plain
+        deck.arrive(Picture("news"))
+        state.update { it.copy(nightDimEnabled = true) }
+        assertFalse(StandbyDeck.visible(state.value))
+        assertNull(after(0))
+        assertFalse(state.value.cardArrived)
     }
 
     @Test fun confirmingDoesNotWaitForTheEnd() = runBlocking {

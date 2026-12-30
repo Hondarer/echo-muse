@@ -121,6 +121,8 @@ data class EchoMuseUiState(
     val cards: CardSettings = CardSettings(),
     /** The card on the standby screen. Without one, the screen has the large clock. */
     val standbyCard: Drawable? = null,
+    /** [standbyCard] came because of news, so it also shows while the cards are off. */
+    val cardArrived: Boolean = false,
     /** The app is on the screen, and the settings are not over it. */
     val standbyInFront: Boolean = false,
     /** The connection that brings disaster information. */

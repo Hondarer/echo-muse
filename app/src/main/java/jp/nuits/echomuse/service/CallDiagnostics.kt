@@ -16,7 +16,7 @@ internal object CallDiagnostics {
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, DeviceLog.COMMAND,
         StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, MuseReactions.COMMAND,
-        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION,
+        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION,
     )
     private val events = setOf(
         "registered", "wake", "manual", "briefing", "notice", "voice_ready", "video_ready", "no_speech", "idle_timeout",

@@ -326,6 +326,7 @@ class MainActivity : Activity() {
     private var besideCard = false
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
+    private var clockTouched = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -903,6 +904,12 @@ class MainActivity : Activity() {
             }
             // The digits have some room of their own above and on the left.
             if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
+            // Beside a card, a touch leads to the screen without one.
+            clock.setOnClickListener {
+                clockTouched = true
+                EchoMuseRuntime.putCardAway()
+            }
+            clock.isClickable = card
             if (card) clockTextView.at(-4, -20, 190, 108) else clockTextView.at(0, 0, 440, 170)
             if (card) dateAndNote.at(0, 74, 178, 28) else dateAndNote.at(9, 174, 451, 68)
             clockTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 72f else 144f)
@@ -916,7 +923,8 @@ class MainActivity : Activity() {
             rim.around(size + 6)
             standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
             noticeRing.around(size + 2 * MuseRingView.MARGIN)
-            if (card) talk.at(61, 247, 178, 54) else talk.at(0, 258, 300, 60)
+            // The faint edge of the box beside it seems to end 1px higher, so the button does.
+            if (card) talk.at(61, 246, 178, 54) else talk.at(0, 258, 300, 60)
             // It shrinks with the avatar.
             standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
             walk.arrange(card)
@@ -2043,6 +2051,8 @@ class MainActivity : Activity() {
         }
 
         val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null
+        // After a call, the standby screen is there at once. Only what the user can watch changes step by step.
+        val watched = standbyContainer.isShown
         suspendedPanel.visibility = if (showSuspended) View.VISIBLE else View.GONE
         standbyContainer.visibility = if (stage == ScreenStage.STANDBY && !showSuspended) View.VISIBLE else View.GONE
         callContainer.visibility = if (stage == ScreenStage.CALL) View.VISIBLE else View.GONE
@@ -2057,7 +2067,7 @@ class MainActivity : Activity() {
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
         when (stage) {
-            ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st) else releaseClip()
+            ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st, watched) else releaseClip()
             ScreenStage.CALL -> renderCall(st)
             ScreenStage.SETUP -> renderSetup(st)
         }
@@ -2083,15 +2093,15 @@ class MainActivity : Activity() {
         return "${words.substring(0, cut).trim()}\n$rest$end"
     }
 
-    private fun renderStandby(st: EchoMuseUiState) {
-        val card = st.standbyCard?.takeIf { StandbyDeck.shown(st) }
+    private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {
+        val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
         val beside = card != null || st.openNotice != null
         val turns = besideCard != beside
-        val quick = noticeWasOpen != (st.openNotice != null)
+        val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         if (turns) {
-            // Not while it cannot be seen, such as after a call.
-            if (resumed && standbyContainer.isShown && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            clockTouched = false
+            if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
             arrangeStandby(besideCard)
@@ -2168,7 +2178,7 @@ class MainActivity : Activity() {
         }
         weatherCard.show(st.weather, wide = st.music == null)
         musicCard.show(st.music.takeIf { !besideCard }, wide = !st.weather.enabled)
-        showNotice(st)
+        showNotice(st, watched)
         val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         pinnedNoticeView.text = note
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
@@ -2227,9 +2237,9 @@ class MainActivity : Activity() {
         standbyDeck.coverRow(covered)
     }
 
-    private fun showNotice(st: EchoMuseUiState) {
+    private fun showNotice(st: EchoMuseUiState, watched: Boolean) {
         val notices = st.standbyNotices
-        noticeDetail.show(st.museName, st.openNotice, notices)
+        noticeDetail.show(st.museName, st.openNotice, notices, fade = watched)
         val waiting = notices.firstOrNull()
         // While the user reads one, the others wait as well.
         val notice = waiting.takeIf { st.openNotice == null }

@@ -83,6 +83,7 @@ class DisastersTest {
         override suspend fun load(region: Region, maps: Boolean) = answer(maps)
     }
 
+    private val arrived = mutableListOf<NewsFlash>()
     private val redrawn = mutableListOf<Pair<Drawable, DisasterView>>()
     private val waiting = mutableListOf<suspend () -> Unit>()
 
@@ -106,7 +107,7 @@ class DisastersTest {
             override fun request(facts: String, sample: Boolean) = facts
         },
         { true }, { now }, Disasters.Timing(shownMs = 200, afterCallMs = 0), rainScreen(radar),
-        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it },
+        redraw = { panel, view -> redrawn += panel to view }, later = { waiting += it }, newsArrived = { arrived += it },
     )
 
     /** Handles the reports and returns what happened. */
@@ -465,6 +466,20 @@ class DisastersTest {
         Unit
     }
 
+    @Test fun tellsOfNewsThatHasJustBeenSent() {
+        val center = center()
+        val flash = NewsFlash("s", now.minusSeconds(60), listOf("a"))
+        center.receive(flash)
+        center.receive(flash)
+        // The same text once more, and what comes after the connection was lost.
+        center.receive(flash.copy(reported = now))
+        center.receive(flash.copy(reported = now.minusSeconds(601), lines = listOf("old")))
+        assertEquals(listOf(flash), arrived)
+        center.receive(flash.copy(reported = now, lines = listOf("b")))
+        assertEquals(2, arrived.size)
+        assertEquals(4, center.news { true }.getInt("count_in_24_hours"))
+    }
+
     @Test fun goesThroughTheLastNews() = runBlocking {
         val store = MemoryStore()
         val center = center(store)
@@ -643,6 +658,16 @@ class DisastersTest {
         withTimeout(5_000) { opening(briefing).run() }
         assertEquals(listOf("closed", "open", "ready"), log)
         assertFalse(briefing.heard)
+    }
+
+    @Test fun aSoundEndsTheNewsButNotAReport() = runBlocking {
+        for (cue in listOf(true, false)) {
+            log.clear()
+            state.update { it.copy(callPhase = CallPhase.LISTENING) }
+            withTimeout(5_000) { opening(DisasterBriefing(Picture(DisasterView.News(NewsFlash("s", now, listOf("a")))), "text", cue)).run() }
+            assertEquals(cue, log.last() == "ready")
+            assertTrue("play r" in log && log.indexOf("closed") < log.indexOf("play r"))
+        }
     }
 
     private fun opening(briefing: DisasterBriefing) = BriefingOpening(

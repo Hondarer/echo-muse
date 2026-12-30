@@ -66,14 +66,14 @@ internal class StandbyDeck(
         if (turn == null) {
             returned = true
             last = null
-            state.update { it.copy(standbyCard = null, openNotice = null) }
+            state.update { it.copy(standbyCard = null, openNotice = null, cardArrived = false) }
         } else if (!turn.cards) {
             returned = true
-            state.update { it.copy(standbyCard = null) }
+            state.update { if (it.cardArrived) it else it.copy(standbyCard = null) }
             rest()
-            state.update { it.copy(openNotice = null) }
+            state.update { it.copy(standbyCard = null, openNotice = null, cardArrived = false) }
         } else {
-            if (returned && state.value.openNotice == null) until = clock() + turn.settings.restSeconds * 1_000L
+            if (returned && state.value.let { it.openNotice == null && !it.cardArrived }) until = clock() + turn.settings.restSeconds * 1_000L
             returned = false
             while (true) {
                 rest()
@@ -91,16 +91,18 @@ internal class StandbyDeck(
         }
     }
 
-    /** Null while there are neither cards nor an open notice, or something else is on the screen. */
+    /** Null while there are neither cards nor something that was opened or has arrived, or something else is on the screen. */
     private fun turn(st: EchoMuseUiState) =
-        if ((shown(st) || st.openNotice != null) && st.standbyInFront && st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null)
+        if ((visible(st) || st.openNotice != null) && front(st))
             Turn(st.cards, st.weather.region, shown(st)) else null
+
+    private fun front(st: EchoMuseUiState) = st.standbyInFront && st.effectiveStage == ScreenStage.STANDBY && st.suspendedVmId == null
 
     private suspend fun show(settings: CardSettings): Boolean {
         val all = cards(settings.kinds)
         val (card, picture) = after(all).firstNotNullOfOrNull { card -> draw(card)?.let { card to it } } ?: run {
-            if (state.value.openNotice != null && clock() < until) return true
-            state.update { it.copy(standbyCard = null, openNotice = null) }
+            if (state.value.let { it.openNotice != null || it.cardArrived } && clock() < until) return true
+            state.update { it.copy(standbyCard = null, openNotice = null, cardArrived = false) }
             return false
         }
         currentCoroutineContext().ensureActive()
@@ -108,7 +110,7 @@ internal class StandbyDeck(
         if (clock() < until) return true
         last = card.kind to card.name
         until = clock() + settings.seconds * 1_000L
-        state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null) else it }
+        state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null, cardArrived = false) else it }
         return true
     }
 
@@ -140,6 +142,26 @@ internal class StandbyDeck(
     fun open(picture: Drawable) {
         hold()
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
+    }
+
+    /** The user wants the screen without a card. It stays as long as whenever they return to it, and then the next card follows. */
+    fun putAway() {
+        until = clock() + state.value.cards.restSeconds * 1_000L
+        state.update { it.copy(standbyCard = null, openNotice = null, cardArrived = false) }
+        leave.trySend(Unit)
+    }
+
+    /**
+     * Shows a card at once that is not in its turn, also while the cards are off, as long as one that was opened by hand.
+     * The next card is still the one after the last that came by itself. Returns false if the standby screen is not there or it is night.
+     */
+    fun arrive(picture: Drawable): Boolean {
+        val fits = { st: EchoMuseUiState -> front(st) && !st.nightDimEnabled && st.openNotice == null }
+        if (!fits(state.value)) return false
+        until = clock() + state.value.cards.restSeconds * 1_000L
+        var shown = false
+        state.update { st -> fits(st).let { shown = it; if (it) st.copy(standbyCard = picture, cardArrived = true) else st } }
+        return shown
     }
 
     /** Shows the whole [notice] in the place of a card, also while the cards are off or at night. */
@@ -184,5 +206,8 @@ internal class StandbyDeck(
 
         /** At night, the large clock takes the place of the cards. */
         fun shown(st: EchoMuseUiState) = st.cards.enabled && !st.nightDimEnabled
+
+        /** Whether the screen has [EchoMuseUiState.standbyCard] on it. */
+        fun visible(st: EchoMuseUiState) = shown(st) || st.cardArrived && !st.nightDimEnabled
     }
 }

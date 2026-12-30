@@ -83,6 +83,8 @@ internal class Disasters(
     private val redraw: (Drawable, DisasterView) -> Unit = { _, _ -> },
     /** Runs what the screen does not wait for. */
     private val later: (suspend () -> Unit) -> Unit = {},
+    /** A news flash has just been sent. It is stored already. */
+    private val newsArrived: (NewsFlash) -> Unit = {},
 ) {
     interface Actions {
         fun wakeScreen()
@@ -112,13 +114,17 @@ internal class Disasters(
     /** Stores a report and lets [run] show it if it is important, but never during a call. A report that cannot be stored is shown all the same. */
     fun receive(event: DisasterEvent) {
         var previous: DisasterEvent? = null
+        var repeated = false
         try {
+            // The source has no id for the news, so the same text can come again with another time.
+            repeated = event is NewsFlash && !event.sample && latestNews().any { it.source == event.source && it.lines == event.lines }
             // A real report is news, whatever was tried before.
             previous = store.latest(event.subject)?.takeIf { event.sample || !it.sample }
             if (!store.save(event)) return
         } catch (_: Exception) {
             CallDiagnostics.record(OPERATION, "storage_error")
         }
+        if (event is NewsFlash && !repeated && Duration.between(event.reported, clock()).toMillis() < DisasterRules.FRESH_MS) newsArrived(event)
         // Reports can arrive out of order, for example while a gap is filled.
         if (previous != null && previous.reported > event.reported) return
         val reaction = DisasterRules.react(event, previous, clock(), state.value.nightDimEnabled)
@@ -164,6 +170,7 @@ internal class Disasters(
                 samples.news(now).forEach(store::save)
                 news("")?.let(::open)
             }
+            Sample.NEWS_ARRIVAL -> receive(samples.news(now).first().copy(reported = now))
             Sample.GREAT_QUAKE -> receive(samples.greatQuake(now))
             Sample.RIVER -> receive(samples.river(now))
             Sample.TYPHOON -> {
@@ -255,7 +262,7 @@ internal class Disasters(
         dismiss()
     }
 
-    enum class Sample { WARNING, DANGER, QUAKE, STRONG_QUAKE, EARLY_QUAKE, TSUNAMI, HISTORY, TORNADO, OUTLOOK, FORECAST, VOLCANO, NEWS, GREAT_QUAKE, RIVER, TYPHOON, HEAT, LONG_SHAKING, RAIN, SUMMARY }
+    enum class Sample { WARNING, DANGER, QUAKE, STRONG_QUAKE, EARLY_QUAKE, TSUNAMI, HISTORY, TORNADO, OUTLOOK, FORECAST, VOLCANO, NEWS, NEWS_ARRIVAL, GREAT_QUAKE, RIVER, TYPHOON, HEAT, LONG_SHAKING, RAIN, SUMMARY }
 
     /**
      * The user pressed a part of a panel. [show] shows the next one during a call. Outside of a call it closes by itself.

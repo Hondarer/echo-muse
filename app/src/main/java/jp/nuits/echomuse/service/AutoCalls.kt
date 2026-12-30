@@ -7,7 +7,7 @@ import jp.nuits.muse.protocol.Parameter
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Lets Muse see and change whether the device starts calls by itself, for new messages and for reports on disasters. */
+/** Lets Muse see and change whether the device starts calls by itself, for new messages, news flashes and reports on disasters. */
 internal object AutoCalls {
     const val STATUS = "echo_muse.auto_call.status"
     const val SET = "echo_muse.auto_call.set"
@@ -25,15 +25,15 @@ internal object AutoCalls {
         return listOf(
             Command(
                 name = STATUS,
-                description = "Tell whether this Echo Show starts calls by itself (自動会話) for new messages from you (notices) and for reports on disasters. " +
+                description = "Tell whether this Echo Show starts calls by itself (自動会話) for new messages from you (notices), news flashes (news) and reports on disasters. " +
                     "enabled is the switch of the user. can_call tells whether a call would start as things are, and blocked_by what prevents it. " +
-                    "With in_call=true, both tell how it is after the call. For why an earlier message started no call, use ${DeviceLog.COMMAND}. " +
+                    "With in_call=true, they tell how it is after the call. For why an earlier message started no call, use ${DeviceLog.COMMAND}. " +
                     "night_mode still lets the most severe reports start a call. Earthquake early warnings (緊急地震速報) always show and sound.",
             ) { answer(STATUS) },
             Command(
                 name = SET,
-                description = "Turn on or off that this Echo Show starts calls by itself (自動会話) for notices and reports on disasters, like the speech bubble button on its standby screen. " +
-                    "Only when the user asks for it. When off, notices and reports still appear with their sound, " +
+                description = "Turn on or off that this Echo Show starts calls by itself (自動会話) for notices, news flashes and reports on disasters, like the speech bubble button on its standby screen. " +
+                    "Only when the user asks for it. When off, notices, news and reports still appear with their sound, " +
                     "and earthquake early warnings (緊急地震速報) stay as they are. Returns the same as $STATUS.",
                 required = mapOf("enabled" to Parameter(JsonType.BOOLEAN, "true to let the device start calls by itself, false to stop that.")),
             ) { params ->
@@ -50,7 +50,7 @@ internal object AutoCalls {
         val disasters = general(st) + listOfNotNull("no_region_set".takeIf { st.weather.region == null })
         fun entry(blocked: List<String>) = JSONObject().put("can_call", blocked.isEmpty()).put("blocked_by", JSONArray(blocked))
         return JSONObject().put("enabled", st.autoCalls).put("in_call", inCall)
-            .put("notices", entry(noticeBlocks(st, quiet))).put("disasters", entry(disasters))
+            .put("notices", entry(noticeBlocks(st, quiet))).put("news", entry(noticeBlocks(st, quiet))).put("disasters", entry(disasters))
     }
 
     private fun general(st: EchoMuseUiState) = listOfNotNull(
@@ -59,7 +59,7 @@ internal object AutoCalls {
         "wake_word_setup".takeIf { st.wakeTuning },
     )
 
-    /** What keeps a new notice from starting a call. */
+    /** What keeps a new notice or news flash from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
         "report_on_screen".takeIf { st.alertPanel != null || st.earlyWarning != null },

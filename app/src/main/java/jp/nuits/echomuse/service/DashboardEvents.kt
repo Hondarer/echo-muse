@@ -248,6 +248,9 @@ data class NewsFlash(
             return if (lines.isEmpty() || reported == null) null else NewsFlash(message.optString("Title").trim(), reported, lines)
         }
 
+        /** For Muse. As JSON, the text of the sender cannot pass for a part of the message around it. */
+        fun toRead(news: List<NewsFlash>) = JSONArray(news.map { JSONObject().put("title", it.source.take(100)).put("text", it.lines.joinToString("\n").take(1_000)) }).toString()
+
         private fun JSONArray.strings() = (0 until length()).map(::getString)
     }
 }

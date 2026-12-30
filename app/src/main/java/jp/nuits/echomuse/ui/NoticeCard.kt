@@ -232,11 +232,16 @@ internal class NoticeDetail(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent) = true
 
-    /** [notices] are all that wait, oldest first. [notice] may have left them, or be null for nothing. */
-    fun show(name: String, notice: MuseNotice?, notices: List<MuseNotice>) {
+    /** [notices] are all that wait, oldest first. [notice] may have left them, or be null for nothing, which comes at once without [fade]. */
+    fun show(name: String, notice: MuseNotice?, notices: List<MuseNotice>, fade: Boolean = true) {
         if (notice == null) {
             if (shown == null) return
             shown = null
+            if (!fade) {
+                animate().cancel()
+                visibility = GONE
+                return
+            }
             animate().alpha(0f).setDuration(FADE_MS).withEndAction { visibility = GONE }
             return
         }
