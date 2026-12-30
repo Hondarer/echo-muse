@@ -101,10 +101,10 @@ internal class IphoneData(private val context: Context) {
         if (empty) main.postDelayed({ if (connected) send(empty = false) }, REOPEN_MS)
     }
 
-    /** The user can allow the contacts at any time. */
+    /** The user can allow the contacts at any time, and a message may have been missed. */
     private val askOn: Runnable = object : Runnable {
         override fun run() {
-            if (contacts() == 0) ask.run()
+            ask.run()
             main.postDelayed(this, ASK_ON_MS)
         }
     }
