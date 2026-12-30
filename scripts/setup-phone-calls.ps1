@@ -6,12 +6,14 @@
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1          sets it up
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Calls   sets up the calls as well
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Undo    puts everything back
+#   powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Rescue  takes out the calls from TWRP,
+#                                                                    for a device that no longer starts
 #
 # Setting up and putting back restart the Echo Show. -Yes does not ask before. Needs USB debugging and
 # Rooted debugging. scripts/phone-calls-device.sh does the part on the device.
 #
 # Written for Windows PowerShell 5.1: ASCII only, and no double quotes in what is passed to adb.
-param([switch]$Check, [switch]$Calls, [switch]$Undo, [switch]$Yes, [string]$Backup = '')
+param([switch]$Check, [switch]$Calls, [switch]$Undo, [switch]$Rescue, [switch]$Yes, [string]$Backup = '')
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -84,6 +86,32 @@ try {
         }
     }
     if (-not $script:AdbExe) { throw 'adb was not found. Set the ADB environment variable to its path.' }
+
+    if ($Rescue) {
+        if ((Invoke-Adb get-state) -ne 'recovery') { throw 'Start TWRP on the Echo Show and connect the USB cable first. If the Echo Show starts normally, use -Undo.' }
+        if (-not $Backup) { $Backup = Join-Path $Root 'phone-calls/backup' }
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ('echomuse-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $tmp
+        $DeviceTmp = '/tmp/echomuse-phone-calls'
+        $Files = [ordered]@{ 'phone-calls-device.sh' = 'scripts/phone-calls-device.sh' }
+        Push-Files
+        foreach ($path in $Originals) {
+            $name = ($path -split '/')[-1]
+            $null = Invoke-Adb push (Join-Path $Backup $name) "$DeviceTmp/$name"
+            if ($script:AdbCode -ne 0) { throw "Could not copy $name from $Backup. Nothing was changed." }
+        }
+        $mounted = Invoke-Shell ('umount /system_root 2>/dev/null; umount /system 2>/dev/null; mkdir -p /tmp/sysmnt; ' +
+            'for p in /dev/block/by-name/system /dev/block/bootdevice/by-name/system /dev/block/platform/*/by-name/system; do ' +
+            '[ -e $p ] && mount -t ext4 -o rw $p /tmp/sysmnt && break; done; [ -d /tmp/sysmnt/system/lib ] && echo mounted')
+        if ($mounted -notmatch 'mounted$') { throw 'The system area could not be opened. Nothing was changed.' }
+        $lines = @((Invoke-Shell "SYS=/tmp/sysmnt sh $DeviceTmp/phone-calls-device.sh rescue; echo exit=`$?") -split "`n")
+        Write-Host (($lines | Where-Object { $_ -notmatch '^exit=\d+$' }) -join "`n")
+        $null = Invoke-Shell 'sync; umount /tmp/sysmnt'
+        if ($lines[-1] -cne 'exit=0') { throw 'See above. The Echo Show was not restarted.' }
+        $null = Invoke-Adb reboot
+        Write-Host 'Done. The Echo Show restarts now. This takes a minute or two.'
+        exit 0
+    }
 
     if ((Invoke-Adb get-state) -ne 'device') { throw 'Connect one Echo Show with USB debugging allowed, or set ANDROID_SERIAL.' }
     if ((Invoke-Shell 'getprop ro.product.device') -cne 'cronos') { throw 'This is not an Echo Show 5, 2nd generation (cronos).' }

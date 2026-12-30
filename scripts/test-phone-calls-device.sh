@@ -46,11 +46,21 @@ run install >/dev/null || bad install
 [ "$(sum "$DRIVER")" = "$TEST_DRIVER_WAS" ] && [ "$(sum "$LIBRARY")" = "$TEST_LIBRARY_WAS" ] || bad 'install changed the files for calls'
 [ ! -e "$D/system/bin/callaudio" ] && [ ! -e "$D/system/product/overlay/EchoMusePhoneBluetooth" ] || bad 'install added parts for calls'
 if grep -q 'pm enable .*HeadsetClient' "$LOG"; then bad 'install turned on the hands-free'; fi
+listing >"$T/with-data"
 TEST_POLICY=1 run install-calls >/dev/null || bad install-calls
 [ "$(sum "$DRIVER")" = "$TEST_DRIVER_IS" ] && [ "$(sum "$LIBRARY")" = "$TEST_LIBRARY_IS" ] || bad 'the changed files'
 [ -s "$D/system/priv-app/EchoMusePhonebook/EchoMusePhonebook.apk" ] && [ -s "$D/system/etc/permissions/privapp-permissions-echomuse.xml" ] || bad helper
 [ -x "$D/system/bin/callaudio" ] || bad callaudio
 grep -q 'settings put global hidden_api_policy 1' "$LOG" || bad 'hidden_api_policy'
+# From TWRP: only the calls go, and contacts and messages stay.
+listing >"$T/with-calls"
+if run rescue >/dev/null; then bad 'rescue without the copies'; fi
+listing | cmp -s - "$T/with-calls" || bad 'rescue without the copies changed something'
+head -c 20000 /dev/zero >"$T/push/mt76x8_bt.ko"; head -c 700000 /dev/zero >"$T/push/libbluetooth.so"
+run rescue >/dev/null || bad rescue
+listing | cmp -s - "$T/with-data" || bad 'rescue left something'
+if SYS='' run rescue >/dev/null; then bad 'rescue without the system area'; fi
+rm "$T/push/mt76x8_bt.ko" "$T/push/libbluetooth.so"
 TEST_POLICY=1 run install-calls >/dev/null || bad 'install again'
 run undo >/dev/null || bad undo
 grep -q 'settings delete global hidden_api_policy' "$LOG" || bad 'hidden_api_policy after undo'

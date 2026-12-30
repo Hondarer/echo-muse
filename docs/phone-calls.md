@@ -135,31 +135,36 @@ LineageOS を更新するときは、先にこの手順で戻します。通知�
 
 ## 起動しなくなったとき
 
-TWRP から取り除きます。この手順は、まだ実機で確かめていません。「TWRP が開くことを先に確かめる」と同じ操作で TWRP を開き、「Keep Read Only」をタップしてから USB ケーブルをつなぎます。
+TWRP から、通話のために変えたものだけを元へ戻します。連絡先とメッセージの機能は残ります。この手順は、まだ実機で確かめていません。
+
+1. 電源アダプターと USB ケーブルを両方抜きます。
+2. 「音量 ＋」ボタンだけを押し続けながら電源アダプターを挿し、TWRP の画面が出たら離します。
+3. `Keep System Read only?` が出たら「Keep Read Only」をタップします。
+4. 本体と PC を USB ケーブルでつなぎ、PC で次のコマンドを実行します。
+
+```powershell
+$env:ADB = 'D:\echo-unlock\platform-tools\adb.exe'
+powershell.exe -ExecutionPolicy Bypass -File D:\echo-muse\scripts\setup-phone-calls.ps1 -Rescue -Backup D:\echo-muse\phone-calls\backup
+```
+
+このコマンドは、`-Calls` のときに PC へ保存した元の 2 ファイルを書き戻し、内容が一致することを確かめ、追加したファイルを消してから再起動します。`Done.` と出たら、普段の画面が出るまで待ちます。`ERROR` と出たら再起動しないので、その表示を控えます。
+
+連絡先とメッセージを入れた直後に起動しなくなったときは、TWRP を開いて USB ケーブルをつなぎ、次のコマンドで追加したファイルを消します。
 
 ```powershell
 $adb = 'D:\echo-unlock\platform-tools\adb.exe'
 & $adb shell 'mkdir -p /tmp/sysmnt; umount /system_root 2>/dev/null; umount /system 2>/dev/null; mount -t ext4 -o rw /dev/block/by-name/system /tmp/sysmnt'
-& $adb shell 'cd /tmp/sysmnt/system && rm -rf priv-app/EchoMusePhonebook product/overlay/EchoMusePhoneData product/overlay/EchoMusePhoneBluetooth product/overlay/EchoMusePhoneAndroid && rm -f bin/callaudio etc/init/callaudio.rc && sync && echo OK'
+& $adb shell 'cd /tmp/sysmnt/system && rm -rf priv-app/EchoMusePhonebook product/overlay/EchoMusePhoneData && sync && echo OK'
 ```
 
-通話も入れていたときは、続けて元の 2 ファイルを戻します。
-
-```powershell
-cd D:\echo-muse
-& $adb push phone-calls\backup\mt76x8_bt.ko /tmp/mt76x8_bt.ko
-& $adb push phone-calls\backup\libbluetooth.so /tmp/libbluetooth.so
-& $adb shell 'cd /tmp/sysmnt/system && cat /tmp/mt76x8_bt.ko > vendor/lib/modules/mt76x8_bt.ko && cat /tmp/libbluetooth.so > lib/libbluetooth.so && sync && echo OK'
-```
-
-それぞれ `OK` が出てから再起動します。
+`OK` が出たら再起動します。
 
 ```powershell
 & $adb shell 'umount /tmp/sysmnt'
 & $adb reboot
 ```
 
-起動したら「元に戻す」の手順も実行し、残りの設定を戻します。
+どちらの場合も、起動したら「元に戻す」の手順で残りの設定を戻せます。
 
 ## 参考にしたもの
 

@@ -6,6 +6,7 @@
 #   sh phone-calls-device.sh install | install-calls   needs a restart afterwards
 #   sh phone-calls-device.sh undo                      takes out both; needs a restart afterwards
 #   sh phone-calls-device.sh status | status-calls     after a restart
+#   sh phone-calls-device.sh rescue                    in TWRP, with SYS set to where the system area is mounted
 #
 # install only adds files, for the contacts, the call history and the messages of the iPhone. install-calls also
 # makes the device a hands-free. For that, two files of the system are changed, 7 bytes in all, and only when they are
@@ -123,6 +124,13 @@ change() { # file, sum it must have, printf escape, places
     return 1
 }
 
+# For a device that does not start: from the copies beside this script. Writing into the file keeps its owner and context.
+put_back() { # file, original sum
+    [ "$(sha "$1")" != "$2" ] || return 0
+    [ "$(sha "$HERE/${1##*/}")" = "$2" ] || return 1
+    cat "$HERE/${1##*/}" >"$1" && sync && [ "$(sha "$1")" = "$2" ]
+}
+
 writable() { mount -o rw,remount / || fail 'The system area cannot be changed. Nothing was changed.'; }
 # Often busy; the restart makes it read-only again. Android writes the services' states about 10 seconds later.
 settle() { sync; sleep "${TEST_SLEEP:-12}"; sync; mount -o ro,remount / 2>/dev/null; }
@@ -237,5 +245,13 @@ undo)
     echo 'The original Bluetooth files are back.' ;;
 status) status; [ $problems = 0 ] ;;
 status-calls) status; status_calls; [ $problems = 0 ] ;;
-*) sed -n '2,13p' "$0"; exit 2 ;;
+rescue)
+    [ -n "$S" ] && [ -f "$DRIVER" ] && [ -f "$LIBRARY" ] || fail 'The system area is not there. Nothing was changed.'
+    put_back "$DRIVER" "$DRIVER_WAS" && put_back "$LIBRARY" "$LIBRARY_WAS" || fail 'The original Bluetooth files are not back.'
+    for o in $CALL_OVERLAYS; do rm -rf "${OVERLAY:?}/$o"; done
+    rm -f "$CALLAUDIO" "$CALLAUDIO_RC"
+    sync
+    [ ! -e "$CALLAUDIO_RC" ] && [ ! -e "$OVERLAY/EchoMusePhoneBluetooth" ] || fail 'The added files are still there.'
+    echo 'The original Bluetooth files are back, and the parts for calls are gone.' ;;
+*) sed -n '2,14p' "$0"; exit 2 ;;
 esac
