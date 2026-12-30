@@ -1983,8 +1983,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             },
             japanese = japanese,
             newsArrived = { cardArrival?.arrived(newsKind, it) },
-            // At night, only those come here that the user wants to hear of then.
-            quakeArrived = { cardArrival?.arrived(quakeKind, it, atNight = true) },
+            quakeArrived = { quake, atNight -> cardArrival?.arrived(quakeKind, quake, atNight) },
             rain = rain,
             redraw = { shown, view ->
                 val fresh = DisasterPanel(ctx, areas) { coasts }.draw(view)
