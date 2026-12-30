@@ -454,6 +454,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 - For an image file on this VM, use `echo_muse.display.draw_file`.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
+- `${NightMode.STATUS}` and `.set`: 夜間モード.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
 - For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
 - On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait. Do not repeat the command or claim success. The device retries once on return and shows the result."""
@@ -1015,6 +1016,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
     /** For dumpsys. */
     internal fun roomNoise() = room.describe(SystemClock.elapsedRealtime())
+
+    /** Like the button, this holds until the room gets dark or light, if night mode follows the light. */
+    fun setNightDim(enabled: Boolean) {
+        _state.update { it.copy(nightDimEnabled = enabled) }
+    }
 
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
@@ -3298,6 +3304,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
             set = ::setAutoCalls,
+        ) + NightMode.commands(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            state = { _state.value },
+            set = ::setNightDim,
         ) + RoomSensors.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             lux = { appContext?.let { RoomSensors.lux(it) } },
