@@ -327,6 +327,8 @@ class MainActivity : Activity() {
     /** Moves the parts of the standby screen to their places without a card or beside it. */
     private lateinit var arrangeStandby: (Boolean) -> Unit
     private var besideCard = false
+    private lateinit var standbyChange: StandbyChange
+    private var noticeWasOpen = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -391,7 +393,7 @@ class MainActivity : Activity() {
                 updateClockText()
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
-                walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
+                if (!standbyChange.running) walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
             }
@@ -547,6 +549,7 @@ class MainActivity : Activity() {
         musicLevel.listen(false)
         super.onPause()
         walk.stop()
+        standbyChange.end()
         releaseClip()
     }
 
@@ -746,7 +749,12 @@ class MainActivity : Activity() {
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
             EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk).apply { visibility = View.GONE }
-        panel.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
+        // It fades with the whole screen as its room, so that the shadow is not cut off.
+        val deckRoom = FrameLayout(context).apply { clipChildren = false }
+        deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
+        panel.addView(deckRoom, MATCH_PARENT, MATCH_PARENT)
+        val ghost = ImageView(context).apply { visibility = View.GONE }
+        panel.addView(ghost, MATCH_PARENT, MATCH_PARENT)
         val brand = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             chatLabel = label(getString(R.string.app_name), 24, true).apply {
@@ -766,6 +774,7 @@ class MainActivity : Activity() {
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             walk.stop()
+            standbyChange.end()
             openSettings()
         }
         panel.place(gear, 424, 28, 54, 54)
@@ -876,6 +885,16 @@ class MainActivity : Activity() {
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
+        val textSize = { view: View -> (view as TextView).textSize }
+        standbyChange = StandbyChange(panel, ghost, muse, talk, listOf(
+            StandbyChange.Part(clockTextView, clockTextView, StandbyChange.Anchor.LEFT, textSize),
+            StandbyChange.Part(dateTextView, dateTextView, StandbyChange.Anchor.LEFT, textSize),
+            StandbyChange.Part(portrait, portrait) { standbyPrimaryCard.scaleX },
+            StandbyChange.Part(standbyNightBtn, standbyNightBtn),
+            StandbyChange.Part(gear, gear),
+            StandbyChange.Part(cardMic, micState, StandbyChange.Anchor.ICON) { if (it === cardMic) 30f else 25f },
+            StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { it.width.toFloat() },
+        ), card = listOf(deckRoom), plain = listOf(lower, chatLabel, pinnedNoticeView))
         arrangeStandby = { card ->
             fun View.at(x: Int, y: Int, w: Int, h: Int) {
                 layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
@@ -2045,6 +2064,7 @@ class MainActivity : Activity() {
 
         if (stage != ScreenStage.STANDBY || showSuspended) {
             walk.stop()
+            standbyChange.end()
         }
         // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
@@ -2080,7 +2100,13 @@ class MainActivity : Activity() {
     private fun renderStandby(st: EchoMuseUiState) {
         val card = st.standbyCard?.takeIf { StandbyDeck.shown(st) }
         val beside = card != null || st.openNotice != null
-        if (besideCard != beside) {
+        val turns = besideCard != beside
+        val quick = noticeWasOpen != (st.openNotice != null)
+        noticeWasOpen = st.openNotice != null
+        if (turns) {
+            // Not while it cannot be seen, such as after a call.
+            if (resumed && standbyContainer.isShown && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            else standbyChange.end()
             besideCard = beside
             arrangeStandby(besideCard)
             standbyBesideCard.forEach { it.visibility = if (besideCard) View.VISIBLE else View.GONE }
@@ -2103,6 +2129,8 @@ class MainActivity : Activity() {
             else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
         }
         if (talk.tag != action to besideCard) {
+            // On its way, the button would keep the shape for its old text.
+            if (!turns) standbyChange.end()
             talk.tag = action to besideCard
             standbyPrimaryCard.contentDescription = action
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
@@ -2156,6 +2184,7 @@ class MainActivity : Activity() {
         val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         pinnedNoticeView.text = note
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
+        if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
