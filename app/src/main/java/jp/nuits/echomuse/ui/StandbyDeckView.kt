@@ -28,15 +28,16 @@ internal class StandbyDeckView(context: Context, touch: (String?) -> Unit, openN
             beside = { touch(null) }
         }
     }
+    /** A shorter memo begins where one with three lines does, as on the screen without a card. */
     private val memoText = context.text(16).apply {
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.TOP
         maxLines = 3
         isFallbackLineSpacing = false
         setLineSpacing(3f, 1f)
     }
     private val memo = FrameLayout(context).apply {
         background = fill(WeatherCard.CARD, WeatherCard.COMPACT_RADIUS, WeatherCard.CARD_EDGE, 1)
-        setPadding(14, 0, 12, 0)
+        setPadding(14, 6, 12, 0)
         addView(memoText, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     }
     private val music = MusicCard(context, compact = true)
