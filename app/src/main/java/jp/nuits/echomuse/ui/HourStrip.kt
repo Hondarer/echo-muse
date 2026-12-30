@@ -26,7 +26,7 @@ internal class HourStrip(context: Context) : LinearLayout(context) {
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(WeatherCard.CARD, WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
+        background = fill(WeatherCard.CARD, WeatherCard.COMPACT_RADIUS, WeatherCard.CARD_EDGE, 1)
         setPadding(14, 0, 6, 0)
         visibility = GONE
         addView(LinearLayout(context).apply {

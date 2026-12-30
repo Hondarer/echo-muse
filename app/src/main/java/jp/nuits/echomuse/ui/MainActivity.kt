@@ -317,7 +317,6 @@ class MainActivity : Activity() {
     private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
     private lateinit var standbyDeck: StandbyDeckView
-    private lateinit var standbyCardShade: View
     private lateinit var cardMic: TextView
     private lateinit var cardAutoCallBtn: TextView
     private lateinit var standbyBesideCard: List<View>
@@ -737,11 +736,6 @@ class MainActivity : Activity() {
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
-        standbyCardShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x330A1536, 0x330A1536, 0x700B1639))
-            visibility = View.GONE
-        }
-        addView(standbyCardShade, MATCH_PARENT, MATCH_PARENT)
         val panel = FrameLayout(context).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val openNotice = {
@@ -880,7 +874,7 @@ class MainActivity : Activity() {
         muse.place(cardAutoCallBtn, 184, 160, 50, 50)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
-        standbyBesideCard = listOf(standbyDeck, standbyCardShade, cardMic, cardAutoCallBtn)
+        standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
         arrangeStandby = { card ->
             fun View.at(x: Int, y: Int, w: Int, h: Int) {
                 layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }

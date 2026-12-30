@@ -199,6 +199,8 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
         const val CARD = 0x530A1536
         const val CARD_EDGE = 0x26FFFFFF
         const val CARD_RADIUS = 11f
+        /** Of the lower boxes beside a card. It is smaller as their height is. */
+        const val COMPACT_RADIUS = 8f
     }
 }
 
@@ -288,7 +290,7 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(WeatherCard.CARD, WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
+        background = fill(WeatherCard.CARD, if (compact) WeatherCard.COMPACT_RADIUS else WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
         setPadding(PADDING, 0, end, 0)
         visibility = GONE
         addView(cover, LayoutParams(coverHeight, coverHeight).apply { marginEnd = 14 })

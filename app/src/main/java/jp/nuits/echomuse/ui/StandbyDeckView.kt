@@ -39,7 +39,7 @@ internal class StandbyDeckView(
         setLineSpacing(3f, 1f)
     }
     private val memo = FrameLayout(context).apply {
-        background = fill(WeatherCard.CARD, WeatherCard.CARD_RADIUS, WeatherCard.CARD_EDGE, 1)
+        background = fill(WeatherCard.CARD, WeatherCard.COMPACT_RADIUS, WeatherCard.CARD_EDGE, 1)
         setPadding(14, 0, 12, 0)
         addView(memoText, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
     }
