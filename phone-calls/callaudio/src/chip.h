@@ -6,8 +6,9 @@
  * Device 10 shares interrupt 1 with the speaker, which leads to two rules:
  * - Closing device 10 switches the interrupt off. If Android is using the speaker then, its audio service
  *   hangs, and the screen with it. So after a call device 10 plays silence until the speaker is closed.
- * - The one that starts last sets how often the interrupt comes. The speaker can leave it too slow for
- *   itself, device 10 suits both. So device 10 starts again each time the speaker has started.
+ * - The one that starts last sets how often the interrupt comes. On the 1st generation the speaker can leave it too
+ *   slow for itself, so device 10 starts again after it. On the 2nd the speaker keeps its pace as long as device 10
+ *   does not start again: with that, half of the caller's sound was lost.
  */
 #pragma once
 #include <stdbool.h>
@@ -16,6 +17,11 @@
 #include "sound.h"
 #include "speaker.h"
 
+/* Measured on the Echo Show 5, 2nd generation. It takes 1 to 4 periods. test/try.c is built with other values, to measure them. */
+#ifndef OUT_MS
+#define OUT_MS 16
+#define OUT_PERIODS 4
+#endif
 enum { CHIP_BLOCK = 16 * MS };  /* what chip_hear brings */
 
 typedef struct {

@@ -8,7 +8,7 @@ iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのよう
 | 連絡先とメッセージ | 連絡先と通話の履歴を写し、SMS と iMessage を受け取る | ファイルを追加し、再起動する |
 | 通話 | Echo Show で応答し、ハンズフリーで話す | 追加に加えて、既存の 2 ファイルを計 7 バイト書き換え、再起動する |
 
-対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。連絡先、通話の履歴、通話機能の接続までは実機で動きました。メッセージの受信と通話の声は、まだ実機で確かめていません。同じ方法を使う [MuseRooms](https://github.com/muserooms/echo) は、第 1 世代 (`checkers`) だけを対象にしています。
+対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。連絡先、通話の履歴、通話機能の接続までは実機で動きました。メッセージの受信と、通話でこちらの声が相手に届くことは、まだ実機で確かめていません。同じ方法を使う [MuseRooms](https://github.com/muserooms/echo) は、第 1 世代 (`checkers`) だけを対象にしています。
 
 受け取った内容は、Muse にもログにも渡しません。緊急通報には使わないでください。
 
@@ -108,7 +108,7 @@ D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.e
 | `/system/vendor/lib/modules/mt76x8_bt.ko` の 1 バイト | 通話の音声を、本体の音声デバイスに流す |
 | `/system/lib/libbluetooth.so` の 6 バイト | 高音質の通話音声 (mSBC) の変換を Bluetooth の部品に任せる |
 
-2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が第 1 世代と一致しました。スピーカーの部品は異なるため、音が出るかどうかは試して確かめます。
+2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が第 1 世代と一致しました。スピーカーの部品は異なり、第 1 世代向けの `callaudio` をそのまま使うと、相手の声の約半分が失われました。そのため、同梱の `callaudio` は第 2 世代に合わせて、通話用の装置を途中で始め直さないようにしています。第 1 世代では動作を確かめていません。
 
 `:phone-calls:bluetooth-overlay:assembleDebug` と `:phone-calls:android-overlay:assembleDebug` も作ってから、`-Calls` を付けて実行します。元の 2 ファイルを PC の `phone-calls\backup` に保存してから書き換えます。
 

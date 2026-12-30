@@ -7,12 +7,10 @@
 #define TO_PHONE "/dev/snd/pcmC0D10p"
 #define FROM_PHONE "/dev/snd/pcmC0D11c"
 
-/* test/try.c is built with other values, to measure them. */
-#ifndef OUT_MS
-#define OUT_MS 24
-#define OUT_PERIODS 4
+/* On the 1st generation device 10 starts again after the speaker (1). On the 2nd that halves the speaker's pace. */
+#ifndef RESTART
+#define RESTART 0
 #endif
-/* Measured on the device: with periods of 32 ms device 10 gets stuck, with 16 ms the microphone has gaps. */
 _Static_assert(OUT_MS * OUT_PERIODS >= 64, "MOST has to fit");
 enum { OUT_PERIOD = OUT_MS * MS, IN_PERIOD = 16 * MS, PERIODS = 4 };
 enum {
@@ -74,7 +72,7 @@ int chip_hear(chip_t *c, int16_t *block) {
 static int follow_speaker(chip_t *c) {
     if (++c->turn % LOOK_TURNS == 0) {
         speaker_look(&c->speaker);
-#ifndef NO_RESTART
+#if RESTART
         if (c->speaker.started) c->restart_at = c->turn + SETTLE_TURNS;
 #endif
     }

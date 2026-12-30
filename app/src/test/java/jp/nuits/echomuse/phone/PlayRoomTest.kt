@@ -31,7 +31,7 @@ class PlayRoomTest {
         assertEquals(2_304, room.frames)
     }
 
-    /** What the Echo Show 5 (2nd generation) did in a call: of 768 frames every 16 ms, half found no room, and it counted no break. */
+    /** A speaker that keeps up on the whole but takes 128 ms at once. It counts no break. */
     private fun lostWhenTakenInBursts(first: Int, blocks: Int): List<Int> {
         val room = PlayRoom(step = 768, first = first, most = 11_520)
         var waiting = 0

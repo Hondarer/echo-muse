@@ -3,8 +3,8 @@ package jp.nuits.echomuse.phone
 
 /**
  * How much of the caller's sound may wait at the speaker, in frames. All of it is delay, so it starts at [first] and grows by one
- * [step] when the sound broke off or found no room. The Echo Show 5 (2nd generation) takes the sound in bursts of up to about
- * 128 ms: with room for less, half of a call was lost, and Android counted no break. The speaker is uneven while it starts:
+ * [step] when the sound broke off or found no room: Android counts no break when the speaker takes less than it is given. More
+ * room does not help a speaker that is too slow all the time. The speaker is uneven while it starts:
  * the first [settle] blocks say nothing about the rest of the call.
  */
 internal class PlayRoom(private val step: Int, first: Int, private val most: Int, private val settle: Int = 60) {

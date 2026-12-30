@@ -64,8 +64,8 @@ internal class EchoSpeaker : CallSpeaker {
     private companion object {
         /** The Echo Show's audio takes 16 ms at a time. */
         const val STEP = CallSound.SPEAKER_RATE * 16 / 1_000
-        /** 144 ms: one of its bursts and a little more. */
-        const val FIRST = 9 * STEP
+        /** 64 ms. In a test without a call on the Echo Show 5 (2nd generation) 32 ms lost a little and 48 ms nothing. */
+        const val FIRST = 4 * STEP
         /** 240 ms: more delay would disturb a talk more than a gap. */
         const val MOST = 15 * STEP
     }

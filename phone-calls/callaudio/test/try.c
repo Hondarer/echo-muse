@@ -1,8 +1,8 @@
 /*
  * Runs the chip's sound devices on the Echo Show for some seconds as in a call, but without one: our voice is silence and what comes
  * in is thrown away. Something else plays on the speaker meanwhile, to see whether both keep their pace. Not a part of callaudio.
- * As root, while callaudio is idle: try <seconds> [clock], or: try ask. With clock it keeps the time by itself and not by device 11, which may be
- * silent without a call.
+ * As root, while callaudio is idle: try <seconds> [clock], or: try ask, which prints what the devices allow. With clock it keeps the
+ * time by itself and not by device 11, which may be silent without a call.
  */
 #include <errno.h>
 #include <signal.h>
