@@ -70,11 +70,19 @@ During a call, "写真撮って" makes Muse take a photo, and "見て" makes it 
 - `echo_muse.camera.record` is a command of Echo Muse. It records 2 to 10 seconds (5 by default), 640x480 at up to 10 frames per second, as an MP4 in `path`. Nothing in the SDK tells whether Muse can watch a video file, so `frames_path` also names a JPEG with 6 moments of the clip. If the clip cannot be encoded or saved, the moments are enough.
 - The clip has the sound of the microphone as AAC, 24 kHz mono. Meanwhile the call gets silence. When the clip ends for any reason, the call gets the same sound at 3 times the speed, and the result of the command waits for that. So Muse hears the user's words, but does not talk into the clip. Muse on a gadget needed an additional component to understand the sound of a video, so the description of the command tells it to rely on the words from the call. If Muse speaks anyway, the clip is silent meanwhile, because the microphone would pick up the speaker. `sound` in the result tells whether the clip has any sound. According to Meta's [Model API](https://dev.meta.ai/docs/video-understanding), Muse Spark also reads the sound of an MP4, but its version 1.3 does not fully support it yet. It is unknown which version a gadget's Muse uses.
 - `brightness` is the mean brightness from 0 to 255. Below 12, `hint` tells Muse that the slider may cover the lens or that the room is dark.
-- With the slider over the lens, nothing is taken, and `reason` is `cover_closed`. [CameraCover.kt](../app/src/main/java/jp/nuits/echomuse/service/CameraCover.kt) reads the slider from the window manager after this setup. The first line turns on the switch of the slider, which LineageOS turns off, and the second lets the app read it. Android then opens the camera app whenever someone opens the slider. `setprop persist.sys.camera.shutter_launch 0` undoes it.
+- With the slider over the lens, nothing is taken, and `reason` is `cover_closed`. [CameraCover.kt](../app/src/main/java/jp/nuits/echomuse/service/CameraCover.kt) reads the slider from the window manager after this setup. The first line turns on the switch of the slider, which LineageOS turns off, and the second lets the app read it. Android then opens the camera app whenever someone opens the slider. The third line turns that app off, and [CoverOpenedActivity.kt](../app/src/main/java/jp/nuits/echomuse/ui/CoverOpenedActivity.kt) takes its place without showing anything. Install a version of Echo Muse with it first: without any app to open, Android 11 fails before it notes that the slider is open. The camera in Echo Muse does not need the camera app.
 
   ```powershell
   & $adb shell setprop persist.sys.camera.shutter_launch 1
   & $adb shell pm grant jp.nuits.echomuse android.permission.DUMP
+  & $adb shell pm disable-user --user 0 com.android.camera2
+  ```
+
+  To undo it:
+
+  ```powershell
+  & $adb shell setprop persist.sys.camera.shutter_launch 0
+  & $adb shell pm enable com.android.camera2
   ```
 
 - Without the setup, a black live picture after the countdown in a room with a light sensor value of 15 or more counts as a closed slider.
