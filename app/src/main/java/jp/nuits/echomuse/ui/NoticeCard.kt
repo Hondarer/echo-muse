@@ -112,7 +112,7 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
         background = fill(0x2EFFD38A, if (compact) 9f else 13f)
         setPadding(if (compact) 9 else 11, 0, if (compact) 9 else 11, 0)
     }
-    private val topic = context.text(if (compact) 22 else 27, true).apply { isFallbackLineSpacing = false }
+    private val topic = context.text(if (compact) 23 else 27, true).apply { isFallbackLineSpacing = false }
     private val next = context.text(17, color = SECONDARY).apply { isFallbackLineSpacing = false }
     private val button = context.text(if (compact) 17 else 21, true).apply { gravity = Gravity.CENTER }
 
@@ -136,8 +136,7 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
                 addView(topic, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 if (!compact) addView(next, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 2 })
             }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                // More than in the notice card, so that the text looks as if it began at the same place. A topic often begins with a digit, which looks further left.
-                marginStart = if (compact) 5 else 8
+                marginStart = if (compact) 2 else 8
                 topMargin = if (compact) 0 else 2
                 bottomMargin = if (compact) 4 else 10
             })
