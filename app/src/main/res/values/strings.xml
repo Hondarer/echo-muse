@@ -887,7 +887,7 @@
     <string name="settings_phone_away">No iPhone</string>
     <string name="settings_row_read_iphone">Read notifications aloud</string>
     <string name="settings_read_iphone_help">Only when quiet, by the two settings for calls</string>
-    <string name="settings_row_notice_volume">Volume of reading</string>
+    <string name="settings_row_notice_volume">Notification voice volume</string>
     <string name="settings_notice_volume_same">As loud as a conversation</string>
     <string name="settings_notice_volume_own">Apart from the device volume</string>
     <string name="notice_volume_sample">Notifications are read at this volume.</string>
@@ -906,8 +906,8 @@
     <string name="cards_iphone_calls">With calls. Shows the names</string>
     <string name="cards_iphone_messages">With messages. Shows the text</string>
     <string name="iphone_summary">iPhone overview</string>
-    <string name="iphone_connected">Connected</string>
-    <string name="iphone_not_connected">Not connected</string>
+    <string name="iphone_connected">Connected to the iPhone</string>
+    <string name="iphone_not_connected">Not connected to the iPhone</string>
     <string name="iphone_notices">Notifications</string>
     <string name="iphone_none">None</string>
     <string name="iphone_notice_count">%1$d in 24 hours</string>

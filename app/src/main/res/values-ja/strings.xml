@@ -885,7 +885,7 @@
     <string name="settings_phone_away">iPhone なし</string>
     <string name="settings_row_read_iphone">通知を声で読み上げる</string>
     <string name="settings_read_iphone_help">静かなときだけ。判定は「会話」の 2 つの設定と共通</string>
-    <string name="settings_row_notice_volume">読み上げの音量</string>
+    <string name="settings_row_notice_volume">通知の読み上げの音量</string>
     <string name="settings_notice_volume_same">今は会話と同じ大きさ</string>
     <string name="settings_notice_volume_own">本体の音量とは別</string>
     <string name="notice_volume_sample">通知は、この大きさで読み上げます。</string>
@@ -904,8 +904,8 @@
     <string name="cards_iphone_calls">履歴があるとき。相手の名前も出る</string>
     <string name="cards_iphone_messages">あるとき。本文も出る</string>
     <string name="iphone_summary">iPhone まとめ</string>
-    <string name="iphone_connected">つながっています</string>
-    <string name="iphone_not_connected">つながっていません</string>
+    <string name="iphone_connected">iPhone とつながっています</string>
+    <string name="iphone_not_connected">iPhone とつながっていません</string>
     <string name="iphone_notices">通知</string>
     <string name="iphone_none">なし</string>
     <string name="iphone_notice_count">24 時間で %1$d 件</string>
