@@ -521,14 +521,29 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
     private suspend fun soundStart(ctx: Context) {
         val saved = ctx.getSharedPreferences("start_sound", Context.MODE_PRIVATE)
-        val result = StartSound(
+        val sound = StartSound(
             state, System::currentTimeMillis,
             lastMs = { saved.getLong("last", -1L).takeIf { it >= 0 } },
             save = { saved.edit().putLong("last", it).apply() },
             lux = { LastLux.value },
-            play = { free -> announcer.yielding { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playStart { wanted() && free() } } } },
-        ).run()
-        CallDiagnostics.record(StartSound.OPERATION, result)
+            play = { free ->
+                announcer.yielding { wanted ->
+                    withContext(Dispatchers.IO) { EarconPlayer.playStart(begun = { showScreen("with_sound") }) { wanted() && free() } }
+                }
+            },
+        )
+        scope.launch { showScreen(sound.holdScreen()) }
+        try {
+            CallDiagnostics.record(StartSound.OPERATION, sound.run())
+        } finally {
+            // Also if the sound could not be played.
+            showScreen("without_sound")
+        }
+    }
+
+    /** Ends the black screen of the start. The first [reason] counts, for the diagnostics. */
+    internal fun showScreen(reason: String) {
+        if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
     /** Keeps the music low when it starts during a call. */
