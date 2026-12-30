@@ -127,7 +127,7 @@ internal class Disasters(
         if (event is NewsFlash && !repeated && Duration.between(event.reported, clock()).toMillis() < DisasterRules.FRESH_MS) newsArrived(event)
         // Reports can arrive out of order, for example while a gap is filled.
         if (previous != null && previous.reported > event.reported) return
-        val reaction = DisasterRules.react(event, previous, clock(), state.value.nightDimEnabled)
+        val reaction = DisasterRules.react(event, previous, clock(), state.value.nightDimEnabled, state.value.run { if (nightDimEnabled) quakeNightFrom else quakeFrom })
         CallDiagnostics.record(OPERATION, if (reaction == DisasterReaction.NONE) "skipped" else "received")
         if (reaction == DisasterReaction.NONE) return
         waiting.trySend(Item(event, silent = reaction == DisasterReaction.SCREEN))
@@ -355,7 +355,7 @@ internal class Disasters(
         val place = region ?: return
         val view = view(report) ?: return
         val shown = panel(view)
-        val silent = quiet || state.value.nightDimEnabled && !DisasterRules.severe(report)
+        val silent = quiet || state.value.nightDimEnabled && report !is Quake && !DisasterRules.severe(report)
         state.update { it.copy(alertPanel = shown) }
         actions.wakeScreen()
         CallDiagnostics.record(OPERATION, if (silent) "silent" else "shown")

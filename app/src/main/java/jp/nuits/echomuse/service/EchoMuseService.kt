@@ -504,6 +504,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         _state.update { it.copy(earlyWarningFrom = shaking) }
     }
 
+    fun setQuakeFrom(shaking: Shaking) = saveQuakeFrom(shaking, _state.value.quakeNightFrom, shaking)
+
+    fun setQuakeNightFrom(shaking: Shaking) = saveQuakeFrom(_state.value.quakeFrom, shaking, shaking)
+
+    private fun saveQuakeFrom(day: Shaking, night: Shaking, changed: Shaking) {
+        val (from, nightFrom) = DisasterRules.quakeFrom(day, night, changed)
+        appContext?.getSharedPreferences("disaster", Context.MODE_PRIVATE)?.edit()?.putInt("quake_from", from.code)?.putInt("quake_night_from", nightFrom.code)?.apply()
+        _state.update { it.copy(quakeFrom = from, quakeNightFrom = nightFrom) }
+    }
+
     fun setEarlyWarningSound(enabled: Boolean) {
         appContext?.getSharedPreferences("disaster", Context.MODE_PRIVATE)?.edit()?.putBoolean("early_sound", enabled)?.apply()
         _state.update { it.copy(earlyWarningSound = enabled) }
@@ -1953,6 +1963,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         _state.update {
             it.copy(
                 earlyWarningFrom = Shaking.of(saved.getInt("early_from", 0))?.takeIf(EarlyWarnings.CHOICES::contains) ?: EarlyWarnings.DEFAULT,
+                quakeFrom = Shaking.of(saved.getInt("quake_from", 0))?.takeIf(DisasterRules.QUAKE_CHOICES::contains) ?: DisasterRules.QUAKE_DEFAULT,
+                quakeNightFrom = Shaking.of(saved.getInt("quake_night_from", 0))?.takeIf(DisasterRules.QUAKE_CHOICES::contains) ?: DisasterRules.QUAKE_NIGHT_DEFAULT,
                 earlyWarningSound = saved.getBoolean("early_sound", true),
             )
         }

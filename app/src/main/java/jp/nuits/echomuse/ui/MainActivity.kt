@@ -65,6 +65,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import jp.nuits.echomuse.service.AxisStatus
+import jp.nuits.echomuse.service.DisasterRules
 import jp.nuits.echomuse.service.EarlyWarnings
 import jp.nuits.echomuse.service.ChatAction
 import jp.nuits.echomuse.service.ChatTargets
@@ -304,6 +305,10 @@ class MainActivity : Activity() {
     private lateinit var earlyWarningView: EarlyWarningView
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
+    private lateinit var quakeFromBar: SeekBar
+    private lateinit var quakeFromValue: TextView
+    private lateinit var quakeNightFromBar: SeekBar
+    private lateinit var quakeNightFromValue: TextView
     private lateinit var earlySoundSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
@@ -1375,7 +1380,7 @@ class MainActivity : Activity() {
             }
         }
         cardRows = listOf(interval, always, sometimes)
-        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 5)
+        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
         val regionRow = weather.row(R.string.settings_row_region, 1)
@@ -1404,6 +1409,18 @@ class MainActivity : Activity() {
         }
         earlySoundSwitch = settingSwitch(R.string.settings_row_early_sound, EchoMuseRuntime::setEarlyWarningSound)
         weather.row(R.string.settings_row_early_sound, 4).addView(earlySoundSwitch, 80, SETTINGS_ROW)
+        weather.row(R.string.settings_row_quake_from, 5).slider(R.string.settings_row_quake_from, DisasterRules.QUAKE_CHOICES.lastIndex, 1) {
+            EchoMuseRuntime.setQuakeFrom(DisasterRules.QUAKE_CHOICES[it])
+        }.let { (bar, value) ->
+            quakeFromBar = bar
+            quakeFromValue = value
+        }
+        weather.row(R.string.settings_row_quake_night_from, 6).slider(R.string.settings_row_quake_night_from, DisasterRules.QUAKE_CHOICES.lastIndex, 1) {
+            EchoMuseRuntime.setQuakeNightFrom(DisasterRules.QUAKE_CHOICES[it])
+        }.let { (bar, value) ->
+            quakeNightFromBar = bar
+            quakeNightFromValue = value
+        }
         content.addView(label(getString(R.string.settings_weather_source), 15).apply {
             setTextColor(0xFF9FB0D0.toInt())
             gravity = Gravity.END
@@ -2544,6 +2561,10 @@ class MainActivity : Activity() {
         showAxis(st)
         earlyFromBar.progress = EarlyWarnings.CHOICES.indexOf(st.earlyWarningFrom)
         earlyFromValue.text = st.earlyWarningFrom.label(isJapanese())
+        quakeFromBar.progress = DisasterRules.QUAKE_CHOICES.indexOf(st.quakeFrom)
+        quakeFromValue.text = st.quakeFrom.label(isJapanese())
+        quakeNightFromBar.progress = DisasterRules.QUAKE_CHOICES.indexOf(st.quakeNightFrom)
+        quakeNightFromValue.text = st.quakeNightFrom.label(isJapanese())
         earlySoundSwitch.isChecked = st.earlyWarningSound
         wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled

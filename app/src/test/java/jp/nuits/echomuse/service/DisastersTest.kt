@@ -145,11 +145,23 @@ class DisastersTest {
         assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain, at = now.minus(Duration.ofHours(5)))))
         assertEquals(DisasterReaction.NONE, react(quake(Shaking.TWO)))
         assertEquals(DisasterReaction.NONE, react(quake(null)))
+        fun from(shaking: Shaking, event: Quake, previous: Quake? = null) = DisasterRules.react(event, previous, now, night = false, quakeFrom = shaking)
+        assertEquals(DisasterReaction.ANNOUNCE, from(Shaking.TWO, quake(Shaking.TWO)))
+        assertEquals(DisasterReaction.NONE, from(Shaking.FOUR, quake(Shaking.THREE)))
+        // A later report comes too, but only the first time that it is strong enough.
+        assertEquals(DisasterReaction.ANNOUNCE, from(Shaking.FOUR, quake(Shaking.FOUR), quake(Shaking.THREE)))
+        assertEquals(DisasterReaction.NONE, from(Shaking.THREE, quake(Shaking.FOUR), quake(Shaking.THREE)))
+        // What shook elsewhere in the area need not have shaken here.
+        assertEquals(DisasterReaction.NONE, react(early(Shaking.FOUR)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.THREE), early(Shaking.FOUR)))
+        assertEquals(DisasterReaction.ANNOUNCE, react(early(Shaking.FIVE_LOW)))
+        assertEquals(DisasterReaction.NONE, from(Shaking.SIX_LOW, early(Shaking.FIVE_LOW)))
         assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.THREE)))
         assertEquals(DisasterReaction.NONE, react(quake(Shaking.THREE), quake(Shaking.THREE)))
         assertEquals(DisasterReaction.NONE, react(quake(Shaking.SIX_LOW, at = now.minus(Duration.ofMinutes(11)))))
         assertEquals(DisasterReaction.SCREEN, react(warnings(rain), night = true))
-        assertEquals(DisasterReaction.SCREEN, react(quake(Shaking.FOUR), night = true))
+        assertEquals(DisasterReaction.NONE, react(quake(Shaking.FOUR), night = true))
+        assertEquals(DisasterReaction.ANNOUNCE, DisasterRules.react(quake(Shaking.FOUR), null, now, night = true, quakeFrom = Shaking.FOUR))
         assertEquals(DisasterReaction.ANNOUNCE, react(warnings(rain.copy(level = 4)), night = true))
         assertEquals(DisasterReaction.ANNOUNCE, react(quake(Shaking.FIVE_LOW), night = true))
     }
@@ -183,14 +195,23 @@ class DisastersTest {
         assertEquals(DisasterReaction.NONE, react(tsunami(null, near = listOf("320")), tsunami(TsunamiLevel.WARNING)))
     }
 
-    @Test fun showsTheEpicenterWithoutAVoice() {
+    @Test fun keepsTheNightAtOrAboveTheDay() {
+        fun day(day: Shaking, night: Shaking) = DisasterRules.quakeFrom(day, night, changed = day)
+        fun night(day: Shaking, night: Shaking) = DisasterRules.quakeFrom(day, night, changed = night)
+        assertEquals(Shaking.TWO to Shaking.FOUR, day(Shaking.TWO, Shaking.FOUR))
+        assertEquals(Shaking.FIVE_LOW to Shaking.FIVE_LOW, day(Shaking.FIVE_LOW, Shaking.FOUR))
+        assertEquals(Shaking.TWO to Shaking.TWO, night(Shaking.THREE, Shaking.TWO))
+        assertEquals(Shaking.THREE to Shaking.THREE, night(Shaking.THREE, Shaking.THREE))
+    }
+
+    @Test fun showsAnEarthquakeOnce() {
         val store = MemoryStore()
-        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FOUR), store = store))
+        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FIVE_LOW), store = store))
         log.clear()
-        assertEquals(listOf("wake"), present(quake(Shaking.FOUR, at = now.plusSeconds(120)), store = store))
+        assertEquals(emptyList<String>(), present(quake(Shaking.FIVE_LOW, at = now.plusSeconds(120)), store = store))
         log.clear()
-        // Stronger than first reported.
-        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FIVE_LOW, at = now.plusSeconds(180)), store = store))
+        // Stronger than first reported, but it has been on the screen already.
+        assertEquals(emptyList<String>(), present(quake(Shaking.FIVE_HIGH, at = now.plusSeconds(180)), store = store))
     }
 
     @Test fun tellsThatAReportWasWithdrawn() {
@@ -206,7 +227,7 @@ class DisastersTest {
         store.save(quake(Shaking.FOUR, "full"))
         center.withdraw(JmaReports.Withdrawal("full", now, early = true))
         assertEquals("full", store.latestQuake()!!.id)
-        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FOUR, "new"), early(Shaking.FOUR, "new").copy(withdrawn = true), store = store))
+        assertEquals(listOf("wake", "chime", "call"), present(early(Shaking.FIVE_LOW, "new"), early(Shaking.FIVE_LOW, "new").copy(withdrawn = true), store = store))
     }
 
     @Test fun answersAboutATsunami() {
@@ -241,7 +262,12 @@ class DisastersTest {
 
     @Test fun staysSilentAtNight() {
         state.update { it.copy(nightDimEnabled = true) }
-        assertEquals(listOf("wake"), present(quake(Shaking.FOUR)) { delay(50); assertTrue(state.value.alertPanel != null) })
+        assertEquals(listOf("wake"), present(warnings(rain)) { delay(50); assertTrue(state.value.alertPanel != null) })
+        log.clear()
+        assertEquals(emptyList<String>(), present(quake(Shaking.FOUR)))
+        // The user chose to hear of these also at night.
+        state.update { it.copy(quakeNightFrom = Shaking.FOUR) }
+        assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR)))
     }
 
     @Test fun showsWhatCannotBeStored() = assertEquals(listOf("wake", "chime", "call"), present(quake(Shaking.FOUR), store = MemoryStore(broken = true)))

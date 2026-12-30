@@ -76,6 +76,10 @@ data class EchoMuseUiState(
     /** The least shaking to warn of. */
     val earlyWarningFrom: Shaking = EarlyWarnings.DEFAULT,
     val earlyWarningSound: Boolean = true,
+    /** From which intensity at the place of the user a report on an earthquake appears by itself. */
+    val quakeFrom: Shaking = DisasterRules.QUAKE_DEFAULT,
+    /** The same in night mode. Never below [quakeFrom]. */
+    val quakeNightFrom: Shaking = DisasterRules.QUAKE_NIGHT_DEFAULT,
     /** Set while the camera is on for the user. */
     val callCamera: CameraShot? = null,
     val hangupSeconds: Int = 0,

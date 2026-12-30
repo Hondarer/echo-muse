@@ -526,6 +526,8 @@
     <string name="settings_axis_expired">期限切れ: トークンの再発行が必要です</string>
     <string name="settings_axis_rejected">接続を拒否されました: トークンを確認してください</string>
     <string name="settings_row_early_from">緊急地震速報の最低震度</string>
+    <string name="settings_row_quake_from">地震情報を出す最低震度</string>
+    <string name="settings_row_quake_night_from">夜間も出す最低震度</string>
     <string name="settings_row_early_sound">緊急地震速報の音</string>
     <string name="settings_region_unset">未設定</string>
     <string name="settings_weather_source">天気: Open-Meteo.com (CC BY 4.0)\n市区町村の位置: Geolonia 住所データを加工 (CC BY 4.0)</string>
