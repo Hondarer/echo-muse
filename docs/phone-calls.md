@@ -63,6 +63,15 @@ D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.e
 
 本体で「設定」→「システム」→「詳細設定」→「開発者向けオプション」を開き、「USB デバッグ」と「root 権限でのデバッグ」を ON にします。本体と PC を USB ケーブルでつなぎます。
 
+USB ケーブルの代わりに、同じネットワークの Wi-Fi でもつなげます。次のコマンドの 1 行目で本体のアドレスを調べ、2 行目に入れます。
+
+```powershell
+D:\echo-unlock\platform-tools\adb.exe mdns services
+D:\echo-unlock\platform-tools\adb.exe connect 192.168.0.10:5555
+```
+
+USB と Wi-Fi の両方でつながっているときは、環境変数 `ANDROID_SERIAL` に使うほうを設定します。Wi-Fi の接続は root への切り替えと再起動で切れますが、`setup-phone-calls.ps1` がつなぎ直します。再起動で本体のアドレスが変わると、つなぎ直せずに止まるので、もう一度調べてから同じコマンドを実行します。Wi-Fi でのシステムへの追加は、まだ実機で確かめていません。起動しなくなったときの復旧には USB ケーブルが必要なので、ケーブルは残しておきます。
+
 次のコマンドで必要な APK を作り、Echo Muse を先に更新します。
 
 ```powershell

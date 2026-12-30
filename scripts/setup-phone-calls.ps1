@@ -12,6 +12,9 @@
 # Setting up and putting back restart the Echo Show. -Yes does not ask before. Needs USB debugging and
 # Rooted debugging. scripts/phone-calls-device.sh does the part on the device.
 #
+# Works over USB, or over Wi-Fi after 'adb connect <address>:5555'. With both, set ANDROID_SERIAL to one of them.
+# -Rescue needs the USB cable.
+#
 # Written for Windows PowerShell 5.1: ASCII only, and no double quotes in what is passed to adb.
 param([switch]$Check, [switch]$Calls, [switch]$Undo, [switch]$Rescue, [switch]$Yes, [string]$Backup = '')
 
@@ -33,6 +36,8 @@ $Part = $(if ($Calls) { '-calls' } else { '' })
 $Originals = '/system/vendor/lib/modules/mt76x8_bt.ko', '/system/lib/libbluetooth.so'
 $script:AdbCode = 0
 $script:Pushed = $false
+$SerialBefore = $env:ANDROID_SERIAL
+$script:Address = ''   # of a device on the network; empty over USB
 $rc = 0
 $tmp = $null
 
@@ -45,6 +50,41 @@ function Invoke-Adb {
 }
 # -n: adb must not read the answer typed for this script.
 function Invoke-Shell([string]$command) { return Invoke-Adb shell -n $command }
+
+# Over Wi-Fi the connection breaks when adb changes to root and when the device restarts, and adb does not connect again by itself.
+function Restore-Connection {
+    if (-not $script:Address -or (Invoke-Adb get-state) -eq 'device') { return }
+    $null = Invoke-Adb disconnect $script:Address   # otherwise adb may keep the dead connection
+    $null = Invoke-Adb connect $script:Address
+}
+
+function Get-Root {
+    $null = Invoke-Adb root
+    for ($i = 0; $i -lt 10; $i++) {
+        Start-Sleep -Seconds 1
+        Restore-Connection
+        if ((Invoke-Shell 'id -u') -eq '0') { return $true }
+    }
+    return $false
+}
+
+# Like Test-OnDevice, for what changes the system: it goes on when the connection breaks. Its words are read afterwards.
+function Test-Change([string]$what) {
+    $said = "$DeviceTmp/said"
+    $null = Invoke-Shell "cd $DeviceTmp && rm -f said && (setsid sh -c 'sh phone-calls-device.sh $what > said 2>&1; echo exit=`$? >> said' < /dev/null > /dev/null 2>&1 &)"
+    $until = (Get-Date).AddMinutes(5)
+    do {
+        Start-Sleep -Seconds 2
+        Restore-Connection
+        $lines = @((Invoke-Shell "cat $said") -split "`n")
+        if ($lines[-1] -match '^exit=\d+$') {
+            $script:Said = ($lines | Where-Object { $_ -notmatch '^exit=\d+$' }) -join "`n"
+            return $lines[-1] -ceq 'exit=0'
+        }
+    } while ((Get-Date) -lt $until)
+    $script:Pushed = $false   # It may still be at work with these files.
+    throw "The Echo Show did not say whether it is finished. Do not restart it. Connect again and look at $said on it."
+}
 
 # Runs the device's part. Its words are left in $script:Said; true when it succeeded.
 function Test-OnDevice([string]$what) {
@@ -114,14 +154,12 @@ try {
     }
 
     if ((Invoke-Adb get-state) -ne 'device') { throw 'Connect one Echo Show with USB debugging allowed, or set ANDROID_SERIAL.' }
+    $serial = Invoke-Adb get-serialno
+    if ($serial -match ':\d+$') { $script:Address = $serial }
+    $env:ANDROID_SERIAL = $serial   # Also when another device or the cable comes meanwhile.
     if ((Invoke-Shell 'getprop ro.product.device') -cne 'cronos') { throw 'This is not an Echo Show 5, 2nd generation (cronos).' }
     if ((Invoke-Shell 'getprop sys.boot_completed') -ne '1') { throw 'The device is still starting: wait a little.' }
-    $null = Invoke-Adb root
-    for ($i = 0; $i -lt 10; $i++) {
-        Start-Sleep -Seconds 1
-        if ((Invoke-Shell 'id -u') -eq '0') { break }
-    }
-    if ((Invoke-Shell 'id -u') -ne '0') { throw 'Turn on Rooted debugging in Settings > System > Advanced > Developer options.' }
+    if (-not (Get-Root)) { throw 'Turn on Rooted debugging in Settings > System > Advanced > Developer options.' }
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('echomuse-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $tmp
@@ -150,15 +188,24 @@ try {
             Write-Host "Copies of the two files to be changed are in $Backup"
         }
         Write-Host $(if ($Undo) { '== Putting everything back' } else { '== Setting up' })
-        $good = Test-OnDevice $(if ($Undo) { 'undo' } else { "install$Part" })
+        $good = Test-Change $(if ($Undo) { 'undo' } else { "install$Part" })
         Write-Host $script:Said
         if (-not $good) { throw 'See above. The Echo Show was not restarted.' }
 
         Write-Host '== Restarting the Echo Show. This takes a minute or two...'
+        $boot = Invoke-Shell 'cat /proc/sys/kernel/random/boot_id'   # another one after each start
         $null = Invoke-Adb reboot
+        if ($script:Address) { $null = Invoke-Adb disconnect $script:Address }
         Start-Sleep -Seconds 10
-        for ($i = 0; (Invoke-Shell 'getprop sys.boot_completed') -ne '1'; $i++) {
-            if ($i -ge 60) { throw 'The Echo Show did not come back over USB. Look at its screen, and see docs/phone-calls.md.' }
+        $until = (Get-Date).AddMinutes(4)
+        while ($true) {
+            Restore-Connection
+            $now = Invoke-Shell 'getprop sys.boot_completed; cat /proc/sys/kernel/random/boot_id'
+            if ($now -match '^1\n(.+)$' -and $Matches[1] -cne $boot) { break }
+            if ((Get-Date) -ge $until) {
+                if ($script:Address) { throw 'The Echo Show did not come back over Wi-Fi. Look at its screen. If it runs, its address may have changed: find it with adb mdns services, connect, and run this again.' }
+                throw 'The Echo Show did not come back over USB. Look at its screen, and see docs/phone-calls.md.'
+            }
             Start-Sleep -Seconds 3
         }
         if ($Undo) { Write-Host 'Done. The Echo Show takes nothing but music and notifications from the iPhone again.' }
@@ -166,7 +213,7 @@ try {
             # Only now does Android know the helper. Installed once more, it may be given a permission for messages.
             $null = Invoke-Adb install -r (Join-Path $Root $Files['EchoMusePhonebook.apk'])
             $null = Invoke-Shell 'pm grant jp.nuits.echomuse.phonebook android.permission.READ_SMS'
-            $null = Invoke-Adb root   # The folder outlasts a restart, but not everything can be read without root.
+            $null = Get-Root   # The folder outlasts a restart, but not everything can be read without root.
             for ($i = 1; -not (Test-OnDevice "status$Part"); $i++) {
                 if ($i -ge 10) { Write-Host $script:Said; throw 'It is not ready. Run this with -Undo to put everything back.' }
                 Start-Sleep -Seconds 6
@@ -181,5 +228,6 @@ try {
 } finally {
     if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     if ($script:Pushed) { $null = Invoke-Shell "rm -rf $DeviceTmp" }
+    $env:ANDROID_SERIAL = $SerialBefore
 }
 exit $rc
