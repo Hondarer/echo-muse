@@ -66,7 +66,8 @@ internal class MessageBox {
 internal class IphoneData(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val box = MessageBox()
-    private var connected = false
+    @Volatile var connected = false
+        private set
     val messages get() = box.messages
 
     /** The helper is only there after the setup. */

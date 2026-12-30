@@ -14,10 +14,23 @@ class DeviceLogTest {
     private var watch = listOf<String>()
     private var timeline = listOf<String>()
     private var audio = listOf<String>()
-    private val log = DeviceLog({ results }, { watch }, { timeline }, { audio }, { now.minusHours(5) }, { ZoneId.of("Asia/Tokyo") }, { now })
+    private val log = DeviceLog({ results }, { watch }, { timeline }, { audio }, { emptyList() }, { now.minusHours(5) }, { ZoneId.of("Asia/Tokyo") }, { now })
 
     private fun read(vararg args: Pair<String, Any>) = log.read(JSONObject(mapOf(*args)))
     private fun JSONObject.entries() = getJSONArray("entries").let { all -> List(all.length(), all::getString) }
+
+    @Test fun tellsHowTheAppStartedAndWhatGrew() {
+        val lines = listOf(
+            "2026-12-29T02:00:00Z resources start installed=2026-12-29T10:58 after=native_crash memory=160MB",
+            "2026-12-29T02:10:00Z resources rising memory=+31MB threads=+25",
+            "2026-12-29T02:20:00Z resources something new",
+        )
+        val answer = DeviceLog({ results }, { watch }, { timeline }, { audio }, { lines }, { now }, { ZoneId.of("Asia/Tokyo") }, { now }).read(JSONObject(mapOf("kind" to "resources")))
+        assertEquals(
+            listOf("2026-12-29T11:00 resources: start installed=2026-12-29T10:58 after=native_crash memory=160MB", "2026-12-29T11:10 resources: rising memory=+31MB threads=+25"),
+            answer.entries(),
+        )
+    }
 
     @Test fun tellsWhyANoticeStartedNoCall() {
         val room = "room quiet=false seconds=30 median=30 max=3000 loud_ms=1920 noises_ms=480,1440 limit=120"

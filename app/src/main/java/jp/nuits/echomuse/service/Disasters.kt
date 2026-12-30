@@ -621,7 +621,7 @@ internal class Disasters(
                 "Show disaster information on this device's screen and return its facts: weather warnings and advisories (警報・注意報) for the user's region, " +
                     "how they will change in the next hours, the last $MAX_QUAKES earthquakes (地震), tsunami warnings (津波), volcanoes (火山), typhoons (台風), river floods (川の氾濫, 指定河川洪水予報), " +
                     "and 南海トラフ地震臨時情報 or 後発地震注意情報. " +
-                    "Always call it first when the user asks about 防災情報, まとめ, ダッシュボード, warnings, earthquakes, tsunami, volcanoes, typhoons, floods or disaster information, also in the middle of a call. " +
+                    "Always call it first when the user asks about 防災情報, 気象・災害まとめ, まとめ (but not 本体まとめ, which is echo_muse.device_status.show), ダッシュボード, warnings, earthquakes, tsunami, volcanoes, typhoons, floods or disaster information, also in the middle of a call. " +
                     "The device receives official reports live, so do not search the web instead. Search only if the result lacks what was asked or the user asks for the web. " +
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",

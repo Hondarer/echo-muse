@@ -6,7 +6,7 @@ In `settings.gradle.kts`, `echo-muse` declares a JitPack repository restricted t
 ## Scope
 
 - Echo Muse uses the public API of `muse-gadget-android` for communication and authentication (Noise XX, Protobuf, BLE Community Pairing v5, VM selection, Device API, Link, and crash report submission), voice and video calls (24 kHz PCM, Opus, ICE-lite STUN, SRTP/SRTCP, and MediaCodec H.264 decoding), avatar sync, sound effect playback (`sound.play`), and wake-word inference.
-- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echo_muse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `echo_muse.display.card`, `echo_muse.display.draw_file`, `echo_muse.camera.capture`, `echo_muse.camera.record`, `echo_muse.sensors.read`, `echo_muse.sensors.history`, `echo_muse.display.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echo_muse.health` because `device.*` is a prefix reserved by the SDK.
+- Extracting chat message text, general-purpose remote device control, Wi-Fi configuration, and firmware for other models are out of scope. Echo Muse exposes `echo_muse.health` (including `sdk_version`, which returns the `muse-gadget-android` tag in use), `echo_muse.display.card`, `echo_muse.display.draw_file`, `echo_muse.camera.capture`, `echo_muse.camera.record`, `echo_muse.sensors.read`, `echo_muse.sensors.history`, `echo_muse.device_status.show`, `echo_muse.display.react`, `sound.play`, `device.guide`, and the device control commands below. `device.health` was renamed to `echo_muse.health` because `device.*` is a prefix reserved by the SDK.
 - `SavedPairing` requires the `pairing_id` field. Old-format `pairing.json` files without `pairing_id` are not loaded, so re-pairing is required after updating.
 
 ## Playing sound effects and notification sounds (`sound.play`)
@@ -109,6 +109,15 @@ The implementation is in [RoomSensors.kt](../app/src/main/java/jp/nuits/echomuse
 - [RoomHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/RoomHistory.kt) samples both every 30 seconds and keeps one record for every 5 minutes, for 48 hours, in `room-history.csv` in the private storage of the app. It always runs, and nothing leaves the device until Muse asks.
 - `echo_muse.sensors.history` returns 1 to 48 hours (24 by default) as at most 96 points, with steps from 5 to 30 minutes. A step without a record has no point.
 - The device draws the same data as a graph ([RoomChart.kt](../app/src/main/java/jp/nuits/echomuse/ui/RoomChart.kt)). In a call it takes the place of a picture. Otherwise it is saved as a PNG in `workspace/devices/sensors/`, and `do` asks Muse to post it in the chat.
+
+## Status of the device (`echo_muse.device_status.show`)
+
+Shows the summary of the device or one of its pages in a call, like `echo_muse.disaster.show`, and returns the values. The pages are listed in [DevicePages.kt](../app/src/main/java/jp/nuits/echomuse/ui/DevicePages.kt), and [cards.md](cards.md) tells how to add one.
+
+- [ResourceMeter.kt](../app/src/main/java/jp/nuits/echomuse/service/ResourceMeter.kt) measures the app and the device every 5 minutes, and [ResourceHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/ResourceHistory.kt) keeps the values for 14 days in `resource-history.csv` in the private storage of the app. During a call it leaves out the parts of the memory, which take the longest to measure.
+- `growth` is `suspected`, `none` or `not_known_yet`. The app has to run for 25 hours, of which the first does not count. Then the lowest values of four times 6 hours without calls and music are compared.
+- `view` is `summary` or a page. `hours` (24, up to 336, or 48 for `room`) counts back from `until` (now). A page returns at most 96 points.
+- A value that the device does not let the app read is null, which can be the case for the temperature.
 
 ## What the identity of Muse contains
 
@@ -247,9 +256,9 @@ The device starts calls by itself for new notices, news flashes and earthquakes 
 
 Muse can read what the device did, to answer questions such as "why did that message not start a call?". The answer goes to Meta's servers, so [DeviceLog.kt](../app/src/main/java/jp/nuits/echomuse/service/DeviceLog.kt) passes on only lines of a known form. Anything else, also a new kind of line, stays on the device. The command changes nothing.
 
-- `kind` is `notices` (messages that Muse starts, and `auto_call` with the reason and the noise in the room), `calls` (start and end), `audio` (gaps, with the strength and frequency of the Wi-Fi signal), `connection`, `commands`, `disasters`, `timeline` (steps within calls), or `all`, which leaves out `timeline`.
+- `kind` is `notices` (messages that Muse starts, and `auto_call` with the reason and the noise in the room), `calls` (start and end), `audio` (gaps, with the strength and frequency of the Wi-Fi signal), `connection`, `commands`, `disasters`, `resources` (starts and ends of the app, and what grew), `timeline` (steps within calls), or `all`, which leaves out `timeline`.
 - `minutes` (60, up to 7 days) counts back from `until` (now). Times are in the local time of the device. `limit` (40, up to 100) keeps the newest entries, and `older_left_out` counts the others.
-- The answer explains the entries it contains under `help`. `app_started` tells since when there are records. Only `auto_call`, the arrival of notices and the connection for chats are kept in a file and survive a restart of the app.
+- The answer explains the entries it contains under `help`. `app_started` tells since when there are records. Only `auto_call`, the arrival of notices, the connection for chats and `resources` are kept in a file and survive a restart of the app.
 - `device.guide` has no room for this command, so only its description and that of `echo_muse.auto_call.status` tell Muse about it.
 - Of the records of `dumpsys activity service`, these are never passed on: when messages were sent in the chats (`chat.watch user` and `reply`), field names of events (`shape`, `chat.shape`), the identity of Muse, and what Muse was working on (`timeline agent`). Text, sound, credentials, IDs, addresses, names of chats and Wi-Fi networks, and the region are not in the records at all.
 
