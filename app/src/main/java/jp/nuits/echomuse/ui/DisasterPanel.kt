@@ -544,7 +544,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun Canvas.quake(view: DisasterView.Earthquake) {
         val quake = view.report
         heading(s(R.string.disaster_quake))
-        text(s(R.string.disaster_quake_time, day(quake.occurred), clock(quake.reported)), 20f, 79f, 18f, SOFT, maxWidth = 330f)
+        below(s(R.string.disaster_quake_time, day(quake.occurred), clock(quake.reported)), 330f)
         shaking(RectF(20f, 91f, 173f, 173f), s(R.string.disaster_strongest), quake.strongest)
         shaking(RectF(183f, 91f, 337f, 173f), view.region.shortName(japanese), quake.home)
         val long = view.long
