@@ -60,7 +60,7 @@ internal class StandbyMotion(
         }
     }
 
-    /** With [cards], everything stands beside the card, and the other side is its mirror image. */
+    /** With [cards], everything stands beside the card, and the other side is its mirror image, but for the shadow. */
     fun arrange(cards: Boolean) {
         if (this.cards == cards) return
         stop()
@@ -93,10 +93,10 @@ internal class StandbyMotion(
             pictureShade.alpha = 0f
             deck.translationX = -192 * x
             deck.turn(x)
-            muse.move(746 * x, 10 * hop, 1f, 3 * hop)
+            muse.move(BESIDE_CARD * x, 10 * hop, 1f, 3 * hop)
             // The way leads across the card, so these fade out and appear on the other side.
             for (view in icons + clock) {
-                view.move(if (x < .5f) 0f else 746f, 0f, 1f, 0f)
+                view.move(if (x < .5f) 0f else BESIDE_CARD, 0f, 1f, 0f)
                 view.alpha = kotlin.math.abs(1 - 2 * x)
             }
         } else {
@@ -119,5 +119,10 @@ internal class StandbyMotion(
         scaleX = scale
         scaleY = scale
         rotation = angle
+    }
+
+    private companion object {
+        /** The mirror image would be at 746. The shadow of the card falls to the right, so Muse stands 8 further from it there. */
+        const val BESIDE_CARD = 754f
     }
 }

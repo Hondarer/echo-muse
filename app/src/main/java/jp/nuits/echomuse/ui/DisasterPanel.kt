@@ -507,6 +507,28 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val region = view.region
         map(411f, region.latitude, region.longitude, 2.3) { code -> report.around[code]?.takeIf { it >= 2 }?.let(::levelColor) ?: LAND }
             .home(region.latitude, region.longitude, region.shortName(japanese))
+        legend(419f, 8f, report.around.values.map { it.coerceAtMost(5) }.filter { it >= 2 }.distinct().sortedDescending())
+    }
+
+    /** What the colors of the areas mean. */
+    private fun Canvas.legend(left: Float, top: Float, levels: List<Int>) {
+        if (levels.isEmpty()) return
+        val names = levels.map { s(when (it) {
+            2 -> R.string.disaster_legend_advisory
+            3 -> R.string.disaster_legend_warning
+            4 -> R.string.disaster_legend_danger
+            else -> R.string.disaster_legend_emergency
+        }) }
+        val font = paint(16f, true)
+        drawRoundRect(RectF(left, top, left + 42 + names.maxOf(font::measureText), top + 10 + 24 * levels.size), 8f, 8f, fill(0xC0000000.toInt()))
+        levels.forEachIndexed { i, level ->
+            val y = top + 9 + 24 * i
+            val box = RectF(left + 9, y, left + 25, y + 16)
+            drawRoundRect(box, 4f, 4f, fill(levelColor(level)))
+            // The color of the highest level is nearly black.
+            drawRoundRect(box, 4f, 4f, line(0x90FFFFFF.toInt(), 1f))
+            drawText(names[i], left + 33, y + 14, font)
+        }
     }
 
     private fun Canvas.quake(view: DisasterView.Earthquake) {
@@ -933,10 +955,13 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun Canvas.wrapped(value: String, x: Float, y: Float, size: Float, width: Float) {
         val font = paint(size, true, MINT)
         val fits = font.breakText(value, true, width, null)
-        val end = if (fits >= value.length) fits else value.lastIndexOf(' ', fits).takeIf { it > 0 } ?: fits
+        val end = if (fits >= value.length) fits else (if (japanese) phrase(value, fits).takeIf { font.measureText(value, it, value.length) <= width } else value.lastIndexOf(' ', fits).takeIf { it > 0 }) ?: fits
         drawText(value, 0, end, x, y, font)
         if (end < value.length) text(value.substring(end).trim(), x, y + size * 1.3f, size, MINT, bold = true, maxWidth = width)
     }
+
+    /** The last place up to [end] where Japanese words begin after a particle or a comma, or [end] itself. */
+    private fun phrase(value: String, end: Int): Int = (end downTo 1).firstOrNull { value[it - 1] in HIRAGANA_OR_COMMA && value[it] !in HIRAGANA_OR_COMMA && value[it] !in NOT_FIRST } ?: end
 
     /** Breaks anywhere, as Japanese does, and ends with dots if there is no room for all of it. */
     private fun Canvas.paragraph(value: String, x: Float, y: Float, size: Float, width: Float, lines: Int, color: Int = Color.WHITE, bold: Boolean = false) {
@@ -1009,6 +1034,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val TURN = Regex("(?<=.)(?=時々|一時|のち|後)")
         /** Must not begin a line. */
         const val NOT_FIRST = "、。」）)・ー"
+        val HIRAGANA_OR_COMMA = ('ぁ'..'ゖ') + '、' + '。'
         val SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d")
         val LEVEL = Regex("""^(レベル\s?\d|Level \d)\s*(.+)$""")
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")

@@ -654,6 +654,10 @@
     <string name="disaster_outlook">警報・注意報の見通し</string>
     <string name="disaster_outlook_note">数字は警戒レベルです (2 は注意報、3 は警報)。レベルのない種類は「注」「警」「特」で示します</string>
     <string name="disaster_outlook_calm">この時間に、注意報以上の見込みはありません</string>
+    <string name="disaster_legend_advisory">注意報</string>
+    <string name="disaster_legend_warning">警報</string>
+    <string name="disaster_legend_danger">危険警報</string>
+    <string name="disaster_legend_emergency">特別警報</string>
     <string name="disaster_mark_advisory">注</string>
     <string name="disaster_mark_warning">警</string>
     <string name="disaster_mark_emergency">特</string>
