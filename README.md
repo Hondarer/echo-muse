@@ -14,7 +14,7 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 
 | Path | Role |
 | --- | --- |
-| `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: wake detected, connected, ended) |
+| `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: app started, wake detected, connected, ended, and others) |
 | `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, pictures during calls (`echo_muse.display.draw_file` and `echo_muse.display.draw_url` in `MusePictures`, pictures of the chat in `ChatPictures`), device status (`echo_muse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
 | `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal rings around Muse, a two-column layout, burn-in prevention motion, and night dimming mode) |
 | `scripts/set-axis-token.ps1` | Helper script that sends an AXIS access token from the clipboard to the device over ADB |
@@ -324,6 +324,12 @@ Make these requests while Echo Muse is displayed on the screen. If Android setti
 Music that plays on the device, including music from a phone over Bluetooth, becomes quieter during a call and returns to its volume afterward. That includes music that starts during the call. Muse's voice keeps the volume you set. **Settings → Conversation → Music volume during calls** sets how much of its volume the music keeps, 25% at first. If music sounds louder than Muse at the same volume, raise **Muse louder than music**. It makes Muse's voice and the chimes up to 20 dB louder, as far as the speaker's maximum volume allows. During a call, the volume keys and "Set the volume to 30%" change Muse's voice, and the music follows after the call.
 
 After you return from settings, the result is shown on the device. For details, see [Permissions and Gadget SDK findings](docs/muse-protocol-scope.md#permissions-required-for-actions-and-responses-to-muse).
+
+## Sound when the app starts
+
+After the app starts, a chord that swells tells that Echo Muse listens for the wake word. If the wake word or the microphone is off, it sounds as soon as the standby screen is ready. It has the volume of the other chimes. It does not sound when you switch screens or return from the settings.
+
+It stays silent in night mode, in a dark room with automatic night mode on, during a call, while a warning, a picture or another chime has the attention, within 3 minutes after it last sounded, and if the device is not ready within a minute. A call or another chime that begins cuts it short. The line `app.start_sound` in the output of `dumpsys activity service jp.nuits.echomuse/.service.EchoMuseService` tells what happened.
 
 ## When Muse is suspended
 

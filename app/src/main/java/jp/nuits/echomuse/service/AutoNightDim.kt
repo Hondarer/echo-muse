@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
-private const val DARK_LUX = 5f
+internal const val DARK_LUX = 5f
 internal const val LIGHT_LUX = 15f
 
 internal fun Context.lightSensor(): Sensor? =

@@ -134,4 +134,25 @@ class NoticeAnnouncerTest {
         assertTrue(ready.copy(music = NowPlaying("a", "b", playing = false)).mayCallForNotice())
         assertFalse(ready.copy(wakeTuning = true).mayCallForNotice())
     }
+
+    @Test fun aYieldingSoundGivesWayToAChime() = runBlocking {
+        var wanted = { false }
+        var duringChime: Boolean? = null
+        announce { duringChime = wanted() }
+        var before = false
+        val sound = launch {
+            announcer.yielding {
+                wanted = it
+                before = it()
+                delay(100)
+            }
+        }
+        delay(20)
+        announcer.chime()
+        sound.join()
+        assertTrue(before)
+        assertEquals(false, duringChime)
+        inCall = true
+        assertFalse(announcer.yielding { })
+    }
 }
