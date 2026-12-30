@@ -87,6 +87,7 @@ import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
 import jp.nuits.muse.protocol.sendAndWait
+import jp.nuits.muse.protocol.sendChat
 import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
 import jp.nuits.muse.video.AndroidH264SurfaceDecoder
@@ -259,6 +260,7 @@ object EchoMuseRuntime {
         },
     )
     private var chatWatchJob: Job? = null
+    private var toolNewsJob: Job? = null
     @Volatile private var identityRecorded = false
     private val unread = UnreadNotices(_state) { s(R.string.notice_phrase, "I got the message") }
     private val room = RoomNoise()
@@ -2237,11 +2239,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 val sessionStartMs = SystemClock.elapsedRealtime()
                 val sessionSeq = nextControlSessionSeq.incrementAndGet()
                 lateinit var session: LinkSession
+                val description = buildDeviceDescription(pairing.nodeId)
+                var tools = emptyMap<String, String>()
                 session = LinkSession(
                     noiseHost = noiseHost,
                     vmId = vmId,
                     vmAuthToken = chosen.vmAuthToken,
-                    device = buildDeviceDescription(pairing.nodeId),
+                    device = description,
                     registerDevice = true,
                     commandSlots = commandSlots,
                     onCommandEvent = CallDiagnostics::record,
@@ -2258,8 +2262,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                             resolvedMuseName = resolvedMuseName,
                             sessionSeq = sessionSeq,
                         )
+                        tellToolNews(ownerKey, tools)
                     },
-                    commands = { buildDeviceCommands(this, ownerKey, runtimeSoundPlayer) },
+                    commands = {
+                        // Another wake word also changes the guide, but that is no news.
+                        val guide = description.guide.orEmpty().replace(_state.value.wakeWord.name, "")
+                        buildDeviceCommands(this, ownerKey, runtimeSoundPlayer).also { tools = ToolNews.of(it, guide) }
+                    },
                     crashReports = st.crashReports,
                 )
 
@@ -2286,6 +2295,33 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 }
             }
         }
+    }
+
+    private val toolNews = ToolNews(
+        file = { storeDir?.let { File(it, ToolNews.FILE) } },
+        idle = { !isCallActive && _state.value.linkConnected },
+        chats = { listOf(null, _state.value.chats?.threadId) },
+        send = { chat, changes ->
+            val session = activeControlLink.get()?.session ?: throw CommandFailure("disconnected", "disconnected")
+            val names = changes.lines(
+                s(R.string.tools_added, "New"), s(R.string.tools_changed, "Changed"), s(R.string.tools_removed, "Removed"),
+            )
+            session.sendChat(
+                noticeOfferStart() + sf(
+                    R.string.tools_news,
+                    " not something the user said. The app of the device was updated, and its commands have changed.%1\$s\n" +
+                        "Read the list and the descriptions of the commands of this device again now. Do not run them. Answer only \"Checked\".",
+                    names,
+                ),
+                sessionId = chat,
+            )
+        },
+    )
+
+    /** A new connection replaces the job of the one before. */
+    private fun tellToolNews(ownerKey: String, tools: Map<String, String>) {
+        toolNewsJob?.cancel()
+        toolNewsJob = scope.launch { toolNews.tell(ownerKey, tools) }
     }
 
     private fun ensureTokenRotationLoop() {

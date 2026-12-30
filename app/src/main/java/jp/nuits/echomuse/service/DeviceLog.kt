@@ -160,7 +160,7 @@ internal class DeviceLog(
             return when (operation) {
                 NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture" -> Kind.NOTICES
                 "call", "chat.events", "chat.work", CallCoordinator.PICTURE, ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION -> Kind.CALLS
-                "control" -> Kind.CONNECTION
+                "control", ToolNews.OPERATION -> Kind.CONNECTION
                 Disasters.OPERATION, EarlyWarnings.OPERATION, SqliteDisasterStore.OPERATION, BriefingOpening.OPERATION, AxisLink.OPERATION -> Kind.DISASTERS
                 "sound.play", "device.guide" -> Kind.COMMANDS
                 else -> Kind.COMMANDS.takeIf { operation.startsWith("echo_muse.") }

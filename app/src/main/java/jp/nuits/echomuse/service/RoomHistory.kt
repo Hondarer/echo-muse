@@ -171,7 +171,8 @@ internal class RoomHistory(private val file: () -> File?, private val zone: () -
             fun local(at: Long) = LocalDateTime.ofInstant(Instant.ofEpochSecond(at), zone).truncatedTo(ChronoUnit.MINUTES).toString()
             val result = JSONObject().put("from", local(trend.from)).put("until", local(trend.until)).put("step_minutes", trend.stepSeconds / 60)
                 .put("recorded_since", since?.let(::local) ?: JSONObject.NULL)
-                .put("columns", JSONArray(listOf("start", "light", "light_min", "light_max", "sound_median", "sound_max", "noise_percent")))
+                .put("columns", JSONArray(listOf("start", "light_level", "light_level_min", "light_level_max", "sound_median", "sound_max", "noise_percent")))
+                .put("light_unit", RoomSensors.LIGHT_UNIT)
                 .put("points", JSONArray(trend.points.map { p ->
                     JSONArray(listOf(local(p.at), level(p.lux), level(p.luxMin), level(p.luxMax), p.median, p.max, short(p.noisePercent)).map { it ?: JSONObject.NULL })
                 }))
@@ -192,7 +193,7 @@ internal class RoomHistory(private val file: () -> File?, private val zone: () -
             name = COMMAND,
             description = "Read how the brightness (明るさ) and the sound level (周囲の音量) around this Echo Show changed over time (推移, 変化, グラフ), up to $KEEP_HOURS hours back. " +
                 "Use it when the user asks for example \"今日の部屋の明るさの変化は?\", \"昨日の夜はうるさかった?\" or \"when did the light go off?\". For the present values, use ${RoomSensors.COMMAND}. " +
-                "points has one row for each step, named by columns. start is local time and null means not measured. light is the mean brightness as a level (レベル) from 0 (dark) to 100 (bright daylight), NOT lux or percent. " +
+                "points has one row for each step, named by columns. start is local time and null means not measured. light_level is the mean brightness as a level (レベル) from 0 (dark) to 100 (bright daylight), NOT lux or percent. " +
                 "sound_median and sound_max are microphone levels, NOT decibels, and noise_percent is the share of the time with noise such as speech. " +
                 "A step without a row has no record: the device was off. The sound is not measured during calls and while the microphone is off. " +
                 "Tell the user the main changes with their times in one to three plain sentences, not the list. Mark conclusions, such as whether someone was at home, as guesses. " +
