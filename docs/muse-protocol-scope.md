@@ -92,8 +92,8 @@ During a call, "写真撮って" makes Muse take a photo, and "見て" makes it 
 Without a call, the same two commands take pictures from afar: the user asks Muse in the chat, for example on a phone.
 
 - This has a switch of its own in the settings under "Conversation", which is off at first and counts only while the camera is turned on. Until then the commands return `remote_off`.
-- The people in the room notice it: the screen lights up, also in night mode, a chime plays, and the live picture and the countdown of 5 seconds appear with the note that the request came from afar. The sounds use the media volume, so at 0 there is only the screen. A tap on the live picture or the red button stops it, and Muse then tells the user so.
-- The picture stays on the screen for 10 seconds afterwards. `do` in the result asks Muse to post it in the chat. Whether Muse can post a video there is unknown, so it may post the 6 moments instead.
+- The people in the room notice it: the screen lights up, also in night mode, a chime plays, and the live picture and the countdown of 5 seconds appear with the note that the request came from afar. The sounds use the media volume, so at 0 there is only the screen. The ring around the avatar is gray, and the red button of a call is hidden, because there is no call to end. A tap on the live picture stops the camera, also while a clip is being recorded, and Muse then tells the user so.
+- The picture stays on the screen for 5 seconds afterwards. `do` in the result asks Muse to post it in the chat. Whether Muse can post a video there is unknown, so it may post the 6 moments instead.
 - The wake word keeps working. A call that starts meanwhile ends the camera (`call_started`), and so does an earthquake early warning (`warning`). Notices start no call while the camera is in use.
 - The clip has the sound of the microphone, but no sound while the microphone is turned off.
 
