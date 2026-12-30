@@ -15,6 +15,9 @@ internal object RoomSensors {
     /** Longer than [ambientLux] waits for the sensor before it takes the last value. */
     private const val LUX_MS = 3_000L
 
+    /** In the answers, because Muse went on to say ルクス as in its earlier words although the descriptions of the commands say not to. */
+    const val LIGHT_UNIT = "Brightness is a level from 0 to 100 without a unit. Say \"レベル\" and the number. Never say \"ルクス\" (lux), even if you did before: that was wrong."
+
     /** The value of the sensor that counts as level 100, about daylight at a window. */
     private const val BRIGHTEST = 10_000.0
 
@@ -58,7 +61,7 @@ internal object RoomSensors {
 
     fun describe(lux: Float?, sound: RoomNoise.Reading?, st: EchoMuseUiState, coverClosed: Boolean? = null): JSONObject {
         val light = JSONObject().put("available", lux != null)
-        if (lux != null) light.put("level", level(lux.toDouble()).roundToInt()) else light.put("reason", "no_answer")
+        if (lux != null) light.put("level", level(lux.toDouble()).roundToInt()).put("unit", LIGHT_UNIT) else light.put("reason", "no_answer")
         val inCall = st.callPhase != CallPhase.IDLE
         val room = JSONObject().put("available", sound != null && !inCall)
         if (sound == null || inCall) room.put(
