@@ -862,13 +862,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         panel.addView(cardMic)
-        // At the lower right of the avatar, on both sides of the screen. It is in front of the ring of a notice, the widest one, and covers a little of its edge.
-        // Its right edge is that of the button below.
+        // At the lower right of the avatar, on both sides of the screen. It is in front of the ring and covers a little of its edge.
         cardAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }.apply {
             setPadding(12, 0, 12, 0)
             visibility = View.GONE
         }
-        muse.place(cardAutoCallBtn, 189, 188, 50, 50)
+        muse.place(cardAutoCallBtn, 185, 184, 50, 50)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
