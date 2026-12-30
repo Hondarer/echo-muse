@@ -29,8 +29,8 @@ internal class DeviceLog(
     enum class Kind(val help: String) {
         NOTICES(
             "chat.notice and notice.offer tell what happened to messages you sent on your own. auto_call tells whether such a message started a call. " +
-                "After no comes the reason. room is the sound in the 30 seconds before: noises_ms is the length of each noise, loud_ms their total, " +
-                "and median and max are levels, where limit and above counts as noise. ongoing=true means a lower sound that went on, such as a television, with a median from ongoing_from on (a setting of the user). seconds under 30 means that the device had not listened long enough.",
+                "After no comes the reason. room is the sound before it. The user sets for how many seconds it has to be quiet (quiet_for, 30 if missing): noises_ms is the length of each noise, loud_ms their total, " +
+                "and median and max are levels, where limit and above counts as noise. ongoing=true means a lower sound that went on, such as a television, with a median from ongoing_from on (a setting of the user), and ongoing_ago how many seconds ago it was last there. seconds under quiet_for means that the device had not listened long enough.",
         ),
         CALLS(
             "The first word after call tells how it started: wake (wake word), manual (tap), notice or briefing (by the device). The later ones tell how it went on and ended: " +

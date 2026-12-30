@@ -80,7 +80,7 @@ internal object AutoCalls {
         "camera_in_use".takeIf { st.callPhase == CallPhase.IDLE && st.callCamera != null },
         "microphone_muted".takeIf { st.hardwareMicMuted },
         // During a call the device does not listen for this.
-        "room_not_quiet_for_30_seconds".takeIf { st.callPhase == CallPhase.IDLE && !st.hardwareMicMuted && !quiet },
+        "room_not_quiet_for_${st.quietSeconds}_seconds".takeIf { st.callPhase == CallPhase.IDLE && !st.hardwareMicMuted && !quiet },
     )
 }
 

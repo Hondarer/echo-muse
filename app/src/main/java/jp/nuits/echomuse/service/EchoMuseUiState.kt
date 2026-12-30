@@ -106,6 +106,8 @@ data class EchoMuseUiState(
     val autoCallReady: Boolean = false,
     /** From this level on, a sound that goes on keeps the device from starting a call. See [RoomNoise.ongoingFrom]. */
     val ongoingSoundFrom: Int = RoomNoise.ONGOING_FROM_RMS,
+    /** It has to be quiet for this long before the device starts a call. See [RoomNoise.quietMs]. */
+    val quietSeconds: Int = (RoomNoise.WINDOW_MS / 1_000).toInt(),
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
