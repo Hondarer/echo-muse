@@ -87,16 +87,25 @@ class StartSoundTest {
         assertEquals("shown", hold.await())
     }
 
-    @Test fun theScreenDoesNotWaitForASoundThatWillNotCome() = runBlocking {
-        state.value = ready.copy(nightDimEnabled = true)
-        assertEquals("night_mode", sound().holdScreen())
+    /** The screen then fades in when [StartSound.run] ends. */
+    @Test fun theScreenWaitsForTheDeviceAlsoWithoutASound() = runBlocking {
+        state.value = ready.copy(nightDimEnabled = true, wakeListeningActive = false)
+        val hold = async { sound().holdScreen() }
+        val run = async { start() }
+        delay(100)
+        assertTrue(hold.isActive && run.isActive)
+        state.update { it.copy(wakeListeningActive = true) }
+        assertEquals("night_mode", run.await())
+        assertTrue(hold.isActive)
+        hold.cancel()
+        assertEquals(0, played)
+    }
+
+    @Test fun theScreenDoesNotWaitDuringTheSetup() = runBlocking {
         state.value = ready.copy(isPaired = false)
         assertEquals("setup", sound().holdScreen())
         state.value = ready.copy(hasMicPermission = false)
         assertEquals("setup", sound().holdScreen())
-        state.value = ready
-        last = now - 1
-        assertEquals("repeated", sound().holdScreen())
     }
 
     @Test fun aCallThatComesInShowsTheScreen() = runBlocking {

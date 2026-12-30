@@ -536,7 +536,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         try {
             CallDiagnostics.record(StartSound.OPERATION, sound.run())
         } finally {
-            // Also if the sound could not be played.
+            // At night, soon after the last sound, or if it could not be played, the screen fades in silently.
             showScreen("without_sound")
         }
     }

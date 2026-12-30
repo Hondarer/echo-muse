@@ -21,34 +21,28 @@ internal class StartSound(
         // Much later, for example after pairing, the sound would no longer tell of the start.
         withTimeoutOrNull(WAIT_MS) { state.first { it.usable } } ?: return "not_ready"
         val now = clock()
-        silence()?.let { return it }
-        if (!play { free() && !atNight() }) return "busy"
-        save(now)
-        return "played"
+        return when {
+            atNight() -> "night_mode"
+            !free() -> "busy"
+            // A clock that has been set back says nothing about the time in between.
+            lastMs().let { it != null && now - it in 0 until REPEAT_MS } -> "repeated"
+            !play { free() && !atNight() } -> "busy"
+            else -> {
+                save(now)
+                "played"
+            }
+        }
     }
 
     /**
-     * The screen is black until the sound begins. Returns early, with the reason, if no sound is to be expected
-     * or something needs the screen, so that it never stays black.
+     * The screen is black until the sound begins, or until [run] ends without one, for example at night.
+     * Returns earlier, with the reason, if something needs the screen or that takes too long.
      */
     suspend fun holdScreen(limitMs: Long = BLACK_MS): String {
-        var reason = "shown"
-        withTimeoutOrNull(limitMs) {
-            state.first {
-                reason = if (!it.starting) "shown" else if (!it.isPaired || !it.hasMicPermission) "setup" else silence() ?: return@first false
-                true
-            }
+        val state = withTimeoutOrNull(limitMs) {
+            state.first { !it.starting || !it.isPaired || !it.hasMicPermission || !free() }
         } ?: return "timeout"
-        return reason
-    }
-
-    /** Why it stays silent, or null if it may sound. */
-    private fun silence() = when {
-        atNight() -> "night_mode"
-        !free() -> "busy"
-        // A clock that has been set back says nothing about the time in between.
-        lastMs().let { it != null && clock() - it in 0 until REPEAT_MS } -> "repeated"
-        else -> null
+        return if (!state.starting) "shown" else if (!state.isPaired || !state.hasMicPermission) "setup" else "busy"
     }
 
     /** Automatic night mode takes some seconds to begin after a start, so the light counts before that. */
