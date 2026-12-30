@@ -67,6 +67,7 @@ import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.phone.EchoPhone
 import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
+import jp.nuits.echomuse.phone.NoticeBox
 import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneNotice
@@ -402,12 +403,16 @@ object EchoMuseRuntime {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val iphoneNoticeEnd = Runnable { _state.update { it.copy(iphoneNotice = null) } }
 
+    /** Also has those that came while nothing could appear. */
+    internal val pastNotices = NoticeBox()
+
     /** On the main thread. A notice does not wait for the end of a call: it is still on the iPhone. */
     private fun iphoneNoticeArrived(notice: PhoneNotice) {
         if (!notice.ringing) {
             // Also those that do not appear now, so that the list is complete.
             changeNoticeApps { arrived(notice.app, notice.appName) }
             if (noticeApps.choice(notice.app) == NoticeChoice.IGNORE) return
+            pastNotices.add(notice)
         }
         // With the hands-free, a ringing call has the whole screen.
         // They do not disturb a call or the settings. The iPhone keeps them.
@@ -429,7 +434,10 @@ object EchoMuseRuntime {
         _state.update { it.copy(noticeApps = noticeApps.all()) }
     }
 
-    fun setNoticeApp(id: String, choice: NoticeChoice) = changeNoticeApps { choose(id, choice) }
+    fun setNoticeApp(id: String, choice: NoticeChoice) {
+        changeNoticeApps { choose(id, choice) }
+        if (choice == NoticeChoice.IGNORE) pastNotices.forget(id)
+    }
 
     fun clearNoticeApps() = changeNoticeApps { clear() }
 
