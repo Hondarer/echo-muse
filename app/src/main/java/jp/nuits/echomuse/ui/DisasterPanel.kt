@@ -892,8 +892,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     /** Every view but the summary begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
     private fun Canvas.heading(icon: Int, title: String, maxWidth: Float = 214f): Float {
-        drawRoundRect(RectF(14f, 11f, 64f, 57f), 12f, 12f, fill(BUTTON))
-        icon(R.drawable.ic_back, 22f, 17f, 34)
+        // Round like the buttons of the standby screen, with the same icon size and edge.
+        drawCircle(39f, 34f, 25f, fill(BUTTON))
+        drawCircle(39f, 34f, 24.5f, line(0x2BFFFFFF, 1f))
+        icon(R.drawable.ic_back, 26f, 21f, 26)
         icon(icon, HEAD, 17f, 34)
         text(title, HEAD + 44, 44f, 27f, bold = true, maxWidth = maxWidth)
         return HEAD + 60 + minOf(paint(27f, true).measureText(title), maxWidth)

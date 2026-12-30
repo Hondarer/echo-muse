@@ -87,10 +87,11 @@ internal class StandbyMotion(
     /** [x] is 0 where Muse stands at first and 1 on the other side. [t] is the share of the way that is over. */
     private fun step(x: Float, t: Float, lift: Float, hop: Float, order: List<View>) {
         lake.translationX = 55 - 110 * x
+        // The dark side of the background is behind the clock. Beside a card, half of it is enough. The scenery has its own on the left.
+        val dark = if (cards) .5f else 1f
+        shade.alpha = dark * x
+        pictureShade.alpha = dark * (1f - x)
         if (cards) {
-            // The screen has a shade of its own for the cards.
-            shade.alpha = 0f
-            pictureShade.alpha = 0f
             deck.translationX = -192 * x
             deck.turn(x)
             muse.move(BESIDE_CARD * x, 10 * hop, 1f, 3 * hop)
@@ -100,8 +101,6 @@ internal class StandbyMotion(
                 view.alpha = kotlin.math.abs(1 - 2 * x)
             }
         } else {
-            shade.alpha = x
-            pictureShade.alpha = 1f - x
             // Midway, Muse passes between the clock and the cards.
             muse.move(-580 * x, 73 * lift + 10 * hop, 1 - .5f * lift, 3 * hop)
             clock.move(442 * x, -98 * lift, 1 - .48f * lift, -3 * hop)

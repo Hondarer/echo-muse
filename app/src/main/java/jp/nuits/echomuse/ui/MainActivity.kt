@@ -738,7 +738,7 @@ class MainActivity : Activity() {
         }
         place(shade, 240, 0, 720, 480)
         standbyCardShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x660A1536, 0x660A1536, 0xE00B1639.toInt()))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x330A1536, 0x330A1536, 0x700B1639))
             visibility = View.GONE
         }
         addView(standbyCardShade, MATCH_PARENT, MATCH_PARENT)
