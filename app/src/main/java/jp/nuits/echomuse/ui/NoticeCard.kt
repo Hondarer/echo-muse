@@ -118,7 +118,7 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(NOTICE_FILL, WeatherCard.CARD_RADIUS, MINT, 2)
+        background = fill(NOTICE_FILL, if (compact) WeatherCard.COMPACT_RADIUS else WeatherCard.CARD_RADIUS, MINT, 2)
         setPadding(if (compact) 11 else 10, 0, if (compact) 11 else 18, 0)
         visibility = GONE
         setOnClickListener { start() }
