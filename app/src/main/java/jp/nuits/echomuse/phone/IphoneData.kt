@@ -90,9 +90,15 @@ internal class IphoneData(private val context: Context) {
         if (connected) ASK_AFTER_MS.forEach { main.postDelayed(ask, it) } else box.clear()
     }
 
+    /** Without contacts, the helper only closes their connection, so it is asked once more to open it again. */
     private val ask = Runnable {
-        context.sendBroadcast(Intent().setComponent(HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES))
+        val empty = contacts() == 0
+        send(empty)
+        if (empty) main.postDelayed({ if (connected) send(empty = false) }, REOPEN_MS)
     }
+
+    private fun send(empty: Boolean) = context.sendBroadcast(
+        Intent().setComponent(HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES).putExtra("empty", empty))
 
     private fun arrived(intent: Intent) {
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
@@ -138,6 +144,7 @@ internal class IphoneData(private val context: Context) {
         const val FROM_BLUETOOTH = "android.permission.BLUETOOTH_PRIVILEGED"
         /** The first once the connection for the sound has settled. */
         val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000, 900_000)
+        const val REOPEN_MS = 5_000L
         /** The system app of phone-calls/contacts-helper. */
         val HELPER = ComponentName("jp.nuits.echomuse.phonebook", "jp.nuits.echomuse.phonebook.ContactsReceiver")
     }
