@@ -193,9 +193,10 @@ If there are unread notices when a call starts, Muse asks whether the user wants
 
 ## Going on with a talk from the phone (`echo_muse.talk.hand_over`, `echo_muse.talk.read`)
 
-The user says "続きは Echo で" to Muse on the phone, and goes on with the talk on the device. The implementation is in [ContinuedTalk.kt](../app/src/main/java/jp/nuits/echomuse/service/ContinuedTalk.kt). This is a prototype. It has only been tested on a PC so far.
+The user says "続きは Echo で" to Muse on the phone, and goes on with the talk on the device. The implementation is in [ContinuedTalk.kt](../app/src/main/java/jp/nuits/echomuse/service/ContinuedTalk.kt). This is a prototype.
 
 - The SDK cannot move a call between devices, and each call on the device is a new one that may know nothing of the talk before it. Muse therefore hands over the gist: `topic` for the card, `summary` with what was said and decided (up to 1500 characters), and optionally `next`, the open question. So it does not matter in which chat the user talked on the phone.
+- In the first test on the device, Muse answered "この会話の続きを echo でして" with `echo_muse.chat.list` and `echo_muse.chat.switch`, which only changed the chat for the next calls, and never called `hand_over`. The guide and the descriptions of the chat commands now tell the two apart. The results of `chat.list` and `chat.switch` say it too, in `do`, because Muse gets them in the same turn even if it still has older descriptions. After a change, `previous` names the chat to go back to.
 - The device plays its chime and shows a card with "Continue" on the standby screen. It never starts the call by itself, because the user may still be away and the microphone would open. Only the newest talk is kept, for one hour, in memory only. It is lost when the app restarts.
 - After a tap on the card, the device sends Muse the gist while the call connects, as it does for a report on a disaster, and Muse speaks first. Until then the screen shows "用意しています". The call goes to the chat that is selected for calls on the device.
 - If the user starts the call with the wake word or the usual button, the user's request comes first. After a quiet moment, Muse takes up the talk. The question about unread notices is left out of that call and comes in the next one.

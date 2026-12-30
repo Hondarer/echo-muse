@@ -365,15 +365,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
 - In calls on this device, and for anything on it (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over other tools for the same.
 - In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to, but not to a goodbye. Never use `${MuseReactions.CHAT_TOOL}` in a call: it fails.
+- "続きは Echo で", "会話の続きを Echo でして": call `${ContinuedTalks.HAND_OVER}`, not `echo_muse.chat.switch`. In a call here, `.read` returns the talk.
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never speak IDs.
 - When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
-- "Use a side chat called Living Room from next time" means select it for future calls, creating it as above if missing.
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one.
 - `echo_muse.health` gives `sdk_version`, uptime and memory.
 - `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
-- "続きは Echo で": hand the talk over with `${ContinuedTalks.HAND_OVER}`. In a call here, `.read` returns it.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
@@ -2556,20 +2555,24 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             },
             Command(
                 "echo_muse.chat.list",
-                "List main and side chats available for voice and video calls on this Echo Muse. Check before creating or switching.",
+                "List main and side chats available for voice and video calls on this Echo Muse. Check before creating or switching. " +
+                    "${ContinuedTalks.NOT_A_SWITCH}",
             ) {
                 val chats = chat.chatsFor(owner, session)
-                status(chats).put("names", JSONArray(listOf(ChatTargets.MAIN) + chats.threads.keys))
+                status(chats).put("names", JSONArray(listOf(ChatTargets.MAIN) + chats.threads.keys)).put("do", ContinuedTalks.NOT_A_SWITCH)
             },
             Command(
                 "echo_muse.chat.switch",
                 "Select a listed side chat or Main for future voice and video calls on Echo Muse. " +
                     "Use it when the user says for example \"use the side chat Living Room from next time\". If it is not listed, create it. " +
+                    "${ContinuedTalks.NOT_A_SWITCH} " +
                     "The current call stays in its chat, and no history is copied. " +
                     "Tell the user to end the call and say \"${_state.value.wakeWord.name}\" or tap to start the next one.",
                 required = mapOf("name" to name),
             ) {
-                status(changeChat(owner, it.getString("name"), ChatAction.SELECT, session))
+                val before = chat.chatsFor(owner, session).selected
+                val after = changeChat(owner, it.getString("name"), ChatAction.SELECT, session)
+                status(after).also { result -> if (after.selected != before) result.put("previous", before).put("do", ContinuedTalks.undoSwitch(before)) }
             },
             Command(
                 "echo_muse.chat.create",
