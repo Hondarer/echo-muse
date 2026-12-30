@@ -39,7 +39,7 @@ internal class Raised(small: Boolean = false) {
     }
 
     private companion object {
-        const val LIGHT = 0x809AF4E3.toInt()
+        const val LIGHT = 0x409AF4E3
         const val FADE = 40f
     }
 }
