@@ -485,6 +485,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
                 LastLux.load(ctx)
                 setAutoNightDim(display.getBoolean("auto_night_dim", false))
+                _state.update { it.copy(talkButton = display.getBoolean("talk_button", true)) }
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
@@ -965,6 +966,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
 
     fun toggleNightDim() {
         _state.update { it.copy(nightDimEnabled = !it.nightDimEnabled) }
+    }
+
+    fun setTalkButton(shown: Boolean) {
+        appContext?.getSharedPreferences("display", Context.MODE_PRIVATE)?.edit()?.putBoolean("talk_button", shown)?.apply()
+        _state.update { it.copy(talkButton = shown) }
     }
 
     fun setAutoNightDim(enabled: Boolean) {

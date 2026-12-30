@@ -289,6 +289,7 @@ class MainActivity : Activity() {
     private lateinit var pairStatus: TextView
     private lateinit var wakeSwitch: android.widget.Switch
     private lateinit var autoNightSwitch: android.widget.Switch
+    private lateinit var talkButtonSwitch: android.widget.Switch
     private lateinit var autoCallsSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
@@ -1393,7 +1394,7 @@ class MainActivity : Activity() {
                 quietTimeValue = value
             }
         }
-        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 7)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
@@ -1426,14 +1427,16 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        val motions = display.row(R.string.settings_row_motions, 4)
+        talkButtonSwitch = settingSwitch(R.string.settings_row_talk_button, EchoMuseRuntime::setTalkButton)
+        display.row(R.string.settings_row_talk_button, 4).addView(talkButtonSwitch, 80, SETTINGS_ROW)
+        val motions = display.row(R.string.settings_row_motions, 5)
         motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         motions.addView(motionsValue)
         motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
-        val autoNight = display.row(R.string.settings_row_auto_night, 5)
+        val autoNight = display.row(R.string.settings_row_auto_night, 6)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
         if (lightSensor() == null) {
@@ -2245,6 +2248,8 @@ class MainActivity : Activity() {
         val blocked = muted && st.errorSeverity == ErrorSeverity.NONE
         standbyPrimaryCard.isEnabled = !blocked
         talk.isEnabled = !blocked
+        // Without the button, the same place still tells what the user has to do. It keeps its size for the change to a card.
+        talk.visibility = if (st.talkButton || blocked || st.errorSeverity != ErrorSeverity.NONE) View.VISIBLE else View.INVISIBLE
         val action = when (st.errorSeverity) {
             ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
@@ -2680,6 +2685,7 @@ class MainActivity : Activity() {
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
+        talkButtonSwitch.isChecked = st.talkButton
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
