@@ -76,6 +76,7 @@ internal object AutoCalls {
     /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
+        "phone_call".takeIf { st.phone != null },
         "report_on_screen".takeIf { st.alertPanel != null || st.earlyWarning != null },
         "camera_in_use".takeIf { st.callPhase == CallPhase.IDLE && st.callCamera != null },
         "microphone_muted".takeIf { st.hardwareMicMuted },

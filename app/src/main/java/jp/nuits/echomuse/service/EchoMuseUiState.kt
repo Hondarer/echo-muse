@@ -1,5 +1,7 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneNotice
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
 
@@ -155,10 +157,16 @@ data class EchoMuseUiState(
     val cardAtNight: Boolean = false,
     /** The app is on the screen, and the settings are not over it. */
     val standbyInFront: Boolean = false,
+    /** The user is in the settings. */
+    val settingsOpen: Boolean = false,
     /** The connection that brings disaster information. */
     val axis: AxisStatus = AxisStatus(),
     /** Music of a phone that plays through this device over Bluetooth. */
     val music: NowPlaying? = null,
+    /** A call of the iPhone, which the user can take on this device. */
+    val phone: PhoneCall? = null,
+    /** Just arrived on the iPhone. Only for the screen: Muse does not get it. */
+    val iphoneNotice: PhoneNotice? = null,
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,
@@ -200,3 +208,7 @@ data class EchoMuseUiState(
     val effectiveSetupStep: Int
         get() = setupOverrideStep ?: if (!hasSdkToken) 1 else if (!isPaired) 2 else 3
 }
+
+/** Neither a call with Muse nor one of the iPhone. Only the earthquake early warning interrupts either of them. */
+internal val EchoMuseUiState.noCall: Boolean
+    get() = callPhase == CallPhase.IDLE && phone == null

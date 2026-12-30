@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.graphics.drawable.ColorDrawable
 import jp.nuits.echomuse.audio.DisasterSound
+import jp.nuits.echomuse.phone.PhoneCall
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -120,6 +121,13 @@ class CardArrivalTest {
             })
         }
         state.value = plain.copy(callPhase = CallPhase.LISTENING)
+        assertEquals(listOf("card", "news_call no arrived_during_call", "chime"), happens {
+            arrival.arrived(news, flash("a"))
+            delay(60)
+            assertEquals(emptyList<String>(), log)
+            state.value = plain
+        })
+        state.value = plain.copy(phone = PhoneCall(PhoneCall.Stage.RINGING))
         assertEquals(listOf("card", "news_call no arrived_during_call", "chime"), happens {
             arrival.arrived(news, flash("a"))
             delay(60)

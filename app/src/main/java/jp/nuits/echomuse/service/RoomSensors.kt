@@ -62,7 +62,7 @@ internal object RoomSensors {
     fun describe(lux: Float?, sound: RoomNoise.Reading?, st: EchoMuseUiState, coverClosed: Boolean? = null): JSONObject {
         val light = JSONObject().put("available", lux != null)
         if (lux != null) light.put("level", level(lux.toDouble()).roundToInt()).put("unit", LIGHT_UNIT) else light.put("reason", "no_answer")
-        val inCall = st.callPhase != CallPhase.IDLE
+        val inCall = !st.noCall
         val room = JSONObject().put("available", sound != null && !inCall)
         if (sound == null || inCall) room.put(
             "reason",

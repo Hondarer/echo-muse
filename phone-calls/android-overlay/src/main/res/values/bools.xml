@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- False on this build. MuseRooms sets it for calls on the 1st generation of the device. -->
+    <bool name="config_voice_capable">true</bool>
+</resources>

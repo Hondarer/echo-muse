@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.echomuse.phone.PhoneCall
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -60,6 +61,8 @@ class StartSoundTest {
 
     @Test fun givesWayToACallAndToOtherSounds() {
         state.value = ready.copy(callPhase = CallPhase.CONNECTING)
+        assertEquals("busy", startNow())
+        state.value = ready.copy(phone = PhoneCall(PhoneCall.Stage.RINGING))
         assertEquals("busy", startNow())
         state.value = ready
         otherSound = true

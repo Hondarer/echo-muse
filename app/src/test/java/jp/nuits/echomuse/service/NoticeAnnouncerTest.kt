@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.content.ContextWrapper
+import jp.nuits.echomuse.phone.PhoneCall
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -120,6 +121,15 @@ class NoticeAnnouncerTest {
         announce("a") { state.update { it.copy(autoCalls = false) } }
         assertEquals(emptyList<String>(), shownDuringChime)
         assertEquals(listOf("a"), shown())
+    }
+
+    @Test fun aCallOfTheIPhoneStopsTheChimeAndKeepsTheDeviceFromCalling() =
+        assertEquals(listOf("chime"), announce("a") { state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.RINGING)) } })
+
+    @Test fun aNoticeWaitsForTheEndOfACallOfTheIPhone() {
+        state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)) }
+        assertFalse(state.value.mayCallForNotice())
+        assertEquals(emptyList<String>(), announce("a"))
     }
 
     @Test fun nightModeIsSilent() {

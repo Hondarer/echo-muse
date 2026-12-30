@@ -82,7 +82,7 @@ internal class NoticeAnnouncer(
             if (!calls) show(setOf(notice.id))
             wakeScreen()
             try {
-                stopWhen({ it.notices.none { left -> left.id == notice.id } || it.callPhase != CallPhase.IDLE }) { play(chime) }
+                stopWhen({ it.notices.none { left -> left.id == notice.id } || !it.noCall }) { play(chime) }
                 // The user may have closed it or started a call, or a report on a disaster may have arrived.
                 if (!calls || !idle() || !state.value.mayCallForNotice() || state.value.notices.none { it.id == notice.id }) {
                     if (calls) note("no changed_during_chime")
@@ -110,13 +110,13 @@ internal class NoticeAnnouncer(
 
     private suspend fun waitForIdle() {
         while (!idle()) {
-            state.first { it.callPhase == CallPhase.IDLE }
+            state.first { it.noCall }
             // Leaves room for the chime that ends the call.
             delay(AFTER_CALL_MS)
         }
     }
 
-    private fun idle() = !inCall() && state.value.callPhase == CallPhase.IDLE
+    private fun idle() = !inCall() && state.value.noCall
 
     private suspend fun stopWhen(ended: (EchoMuseUiState) -> Boolean, action: suspend () -> Unit) = coroutineScope {
         val work = launch { action() }
@@ -132,11 +132,14 @@ internal class NoticeAnnouncer(
     suspend fun chime() {
         if (!idle() || state.value.let { it.nightDimEnabled || it.alertPanel != null || it.earlyWarning != null }) return
         wakeScreen()
-        stopWhen({ it.callPhase != CallPhase.IDLE }) { play(chime) }
+        stopWhen({ !it.noCall }) { play(chime) }
     }
 
     /** Announces a report on a disaster. */
-    suspend fun chime(sound: DisasterSound) = play { DisasterSoundPlayer.play(it, sound).await() }
+    suspend fun chime(sound: DisasterSound) {
+        // Not into a call of the iPhone that has just begun to ring.
+        stopWhen({ it.phone != null }) { play { DisasterSoundPlayer.play(it, sound).await() } }
+    }
 
     private suspend fun play(sound: suspend (Context) -> Unit) {
         val ctx = context() ?: return
@@ -167,4 +170,4 @@ internal class NoticeAnnouncer(
 
 /** Night mode, music and a warning on the screen come first. The notice then only has its chime, if any. */
 internal fun EchoMuseUiState.mayCallForNotice(atNight: Boolean = false) = autoCalls && isPaired && (atNight || !nightDimEnabled) && !wakeTuning &&
-    music?.playing != true && alertPanel == null && earlyWarning == null && callCamera == null
+    music?.playing != true && alertPanel == null && earlyWarning == null && callCamera == null && phone == null

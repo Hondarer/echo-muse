@@ -350,7 +350,7 @@ internal class Disasters(
 
     private suspend fun present(event: DisasterEvent, quiet: Boolean) {
         while (!idle()) {
-            state.first { it.callPhase == CallPhase.IDLE && !it.wakeTuning }
+            state.first { it.noCall && !it.wakeTuning }
             // Leaves room for the chime that ends the call.
             delay(timing.afterCallMs)
         }
@@ -390,7 +390,7 @@ internal class Disasters(
         voice?.cancel()
     }
 
-    private fun idle() = state.value.let { it.callPhase == CallPhase.IDLE && !it.wakeTuning } && !inCall()
+    private fun idle() = state.value.let { it.noCall && !it.wakeTuning } && !inCall()
 
     private fun chosenRegion() = region.orAsk()
 

@@ -17,6 +17,7 @@ The Muse Gadget protocol (BLE Community Pairing v5, the `Noise_XX_25519_AESGCM_S
 | `app/src/main/java/jp/nuits/echomuse/audio/` | Synthesized 24 kHz PCM chimes (`EarconPlayer`: app started, wake detected, connected, ended, and others) |
 | `app/src/main/java/jp/nuits/echomuse/service/` | Resident ForegroundService (`EchoMuseService`), continuous 24 kHz input via the SDK’s `AndroidMic24kCapture` in `AudioCaptureLoop`, voice and video events in `CallCoordinator`, end-of-call retries in `PendingEndCalls`, cached targets and prewarmed sessions in `LinkCoordinator`, chat settings in `ChatController`, and `DeviceCommandHandler` for command integration for volume, brightness, media playback, display cards, pictures during calls (`echo_muse.display.draw_file` and `echo_muse.display.draw_url` in `MusePictures`, pictures of the chat in `ChatPictures`), device status (`echo_muse.health`), chat destinations (`chat.*`), and `sound.play`; `CommandPermissions`; `MediaControls`; and `AdminCommandReceiver` for control over ADB (protected by `android.permission.DUMP`) |
 | `app/src/main/java/jp/nuits/echomuse/ui/` | UI for the Echo Show 5's 960×480 landscape touchscreen (signal rings around Muse, a two-column layout, burn-in prevention motion, and night dimming mode) |
+| `app/src/main/java/jp/nuits/echomuse/phone/`, `phone-calls/`, `scripts/setup-phone-calls.ps1` | Phone calls of the iPhone: the part in the app, the parts for the system, and the script that installs and removes them. `scripts/test-phone-calls-device.sh` tests the part on the device in a pretend system |
 | `scripts/set-axis-token.ps1` | Helper script that sends an AXIS access token from the clipboard to the device over ADB |
 | `scripts/set-sdk-token.ps1` | Helper script that registers an SDK token (`mgst_...`) and opens BLE pairing from a PC over ADB |
 | `scripts/gpio-privacy-button.kl` | Key layout definition (`/system/usr/keylayout/gpio-privacy-button.kl`) that maps the microphone mute button on top of the device (`gpio-privacy-button` / `key 116`) to `WAKEUP`, preventing `Generic.kl` from assigning it to `POWER` (screen off and lock) |
@@ -216,6 +217,12 @@ While a phone plays music through the device over Bluetooth, the standby screen 
 While the music plays, the thin ring around the avatar lights up with the loudness of the music. In silence, it looks the same as without music. The app measures the sound of the whole device for this, only while the standby screen shows the ring, and with the microphone permission that it already has. It does not store the sound. A notice or a connection problem takes the place of this effect.
 
 The album cover appears to the left of the title when the phone sends one. LineageOS does not receive covers by default. [docs/bluetooth-cover-art.md](docs/bluetooth-cover-art.md) (Japanese) explains how to turn on receiving with a small overlay APK, which needs root. Without it, the card shows the title and artist only.
+
+## Phone calls of the iPhone (trial)
+
+With an iPhone connected over Bluetooth, new notifications of the iPhone show in the lower row of the standby screen for 10 to 20 seconds, in front of the notices of Muse. They do not show in the settings or during a call. Turn on "Share System Notifications" for this device in the Bluetooth settings of the iPhone. They are only shown: they are not stored, and Muse does not get them.
+
+The device can also copy the contacts and call history of the iPhone and receive its messages, and take its calls hands-free. These are trial versions that have not been tested on a device yet. They need root and change the Bluetooth of LineageOS, so they are off until you set them up. [docs/phone-calls.md](docs/phone-calls.md) (Japanese) explains how to set it up and how to undo it. Muse does not listen while the iPhone rings or is in a call. Do not rely on it for emergency calls.
 
 ## Choosing and adding wake words
 

@@ -20,6 +20,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
@@ -29,6 +30,8 @@ private val TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
 private val TALK_TIME = DateTimeFormatter.ofPattern("HH:mm")
 /** The color of the ring while a notice waits. */
 private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
+/** Tells what comes from the iPhone from the notices of Muse. */
+private const val IPHONE = 0xFF8EC8FF.toInt()
 /** As translucent as the other boxes, so what is in the same place has to disappear. */
 private const val NOTICE_FILL = WeatherCard.CARD
 
@@ -40,15 +43,16 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
     setOnClickListener { action() }
 }
 
-/** Takes the place of the weather and the music while a notice of Muse waits. */
+/** Takes the place of the weather and the music while something waits to be read. */
 @SuppressLint("ViewConstructor")
-internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit, compact: Boolean = false) : LinearLayout(context) {
+internal abstract class LowerCard(context: Context, open: () -> Unit, close: () -> Unit, compact: Boolean, color: Int, sender: Boolean = false) : LinearLayout(context) {
     private val large = if (compact) 23 else LARGE
     private val small = if (compact) 18 else SMALL
     /** The card without its padding and the button. */
     private val textWidth = if (compact) StandbyDeckView.WIDTH - 14 - 11 - 54 - 12 else WeatherCard.WIDE - 104
-    private val title = context.text(if (compact) 15 else 19, true, ORANGE).apply { maxWidth = if (compact) 440 else TITLE_WIDTH }
-    private val time = context.text(if (compact) 13 else 16, color = SECONDARY)
+    private val title = context.text(if (compact) 15 else 19, true, color).apply { maxWidth = if (compact) 440 else TITLE_WIDTH }
+    /** The time, or the [sender], who matters more. */
+    private val detail = if (sender) context.text(if (compact) 15 else 19, true) else context.text(if (compact) 13 else 16, color = SECONDARY)
     private val body = context.text(large, true).apply { if (compact) isFallbackLineSpacing = false }
     private val count = context.text(if (compact) 13 else 16, true, ORANGE).apply {
         gravity = Gravity.CENTER
@@ -59,7 +63,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
 
     init {
         gravity = Gravity.CENTER_VERTICAL
-        background = fill(NOTICE_FILL, if (compact) WeatherCard.COMPACT_RADIUS else WeatherCard.CARD_RADIUS, ORANGE, 2)
+        background = fill(NOTICE_FILL, if (compact) WeatherCard.COMPACT_RADIUS else WeatherCard.CARD_RADIUS, color, 2)
         // The heading looks as far from the left edge as from the top.
         if (compact) setPadding(8, 0, 11, 0) else setPadding(10, 0, 18, 0)
         visibility = GONE
@@ -71,7 +75,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
                 addView(LinearLayout(context).apply {
                     isBaselineAligned = true
                     addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                    addView(time, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = if (compact) 9 else 11 })
+                    addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = if (compact) 9 else 11 })
                 }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = if (compact) 16 else 20 })
             }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = 7 })
@@ -86,17 +90,13 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = if (compact) 12 else 14 })
     }
 
-    /** [name] is that of the user's Muse. */
-    fun show(name: String, notice: MuseNotice?, more: Int) {
-        visibility = if (notice == null) GONE else VISIBLE
-        val shown = notice?.let { Triple(name, it, more) }
-        if (notice == null || tag == shown) return
-        tag = shown
-        title.text = context.getString(R.string.notice_heading, name)
-        time.text = TIME.format(notice.time)
+    /** The [text] is large if it fits in one line. */
+    protected fun put(heading: String, beside: String, text: String, more: Int) {
+        title.text = heading
+        detail.text = beside
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
-        val line = notice.text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
+        val line = text.lineSequence().filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
         body.setTextSize(TypedValue.COMPLEX_UNIT_PX, large.toFloat())
         val fits = body.paint.measureText(line) <= textWidth
         if (!fits) body.setTextSize(TypedValue.COMPLEX_UNIT_PX, small.toFloat())
@@ -110,6 +110,40 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         const val SMALL = 22
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 540
+    }
+}
+
+/** A notice of Muse. It waits until the user closes it. */
+@SuppressLint("ViewConstructor")
+internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit, compact: Boolean = false) : LowerCard(context, open, close, compact, ORANGE) {
+    /** [name] is that of the user's Muse. */
+    fun show(name: String, notice: MuseNotice?, more: Int) {
+        visibility = if (notice == null) GONE else VISIBLE
+        val shown = notice?.let { Triple(name, it, more) }
+        if (notice == null || tag == shown) return
+        tag = shown
+        put(context.getString(R.string.notice_heading, name), TIME.format(notice.time), notice.text, more)
+    }
+}
+
+/** What just arrived on the iPhone. It is in front of the other cards for a few seconds, or as long as a call rings. A touch closes it. */
+@SuppressLint("ViewConstructor")
+internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean = false) : LowerCard(context, close, close, compact, IPHONE, sender = true) {
+    fun show(notice: PhoneNotice?) {
+        visibility = if (notice == null) GONE else VISIBLE
+        if (notice == null || tag == notice) return
+        tag = notice
+        val source = when {
+            notice.ringing -> context.getString(R.string.phone_ringing)
+            notice.appName.isEmpty() -> context.getString(R.string.iphone_notice)
+            else -> context.getString(R.string.iphone_notice_from, notice.appName)
+        }
+        when {
+            notice.ringing -> put(source, "", notice.title.ifEmpty { context.getString(R.string.phone_unknown) }, 0)
+            notice.message.isEmpty() -> put(source, "", notice.title, 0)
+            // The sender stands beside the app, so that the text has all the room below.
+            else -> put(source, notice.title, notice.message, 0)
+        }
     }
 }
 

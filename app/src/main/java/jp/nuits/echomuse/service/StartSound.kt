@@ -38,7 +38,7 @@ internal class StartSound(
     private fun atNight() = state.value.let { it.nightDimEnabled || it.autoNightDim && (lux() ?: LIGHT_LUX) <= DARK_LUX }
 
     private fun free() = state.value.let {
-        it.callPhase == CallPhase.IDLE && it.alertPanel == null && it.earlyWarning == null && it.callCamera == null && !it.wakeTuning
+        it.noCall && it.alertPanel == null && it.earlyWarning == null && it.callCamera == null && !it.wakeTuning
     }
 
     companion object {

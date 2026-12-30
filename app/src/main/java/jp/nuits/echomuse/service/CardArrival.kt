@@ -64,7 +64,7 @@ internal class CardArrival(
         if (state.value.nightDimEnabled && !atNight) return CallDiagnostics.record(OPERATION, "silent")
         synchronized(waiting) {
             if (waiting.size == MAX_WAITING) waiting.removeFirst()
-            waiting.addLast(Item(kind, event, busy || inCall() || state.value.callPhase != CallPhase.IDLE, atNight))
+            waiting.addLast(Item(kind, event, busy || inCall() || !state.value.noCall, atNight))
         }
         CallDiagnostics.record(OPERATION, "received")
         signal.trySend(Unit)
@@ -157,7 +157,7 @@ internal class CardArrival(
     }
 
     /** A call, a report on a disaster, a notice that is about to be told or is being read, and the camera come first. */
-    private fun free(st: EchoMuseUiState) = st.callPhase == CallPhase.IDLE && !st.wakeTuning && st.alertPanel == null && st.earlyWarning == null &&
+    private fun free(st: EchoMuseUiState) = st.noCall && !st.wakeTuning && st.alertPanel == null && st.earlyWarning == null &&
         st.callCamera == null && st.heldNotices.isEmpty() && st.openNotice == null
 
     private fun idle() = !inCall() && free(state.value)

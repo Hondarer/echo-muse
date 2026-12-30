@@ -1,0 +1,171 @@
+# iPhone の通知、連絡先、メッセージ、電話を Echo Show で受ける (試用版)
+
+iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのように使うための手順です。次の 3 段階に分かれ、上から順に試せます。
+
+| 段階 | できること | 本体のシステム |
+| - | - | - |
+| 通知 | 届いた通知と着信の相手を画面に出す | 変えない |
+| 連絡先とメッセージ | 連絡先と通話の履歴を写し、SMS と iMessage を受け取る | ファイルを追加し、再起動する |
+| 通話 | Echo Show で応答し、ハンズフリーで話す | 追加に加えて、既存の 2 ファイルを計 7 バイト書き換え、再起動する |
+
+対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 第 2 世代 (`C76N8S` / `cronos`) と、Windows の PC です。連絡先、通話の履歴、通話機能の接続までは実機で動きました。メッセージの受信と、通話でこちらの声が相手に届くことは、まだ実機で確かめていません。同じ方法を使う [MuseRooms](https://github.com/muserooms/echo) は、第 1 世代 (`checkers`) だけを対象にしています。
+
+受け取った内容は、Muse にもログにも渡しません。緊急通報には使わないでください。
+
+## 通知を使う
+
+iPhone に新しい通知が届くと、待受画面の下部に、アプリの名前、差出人、本文を 10 〜 20 秒間表示します。時間は本文の長さで決まります。Muse からのお知らせや「Echo で続ける」が出ているときは、それより優先して表示し、消えた後に元の表示へ戻ります。続けて届いたときは、新しい通知に替わります。着信は、止むまで表示します。触ると表示だけが閉じ、着信は切れません。設定画面を開いているあいだと、Muse との通話中は、着信も含めて表示しません。この機能は Echo Muse だけで動き、本体のシステムを変えません。
+
+iPhone を Bluetooth で Echo Show につないだまま、数分待ちます。iPhone の「設定」→「Bluetooth」で Echo Show の横の情報ボタンを開き、「システム通知を共有」が出たら ON にします。ON にしてから表示が始まるまで、最大で 5 分ほどかかります。
+
+通知は画面に出すだけで、保存せず、Muse にもログにも渡しません。iPhone が「サイレント」の印を付けた通知と、つなぐ前からあった通知は表示しません。消音モードの iPhone の通知は表示します。Muse との通話中に届いた通知も表示しません。部屋にいる人から見えるため、見せたくないときはスイッチを OFF にします。
+
+次のコマンドで接続の状態を見られます。差出人と本文は出ません。
+
+```powershell
+D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.echomuse | grep -A 12 'iPhone notices'"
+```
+
+## 連絡先とメッセージを使う
+
+設定の「iPhone」にある「開く」で、通話の履歴とメッセージを新しい順に 50 件まで見られます。どちらも、iPhone がつながっている間だけ見られます。メッセージはメモリーにだけ置きます。連絡先と履歴は、LineageOS が本体の連絡先と履歴に写し、接続が切れると消します。
+
+メッセージの返信はできません。写真とリアクションは届きません。着信は、通知の機能で相手の名前を表示します。この段階では Echo Show がハンズフリー機器にならないため、通話の音声は iPhone に残ります。
+
+### 追加するもの
+
+既存のファイルは書き換えません。
+
+| 対象 | 役割 |
+| - | - |
+| `/system/product/overlay/EchoMusePhoneData` | 連絡先 (PBAP) とメッセージ (MAP) を受け取る機能を有効にする設定用の APK |
+| `/system/priv-app/EchoMusePhonebook` | iPhone に連絡先とメッセージを求める補助アプリ。システムのアプリにしか許されない操作のため、Echo Muse と分けている |
+| `/system/etc/permissions/privapp-permissions-echomuse.xml` | 補助アプリに Bluetooth の権限を与える |
+| `/system/etc/echomuse-phone-calls` | 設定値を変えたことの目印 |
+| 設定値 `hidden_api_policy` | 通常のアプリに公開されていない Bluetooth の操作を呼べるようにする |
+| Echo Muse の権限 3 つ | 連絡先、通話の履歴、メッセージの受信 |
+| 補助アプリの権限 `READ_SMS` | つないだときに、iPhone の未読メッセージ (1 週間以内、50 件まで) を取り寄せる |
+
+`hidden_api_policy` を変えると、本体に入れたほかのアプリも非公開の機能を呼べるようになります。各アプリの権限は変わりません。
+
+### TWRP が開くことを先に確かめる
+
+本体が起動しなくなったときは、修復用の画面 (TWRP) から戻します。入れる前に、一度開けることを確かめます。約 5 分かかり、その間 Echo Show は使えません。
+
+1. 電源アダプターと USB ケーブルを両方抜きます。
+2. 「音量 ＋」ボタンだけを押し続けながら、電源アダプターを挿します。TWRP の画面が出たら離します。
+3. `Keep System Read only?` が出たら「Keep Read Only」をタップします。ほかの項目には触りません。「Wipe」と「Install」は、データやシステムを消したり書き換えたりします。
+4. 「Reboot」→「System」をタップします。TWRP のアプリを入れるか聞かれたら「Do Not Install」を選びます。
+
+普段の画面に戻れば終わりです。画面が動かないときは、電源アダプターを抜き、何も押さずに挿し直すと普段どおり起動します。TWRP が出なかったときは、システムへの追加に進みません。
+
+### 本体に入れる
+
+本体で「設定」→「システム」→「詳細設定」→「開発者向けオプション」を開き、「USB デバッグ」と「root 権限でのデバッグ」を ON にします。本体と PC を USB ケーブルでつなぎます。
+
+次のコマンドで必要な APK を作り、Echo Muse を先に更新します。
+
+```powershell
+cd D:\echo-muse
+.\gradlew.bat :app:assembleDebug :phone-calls:contacts-helper:assembleDebug :phone-calls:data-overlay:assembleDebug
+D:\echo-unlock\platform-tools\adb.exe install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+先に `-Check` を付けて、入れられる状態かどうかを確かめます。システムは変えません。確認用のファイルを一時的に本体へ置き、終わると消します。`adb.exe` が見つからないと表示されたときは、環境変数 `ADB` にそのパスを設定します。
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Check
+```
+
+`??` は、TWRP があるかどうかを読み取りだけでは判断できなかったことを表します。前の節の操作で開けていれば問題ありません。`NG` がなければ、`-Check` を外して実行します。確認に `y` と答えると、本体に入れて再起動し、その後の状態も確かめます。
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1
+```
+
+### iPhone で許可する
+
+iPhone の「設定」→「Bluetooth」で Echo Show の横の情報ボタンを開きます。「連絡先を同期」と「メッセージの通知を表示」が出たら ON にします。出るまで数分かかることがあります。出ないときは、Bluetooth をつなぎ直します。それでも出ないときだけ、登録を解除してから、もう一度ペアリングします。
+
+次のコマンドで状態を見られます。件数だけで、名前と本文は出ません。
+
+```powershell
+D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.echomuse | grep 'iPhone data'"
+```
+
+## 通話を使う
+
+連絡先とメッセージに加えて、Echo Show を iPhone のハンズフリー機器にします。iPhone に着信すると、画面が点灯し、相手の名前と番号、「応答」と「拒否」が出ます。通話中は「消音」「iPhone で話す」「終了」を選べます。iPhone から発信した通話も、音が Echo Show に来ていれば同じ画面で話せます。通話は iPhone の回線を使い、Echo Show だけでは電話をかけられません。
+
+着信中と通話中は、Muse が会話を聞かないように、Muse との通話を終え、呼びかけの聞き取りも止めます。お知らせ、ニュース、自動会話も電話が終わるまで待ちます。緊急地震速報だけは、電話中でも画面と音で知らせます。
+
+前の節のものに加えて、次のものを入れます。
+
+| 対象 | 役割 |
+| - | - |
+| `/system/product/overlay` の `EchoMusePhoneBluetooth` と `EchoMusePhoneAndroid` | 電話を受ける機能 (HFP) を有効にする設定用の APK |
+| `/system/bin/callaudio` と `/system/etc/init/callaudio.rc` | Bluetooth の部品と Echo Muse の間で通話の音声を中継する |
+| `/system/vendor/lib/modules/mt76x8_bt.ko` の 1 バイト | 通話の音声を、本体の音声デバイスに流す |
+| `/system/lib/libbluetooth.so` の 6 バイト | 高音質の通話音声 (mSBC) の変換を Bluetooth の部品に任せる |
+
+2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が第 1 世代と一致しました。スピーカーの部品は異なり、第 1 世代向けの `callaudio` をそのまま使うと、相手の声の約半分が失われました。そのため、同梱の `callaudio` は第 2 世代に合わせて、通話用の装置を途中で始め直さないようにしています。第 1 世代では動作を確かめていません。
+
+`:phone-calls:bluetooth-overlay:assembleDebug` と `:phone-calls:android-overlay:assembleDebug` も作ってから、`-Calls` を付けて実行します。元の 2 ファイルを PC の `phone-calls\backup` に保存してから書き換えます。
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Calls -Check
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Calls
+```
+
+別の電話から iPhone にかけて、着信の表示、名前、応答後の双方の声、「iPhone で話す」、終了を確かめます。うまく動かないときは、次のコマンドで状態を見ます。名前と番号は出ません。
+
+```powershell
+D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.echomuse | grep phone"
+```
+
+## 元に戻す
+
+次のコマンドで、入れたものをすべて取り除いて再起動します。通話も入れていたときは、2 ファイルを元の内容に戻し、元のファイルと一致することも確かめます。
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Undo
+```
+
+LineageOS を更新するときは、先にこの手順で戻します。通知の機能は、そのまま使えます。
+
+## 起動しなくなったとき
+
+TWRP から、通話のために変えたものだけを元へ戻します。連絡先とメッセージの機能は残ります。この手順は、まだ実機で確かめていません。
+
+1. 電源アダプターと USB ケーブルを両方抜きます。
+2. 「音量 ＋」ボタンだけを押し続けながら電源アダプターを挿し、TWRP の画面が出たら離します。
+3. `Keep System Read only?` が出たら「Keep Read Only」をタップします。
+4. 本体と PC を USB ケーブルでつなぎ、PC で次のコマンドを実行します。
+
+```powershell
+$env:ADB = 'D:\echo-unlock\platform-tools\adb.exe'
+powershell.exe -ExecutionPolicy Bypass -File D:\echo-muse\scripts\setup-phone-calls.ps1 -Rescue -Backup D:\echo-muse\phone-calls\backup
+```
+
+このコマンドは、`-Calls` のときに PC へ保存した元の 2 ファイルを書き戻し、内容が一致することを確かめ、追加したファイルを消してから再起動します。`Done.` と出たら、普段の画面が出るまで待ちます。`ERROR` と出たら再起動しないので、その表示を控えます。
+
+連絡先とメッセージを入れた直後に起動しなくなったときは、TWRP を開いて USB ケーブルをつなぎ、次のコマンドで追加したファイルを消します。
+
+```powershell
+$adb = 'D:\echo-unlock\platform-tools\adb.exe'
+& $adb shell 'mkdir -p /tmp/sysmnt; umount /system_root 2>/dev/null; umount /system 2>/dev/null; mount -t ext4 -o rw /dev/block/by-name/system /tmp/sysmnt'
+& $adb shell 'cd /tmp/sysmnt/system && rm -rf priv-app/EchoMusePhonebook product/overlay/EchoMusePhoneData && sync && echo OK'
+```
+
+`OK` が出たら再起動します。
+
+```powershell
+& $adb shell 'umount /tmp/sysmnt'
+& $adb reboot
+```
+
+どちらの場合も、起動したら「元に戻す」の手順で残りの設定を戻せます。
+
+## 参考にしたもの
+
+[muserooms/android](https://github.com/muserooms/android) と [muserooms/echo](https://github.com/muserooms/echo) (どちらも MIT License) を基にしました。著作権表示は [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) にあります。
