@@ -824,6 +824,9 @@
     <string name="settings_group_iphone">iPhone</string>
     <string name="settings_row_iphone">履歴とメッセージ</string>
     <string name="settings_iphone_open">開く</string>
+    <string name="settings_row_read_iphone">通知を声で読み上げる</string>
+    <string name="iphone_voice_link">リンク</string>
+    <string name="iphone_voice_more">以下省略。</string>
     <string name="iphone_title">iPhone</string>
     <string name="iphone_calls">通話の履歴</string>
     <string name="iphone_messages">メッセージ</string>
