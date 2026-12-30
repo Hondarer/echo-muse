@@ -136,7 +136,8 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
                 addView(topic, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
                 if (!compact) addView(next, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 2 })
             }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                marginStart = if (compact) 2 else 6
+                // More than in the notice card, whose larger letters have wider side bearings. So the visible text begins at the same place.
+                marginStart = if (compact) 3 else 8
                 topMargin = if (compact) 0 else 2
                 bottomMargin = if (compact) 4 else 10
             })
