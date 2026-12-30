@@ -323,15 +323,15 @@ class DisastersTest {
         var shown: DisasterView? = null
         val show = { picture: Drawable -> shown = (picture as Picture).view; true }
         assertEquals(Disasters.NOT_RECEIVED, center.weather(show).getString("forecast"))
-        assertFalse(center.news(show).getBoolean("shown"))
+        assertFalse(center.news(show = show).getBoolean("shown"))
         assertNull(shown)
         val events = listOf(samples.outlook(now, "1310100"), samples.forecast(now), samples.volcanoes(now), samples.tornado(now), samples.warnings(now, danger = false)) + samples.news(now)
         events.forEach(store::save)
         val summary = center.show("summary", show = show)
         val view = shown as DisasterView.Summary
-        assertEquals(listOf(3, 1, 7), listOf(view.news.size, view.bulletins.size, view.week!!.days.size))
+        assertEquals(listOf(1, 7), listOf(view.bulletins.size, view.week!!.days.size))
         assertTrue(view.outlook != null && view.volcanoes!!.main!!.level == 2)
-        assertEquals(3, summary.getInt("news"))
+        assertFalse("the news has a card of its own", summary.has("news"))
         assertEquals("竜巻注意情報", summary.getJSONArray("bulletins").getJSONObject(0).getString("about"))
         assertEquals("advisory", center.show("outlook", show = show).getJSONObject("next_hours").getJSONArray("dangers").getJSONObject(0).getJSONArray("expected").getJSONObject(0).getString("as_strong_as"))
         assertTrue(shown is DisasterView.Hours)
@@ -339,7 +339,7 @@ class DisastersTest {
         assertTrue(shown is DisasterView.Mountains)
         assertEquals(7, center.weather(show).getJSONObject("forecast").getJSONArray("days").length())
         assertTrue(shown is DisasterView.Week)
-        assertEquals(3, center.news(show).getJSONArray("news").length())
+        assertEquals(3, center.news(show = show).getJSONArray("news").length())
         assertTrue(shown is DisasterView.News)
         for (event in events) assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
     }
@@ -410,7 +410,7 @@ class DisastersTest {
     @Test fun opensAnotherViewWhenAPartIsPressed() = runBlocking {
         val store = MemoryStore()
         val center = center(store)
-        val summary = Picture(DisasterView.News(emptyList()))
+        val summary = Picture(DisasterView.News(NewsFlash("s", now, listOf("a"))))
         state.update { it.copy(alertPanel = summary) }
         // There is no data for it.
         center.browse("volcano") { false }
@@ -438,7 +438,7 @@ class DisastersTest {
         val show = { panel: Drawable -> shown = panel; true }
         val first = center.show("earthquake", show = show)
         assertEquals("q0", view().report.id)
-        assertEquals(QuakePlace(1, 10, null, "q1"), view().place)
+        assertEquals(CardPlace(1, 10, null, "q1"), view().place)
         assertTrue(first.has("tsunami"))
         val list = first.getJSONArray("last_earthquakes")
         assertEquals((1..10).toList(), (0 until list.length()).map { list.getJSONObject(it).getInt("position") })
@@ -448,7 +448,7 @@ class DisastersTest {
             assertEquals(id, center.show("earthquake", id, show).getString(Disasters.QUAKE_ID))
             assertEquals("q$i", view().report.id)
         }
-        assertEquals(QuakePlace(10, 10, "q8", null), view().place)
+        assertEquals(CardPlace(10, 10, "q8", null), view().place)
         assertEquals(10, CallCard.facts(view(), japanese = true).getInt("position"))
         assertEquals("q9", CallCard.facts(view(), japanese = true).getString(Disasters.QUAKE_ID))
         assertFalse("the tsunami of now is not that of an earlier quake", center.show("earthquake", "q1", show).has("tsunami"))
@@ -463,6 +463,33 @@ class DisastersTest {
         assertEquals("q2" to 4, view().let { it.report.id to it.place!!.number })
         assertThrows(CommandFailure::class.java) { center.show("volcano", "q2", show) }
         Unit
+    }
+
+    @Test fun goesThroughTheLastNews() = runBlocking {
+        val store = MemoryStore()
+        val center = center(store)
+        val flashes = (0L..11).map { NewsFlash("s", now.minus(Duration.ofHours(it)), listOf("news $it")) }
+        flashes.forEach(store::save)
+        store.save(NewsFlash("s", now.minus(Duration.ofHours(25)), listOf("old")))
+        var shown: DisasterView.News? = null
+        val show = { panel: Drawable -> shown = (panel as Picture).view as DisasterView.News; true }
+        val result = center.news(show = show)
+        assertEquals(flashes[0], shown!!.report)
+        assertEquals(CardPlace(1, 10, null, flashes[1].id), shown!!.place)
+        assertEquals(shown, center.newsView())
+        assertEquals(12, result.getInt("count_in_24_hours"))
+        val list = result.getJSONArray("news")
+        assertEquals(flashes.take(10).map { it.id }, (0 until list.length()).map { list.getJSONObject(it).getString(Disasters.NEWS_ID) })
+        assertEquals(flashes[3].id, center.news(flashes[3].id, show).getString(Disasters.NEWS_ID))
+        assertEquals(CardPlace(4, 10, flashes[2].id, flashes[4].id), shown!!.place)
+        center.browse(Disasters.NEWS_VIEW + flashes[4].id, show)
+        assertEquals(flashes[4], shown!!.report)
+        // It has left the list, so the oldest one takes its place. Muse gets a reason instead.
+        center.browse(Disasters.NEWS_VIEW + flashes[11].id, show)
+        assertEquals(flashes[9], shown!!.report)
+        val gone = center.news(flashes[11].id) { error("nothing to show") }
+        assertEquals("not_found", gone.getString("reason"))
+        assertFalse(gone.getBoolean("shown"))
     }
 
     @Test fun showsNoOtherEarthquakeForOneThatIsGone() {
@@ -508,8 +535,7 @@ class DisastersTest {
     }
 
     @Test fun theSummaryDoesNotWaitForTheRain() = runBlocking {
-        val hours = (0L..23).map { HourForecast(java.time.LocalDateTime.of(2026, 12, 28, 12, 0).plusHours(it), Sky.CLEAR, it.toInt()) }
-        state.update { it.copy(weather = it.weather.copy(region = tokyo, forecast = Forecast(Sky.CLEAR, 5, 9, 1, 0, hours))) }
+        state.update { it.copy(weather = it.weather.copy(region = tokyo)) }
         val rain = Rain(tokyo, listOf(RainFrame(0, now, emptyMap())), maps = false)
         val asked = mutableListOf<Boolean>()
         val radar = Radar { maps -> rain.also { asked += maps } }
@@ -518,8 +544,6 @@ class DisastersTest {
         center.show("summary") { shown.add(it) }
         val first = (shown.single() as Picture).view as DisasterView.Summary
         assertTrue(first.rain == null && first.rainLoading)
-        // It is 19:00 in Japan.
-        assertEquals(listOf(21, 0, 3), first.coming.map { it.time.hour })
         waiting.single()()
         assertEquals(listOf(false), asked)
         assertSame(shown.single(), redrawn.single().first)
@@ -540,7 +564,7 @@ class DisastersTest {
         state.update { it.copy(alertPanel = Picture(DisasterView.Rainfall(tokyo, null, 0))) }
         val running = launch { center(radar = Radar { answer.await() }).browse("rain_30") { false } }
         delay(50)
-        val report = Picture(DisasterView.News(emptyList()))
+        val report = Picture(DisasterView.News(NewsFlash("s", now, listOf("a"))))
         state.update { it.copy(alertPanel = report) }
         answer.complete(null)
         running.join()

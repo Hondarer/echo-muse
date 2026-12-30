@@ -19,31 +19,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 /** What a panel shows. */
 internal sealed interface DisasterView {
     /** Null means that nothing has been received, which is not the same as nothing in force. */
     data class Summary(
         val region: Region, val warnings: RegionWarnings?, val quake: Quake?, val tsunami: Tsunami?,
-        val outlook: Outlook?, val bulletins: List<Bulletin>, val week: WeekForecast?, val volcanoes: Volcanoes?, val news: List<NewsFlash>,
+        val outlook: Outlook?, val bulletins: List<Bulletin>, val week: WeekForecast?, val volcanoes: Volcanoes?,
         val hazards: Hazards = Hazards(),
         val rain: Rain? = null,
         /** The radar is being read, so that a missing [rain] does not mean a failure. */
         val rainLoading: Boolean = false,
-        /** The next times of day, or nothing without the weather of the standby screen. */
-        val coming: List<HourForecast> = emptyList(),
     ) : DisasterView
     data class Warnings(val region: Region, val report: RegionWarnings, val outlook: Outlook? = null) : DisasterView
     /** How the dangers change in the next hours. */
     data class Hours(val region: Region, val report: Outlook) : DisasterView
     data class Words(val region: Region, val report: Bulletin) : DisasterView
-    data class Earthquake(val region: Region, val report: Quake, val long: LongShaking? = null, val place: QuakePlace? = null) : DisasterView
+    data class Earthquake(val region: Region, val report: Quake, val long: LongShaking? = null, val place: CardPlace? = null) : DisasterView
     data class Sea(val region: Region, val report: Tsunami) : DisasterView
     data class Week(val region: Region, val report: WeekForecast, val heat: List<HeatAlert> = emptyList()) : DisasterView
     data class Mountains(val region: Region, val report: Volcanoes) : DisasterView
-    data class News(val reports: List<NewsFlash>) : DisasterView
+    data class News(val report: NewsFlash, val place: CardPlace? = null) : DisasterView
     /** The first one is the most urgent. */
     data class GreatQuakes(val region: Region, val reports: List<GreatQuake>) : DisasterView
     /** The first one comes nearest to the user. */
@@ -62,8 +58,8 @@ internal sealed interface DisasterView {
     }
 }
 
-/** Where a quake stands among the last ones. [number] 1 is the latest. [newer] and [older] are the ids of those beside it. */
-internal data class QuakePlace(val number: Int, val count: Int, val newer: String?, val older: String?)
+/** Where a quake or a news flash stands among the last ones. [number] 1 is the latest. [newer] and [older] are the ids of those beside it. */
+internal data class CardPlace(val number: Int, val count: Int, val newer: String?, val older: String?)
 
 /**
  * Keeps the reports, opens the screen by itself when an important one arrives, and answers Muse.
@@ -166,7 +162,7 @@ internal class Disasters(
             Sample.VOLCANO -> samples.volcanoes(now).also(store::save).let { open(DisasterView.Mountains(place, it)) }
             Sample.NEWS -> {
                 samples.news(now).forEach(store::save)
-                open(DisasterView.News(latestNews()))
+                news("")?.let(::open)
             }
             Sample.GREAT_QUAKE -> receive(samples.greatQuake(now))
             Sample.RIVER -> receive(samples.river(now))
@@ -194,8 +190,7 @@ internal class Disasters(
     private fun summary(region: Region) =
         DisasterView.Summary(
             region, latestWarnings(region), store.latestQuake(), latestTsunami(), latestOutlook(region), store.bulletins(clock()),
-            latestWeek(region), latestVolcanoes(), latestNews(), DisasterView.Hazards(greatQuakes(), typhoons(region), chances(), rivers(), heat()),
-            coming = state.value.weather.forecast?.upcoming(LocalDateTime.ofInstant(clock(), JAPAN), COMING).orEmpty(),
+            latestWeek(region), latestVolcanoes(), DisasterView.Hazards(greatQuakes(), typhoons(region), chances(), rivers(), heat()),
         )
 
     /** The radar takes a moment, so the summary comes first and gets the rain afterwards, unless it has been read just before. */
@@ -224,7 +219,7 @@ internal class Disasters(
 
     private fun earthquake(region: Region, quake: Quake, last: List<Quake> = store.lastQuakes(MAX_QUAKES)): DisasterView.Earthquake {
         val at = last.indexOfFirst { it.id == quake.id }
-        val place = if (at < 0) null else QuakePlace(at + 1, last.size, last.getOrNull(at - 1)?.id, last.getOrNull(at + 1)?.id)
+        val place = if (at < 0) null else CardPlace(at + 1, last.size, last.getOrNull(at - 1)?.id, last.getOrNull(at + 1)?.id)
         return DisasterView.Earthquake(region, quake, long(quake), place)
     }
 
@@ -242,6 +237,12 @@ internal class Disasters(
     private fun latestVolcanoes() = (store.latest(Volcanoes.SUBJECT) as? Volcanoes)?.let { report -> report.copy(ash = report.ash.filter { it.until > clock() }) }
 
     private fun latestNews() = store.news(clock().minus(NewsFlash.KEPT))
+
+    /** Without an [id], the latest one. Null if it is not among the last ones. */
+    private fun news(id: String, last: List<NewsFlash> = latestNews().take(MAX_NEWS)): DisasterView.News? {
+        val at = if (id.isEmpty()) 0 else last.indexOfFirst { it.id == id }
+        return last.getOrNull(at)?.let { DisasterView.News(it, CardPlace(at + 1, last.size, last.getOrNull(at - 1)?.id, last.getOrNull(at + 1)?.id)) }
+    }
 
     private fun latestTsunami() = store.latest(Tsunami.SUBJECT) as? Tsunami
 
@@ -265,8 +266,8 @@ internal class Disasters(
         val before = state.value.alertPanel
         val open = { panel: Drawable ->
             next = panel
-            // From one quake to the next, only the arrow leads back, so that a touch beside a button does nothing.
-            if (panel is DisasterPicture && name != "summary" && !name.startsWith(QUAKE)) panel.back = "summary"
+            // From one quake to the next, only the arrow leads back, so that a touch beside a button does nothing. The news has nowhere to lead back to.
+            if (panel is DisasterPicture && name != "summary" && !name.startsWith(QUAKE) && !name.startsWith(NEWS_VIEW)) panel.back = "summary"
             if (!show(panel)) state.update {
                 // The radar takes a moment. What has appeared meanwhile stays.
                 if (it.alertPanel != null && it.alertPanel === before) it.copy(alertPanel = panel) else it
@@ -276,8 +277,15 @@ internal class Disasters(
         when (name) {
             in RainScreen.VIEWS -> open(rain.panel(name))
             "weather" -> weather(open)
-            "news" -> news(open)
-            else -> if (name.startsWith(QUAKE)) quake(name.removePrefix(QUAKE), open) else report(name, rain.sample, open)
+            else -> when {
+                name.startsWith(QUAKE) -> quake(name.removePrefix(QUAKE), open)
+                name.startsWith(NEWS_VIEW) -> {
+                    val last = latestNews().take(MAX_NEWS)
+                    // The oldest one can have left the list meanwhile.
+                    (news(name.removePrefix(NEWS_VIEW), last) ?: last.lastOrNull()?.let { news(it.id, last) })?.let { open(panel(it)) }
+                }
+                else -> report(name, rain.sample, open)
+            }
         }
         val shown = next ?: return
         withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
@@ -305,7 +313,7 @@ internal class Disasters(
             is Bulletin -> DisasterView.Words(it, event)
             is Outlook -> DisasterView.Hours(it, event)
             is WeekForecast -> DisasterView.Week(it, event)
-            is NewsFlash -> DisasterView.News(listOf(event))
+            is NewsFlash -> DisasterView.News(event)
             is GreatQuake -> DisasterView.GreatQuakes(it, listOf(event))
             is RiverFlood -> DisasterView.Rivers(it, listOf(event) + runCatching { rivers() }.getOrDefault(emptyList()).filter { other -> other.id != event.id })
             // These never open the screen by themselves.
@@ -451,7 +459,6 @@ internal class Disasters(
             put("weather", latestWeek(region))
             result.put("rain", rain?.facts() ?: "Loading on the screen. If asked, call ${RainScreen.COMMAND}.")
             list("heat_alerts", heat(), always = false)
-            result.put("news", latestNews().size)
         }
         return result.noted()
     }
@@ -483,7 +490,7 @@ internal class Disasters(
 
     fun weatherView(): DisasterView? = region?.let { place -> latestWeek(place)?.let { DisasterView.Week(place, it, heat()) } }
 
-    fun newsView(): DisasterView? = latestNews().takeIf { it.isNotEmpty() }?.let(DisasterView::News)
+    fun newsView(): DisasterView? = news("")
 
     /** What is worth a look now, by the name of its view, the most urgent first. Advisories are in the summary only, because there is nearly always one. */
     fun hazardViews(): List<Pair<String, DisasterView>> {
@@ -509,14 +516,20 @@ internal class Disasters(
 
     private fun fresh(event: DisasterEvent) = event.reported.plus(FRESH) > clock()
 
-    fun news(show: (Drawable) -> Boolean): JSONObject {
-        val news = latestNews()
+    /** [id] is that of one of the last news flashes. Without it, the latest one is shown. */
+    fun news(id: String = "", show: (Drawable) -> Boolean): JSONObject {
+        val all = latestNews()
+        val last = all.take(MAX_NEWS)
+        val view = news(id, last)
         val place = region ?: SAMPLE_REGION
-        return JSONObject().put("shown", news.isNotEmpty() && show(panel(DisasterView.News(news)))).put("count_in_24_hours", news.size)
-            .put("news", JSONArray(news.take(MAX_LISTED).map { DisasterFacts.of(it, place, japanese()) }))
+        val result = JSONObject().put("shown", view != null && show(panel(view)))
+        // Without the wanted one, the screen stays as it is.
+        if (view != null) result.put(NEWS_ID, view.report.id)
+        else if (id.isNotEmpty()) result.put("reason", "not_found").put("message", "This news flash is not or no longer among the last $MAX_NEWS of this device. Tell the user so. news has those that can be shown now.")
+        return result.put("count_in_24_hours", all.size)
+            .put("news", JSONArray(last.mapIndexed { i, flash -> DisasterFacts.of(flash, place, japanese()).put(NEWS_ID, flash.id).put("position", i + 1) }))
             .noted()
     }
-
 
     fun history(kind: String, days: Int, minIntensity: Int): JSONObject {
         if (days !in 1..365) throw CommandFailure("bad_params", "days must be from 1 to 365")
@@ -550,14 +563,16 @@ internal class Disasters(
         const val QUAKE = "earthquake/"
         /** The source gives an earthquake the same id in all of its reports. */
         const val QUAKE_ID = "earthquake_id"
+        /** How many of the last news flashes the card and Muse can go through. */
+        const val MAX_NEWS = 10
+        /** Begins the name of the view of one news flash, before its id. */
+        const val NEWS_VIEW = "news/"
+        const val NEWS_ID = "news_id"
         private val LISTED = listOf("occurred", "epicenter", "magnitude", "max_intensity", "intensity_in_region", "sample")
         private const val MAX_HAZARDS = 3
         private const val CHECK_MS = 200L
         /** For how long an earthquake or a tsunami has a card on the standby screen. */
         private val FRESH: Duration = Duration.ofHours(24)
-        /** How many of the next times of day the summary has. */
-        private const val COMING = 3
-        private val JAPAN = ZoneId.of("Asia/Tokyo")
 
         /** Tells Muse that the facts can be out of date. */
         private fun problem(phase: AxisStatus.Phase): String? = when (phase) {
@@ -600,11 +615,13 @@ internal class Disasters(
             },
             Command(
                 NEWS,
-                "Show the news flashes (ニュース速報) of the last 24 hours on this device's screen and return them. Call it when the user asks for ニュース速報 or for news on this device. " +
+                "Show a news flash (ニュース速報) on this device's screen and return the last ones of 24 hours, at most $MAX_NEWS, newest first. Call it when the user asks for ニュース速報 or for news on this device. " +
+                    "The screen has one at a time, the latest if $NEWS_ID is left out, and buttons for the others. To show another one, find its $NEWS_ID in the result and call this again. " +
                     "The list has only what this device received, so it can be empty. For more or other news, search the web.",
-            ) {
+                optional = mapOf(NEWS_ID to Parameter(JsonType.STRING, "The $NEWS_ID of one of the returned news flashes. Never make one up. position is what the card shows, such as 3 of 10, and changes when a new one comes.")),
+            ) { args ->
                 allowed()
-                answerCommand(NEWS) { disasters().news(show) }
+                answerCommand(NEWS) { disasters().news(args.optString(NEWS_ID), show) }
             },
             Command(
                 HISTORY,

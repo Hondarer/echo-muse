@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.text.TextPaint
 import android.text.TextUtils
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.CardPlace
 import jp.nuits.echomuse.service.CoastTsunami
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.Disasters
@@ -68,7 +69,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             is DisasterView.Words -> canvas.words(view).let { view.report.sample }
             is DisasterView.Week -> canvas.week(view).let { view.report.sample || view.heat.any { it.sample } }
             is DisasterView.Mountains -> canvas.mountains(view).let { view.report.sample }
-            is DisasterView.News -> canvas.news(view).let { view.reports.any { it.sample } }
+            is DisasterView.News -> canvas.news(view).let { view.report.sample }
             is DisasterView.Warnings -> canvas.warnings(view).let { view.report.sample }
             is DisasterView.Earthquake -> canvas.quake(view).let { view.report.sample }
             is DisasterView.Sea -> canvas.sea(view).let { view.report.sample }
@@ -86,24 +87,37 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         return DisasterPicture(context.resources, bitmap, view, when (view) {
             is DisasterView.Summary -> listOf(
                 RectF(20f, 60f, 720f, 158f) to "warnings",
-                field(0, 0) to "weather", field(1, 0) to "weather", field(2, 0) to "${RainScreen.VIEW}0",
-                field(0, 1) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami", field(1, 1) to "volcano", field(2, 1) to "news",
+                field(0, 0) to "weather", field(1, 0) to "${RainScreen.VIEW}0",
+                field(0, 1) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami", field(1, 1) to "volcano",
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
             is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" }
             is DisasterView.Warnings -> arrow + (RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
-            // A button without a target takes the touch all the same, so that it does not lead back.
-            is DisasterView.Earthquake -> arrow + (view.place?.takeIf { it.count > 1 }?.let { place ->
-                listOf(false to place.newer, true to place.older).map { (right, id) -> quakeButton(right).apply { inset(-4f, -8f) } to id?.let { Disasters.QUAKE + it }.orEmpty() }
-            } ?: emptyList())
+            is DisasterView.Earthquake -> arrow + turns(view.place, QUAKE_RIGHT, Disasters.QUAKE)
+            // A card of its own, which does not belong to the summary.
+            is DisasterView.News -> turns(view.place, WIDTH - EDGE, Disasters.NEWS_VIEW)
             else -> arrow
         })
     }
 
-    /** In the size of the buttons of a notice. The right one leads to the earthquake before. */
-    private fun quakeButton(right: Boolean) = (if (right) 281f else 217f).let { RectF(it, 312f, it + 56, 352f) }
+    /** In the size of the buttons of a notice. The right one leads to the report before and ends at [edge]. */
+    private fun turnButton(right: Boolean, edge: Float) = (if (right) edge - 56 else edge - 120).let { RectF(it, 312f, it + 56, 352f) }
 
-    private fun field(column: Int, row: Int) = (20f + 236 * column to 168f + 94 * row).let { (x, y) -> RectF(x, y, x + 228, y + 86) }
+    /** Where to touch the buttons of [turnButtons]. One without a target takes the touch all the same, so that it does not lead back. */
+    private fun turns(place: CardPlace?, edge: Float, view: String) = if (place == null || place.count < 2) emptyList() else
+        listOf(false to place.newer, true to place.older).map { (right, id) -> turnButton(right, edge).apply { inset(-4f, -8f) } to id?.let { view + it }.orEmpty() }
+
+    private fun Canvas.turnButtons(place: CardPlace?, edge: Float) {
+        if (place == null || place.count < 2) return
+        turnButton(false, edge).let { position(s(R.string.notice_position, place.number, place.count), it.left - POSITION_GAP, it.bottom) }
+        for ((right, id) in listOf(false to place.newer, true to place.older)) {
+            val button = turnButton(right, edge)
+            drawRoundRect(button, 12f, 12f, fill(if (id != null) BUTTON else OFF))
+            arrow(button.centerX(), button.centerY(), right, if (id != null) Color.WHITE else OFF_ARROW)
+        }
+    }
+
+    private fun field(column: Int, row: Int) = (20f + 354 * column to 168f + 94 * row).let { (x, y) -> RectF(x, y, x + 346, y + 86) }
 
     /** The picture of an early warning for the whole screen. The view draws the waves over it. */
     fun early(warning: EarlyWarning, region: Region, home: String, quakeAreas: MapAreas): EarlyWarningScreen {
@@ -158,7 +172,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     private fun s(id: Int, vararg args: Any) = context.getString(id, *args)
 
     private val DisasterView.Summary.sample
-        get() = rain?.sample == true || (listOf(warnings, quake, tsunami, outlook, week, volcanoes) + bulletins + news + hazards.all).any { it?.sample == true }
+        get() = rain?.sample == true || (listOf(warnings, quake, tsunami, outlook, week, volcanoes) + bulletins + hazards.all).any { it?.sample == true }
 
     private fun Canvas.summary(view: DisasterView.Summary) {
         text(s(R.string.disaster_summary), EDGE, 44f, TITLE, bold = true)
@@ -188,21 +202,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val heat = view.hazards.heat.firstOrNull()
         val near = view.volcanoes?.main?.takeIf { it.near }
         val count = view.volcanoes?.all?.count { it.numbered && it.level >= 3 } ?: 0
-        val news = view.news.firstOrNull()
-        val coming = view.coming.map { s(R.string.disaster_hour, it.time.hour) to it }
-        val next = view.week?.days?.getOrNull(1)
         small(
             0, 0, skyPicture(today?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_weather_today), today?.let(::weather),
             heat?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: today?.let(::range), heat?.let(::heatColor) ?: 0,
-        )
-        if (coming.isEmpty() && next != null) small(1, 0, skyPicture(next.sky).first, weekday(next.date), weather(next), range(next))
-        else small(
-            1, 0, skyPicture(coming.firstOrNull()?.second?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_coming),
-            coming.firstOrNull()?.let { (hour, at) ->
-                // The picture says it as well, so a long word can go.
-                "$hour ${s(skyPicture(at.sky).second)} ${at.temperature}°".takeIf { paint(16f, true).measureText(it) <= 168 } ?: "$hour ${at.temperature}°"
-            },
-            coming.drop(1).joinToString(" / ") { (hour, at) -> "$hour ${at.temperature}°" },
         )
         rainField(view)
         small(
@@ -216,23 +218,15 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             near?.let(::volcano) ?: view.volcanoes?.let { if (count == 0) s(R.string.disaster_volcano_high_none) else s(R.string.disaster_volcano_high, count) },
             near?.takeIf { it.level >= 2 }?.let { volcanoColor(it.level) } ?: 0,
         )
-        if (news == null) small(2, 1, R.drawable.ic_news, s(R.string.disaster_news), s(R.string.disaster_news_empty), s(R.string.disaster_news_period))
-        else {
-            // A headline needs the room more than its time does.
-            val more = view.news.size - 1
-            small(2, 1, R.drawable.ic_news, if (more == 0) s(R.string.disaster_news) else s(R.string.disaster_news_field, more), "", null)
-            val box = field(2, 1)
-            paragraph(news.lines.first(), box.left + 52, box.top + 48, 17f, box.width() - 60, lines = 2, bold = true)
-        }
     }
 
     private fun Canvas.rainField(view: DisasterView.Summary) {
         val rain = view.rain
         val title = s(R.string.rain_field)
-        if (rain == null) return small(2, 0, R.drawable.ic_sky_rain, title, null, null, missing = if (view.rainLoading) R.string.rain_loading else R.string.disaster_not_received)
+        if (rain == null) return small(1, 0, R.drawable.ic_sky_rain, title, null, null, missing = if (view.rainLoading) R.string.rain_loading else R.string.disaster_not_received)
         val now = rain.home[0]
         small(
-            2, 0, R.drawable.ic_sky_rain, title,
+            1, 0, R.drawable.ic_sky_rain, title,
             when {
                 rain.begins != null -> s(R.string.rain_short_begins, clock(rain.begins.at))
                 rain.ends != null -> s(R.string.rain_short_ends, clock(rain.ends.at))
@@ -269,14 +263,15 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         return found.mapIndexed { i, (label, level, target) -> Mark(RectF(x, 17f, x + given[i], 51f), label, level, target).also { x = it.box.right + 8 } }
     }
 
-    /** One of the six smaller fields of the summary. */
+    /** One of the four smaller fields of the summary. */
     private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, edge: Int = 0, missing: Int = R.string.disaster_not_received) {
         val x = field(column, row).left
         val y = field(column, row).top
-        tile(x, y, 228f, 86f, icon, edge, size = 32, inset = 11f)
-        text(title, x + 52, y + 24, 16f, SOFT, maxWidth = 168f)
-        if (value == null) text(s(missing), x + 52, y + 56, 21f, FAINT, maxWidth = 168f) else text(value, x + 52, y + 51, 21f, bold = true, maxWidth = 168f)
-        if (note != null) text(note, x + 52, y + 75, 15f, SOFT, maxWidth = 168f)
+        // The icon and the text stand where those of the warnings above do.
+        tile(x, y, 346f, 86f, icon, edge)
+        text(title, x + 62, y + 24, 17f, SOFT, maxWidth = 270f)
+        if (value == null) text(s(missing), x + 62, y + 56, 22f, FAINT, maxWidth = 270f) else text(value, x + 62, y + 51, 22f, bold = true, maxWidth = 270f)
+        if (note != null) text(note, x + 62, y + 75, 16f, SOFT, maxWidth = 270f)
     }
 
     /** From when until when there is a warning of this level, in words. */
@@ -477,17 +472,25 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         map.home(region.latitude, region.longitude, region.shortName(japanese))
     }
 
+    /** The lines of the sender are one text, so all of them look the same. */
     private fun Canvas.news(view: DisasterView.News) {
-        val after = heading(s(R.string.disaster_news), WIDE)
-        beside(s(R.string.disaster_news_count, view.reports.size), after, view.reports.any { it.sample })
-        view.reports.take(3).forEachIndexed { i, report ->
-            val top = 62f + 98 * i
-            drawRoundRect(RectF(20f, top, 720f, top + 90), 12f, 12f, fill(TILE))
-            text(clock(report.reported), 36f, top + 51, 20f, MINT)
-            text(report.lines.first(), 104f, top + 32, 21f, bold = true, maxWidth = 602f)
-            // The rest and the sender share two lines.
-            paragraph((report.lines.drop(1).joinToString(" ") + " (${report.source})").trim(), 104f, top + 57, 16f, 602f, lines = 2, color = SOFT)
-        }
+        val report = view.report
+        // What the sender calls it, which can change.
+        val title = report.source.ifEmpty { s(R.string.disaster_news) }
+        text(title, EDGE, 44f, TITLE, bold = true, maxWidth = WIDE)
+        beside(s(R.string.disaster_news_time, day(report.reported)), EDGE + DETAIL_GAP + minOf(paint(TITLE, true).measureText(title), WIDE), report.sample)
+        val box = RectF(EDGE, 62f, WIDTH - EDGE, if ((view.place?.count ?: 1) > 1) 300f else 340f)
+        drawRoundRect(box, 14f, 14f, fill(TILE))
+        val width = box.width() - 48
+        val room = { size: Float -> ((box.height() - 24) / (size * NEWS_LINE)).toInt() }
+        val (size, lines) = NEWS_SIZES.map { it to report.lines.flatMap { line -> broken(line, paint(it, true), width) } }
+            .let { all -> all.firstOrNull { (size, lines) -> lines.size <= room(size) && lines.size == report.lines.size && size >= NEWS_WHOLE } ?: all.firstOrNull { (size, lines) -> lines.size <= room(size) } ?: all.last() }
+        val font = paint(size, true)
+        val shown = if (lines.size <= room(size)) lines else lines.take(room(size) - 1) + lines[room(size) - 1].let { it.take(font.breakText(it, true, width - font.measureText("…"), null)) + "…" }
+        // In the middle of the box, by what is seen of a line and not by its height, which depends on the fonts of the device.
+        val first = box.centerY() - (shown.size - 1) * size * NEWS_LINE / 2 + size * .37f
+        shown.forEachIndexed { i, line -> drawText(line, box.left + 24, first + i * size * NEWS_LINE, font) }
+        turnButtons(view.place, WIDTH - EDGE)
     }
 
     private fun Canvas.warnings(view: DisasterView.Warnings) {
@@ -565,14 +568,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             text(value, if (japanese) 72f else 120f, 201f + 27 * row, 20f, bold = true, maxWidth = if (japanese) 262f else 214f)
         }
         wrapped(if (quake.withdrawn) s(R.string.disaster_withdrawn) else quake.tsunami, 20f, 281f, 18f, 317f)
-        view.place?.takeIf { it.count > 1 }?.let { place ->
-            quakeButton(false).let { position(s(R.string.notice_position, place.number, place.count), it.left - POSITION_GAP, it.bottom) }
-            for ((right, id) in listOf(false to place.newer, true to place.older)) {
-                val button = quakeButton(right)
-                drawRoundRect(button, 12f, 12f, fill(if (id != null) BUTTON else OFF))
-                arrow(button.centerX(), button.centerY(), right, if (id != null) Color.WHITE else OFF_ARROW)
-            }
-        }
+        turnButtons(view.place, QUAKE_RIGHT)
         val region = view.region
         // Without an epicenter, the place that shook most stands for it.
         val strongest = quake.places.maxByOrNull { it.shaking }
@@ -907,7 +903,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         drawText(s(R.string.disaster_map_credit), right - 8 - credit.measureText(s(R.string.disaster_map_credit)), bottom - 8f, credit)
     }
 
-    /** Every view but the summary begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
+    /** Every view but the summary and the news begins with this. The arrow leads to the summary. Returns where a text after the title can begin. */
     private fun Canvas.heading(title: String, maxWidth: Float = 272f): Float {
         backButton(BACK_X, BACK_Y)
         text(title, HEAD, 44f, TITLE, bold = true, maxWidth = maxWidth)
@@ -999,10 +995,26 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 val shown = TextUtils.ellipsize(rest, font, width, TextUtils.TruncateAt.END)
                 return drawText(shown, 0, shown.length, x, y + line * size * 1.35f, font)
             }
-            val fits = font.breakText(rest, true, width, null)
-            val end = if (fits >= rest.length) fits else if (japanese) fits - (if (rest[fits] in NOT_FIRST) 1 else 0) else rest.lastIndexOf(' ', fits).takeIf { it > 0 } ?: fits
+            val end = lineEnd(rest, font, width)
             drawText(rest, 0, end, x, y + line * size * 1.35f, font)
             start += end
+        }
+    }
+
+    /** How much of [rest] goes into a line. */
+    private fun lineEnd(rest: String, font: Paint, width: Float): Int {
+        val fits = font.breakText(rest, true, width, null)
+        return if (fits >= rest.length) fits else if (japanese) fits - (if (rest[fits] in NOT_FIRST) 1 else 0) else rest.lastIndexOf(' ', fits).takeIf { it > 0 } ?: fits
+    }
+
+    private fun broken(value: String, font: Paint, width: Float): List<String> = buildList {
+        var rest = value.trim()
+        while (rest.isNotEmpty()) {
+            val fits = lineEnd(rest, font, width).coerceAtLeast(1)
+            // Large letters make short lines, in which a word cut in two stands out. A line does not get much shorter for it.
+            val end = if (fits < rest.length && japanese) phrase(rest, fits).takeIf { it >= fits / 2 } ?: fits else fits
+            add(rest.substring(0, end))
+            rest = rest.substring(end).trimStart()
         }
     }
 
@@ -1057,6 +1069,13 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val BACK_Y = 33f
         /** The size of the title of every card. */
         const val TITLE = 27f
+        /** Where the buttons of an earthquake end, left of its map. */
+        const val QUAKE_RIGHT = 337f
+        /** The sizes for the text of a news flash. The largest one with room for all of it is taken. */
+        val NEWS_SIZES = listOf(38f, 34f, 30f, 26f, 23f)
+        /** The lines of the sender stay whole if they fit in this size or a larger one. Below it, larger letters in more lines read better. */
+        const val NEWS_WHOLE = 30f
+        const val NEWS_LINE = 1.4f
         /** The size of what follows the title of every card, and its distance from it. */
         const val DETAIL = 20f
         const val DETAIL_GAP = 16

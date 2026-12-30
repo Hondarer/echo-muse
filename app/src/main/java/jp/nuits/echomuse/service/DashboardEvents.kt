@@ -224,10 +224,13 @@ data class NewsFlash(
     /** Who sent it. */
     val source: String,
     override val reported: Instant,
+    /** One text, broken where the sender did. The first line need not be a headline. */
     val lines: List<String>,
     override val sample: Boolean = false,
 ) : DisasterEvent {
-    override val subject get() = "news:${reported.toEpochMilli()}:${lines.hashCode()}"
+    /** The source gives none. */
+    val id get() = "${reported.toEpochMilli()}:${lines.hashCode()}"
+    override val subject get() = "news:$id"
     override val key get() = subject
 
     override fun toJson(): JSONObject =
