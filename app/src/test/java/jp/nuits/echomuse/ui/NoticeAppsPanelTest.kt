@@ -55,6 +55,13 @@ class NoticeAppsPanelTest {
         System.getenv("CARD_OUT")?.let(::draw)
     }
 
+    @Test fun countsTheChoicesForTheSettings() {
+        fun summary(reads: Boolean, apps: List<NoticeApp> = this.apps) = NoticeAppsPanel.summary(RuntimeEnvironment.getApplication(), apps, reads)
+        assertEquals("読み上げる 2 / 表示する 1 / 対象外 2", summary(true))
+        assertEquals("表示する 3 / 対象外 2", summary(false))
+        assertEquals("対象外 1", summary(true, apps.takeLast(1)))
+    }
+
     @Test fun keepsTheOrderWhileItIsOpen() {
         panel.open()
         panel.render(apps, true)

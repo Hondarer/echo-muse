@@ -336,6 +336,7 @@ class MainActivity : Activity() {
     private lateinit var iphonePanel: IphonePanel
     private lateinit var noticeAppsPanel: NoticeAppsPanel
     private lateinit var iphoneDataRow: View
+    private lateinit var noticeAppsButton: TextView
     private lateinit var noticeVolumeRow: View
     private lateinit var noticeVolumeNote: TextView
     private lateinit var noticeVolumeBar: SeekBar
@@ -1281,6 +1282,16 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
+        /** A button that opens a screen of its own. It always has what is chosen there as its text. */
+        fun LinearLayout.opens(action: () -> Unit) = option("", action).apply {
+            minWidth = 128
+            maxWidth = 416
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(24, 0, 14, 0)
+            compoundDrawablePadding = 12
+            setCompoundDrawables(null, null, getDrawable(R.drawable.ic_next)!!.mutate().apply { setTint(mint); setBounds(0, 0, 26, 26) }, null)
+        }
         /** Puts a second, smaller line below the name of the row. */
         fun LinearLayout.explained(text: String): TextView {
             val name = getChildAt(0)
@@ -1520,10 +1531,10 @@ class MainActivity : Activity() {
                 noticeVolumeValue = value
             }
         }
-        iphone.row(R.string.settings_row_notice_apps, notices + 2).option(getString(R.string.settings_iphone_open)) {
+        noticeAppsButton = iphone.row(R.string.settings_row_notice_apps, notices + 2).opens {
             noticeAppsPanel.open()
             renderSettings(EchoMuseRuntime.state.value)
-        }
+        }.apply { maxWidth = 446 } // Room for two digits each.
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2774,6 +2785,7 @@ class MainActivity : Activity() {
         autoCallsSwitch.isChecked = st.autoCalls
         readsIphoneSwitch.isChecked = st.readsIphone
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone
         val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
