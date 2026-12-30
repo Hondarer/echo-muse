@@ -12,7 +12,7 @@ iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのよう
 
 iPhone に着信すると、画面が点灯し、相手の名前と番号、「応答」と「拒否」が出ます。通話中は「消音」「iPhone で話す」「終了」を選べます。iPhone から発信した通話も、音が Echo Show に来ていれば同じ画面で話せます。
 
-着信中と通話中は、Muse が会話を聞かないように、Muse との通話を終え、呼びかけの聞き取りも止めます。電話が終わると元に戻ります。名前と番号は、アプリの記録 (ログ) に残しません。
+着信中と通話中は、Muse が会話を聞かないように、Muse との通話を終え、呼びかけの聞き取りも止めます。電話が終わると元に戻ります。お知らせ、ニュース、自動会話も電話が終わるまで待ちます。緊急地震速報だけは、電話中でも画面と音で知らせます。名前と番号は、アプリの記録 (ログ) に残しません。
 
 ## 仕組み
 
@@ -52,6 +52,8 @@ D:\echo-unlock\platform-tools\adb.exe install -r -g app\build\outputs\apk\debug\
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Check
 ```
+
+`??` は、TWRP があるかどうかを読み取りだけでは判断できなかったことを表します。その場合は、「起動しなくなったとき」のボタン操作で TWRP が開くことを先に確かめます。
 
 `NG` がなければ、`-Check` を外して実行します。確認に `y` と答えると、元の 2 ファイルを PC の `phone-calls\backup` に保存し、本体に入れて再起動します。再起動した後の状態も確かめます。
 

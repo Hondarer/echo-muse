@@ -72,9 +72,9 @@ check() {
     if [ "$(getprop ro.build.type)" = userdebug ] && [ "$(getenforce)" = Permissive ]; then ok 'LineageOS lets callaudio run'
     else ng 'This LineageOS does not let callaudio run: it needs a userdebug build with SELinux permissive.'; fi
     if [ -n "$(pm path $PKG 2>/dev/null)" ]; then ok 'Echo Muse is installed'; else ng 'Echo Muse is not installed.'; fi
-    # Whether the way back is there, for a device that no longer starts.
+    # The way back for a device that no longer starts. Only a hint: starting TWRP is the real check.
     if [ "$(tr -d '\0' 2>/dev/null <"$RECOVERY" | grep -c -a -i twrp)" -gt 0 ]; then ok 'TWRP is in the recovery area'
-    else ng 'TWRP was not found in the recovery area: without it, a device that does not start cannot be repaired this way.'; fi
+    else echo '  ??  Could not tell whether TWRP is there (the recovery area may be compressed): start it once by hand before installing.'; fi
     if dumpsys package $PKG 2>/dev/null | grep -q android.permission.READ_CONTACTS; then ok 'Echo Muse can take calls'
     else ng 'This Echo Muse is too old to take calls: update it first.'; fi
     for f in callaudio callaudio.rc EchoMusePhonebook.apk EchoMusePhoneBluetooth.apk EchoMusePhoneAndroid.apk; do

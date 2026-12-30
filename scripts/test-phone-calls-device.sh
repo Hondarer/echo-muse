@@ -37,7 +37,8 @@ if TEST_DEVICE=checkers run install >/dev/null; then bad 'install on another dev
 listing | cmp -s - "$T/before" || bad 'install on another device changed something'
 
 echo other >"$D/dev/block/by-name/recovery"
-if run check >/dev/null; then bad 'check without TWRP'; fi
+run check >"$T/out" || bad 'check stops when TWRP cannot be told'
+grep -q '??.*TWRP' "$T/out" || bad 'check does not say that TWRP cannot be told'
 echo 'TWRP 3.7' >"$D/dev/block/by-name/recovery"
 run install >/dev/null || bad install
 [ "$(sum "$DRIVER")" = "$TEST_DRIVER_IS" ] && [ "$(sum "$LIBRARY")" = "$TEST_LIBRARY_IS" ] || bad 'the changed files'
