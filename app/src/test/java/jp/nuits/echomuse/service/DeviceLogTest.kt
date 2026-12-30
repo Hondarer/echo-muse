@@ -40,6 +40,14 @@ class DeviceLogTest {
         assertEquals(setOf("notices"), answer.getJSONObject("help").keys().asSequence().toSet())
     }
 
+    @Test fun tellsWhatAnArrivalDid() {
+        watch = listOf("2026-12-29T11:50:01 chat.watch news_call no turned_off; room not_heard", "2026-12-29T11:51:01 chat.watch quake_call yes; room not_heard")
+        assertEquals(
+            listOf("2026-12-29T11:50:01 disasters: news_call no turned_off; room not_heard", "2026-12-29T11:51:01 disasters: quake_call yes; room not_heard"),
+            read("kind" to "disasters").entries(),
+        )
+    }
+
     @Test fun whatIsNotKnownStaysOnTheDevice() {
         results = listOf(
             "2026-12-29T02:50:00Z chat.shape delta.presentation {secret:string}",

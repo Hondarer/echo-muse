@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Makes Muse say something that the user has not asked for.
@@ -111,4 +112,61 @@ internal interface CallOpening {
     suspend fun run()
     /** The user does not want to hear it to its end. */
     fun stop()
+}
+
+/**
+ * The start of a call in which Muse speaks first. The microphone is closed until Muse has finished, or for [limitMs] if Muse does not begin.
+ * Then the ready sound tells the user to talk, once.
+ */
+internal class MuseFirst(
+    private val operation: String,
+    private val limitMs: Long,
+    /** Closes the microphone, and shows that Muse gets ready. What the call says by itself meanwhile is not heard. */
+    private val preparing: (Boolean) -> Unit,
+    /** Plays the ready sound. */
+    private val ready: () -> Unit,
+) {
+    /** Muse has its words ready, or took too long. Whichever is first counts. */
+    private val decided = AtomicBoolean()
+    private var ended = false
+
+    /** Returns false if the user has been told to talk in the meantime. */
+    fun begins() = decided.compareAndSet(false, true)
+
+    suspend fun run(words: suspend () -> Unit) {
+        preparing(true)
+        try {
+            coroutineScope {
+                val speaking = launch { words() }
+                val limit = launch {
+                    delay(limitMs)
+                    if (!begins()) return@launch
+                    CallDiagnostics.record(operation, "timeout")
+                    speaking.cancel()
+                }
+                speaking.join()
+                limit.cancel()
+            }
+        } catch (e: Throwable) {
+            // The call is over, or connects again.
+            if (!ended) preparing(false)
+            throw e
+        }
+        end()
+    }
+
+    /** From now on, the user talks with the call. */
+    fun end() {
+        if (ended) return
+        ended = true
+        preparing(false)
+        ready()
+    }
+
+    companion object {
+        /** Since the call was connected. Replies in voice mode usually come well before. */
+        const val LIMIT_MS = 15_000L
+        /** In a call that the device started, nobody waits to talk, and Muse may show something first. */
+        const val DEVICE_LIMIT_MS = 30_000L
+    }
 }

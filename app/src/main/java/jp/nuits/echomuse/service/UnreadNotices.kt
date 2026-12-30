@@ -123,7 +123,8 @@ internal class UnreadNotices(
             val next = tell()
             if (next.isEmpty()) guided = false
             result.put("marked", true)
-            if (next.isEmpty()) result.put("do", DONE) else result.put("next", describe(1, next.single())).put("do", step())
+            if (next.isEmpty()) result.put("do", "$PICKED $DONE")
+            else result.put("next", describe(1, next.single())).put("do", "$PICKED ${step()}")
         }
     }
 
@@ -135,8 +136,9 @@ internal class UnreadNotices(
     }
 
     private fun step() = "Tell the user this message now, without asking first. Do not say how many are left. $SHOW Then ask the user to say \"${phrase()}\" " +
-        "if they got it. If the user agrees in any words, call $MARK_READ with count=1, which gives the next message. " +
-        "If the user does not want it or refuses, call $LATER. If the user asks something about it, answer and ask again. " +
+        "if they got it, or, if the message offers options, ask which one they pick. " +
+        "If the user agrees in any words or picks any of the options, call $MARK_READ with count=1, which gives the next message. " +
+        "If the user does not want to hear it or refuses the message itself, call $LATER. If the user asks something about it, answer and ask again. " +
         "Never call either before the user has answered. $STAY"
 
     private fun describe(number: Int, notice: MuseNotice) =
@@ -167,7 +169,8 @@ internal class UnreadNotices(
             MARK_READ,
             "Mark unread messages on this device as read. Call it after you read them aloud, or when the user does not want to hear them. " +
                 "Do not call it while the user has not answered. When the user says that they got a message, such as \"分かった\" or \"ありがとう\", " +
-                "call this first and only then answer. If the result has a do field, follow it at once. " +
+                "call this first and only then answer. The same goes when a message offers options and the user picks one, " +
+                "whichever it is, even \"しない\" or \"あとで\": call this first, then do what they picked. If the result has a do field, follow it at once. " +
                 "The answer of the user to a message is not a goodbye, so do not end the call after this.",
             required = mapOf("count" to Parameter(JsonType.INTEGER, "How many to mark, counted from the oldest of those last listed.")),
         ) { args ->
@@ -183,9 +186,9 @@ internal class UnreadNotices(
         },
         Command(
             LATER,
-            "Only in a call that this device started to tell the user unread messages: call it if the user refuses a message or does not " +
+            "Only in a call that this device started to tell the user unread messages: call it if the user refuses a message itself or does not " +
                 "want to hear it now. The messages stay unread, and the call ends after your next words. " +
-                "Do not call it while the user has not answered.",
+                "Picking an option that a message offers is no refusal. Do not call it while the user has not answered.",
         ) {
             allowed()
             val ends = guided
@@ -203,6 +206,8 @@ internal class UnreadNotices(
         private const val ANSWER_MS = 2_000L
         private const val ONCE = "Leave this out if you have already said it in this call."
         private const val WAIT = "The user has not answered. Say nothing and wait for the answer. Do not go on to another message."
+        /** The next message must not make Muse forget what the user chose in the last one. */
+        private const val PICKED = "If the user picked an option of the last message, first do what they picked and say so in a few words."
         /** Muse once ended the call by itself right after the last message was confirmed. */
         private const val STAY = "Do not end the call: the user has confirmed a message and not said goodbye."
         private const val DONE = "Say in a few words that there are no more messages, and ask whether there is anything else. $STAY"

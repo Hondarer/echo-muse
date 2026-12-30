@@ -25,9 +25,9 @@ data class Forecast(
     /** Every hour from the start of today, so that the screen can move on between two downloads. */
     val hours: List<HourForecast>,
 ) {
-    /** The next [count] times of day that divide by 3 hours. */
-    fun upcoming(now: LocalDateTime, count: Int = 5): List<HourForecast> =
-        hours.filter { it.time.isAfter(now) && it.time.hour % 3 == 0 }.take(count)
+    /** The next [count] times of day that divide by [step] hours. */
+    fun upcoming(now: LocalDateTime, count: Int = 5, step: Int = 3): List<HourForecast> =
+        hours.filter { it.time.isAfter(now) && it.time.hour % step == 0 }.take(count)
 }
 
 /** What the weather card shows. [region] is null until the user enters a postal code. */

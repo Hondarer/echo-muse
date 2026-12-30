@@ -1,0 +1,97 @@
+package jp.nuits.echomuse.service
+
+import jp.nuits.muse.protocol.RealtimeVoiceCall
+
+/**
+ * Notices from the levels of the microphone that the user talks, long before the text of it arrives.
+ * It cannot tell a voice from other sounds. Short ones, such as a knock, are left out, and so is what has been there all along.
+ */
+internal class UserVoice {
+    /** The levels of the last frames. */
+    private val recent = ArrayDeque<Int>()
+    /** What it is like while the user does not talk. */
+    private val room = ArrayDeque<Int>()
+    private var limit = QuietMoment.SPEECH_RMS
+    private var sinceMs: Long? = null
+    private var loudMs = 0L
+    /** After a sound that brought no text, a pause must come first. */
+    private var spent = false
+    /** The last sound went on for so long that it is part of the room. */
+    private var learning = false
+    /** Whether the user was heard and the text of it is still to come. */
+    val talks @Synchronized get() = sinceMs != null
+
+    /** Call for each frame while Muse listens. With [music] nearby, the room must be known first. Returns true when the user begins to talk. */
+    @Synchronized
+    fun hear(rms: Int, nowMs: Long, music: Boolean = false): Boolean {
+        val talks = talks
+        if (!talks) {
+            // Frames without any sound come from a closed microphone.
+            // What brought no text may still have been the user.
+            if (rms > 0 && (!spent || learning)) room.addLast(rms)
+            if (room.size > ROOM_FRAMES) room.removeFirst()
+            if (room.size >= KNOWN_FRAMES) learning = false
+            limit = if (room.size < KNOWN_FRAMES) QuietMoment.SPEECH_RMS
+                else maxOf(QuietMoment.SPEECH_RMS, ABOVE_ROOM * room.sorted()[room.size / 5])
+        }
+        recent.addLast(rms)
+        if (recent.size > FRAMES) recent.removeFirst()
+        val count = loudFrames()
+        if (talks) {
+            if (rms >= limit) loudMs = nowMs
+            return false
+        }
+        if (recent.size == FRAMES && count <= PAUSE_FRAMES) spent = false
+        if (count < LOUD_FRAMES || spent || learning || music && room.size < KNOWN_FRAMES) return false
+        sinceMs = nowMs
+        loudMs = nowMs
+        return true
+    }
+
+    /** Call while Muse does not listen. */
+    @Synchronized
+    fun pause() = recent.clear()
+
+    /** The text is there. The user may go on talking. */
+    @Synchronized
+    fun understood() {
+        sinceMs = null
+        recent.clear()
+    }
+
+    /** No text is to come for what was heard. */
+    @Synchronized
+    fun giveUp() {
+        if (sinceMs == null) return
+        spent = loudFrames() > PAUSE_FRAMES
+        understood()
+    }
+
+    private fun loudFrames() = recent.count { it >= limit }
+
+    /** Whether the text should have arrived by now. It takes longer while Muse already [works] on an answer. */
+    @Synchronized
+    fun overdue(nowMs: Long, works: Boolean): Boolean {
+        val since = sinceMs ?: return false
+        if (nowMs - since >= LONGEST_MS) {
+            learning = true
+            room.clear()
+            return true
+        }
+        return nowMs - loudMs >= if (works) WORK_TEXT_MS else TEXT_MS
+    }
+
+    private companion object {
+        /** 280 of 400 ms. The sounds of the device itself are shorter. */
+        const val LOUD_FRAMES = 7
+        const val FRAMES = 10
+        const val PAUSE_FRAMES = 2
+        /** 1 s and 5 s */
+        const val KNOWN_FRAMES = (1_000 / RealtimeVoiceCall.FRAME_MS).toInt()
+        const val ROOM_FRAMES = 5 * KNOWN_FRAMES
+        const val ABOVE_ROOM = 2
+        const val TEXT_MS = 4_000L
+        const val WORK_TEXT_MS = 8_000L
+        const val LONGEST_MS = 30_000L
+    }
+}

@@ -1,10 +1,14 @@
 package jp.nuits.echomuse.service
 
+import android.graphics.drawable.BitmapDrawable
 import jp.nuits.muse.protocol.CommandFailure
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MuseCameraTest {
@@ -92,4 +96,46 @@ class MuseCameraTest {
         assertNull(MuseFiles.savedPath("""{"ok":true}""".toByteArray()))
         assertNull(MuseFiles.savedPath(ByteArray(0)))
     }
+
+    @Test fun aBlackPictureInALitRoomMeansAClosedCover() {
+        assertTrue(MuseCamera.coverClosed(3, 43f, 60f))
+        assertFalse(MuseCamera.coverClosed(80, 43f, 60f))
+        // Dark before the screen lit the room.
+        assertFalse(MuseCamera.coverClosed(3, 0f, 60f))
+        assertFalse(MuseCamera.coverClosed(3, null, 60f))
+        assertFalse(MuseCamera.coverClosed(null, 43f, 60f))
+    }
+
+    @Test fun museLearnsWhyNothingWasTaken(): Unit = runBlocking {
+        val refused = MuseCamera.answer(MuseCamera.CAPTURE) { throw CommandFailure("remote_off", "Turned off") }
+        assertFalse(refused.getBoolean("taken"))
+        assertEquals("remote_off", refused.getString("reason"))
+        assertEquals("Turned off", refused.getString("message"))
+        assertTrue(MuseCamera.answer(MuseCamera.CAPTURE) { JSONObject().put("path", "a.jpg") }.getBoolean("taken"))
+    }
+
+    @Test fun onlyARequestWithoutACallOpensTheScreen() {
+        val standby = EchoMuseUiState(hasSdkToken = true, isPaired = true)
+        assertEquals(ScreenStage.STANDBY, standby.copy(callCamera = CameraShot(video = false)).effectiveStage)
+        assertEquals(ScreenStage.CALL, standby.copy(callCamera = CameraShot(video = false, remote = true)).effectiveStage)
+    }
+
+    @Test fun theScreenOfARemoteRequestIsNotACall() {
+        val picture = BitmapDrawable()
+        val remote = EchoMuseUiState(callCamera = CameraShot(video = true, remote = true))
+        assertTrue(remote.remoteCamera)
+        assertTrue(EchoMuseUiState(alertPanel = picture, remotePicture = picture).remoteCamera)
+        // A report on a disaster, and a call that began meanwhile.
+        assertFalse(EchoMuseUiState(alertPanel = BitmapDrawable(), remotePicture = picture).remoteCamera)
+        assertFalse(EchoMuseUiState().remoteCamera)
+        assertFalse(remote.copy(callPhase = CallPhase.CONNECTING).remoteCamera)
+    }
+
+    @Test fun aNoticeDoesNotInterruptTheCamera() {
+        val using = EchoMuseUiState(hasSdkToken = true, isPaired = true, callCamera = CameraShot(video = true, remote = true))
+        assertFalse(using.mayCallForNotice())
+        assertEquals(listOf("camera_in_use"), AutoCalls.noticeBlocks(using, quiet = true))
+    }
+
+    @Test fun takingPicturesWithoutACallIsOffAtFirst() = assertFalse(EchoMuseUiState().remoteCameraEnabled)
 }

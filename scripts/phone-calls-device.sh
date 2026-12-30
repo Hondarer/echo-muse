@@ -29,6 +29,7 @@ OVERLAY=$S/system/product/overlay
 OVERLAYS='EchoMusePhoneBluetooth EchoMusePhoneAndroid'
 CALLAUDIO=$S/system/bin/callaudio
 CALLAUDIO_RC=$S/system/etc/init/callaudio.rc
+RECOVERY=$S/dev/block/by-name/recovery
 HELPER_PKG=jp.nuits.echomuse.phonebook
 HELPER=$S/system/priv-app/EchoMusePhonebook
 PRIVAPP=$S/system/etc/permissions/privapp-permissions-echomuse.xml
@@ -71,6 +72,9 @@ check() {
     if [ "$(getprop ro.build.type)" = userdebug ] && [ "$(getenforce)" = Permissive ]; then ok 'LineageOS lets callaudio run'
     else ng 'This LineageOS does not let callaudio run: it needs a userdebug build with SELinux permissive.'; fi
     if [ -n "$(pm path $PKG 2>/dev/null)" ]; then ok 'Echo Muse is installed'; else ng 'Echo Muse is not installed.'; fi
+    # Whether the way back is there, for a device that no longer starts.
+    if [ "$(tr -d '\0' 2>/dev/null <"$RECOVERY" | grep -c -a -i twrp)" -gt 0 ]; then ok 'TWRP is in the recovery area'
+    else ng 'TWRP was not found in the recovery area: without it, a device that does not start cannot be repaired this way.'; fi
     if dumpsys package $PKG 2>/dev/null | grep -q android.permission.READ_CONTACTS; then ok 'Echo Muse can take calls'
     else ng 'This Echo Muse is too old to take calls: update it first.'; fi
     for f in callaudio callaudio.rc EchoMusePhonebook.apk EchoMusePhoneBluetooth.apk EchoMusePhoneAndroid.apk; do

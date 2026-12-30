@@ -182,6 +182,8 @@ internal object MusePictures {
             if (size.width.toLong() * size.height > MAX_PIXELS) throw tooLarge()
             val (width, height) = fit(size.width, size.height)
             decoder.setTargetSize(width, height)
+            // The standby screen is also drawn into a bitmap, where hardware bitmaps cannot be used.
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
     } catch (_: IOException) {
         throw CommandFailure("not_image", "Provide a JPEG, PNG, WebP or GIF image")

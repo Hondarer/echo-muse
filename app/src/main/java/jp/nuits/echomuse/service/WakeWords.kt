@@ -77,6 +77,9 @@ internal interface WakeEngine : Closeable {
     fun takeScore(): Float
     fun takePeakScore(): Float
     fun resetWithThreshold(value: Float)
+
+    /** Goes on with what it has heard so far, if the engine can. The one for Hey Muse cannot. */
+    fun changeThreshold(value: Float) = resetWithThreshold(value)
     fun reset()
 }
 

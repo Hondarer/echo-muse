@@ -26,6 +26,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.drawable.TransitionDrawable
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -66,6 +67,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import jp.nuits.echomuse.service.AxisStatus
+import jp.nuits.echomuse.service.DisasterRules
 import jp.nuits.echomuse.service.EarlyWarnings
 import jp.nuits.echomuse.service.ChatAction
 import jp.nuits.echomuse.service.ChatTargets
@@ -82,7 +84,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.BubbleColor
 import jp.nuits.echomuse.service.CallPhase
+import jp.nuits.echomuse.service.CardKind
+import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
+import jp.nuits.echomuse.service.RoomNoise
+import jp.nuits.echomuse.service.startsCallNow
+import jp.nuits.echomuse.service.wakeThresholdNow
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
@@ -98,6 +105,7 @@ import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.MusicLevel
 import jp.nuits.echomuse.service.ScreenStage
 import jp.nuits.echomuse.service.lightSensor
+import jp.nuits.echomuse.service.StandbyDeck
 import jp.nuits.echomuse.service.WakeLevels
 import jp.nuits.echomuse.service.WakeWord
 import jp.nuits.muse.protocol.AvatarAssets
@@ -199,6 +207,8 @@ class MainActivity : Activity() {
     private var backgroundJob: Job? = null
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
+    private lateinit var callClock: TextView
+    private lateinit var callDate: TextView
     private lateinit var pinnedNoticeView: TextView
     private lateinit var standbyNightBtn: TextView
     private lateinit var standbyAutoCallBtn: TextView
@@ -223,6 +233,7 @@ class MainActivity : Activity() {
     private lateinit var standbyPrimaryTitle: TextView
 
     private lateinit var callHeaderText: TextView
+    private lateinit var callHangup: TextView
     private lateinit var callRing: MuseRingView
     private lateinit var callLiveVideoView: TextureView
     private lateinit var callVideoBackdrop: View
@@ -233,10 +244,18 @@ class MainActivity : Activity() {
     private lateinit var callPictureView: CallPictureView
     private lateinit var callCameraView: CallCameraView
     private lateinit var cameraSwitch: android.widget.Switch
+    private lateinit var remoteCameraSwitch: android.widget.Switch
+    private lateinit var remoteCameraRow: View
+    private lateinit var ongoingSoundRow: View
+    private lateinit var ongoingSoundBar: SeekBar
+    private lateinit var ongoingSoundValue: TextView
+    private lateinit var roomSoundView: TextView
+    private lateinit var quietTimeRow: View
+    private lateinit var quietTimeBar: SeekBar
+    private lateinit var quietTimeValue: TextView
     private lateinit var callBodyFrame: FrameLayout
     private lateinit var jumpLatestBtn: TextView
     private lateinit var bargeInBtn: TextView
-    private lateinit var callName: TextView
     private lateinit var callMode: TextView
     private lateinit var callTimer: CallTimer
 
@@ -251,6 +270,7 @@ class MainActivity : Activity() {
     private var liveKeyed = false
     private var keyingFailed = false
     private var resumed = false
+    private var started = false
     private var callLiveSurface: Surface? = null
     private var lastLiveVideoW: Int = 0
     private var lastLiveVideoH: Int = 0
@@ -276,6 +296,7 @@ class MainActivity : Activity() {
     private lateinit var modeButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
+    private lateinit var sensitivityNote: TextView
     private lateinit var callMusicBar: SeekBar
     private lateinit var callMusicValue: TextView
     private lateinit var voiceBoostBar: SeekBar
@@ -289,12 +310,21 @@ class MainActivity : Activity() {
     private lateinit var motionsValue: TextView
     private lateinit var avatarColorButtons: List<TextView>
     private lateinit var bubbleColorButtons: List<View>
+    private lateinit var cardsSwitch: android.widget.Switch
+    /** The rows that count only while the cards are on. */
+    private lateinit var cardRows: List<View>
+    private lateinit var cardSecondsButtons: List<TextView>
+    private lateinit var cardKindButtons: Map<CardKind, TextView>
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
     private lateinit var phonePanel: PhonePanel
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
+    private lateinit var quakeFromBar: SeekBar
+    private lateinit var quakeFromValue: TextView
+    private lateinit var quakeNightFromBar: SeekBar
+    private lateinit var quakeNightFromValue: TextView
     private lateinit var earlySoundSwitch: android.widget.Switch
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
@@ -302,10 +332,23 @@ class MainActivity : Activity() {
     private lateinit var weatherCard: WeatherCard
     private lateinit var musicCard: MusicCard
     private lateinit var noticeCard: NoticeCard
-    private lateinit var noticePage: NoticePage
+    private lateinit var talkCard: TalkCard
+    private lateinit var noticeDetail: NoticeDetail
     private lateinit var noticeRing: MuseRingView
     private val musicLevel = MusicLevel()
     private lateinit var standbyRims: List<View>
+    private lateinit var standbyDeck: StandbyDeckView
+    private lateinit var cardMic: TextView
+    private lateinit var cardAutoCallBtn: TextView
+    private lateinit var standbyBesideCard: List<View>
+    /** What the standby screen has only without a card. */
+    private lateinit var standbyWithoutCard: List<View>
+    /** Moves the parts of the standby screen to their places without a card or beside it. */
+    private lateinit var arrangeStandby: (Boolean) -> Unit
+    private var besideCard = false
+    private lateinit var standbyChange: StandbyChange
+    private var noticeWasOpen = false
+    private var clockTouched = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -317,6 +360,7 @@ class MainActivity : Activity() {
     private var lastRenderedTranscript = ""
     private var lastRenderedUserParts = emptyList<IntRange>()
     private var lastRenderedReactions = emptyList<IntRange>()
+    private var lastRenderedWaiting: IntRange? = null
     private var lastRenderedBubbleColor: BubbleColor? = null
     private var lastRenderedThinking = false
 
@@ -325,11 +369,15 @@ class MainActivity : Activity() {
         private const val REQ_PERMISSIONS = 2001
         private const val REQ_PICTURES = 2002
         private const val REQ_CAMERA = 2003
+        /** For a button that is on but has nothing to do for now. */
+        private const val RESTING = 0xFFA3AEC4.toInt()
         private const val SCENERY_WIDTH = 1094
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = 548
         /** What the icon and the margins leave of the 300 px button. */
         private const val TALK_ROOM = 232f
+        /** The same for the button of 178 px. */
+        private const val TALK_ROOM_BESIDE_CARD = 124f
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
@@ -340,6 +388,8 @@ class MainActivity : Activity() {
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
         private const val FADE_MS = 300L
+        /** The empty share of ic_mic on its left. */
+        private const val MIC_BLANK = 4.05f / 24
         /** Android does not draw a fully transparent view, so it would never get its first frame. */
         private const val HIDDEN = 0.01f
     }
@@ -368,7 +418,8 @@ class MainActivity : Activity() {
                 updateClockText()
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
-                walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
+                if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
+                if (!standbyChange.running) walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
             }
@@ -387,6 +438,21 @@ class MainActivity : Activity() {
         getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        tellStandby()
+    }
+
+    override fun onStop() {
+        started = false
+        tellStandby()
+        super.onStop()
+    }
+
+    /** The cards begin again after the user returns to the standby screen. */
+    private fun tellStandby() = EchoMuseRuntime.setStandbyInFront(started && settingsOverlay.visibility != View.VISIBLE)
 
     override fun onResume() {
         super.onResume()
@@ -481,8 +547,8 @@ class MainActivity : Activity() {
             else settingsOverlay.visibility = View.GONE
             return
         }
-        if (::noticePage.isInitialized && noticePage.visibility == View.VISIBLE) return noticePage.hide()
         val st = EchoMuseRuntime.state.value
+        if (st.openNotice != null) return EchoMuseRuntime.leaveNotice()
         when (st.effectiveStage) {
             ScreenStage.CALL -> {
                 EchoMuseRuntime.hangupCall("back_button")
@@ -510,6 +576,7 @@ class MainActivity : Activity() {
         musicLevel.listen(false)
         super.onPause()
         walk.stop()
+        standbyChange.settle()
         releaseClip()
     }
 
@@ -572,7 +639,12 @@ class MainActivity : Activity() {
         tuning = WakeTuning()
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
-        settingsOverlay = FrameLayout(this).apply {
+        settingsOverlay = object : FrameLayout(this) {
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, visibility)
+                tellStandby()
+            }
+        }.apply {
             visibility = View.GONE
             addView(settingsList, MATCH_PARENT, MATCH_PARENT)
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
@@ -590,8 +662,6 @@ class MainActivity : Activity() {
         rootFrame.addView(callContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(setupContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        noticePage = NoticePage(this, ::closeNotice)
-        rootFrame.addView(noticePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         phonePanel = PhonePanel(this) { EchoMuseRuntime.phone }
@@ -678,6 +748,11 @@ class MainActivity : Activity() {
         place(label(getString(R.string.suspended_footer), 24), 0, 383, 960, 48)
     }
 
+    /** Darkens the scenery behind a clock on the left. */
+    private fun clockShade() = View(this).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
+    }
+
     private fun buildStandbyLayout() = FrameLayout(this).apply {
         standbyScenery = ImageView(context).apply {
             setImageResource(R.drawable.lake)
@@ -686,20 +761,29 @@ class MainActivity : Activity() {
         }
         place(standbyScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
         // Pictures can be bright, so darken them behind the white clock.
-        standbyPictureShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
-                intArrayOf(0x000A1536, 0x9E0A1536.toInt(), 0xBB0B1639.toInt()))
-            visibility = View.GONE
-        }
+        standbyPictureShade = clockShade().apply { visibility = View.GONE }
         place(standbyPictureShade, 0, 0, 720, 480)
         val shade = View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x000A1536, 0x9E0A1536.toInt(), 0xBB0B1639.toInt()))
+                intArrayOf(0x000A1536, 0x4F0A1536, 0x5E0B1639))
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
         val panel = FrameLayout(context).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
+        val openNotice = {
+            EchoMuseRuntime.state.value.standbyNotices.firstOrNull()?.let(EchoMuseRuntime::openNotice)
+            Unit
+        }
+        noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
+        standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk).apply { visibility = View.GONE }
+        // It fades with the whole screen as its room, so that the shadow is not cut off.
+        val deckRoom = FrameLayout(context).apply { clipChildren = false }
+        deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
+        panel.addView(deckRoom, MATCH_PARENT, MATCH_PARENT)
+        val ghost = ImageView(context).apply { visibility = View.GONE }
+        panel.addView(ghost, MATCH_PARENT, MATCH_PARENT)
         val brand = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             chatLabel = label(getString(R.string.app_name), 24, true).apply {
@@ -719,10 +803,13 @@ class MainActivity : Activity() {
         panel.place(standbyNightBtn, 356, 28, 54, 54)
         val gear = roundButton(R.drawable.ic_gear, getString(R.string.cd_settings)) {
             walk.stop()
+            standbyChange.settle()
             openSettings()
         }
         panel.place(gear, 424, 28, 54, 54)
+        val dateAndNote = LinearLayout(context)
         val clock = FrameLayout(context).apply {
+            clipChildren = false
             clockTextView = label("", 144).apply {
                 typeface = resources.getFont(R.font.clock)
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -742,7 +829,7 @@ class MainActivity : Activity() {
                 setAutoSizeTextTypeUniformWithConfiguration(15, 17, 1, TypedValue.COMPLEX_UNIT_PX)
             }
             // The first line starts at the top of the date, so that the date stays in place with any number of lines.
-            val dateAndNote = LinearLayout(context).apply {
+            dateAndNote.apply {
                 addView(dateTextView, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(pinnedNoticeView, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = 20 })
             }
@@ -757,10 +844,11 @@ class MainActivity : Activity() {
         panel.place(muse, 620, 16, 300, 318)
         val portrait = FrameLayout(context).apply {
             clipChildren = false
-            // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
-            background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9)
         }
         muse.place(portrait, 26, 0, 248, 248)
+        // The two rings stay visible at any transparency. They reach 1 px under the circle to leave no gap.
+        val halo = View(context).apply { background = roundedBg(Color.TRANSPARENT, 124f, 0x17FFFFFF, 9) }
+        portrait.addView(halo, MATCH_PARENT, MATCH_PARENT)
         val rim = View(context).apply { background = roundedBg(Color.TRANSPARENT, 119f, 0x75FFFFFF, 4) }
         portrait.place(rim, 5, 5, 238, 238)
         standbyRing = MuseRingView(context, MuseRingView.STANDBY_RIM, MuseRingView.STANDBY_MARGIN).apply { level = musicLevel::now }
@@ -796,21 +884,84 @@ class MainActivity : Activity() {
         talk = label("", 24, true).apply {
             setTextColor(ink)
             maxLines = 2
-            setOnClickListener { standbyPrimaryCard.performClick() }
+            // Without the second click sound of performClick.
+            setOnClickListener { standbyPrimaryCard.callOnClick() }
         }
         muse.place(talk, 0, 258, 300, 60)
         // The cards stay in place, so that the music buttons are always where the hand expects them.
+        val lower = FrameLayout(context)
+        panel.addView(lower, MATCH_PARENT, MATCH_PARENT)
         weatherCard = WeatherCard(context) { openSettings(); regionPicker.open() }
-        panel.place(weatherCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
-        panel.place(weatherCard.credit, WeatherCard.LEFT, 459, WeatherCard.WIDE, 18)
+        lower.place(weatherCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        lower.place(weatherCard.credit, WeatherCard.LEFT, 459, WeatherCard.WIDE, 18)
         musicCard = MusicCard(context)
-        panel.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
-        noticeCard = NoticeCard(context, open = {
-            val st = EchoMuseRuntime.state.value
-            st.standbyNotices.let { all -> all.firstOrNull()?.let { noticePage.open(st.museName, it, all.size - 1) } }
-        }, close = ::closeNotice)
-        panel.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
-        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, brand))
+        lower.place(musicCard, MusicCard.BESIDE_WEATHER, 352, MusicCard.WIDTH, 104)
+        noticeCard = NoticeCard(context, openNotice, ::closeNotice)
+        lower.place(noticeCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        talkCard = TalkCard(context, EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk)
+        lower.place(talkCard, WeatherCard.LEFT, 352, WeatherCard.WIDE, 104)
+        // It only shows the state, because the switch of the microphone is on the device. So it has no circle like the buttons.
+        cardMic = label("", 1).apply {
+            setPadding(12, 0, 12, 0)
+            visibility = View.GONE
+        }
+        panel.addView(cardMic)
+        // At the lower right of the avatar, on both sides of the screen. It is in front of the ring and covers a little of its edge.
+        cardAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }.apply {
+            setPadding(12, 0, 12, 0)
+            visibility = View.GONE
+        }
+        muse.place(cardAutoCallBtn, 185, 184, 50, 50)
+        walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
+        standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
+        standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
+        val textSize = { view: View -> (view as TextView).textSize }
+        standbyChange = StandbyChange(panel, ghost, muse, talk, listOf(
+            StandbyChange.Part(clockTextView, clockTextView, StandbyChange.Anchor.LEFT, textSize),
+            StandbyChange.Part(dateTextView, dateTextView, StandbyChange.Anchor.LEFT, textSize),
+            StandbyChange.Part(portrait, portrait) { standbyPrimaryCard.scaleX },
+            StandbyChange.Part(standbyNightBtn, standbyNightBtn),
+            StandbyChange.Part(gear, gear),
+            StandbyChange.Part(cardMic, micState, StandbyChange.Anchor.ICON) { if (it === cardMic) 30f else 25f },
+            StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { it.width.toFloat() },
+        ), card = listOf(deckRoom), plain = listOf(lower, chatLabel, pinnedNoticeView))
+        arrangeStandby = { card ->
+            fun View.at(x: Int, y: Int, w: Int, h: Int) {
+                layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
+            }
+            // The middle of the portrait stays in place.
+            fun View.around(size: Int) = at(124 - size / 2, 124 - size / 2, size, size)
+            // Beside a card there is room for three icons only, so the one for the calls is at the avatar.
+            listOf(if (card) cardMic else standbyAutoCallBtn, standbyNightBtn, gear).forEachIndexed { i, button ->
+                if (card) button.at(18 + 62 * i, 16, 54, 54) else button.at(288 + 68 * i, 28, 54, 54)
+            }
+            // The digits have some room of their own above and on the left.
+            if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
+            // Beside a card, a touch leads to the screen without one.
+            clock.setOnClickListener {
+                clockTouched = true
+                EchoMuseRuntime.putCardAway()
+            }
+            clock.isClickable = card
+            if (card) clockTextView.at(-4, -20, 190, 108) else clockTextView.at(0, 0, 440, 170)
+            if (card) dateAndNote.at(0, 74, 178, 28) else dateAndNote.at(9, 174, 451, 68)
+            clockTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 72f else 144f)
+            dateTextView.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (card) 20f else 26f)
+            // The avatar has the size and place that it has beside a panel in a call.
+            val size = if (card) 150 else 232
+            if (card) muse.at(-43, 167, 300, 318) else muse.at(620, 16, 300, 318)
+            standbyPrimaryCard.scaleX = size / 232f
+            standbyPrimaryCard.scaleY = size / 232f
+            halo.around(size + 16)
+            rim.around(size + 6)
+            standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
+            noticeRing.around(size + 2 * MuseRingView.MARGIN)
+            // The faint edge of the box beside it seems to end 1px higher, so the button does.
+            if (card) talk.at(61, 246, 178, 54) else talk.at(0, 258, 300, 60)
+            // It shrinks with the avatar.
+            standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
+            walk.arrange(card)
+        }
     }
 
     private fun buildCallLayout() = FrameLayout(this).apply {
@@ -820,35 +971,30 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_XY
         }
         place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
-        // Captions are read for longer than the clock, so this is darker than the standby shade.
-        val captionShade = View(context).apply {
-            background = GradientDrawable().apply {
-                orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
-            }
-        }
-        place(captionShade, 240, 0, 720, 480)
-        // The name and the state are at the bottom left, outside the caption shade.
-        val bottomShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
-        }
-        place(bottomShade, 0, 300, 960, 180)
-        callName = label("", 24, true).apply {
-            gravity = Gravity.CENTER_VERTICAL
+        // The same shade as on the standby screen with its clock on the left, and no other one.
+        place(clockShade(), 0, 0, 720, 480)
+        // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
+        callClock = label("", 52).apply {
+            typeface = resources.getFont(R.font.clock)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            icon(R.drawable.ic_wave, 34, mint)
         }
-        place(callName, 24, 430, 256, 46)
+        place(callClock, 14, 2, 212, 78)
+        callDate = label("", 19).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+        }
+        place(callDate, 15, 69, 212, 26)
+        // The kind of the call and its time, just below the state.
+        val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
-            setTextColor(0xFFB4C1DF.toInt())
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(CallTimer.NORMAL)
             maxLines = 1
         }
-        place(callMode, 284, 430, 176, 24)
+        callInfo.addView(callMode)
         callTimer = CallTimer(context)
-        place(callTimer, 284, 454, 176, 18)
+        callInfo.addView(callTimer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 12 })
+        place(callInfo, 15, 428, 445, 24)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -907,18 +1053,20 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(mint)
         }
-        place(callHeaderText, 24, 386, 436, 46)
+        place(callHeaderText, 15, 386, 445, 46)
         captionScrollView = ScrollView(context).apply {
             // Keeps the scrollbar in the right padding, clear of the caption text.
             setPadding(0, 0, 20, 4)
             scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
-            isVerticalScrollBarEnabled = true
+            // Only while the user scrolls. New captions scroll by themselves and need none.
+            isVerticalScrollBarEnabled = false
             // Lets a hint stand in the middle.
             isFillViewport = true
             setOnTouchListener { v, ev ->
                 // A touch at the bottom leaves nothing newer to jump to.
                 if (ev.action != MotionEvent.ACTION_CANCEL && v.canScrollVertically(1)) {
                     userScrolledUp = true
+                    v.isVerticalScrollBarEnabled = true
                     jumpLatestBtn.visibility = View.VISIBLE
                     scheduleAutoScrollResume()
                 }
@@ -973,14 +1121,14 @@ class MainActivity : Activity() {
             }
         }
         place(bargeInBtn, 544, 400, 190, 64)
-        val hangup = label(getString(R.string.call_hangup), 23, true).apply {
+        callHangup = label(getString(R.string.call_hangup), 23, true).apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             setTextColor(0xFF240D14.toInt())
             icon(R.drawable.ic_phone, 26, 0xFF240D14.toInt())
             setPadding(30, 0, 30, 0)
             setOnClickListener { EchoMuseRuntime.hangupCall() }
         }
-        place(hangup, 766, 400, 154, 64)
+        place(callHangup, 766, 400, 154, 64)
         arrangeCall(picture = false)
     }
 
@@ -1037,12 +1185,7 @@ class MainActivity : Activity() {
     private fun buildSettingsList() = FrameLayout(this).apply {
         setBackgroundColor(0xFF0B1123.toInt())
         isClickable = true
-        place(label(getString(R.string.settings_title), 30, true).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        }, 40, 11, 400, 54)
-        place(roundButton(R.drawable.ic_close, getString(R.string.cd_close)) {
-            settingsOverlay.visibility = View.GONE
-        }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 866, 11, 54, 54)
+        backHeading(label(getString(R.string.settings_title), DisasterPanel.TITLE.toInt(), true), BackButton(context) { settingsOverlay.visibility = View.GONE })
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 8, 18, 14)
@@ -1084,6 +1227,23 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
+        /** Puts a second, smaller line below the name of the row. */
+        fun LinearLayout.explained(text: String): TextView {
+            val name = getChildAt(0)
+            removeView(name)
+            val explanation = label(text, 15).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTextColor(0xFFDFE9FF.toInt())
+                maxLines = 1
+            }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(name, LinearLayout.LayoutParams(MATCH_PARENT, 28))
+                addView(explanation, LinearLayout.LayoutParams(MATCH_PARENT, 20))
+            }, LinearLayout.LayoutParams(0, SETTINGS_ROW, 1f))
+            return explanation
+        }
         fun LinearLayout.slider(
             description: Int, limit: Int, step: Int, released: () -> Unit = {}, action: (Int) -> Unit,
         ): Pair<SeekBar, TextView> {
@@ -1106,7 +1266,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 6)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 9)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1151,6 +1311,7 @@ class MainActivity : Activity() {
         }
         wakeRow.addView(wakeSwitch, 80, SETTINGS_ROW)
         sensitivityRow = wake.row(R.string.settings_row_sensitivity, 1)
+        sensitivityNote = sensitivityRow.explained("")
         sensitivityValue = label("", 19, true).apply {
             minWidth = 128
             setPadding(24, 0, 14, 0)
@@ -1197,7 +1358,32 @@ class MainActivity : Activity() {
         }
         conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
         autoCallsSwitch = settingSwitch(R.string.settings_row_auto_calls, EchoMuseRuntime::setAutoCalls)
-        conversation.row(R.string.settings_row_auto_calls, 5).addView(autoCallsSwitch, 80, SETTINGS_ROW)
+        remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
+        remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
+        conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
+        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
+            // The sound of the room helps to find the level.
+            roomSoundView = explained("")
+            val least = RoomNoise.ONGOING_CHOICES.first
+            slider(R.string.settings_row_ongoing_sound, RoomNoise.ONGOING_CHOICES.last - least, 1) {
+                EchoMuseRuntime.setOngoingSoundFrom(least + it)
+                showRoomSound()
+            }.let { (bar, value) ->
+                ongoingSoundBar = bar
+                ongoingSoundValue = value
+            }
+        }
+        quietTimeRow = conversation.row(R.string.settings_row_quiet_time, 8).apply {
+            explained(getString(R.string.settings_quiet_time_help))
+            val least = RoomNoise.QUIET_SECONDS.first
+            slider(R.string.settings_row_quiet_time, RoomNoise.QUIET_SECONDS.last - least, RoomNoise.QUIET_STEP_SECONDS) {
+                EchoMuseRuntime.setQuietSeconds(least + it)
+                showRoomSound()
+            }.let { (bar, value) ->
+                quietTimeBar = bar
+                quietTimeValue = value
+            }
+        }
         val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 6)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
@@ -1245,7 +1431,22 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 5)
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
+        cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
+        cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
+        val interval = cards.row(R.string.settings_row_card_seconds, 1)
+        cardSecondsButtons = CardSettings.SECONDS.map { seconds ->
+            interval.option(getString(R.string.settings_card_seconds, seconds)) { EchoMuseRuntime.setCards { it.copy(seconds = seconds) } }
+        }
+        val always = cards.row(R.string.settings_row_cards_always, 2)
+        val sometimes = cards.row(R.string.settings_row_cards_sometimes, 3)
+        cardKindButtons = CardKind.entries.associateWith { kind ->
+            (if (kind.always) always else sometimes).option(getString(cardName(kind))) {
+                EchoMuseRuntime.setCards { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
+            }
+        }
+        cardRows = listOf(interval, always, sometimes)
+        val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
         weather.row(R.string.settings_row_weather, 0).addView(weatherSwitch, 80, SETTINGS_ROW)
         val regionRow = weather.row(R.string.settings_row_region, 1)
@@ -1274,10 +1475,31 @@ class MainActivity : Activity() {
         }
         earlySoundSwitch = settingSwitch(R.string.settings_row_early_sound, EchoMuseRuntime::setEarlyWarningSound)
         weather.row(R.string.settings_row_early_sound, 4).addView(earlySoundSwitch, 80, SETTINGS_ROW)
+        weather.row(R.string.settings_row_quake_from, 5).slider(R.string.settings_row_quake_from, DisasterRules.QUAKE_CHOICES.lastIndex, 1) {
+            EchoMuseRuntime.setQuakeFrom(DisasterRules.QUAKE_CHOICES[it])
+        }.let { (bar, value) ->
+            quakeFromBar = bar
+            quakeFromValue = value
+        }
+        weather.row(R.string.settings_row_quake_night_from, 6).slider(R.string.settings_row_quake_night_from, DisasterRules.QUAKE_CHOICES.lastIndex, 1) {
+            EchoMuseRuntime.setQuakeNightFrom(DisasterRules.QUAKE_CHOICES[it])
+        }.let { (bar, value) ->
+            quakeNightFromBar = bar
+            quakeNightFromValue = value
+        }
         content.addView(label(getString(R.string.settings_weather_source), 15).apply {
             setTextColor(0xFF9FB0D0.toInt())
             gravity = Gravity.END
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
+    }
+
+    private fun cardName(kind: CardKind) = when (kind) {
+        CardKind.SUMMARY -> R.string.disaster_summary
+        CardKind.WEATHER -> R.string.settings_group_weather
+        CardKind.ROOM -> R.string.card_room
+        CardKind.RAIN -> R.string.rain_field
+        CardKind.HAZARDS -> R.string.card_hazards
+        CardKind.NEWS -> R.string.disaster_news
     }
 
     private fun showAxis(st: EchoMuseUiState) {
@@ -1294,11 +1516,26 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun showRoomSound() {
+        val sound = EchoMuseRuntime.roomSound()
+        roomSoundView.text = if (sound == null) getString(R.string.settings_room_not_heard) else getString(when {
+            sound.ongoing -> R.string.settings_room_ongoing
+            EchoMuseRuntime.roomQuiet() -> R.string.settings_room_quiet
+            else -> R.string.settings_room_waiting
+        }, sound.median)
+        val st = EchoMuseRuntime.state.value
+        val now = st.wakeThresholdNow(sound?.ongoing == true)
+        val raised = st.wakeWordEnabled && now * 100 > st.wakeThreshold
+        sensitivityNote.visibility = if (raised) View.VISIBLE else View.GONE
+        if (raised) sensitivityNote.text = getString(R.string.settings_sensitivity_raised, formatThreshold((now * 100).roundToInt()))
+    }
+
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
+        showRoomSound()
         settingsOverlay.visibility = View.VISIBLE
     }
 
@@ -1311,7 +1548,7 @@ class MainActivity : Activity() {
         private var listing: Job? = null
         private val thumbnails = LruCache<String, Bitmap>(48)
         private val decoding = Dispatchers.IO.limitedParallelism(2)
-        private val title = label("", 30, true).apply {
+        private val title = label("", DisasterPanel.TITLE.toInt(), true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -1341,9 +1578,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             isClickable = true
             setBackgroundColor(0xFF0B1123.toInt())
-            place(roundButton(R.drawable.ic_back, getString(R.string.background_back)) { back() }
-                .apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
-            place(title, 112, 8, 808, 60)
+            backHeading(title, BackButton(context, R.string.background_back) { back() }, 867)
             place(grid, 20, 76, 920, 404)
             place(note, 40, 260, 880, 120)
         }
@@ -1541,7 +1776,7 @@ class MainActivity : Activity() {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        private val title = label("", 30, true).apply {
+        private val title = label("", DisasterPanel.TITLE.toInt(), true).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1578,10 +1813,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             isClickable = true
             setBackgroundColor(0xFF0B1123.toInt())
-            place(roundButton(R.drawable.ic_back, getString(R.string.tune_back)) {
-                EchoMuseRuntime.endWakeTuning()
-            }.apply { background = roundedBg(0xFF314161.toInt(), 27f) }, 40, 11, 54, 54)
-            place(title, 112, 8, 650, 60)
+            backHeading(title, BackButton(context, R.string.tune_back) { EchoMuseRuntime.endWakeTuning() })
             save.selectOption(true)
             place(save, 808, 12, 112, 52)
 
@@ -1862,10 +2094,13 @@ class MainActivity : Activity() {
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
             clockTextView.text = timeText
+            callClock.text = timeText
             if (::weatherCard.isInitialized) weatherCard.refresh()
+            if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
         if (dateTextView.text.toString() != dateText) {
             dateTextView.text = dateText
+            callDate.text = dateText
         }
     }
 
@@ -1873,6 +2108,7 @@ class MainActivity : Activity() {
     private fun followCaptions() {
         lastAutoScrollResetJob?.cancel()
         userScrolledUp = false
+        captionScrollView.isVerticalScrollBarEnabled = false
         jumpLatestBtn.visibility = View.GONE
     }
 
@@ -1908,8 +2144,8 @@ class MainActivity : Activity() {
         phonePanel.show(st.phone)
         // The volume keys change how loud the caller is.
         volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
-        // Disaster information without a call must not light up a dark room.
-        val applyLowBrightness = st.nightDimEnabled && st.earlyWarning == null && st.phone == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        // Disaster information without a call must not light up a dark room. The camera has to be noticed.
+        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -1919,6 +2155,8 @@ class MainActivity : Activity() {
         }
 
         val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null
+        // After a call, the standby screen is there at once. Only what the user can watch changes step by step.
+        val watched = standbyContainer.isShown
         suspendedPanel.visibility = if (showSuspended) View.VISIBLE else View.GONE
         standbyContainer.visibility = if (stage == ScreenStage.STANDBY && !showSuspended) View.VISIBLE else View.GONE
         callContainer.visibility = if (stage == ScreenStage.CALL) View.VISIBLE else View.GONE
@@ -1926,14 +2164,14 @@ class MainActivity : Activity() {
 
         if (stage != ScreenStage.STANDBY || showSuspended) {
             walk.stop()
-            noticePage.hide()
+            standbyChange.settle()
         }
         // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
         when (stage) {
-            ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st) else releaseClip()
+            ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st, watched) else releaseClip()
             ScreenStage.CALL -> renderCall(st)
             ScreenStage.SETUP -> renderSetup(st)
         }
@@ -1944,21 +2182,37 @@ class MainActivity : Activity() {
     /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
     private fun fitTalk(name: String): String {
         val text = getString(R.string.standby_action_talk, name)
-        if (talk.paint.measureText(text) <= TALK_ROOM) return text
-        talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f)
+        val room = if (besideCard) TALK_ROOM_BESIDE_CARD else TALK_ROOM
+        if (talk.paint.measureText(text) <= room) return text
+        talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (besideCard) 15f else 20f)
         val paint = talk.paint
         val before = text.substringBefore(name).trim()
         val after = text.substringAfterLast(name).trim()
-        if (paint.measureText(name) <= TALK_ROOM) return listOf(before, name, after).filter { it.isNotEmpty() }.joinToString("\n")
+        if (paint.measureText(name) <= room) return listOf(before, name, after).filter { it.isNotEmpty() }.joinToString("\n")
         val words = listOf(before, name).filter { it.isNotEmpty() }.joinToString(" ")
-        val fits = paint.breakText(words, true, TALK_ROOM, null)
+        val fits = paint.breakText(words, true, room, null)
         val cut = words.lastIndexOf(' ', fits).takeIf { it > before.length } ?: fits
         val end = if (after.isEmpty()) "" else " $after"
-        val rest = TextUtils.ellipsize(words.substring(cut).trim(), paint, TALK_ROOM - paint.measureText(end), TextUtils.TruncateAt.END)
+        val rest = TextUtils.ellipsize(words.substring(cut).trim(), paint, room - paint.measureText(end), TextUtils.TruncateAt.END)
         return "${words.substring(0, cut).trim()}\n$rest$end"
     }
 
-    private fun renderStandby(st: EchoMuseUiState) {
+    private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {
+        val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
+        val beside = card != null || st.openNotice != null
+        val turns = besideCard != beside
+        val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
+        noticeWasOpen = st.openNotice != null
+        if (turns) {
+            clockTouched = false
+            if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            else standbyChange.settle()
+            besideCard = beside
+            arrangeStandby(besideCard)
+            standbyBesideCard.forEach { it.visibility = if (besideCard) View.VISIBLE else View.GONE }
+            standbyWithoutCard.forEach { it.visibility = if (besideCard) View.GONE else View.VISIBLE }
+        }
+        standbyDeck.show(card)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)
@@ -1974,19 +2228,29 @@ class MainActivity : Activity() {
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
             else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
         }
-        if (talk.tag != action) {
-            talk.tag = action
+        if (talk.tag != action to besideCard) {
+            // On its way, the button would keep the shape for its old text.
+            if (!turns) standbyChange.settle()
+            talk.tag = action to besideCard
             standbyPrimaryCard.contentDescription = action
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
-            talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (blocked) 20f else 24f)
+            talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (besideCard) (if (plain) 16f else 18f) else if (blocked) 20f else 24f)
             talk.text = if (plain) action else fitTalk(st.museName)
+            // Two lines are closer to each other than to the edge of the button.
+            val rows = talk.text.contains('\n')
+            talk.isFallbackLineSpacing = !rows
+            talk.setLineSpacing(0f, 1f)
+            if (rows) talk.lineHeight = (talk.textSize * 1.25f).roundToInt()
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
-            val inset = if (plain) 12 else ((300 - 40 - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(12)
-            talk.setPadding(inset, 0, inset, 0)
+            val inset = if (plain) 12 else (((if (besideCard) 178 - 30 else 300 - 40) - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(if (besideCard) 6 else 12)
+            // The microphone fills only the middle of its icon, which would make everything look too far to the right.
+            val shift = if (plain) 0 else ((if (besideCard) 24 else 30) * MIC_BLANK / 2 - 0.5f).roundToInt()
+            talk.setPadding(inset - shift, if (rows) 3 else 0, inset + shift, 0)
             talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
             if (plain) talk.setCompoundDrawables(null, null, null, null)
-            else talk.icon(R.drawable.ic_mic, 30, ink)
+            else talk.icon(R.drawable.ic_mic, if (besideCard) 24 else 30, ink)
+            if (besideCard) talk.compoundDrawablePadding = 6
         }
         if (micState.tag != muted) {
             micState.tag = muted
@@ -1994,14 +2258,28 @@ class MainActivity : Activity() {
             micState.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 25,
                 if (muted) 0xFFFF949A.toInt() else mint)
             micState.compoundDrawablePadding = 0
+            cardMic.contentDescription = micState.contentDescription
+            cardMic.icon(if (muted) R.drawable.ic_muted else R.drawable.ic_mic, 30,
+                if (muted) 0xFFFF949A.toInt() else mint)
         }
-        if (standbyAutoCallBtn.tag != st.autoCalls) {
-            standbyAutoCallBtn.tag = st.autoCalls
-            // Yellow rather than the red of the muted microphone.
-            if (st.autoCalls) standbyAutoCallBtn.icon(R.drawable.ic_auto_call, 26)
-            else standbyAutoCallBtn.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
-            standbyAutoCallBtn.background = if (st.autoCalls) roundedBg(0x12FFFFFF, 27f, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, 27f, 0x99FFCF87.toInt(), 1)
-            standbyAutoCallBtn.contentDescription = getString(if (st.autoCalls) R.string.cd_auto_calls_on else R.string.cd_auto_calls_off)
+        val starts = st.startsCallNow
+        if (standbyAutoCallBtn.tag != st.autoCalls to starts) {
+            standbyAutoCallBtn.tag = st.autoCalls to starts
+            // The color of the microphone while a new notice would start a call, gray while something prevents that,
+            // and yellow rather than the red of the muted microphone when it is turned off.
+            for (button in listOf(standbyAutoCallBtn, cardAutoCallBtn)) {
+                if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26, if (starts) mint else RESTING)
+                else button.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
+            }
+            for ((button, radius) in listOf(standbyAutoCallBtn to 27f, cardAutoCallBtn to 25f)) {
+                button.background = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
+            }
+            standbyAutoCallBtn.contentDescription = getString(when {
+                !st.autoCalls -> R.string.cd_auto_calls_off
+                starts -> R.string.cd_auto_calls_on
+                else -> R.string.cd_auto_calls_waiting
+            })
+            cardAutoCallBtn.contentDescription = standbyAutoCallBtn.contentDescription
         }
         if (standbyNightBtn.tag != st.nightDimEnabled) {
             standbyNightBtn.tag = st.nightDimEnabled
@@ -2009,9 +2287,12 @@ class MainActivity : Activity() {
             standbyNightBtn.contentDescription = if (st.nightDimEnabled) getString(R.string.cd_normal_brightness) else getString(R.string.cd_night_mode)
         }
         weatherCard.show(st.weather, wide = st.music == null)
-        musicCard.show(st.music, wide = !st.weather.enabled)
-        showNotice(st)
-        pinnedNoticeView.text = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
+        musicCard.show(st.music.takeIf { !besideCard }, wide = !st.weather.enabled)
+        showNotice(st, watched)
+        val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
+        pinnedNoticeView.text = note
+        standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
+        if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
@@ -2060,31 +2341,41 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showNotice(st: EchoMuseUiState) {
+    /** A translucent card takes the place of the lower row, which would show through. */
+    private fun coverLowerRow(covered: Boolean) {
+        for (view in listOf(weatherCard, weatherCard.credit, musicCard)) view.alpha = if (covered) 0f else 1f
+        standbyDeck.coverRow(covered)
+    }
+
+    private fun showNotice(st: EchoMuseUiState, watched: Boolean) {
         val notices = st.standbyNotices
-        val notice = notices.firstOrNull()
+        noticeDetail.show(st.museName, st.openNotice, notices, fade = watched)
+        val waiting = notices.firstOrNull()
+        // While the user reads one, the others wait as well. The user has just asked for the talk, so they also wait behind it.
+        val notice = waiting.takeIf { st.openNotice == null && st.talk == null }
         noticeCard.show(st.museName, notice, notices.size - 1)
-        noticePage.keep(st.museName, notices)
-        // The credit belongs to the weather, which the card covers.
-        weatherCard.credit.alpha = if (notice == null) 1f else 0f
+        standbyDeck.showNotice(st.museName, notice, notices.size - 1)
+        val behindTalk = if (st.openNotice == null) notices.size else 0
+        talkCard.show(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
+        standbyDeck.showTalk(st.museName, st.talk, behindTalk, st.hardwareMicMuted)
+        coverLowerRow(notice != null || st.talk != null)
         // A connection problem has a ring of its own.
-        val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
+        val ring = waiting != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
         noticeRing.showNotice(ring)
-        standbyRing.showMusic(notice == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
+        standbyRing.showMusic(waiting == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
 
-    /** The page shows the notice it was opened with, even if a newer one has arrived. */
     private fun closeNotice() {
-        val notice = noticePage.current ?: EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
+        val notice = EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
         EchoMuseRuntime.closeNotice(notice.id)
     }
 
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
-     * without a call, a touch or a new notice, the avatar falls asleep. Listening counts as rest, so it may sleep
-     * as soon as the music has left the screen.
+     * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
+     * a sound goes on in the room, or a card of news or a warning is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
@@ -2094,7 +2385,8 @@ class MainActivity : Activity() {
             chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id })
+        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2153,7 +2445,6 @@ class MainActivity : Activity() {
     private fun renderCall(st: EchoMuseUiState) {
         // The scenery stays where the standby screen left it.
         callScenery.translationX = standbyScenery.translationX
-        callName.text = st.museName
         callMode.text = when {
             st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
@@ -2161,16 +2452,24 @@ class MainActivity : Activity() {
             else -> getString(R.string.call_mode_video)
         }
         callTimer.show(st.callTalkSince)
-        callRing.showCall(st.callPhase, st.hangupSeconds)
+        // Gray, as while a call is being connected.
+        callRing.showCall(if (st.remoteCamera) CallPhase.CONNECTING else st.callPhase, st.hangupSeconds, st.listensMuted)
+        // There is no call to end. A tap on the live picture stops the camera.
+        callHangup.visibility = if (st.remoteCamera) View.GONE else View.VISIBLE
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
-        callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown))
+        callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown, st.listensMuted))
         callHeaderText.text = when (st.callPhase) {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
-            CallPhase.LISTENING -> if (countdown) getString(R.string.call_phase_countdown, st.hangupSeconds) else getString(R.string.call_phase_listening)
-            CallPhase.THINKING -> workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
+            CallPhase.LISTENING -> when {
+                st.listensMuted -> if (countdown) getString(R.string.call_phase_muted_countdown, st.hangupSeconds) else getString(R.string.call_phase_muted)
+                countdown -> getString(R.string.call_phase_countdown, st.hangupSeconds)
+                else -> getString(R.string.call_phase_listening)
+            }
+            CallPhase.THINKING -> if (st.callPreparing) getString(R.string.call_phase_preparing)
+                else workLine(st.workText, getString(R.string.call_work_responding)) ?: getString(R.string.call_phase_thinking)
             CallPhase.SPEAKING -> getString(R.string.call_phase_speaking, st.museName)
-            CallPhase.IDLE -> ""
+            CallPhase.IDLE -> if (st.remoteCamera) getString(R.string.camera_remote) else ""
         }
         val live = st.videoCallEnabled && st.liveVideoActive
         val transparency = avatarTransparency(st)
@@ -2211,13 +2510,14 @@ class MainActivity : Activity() {
         // The words of the reply can come before its sound, while the call still shows the work.
         val thinking = st.callPhase == CallPhase.THINKING && !st.replyQueued
         if (thinking != lastRenderedThinking || transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
-            st.transcriptReactions != lastRenderedReactions || st.bubbleColor != lastRenderedBubbleColor) {
+            st.transcriptReactions != lastRenderedReactions || st.transcriptWaiting != lastRenderedWaiting || st.bubbleColor != lastRenderedBubbleColor) {
             lastRenderedThinking = thinking
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
             lastRenderedReactions = st.transcriptReactions
+            lastRenderedWaiting = st.transcriptWaiting
             lastRenderedBubbleColor = st.bubbleColor
-            val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions)
+            val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions, st.transcriptWaiting)
                 else if (transcript.isEmpty()) emptyList() else listOf(CaptionMessage(transcript, user = false, plain = true))
             captionBubbles.show(messages, st.bubbleColor.argb, thinking)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
@@ -2342,12 +2642,25 @@ class MainActivity : Activity() {
         chatButton.isEnabled = st.isPaired && st.chats != null
         wakeSwitch.isChecked = st.wakeWordEnabled
         cameraSwitch.isChecked = st.cameraEnabled
+        remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
+        remoteCameraSwitch.isEnabled = st.cameraEnabled
+        ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
+        ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
+        ongoingSoundValue.text = "${st.ongoingSoundFrom}"
+        quietTimeRow.alpha = ongoingSoundRow.alpha
+        quietTimeBar.progress = (st.quietSeconds - RoomNoise.QUIET_SECONDS.first) / RoomNoise.QUIET_STEP_SECONDS
+        quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
+        remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
         autoNightSwitch.isChecked = st.autoNightDim
         motionsSwitch.isChecked = st.motionsEnabled
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
         bubbleColorButtons.forEachIndexed { i, button -> button.isSelected = i == st.bubbleColor.ordinal }
+        cardsSwitch.isChecked = st.cards.enabled
+        cardRows.forEach { it.alpha = if (st.cards.enabled) 1f else 0.45f }
+        cardSecondsButtons.forEachIndexed { i, button -> button.selectOption(CardSettings.SECONDS[i] == st.cards.seconds) }
+        cardKindButtons.forEach { (kind, button) -> button.selectOption(kind in st.cards.kinds) }
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
@@ -2355,6 +2668,10 @@ class MainActivity : Activity() {
         showAxis(st)
         earlyFromBar.progress = EarlyWarnings.CHOICES.indexOf(st.earlyWarningFrom)
         earlyFromValue.text = st.earlyWarningFrom.label(isJapanese())
+        quakeFromBar.progress = DisasterRules.QUAKE_CHOICES.indexOf(st.quakeFrom)
+        quakeFromValue.text = st.quakeFrom.label(isJapanese())
+        quakeNightFromBar.progress = DisasterRules.QUAKE_CHOICES.indexOf(st.quakeNightFrom)
+        quakeNightFromValue.text = st.quakeNightFrom.label(isJapanese())
         earlySoundSwitch.isChecked = st.earlyWarningSound
         wakeWordButton.text = st.wakeWord.name + "  ▾"
         sensitivityRow.isEnabled = st.wakeWordEnabled
@@ -2550,6 +2867,10 @@ class MainActivity : Activity() {
             player.setDataSource(started.file.absolutePath)
             player.setSurface(surface)
             player.setVolume(0f, 0f)
+            // A silent clip would count as music too, and hide whether a phone plays through this device.
+            player.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build(),
+            )
             player.isLooping = true
             player.setOnVideoSizeChangedListener { mp, w, h ->
                 if (mp === clip?.player) applyAspectFitMatrix(started.view, w, h)

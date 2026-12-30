@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Plays a chime for each notice. Silent in night mode, and waits for the end of a call.
@@ -35,6 +36,8 @@ internal class NoticeAnnouncer(
         delay(CHIME_MS)
     },
 ) {
+    /** How many chimes and sounds of reports play now. */
+    private val sounding = AtomicInteger()
     private val waiting = Channel<MuseNotice>(MuseNotices.MAX_KEPT)
 
     /** Whether a notice that arrives now is likely to start a call, or to be told in one that is about to start. */
@@ -79,7 +82,7 @@ internal class NoticeAnnouncer(
             if (!calls) show(setOf(notice.id))
             wakeScreen()
             try {
-                stopWhen({ it.notices.none { left -> left.id == notice.id } || it.callPhase != CallPhase.IDLE }) { play(chime) }
+                stopWhen({ it.notices.none { left -> left.id == notice.id } || !it.noCall }) { play(chime) }
                 // The user may have closed it or started a call, or a report on a disaster may have arrived.
                 if (!calls || !idle() || !state.value.mayCallForNotice() || state.value.notices.none { it.id == notice.id }) {
                     if (calls) note("no changed_during_chime")
@@ -107,13 +110,13 @@ internal class NoticeAnnouncer(
 
     private suspend fun waitForIdle() {
         while (!idle()) {
-            state.first { it.callPhase == CallPhase.IDLE }
+            state.first { it.noCall }
             // Leaves room for the chime that ends the call.
             delay(AFTER_CALL_MS)
         }
     }
 
-    private fun idle() = !inCall() && state.value.callPhase == CallPhase.IDLE
+    private fun idle() = !inCall() && state.value.noCall
 
     private suspend fun stopWhen(ended: (EchoMuseUiState) -> Boolean, action: suspend () -> Unit) = coroutineScope {
         val work = launch { action() }
@@ -125,19 +128,37 @@ internal class NoticeAnnouncer(
         guard.cancel()
     }
 
+    /** Only the sound, for something that the user has asked for. Nothing sounds at night or while something else has the attention. */
+    suspend fun chime() {
+        if (!idle() || state.value.let { it.nightDimEnabled || it.alertPanel != null || it.earlyWarning != null }) return
+        wakeScreen()
+        stopWhen({ !it.noCall }) { play(chime) }
+    }
+
     /** Announces a report on a disaster. */
-    suspend fun chime(sound: DisasterSound) = play { DisasterSoundPlayer.play(it, sound).await() }
+    suspend fun chime(sound: DisasterSound) {
+        // Not into a call of the iPhone that has just begun to ring.
+        stopWhen({ it.phone != null }) { play { DisasterSoundPlayer.play(it, sound).await() } }
+    }
 
     private suspend fun play(sound: suspend (Context) -> Unit) {
         val ctx = context() ?: return
-        // The music becomes quieter, as in a call.
-        CallVolume.begin(ctx)
+        sounding.incrementAndGet()
         try {
+            // The music becomes quieter, as in a call.
+            CallVolume.begin(ctx)
             sound(ctx)
         } finally {
-            // A call that has begun keeps the music low.
-            if (!inCall()) CallVolume.end(ctx)
+            // A call or another sound that has begun keeps the music low.
+            if (sounding.decrementAndGet() == 0 && !inCall()) CallVolume.end(ctx)
         }
+    }
+
+    /** Plays a sound that gives way to all others. It has to end once its argument returns false. Returns false if it could not begin. */
+    suspend fun yielding(sound: suspend (wanted: () -> Boolean) -> Unit): Boolean {
+        if (sounding.get() > 0 || !idle()) return false
+        play { sound { sounding.get() == 1 && idle() } }
+        return true
     }
 
     companion object {
@@ -148,5 +169,5 @@ internal class NoticeAnnouncer(
 }
 
 /** Night mode, music and a warning on the screen come first. The notice then only has its chime, if any. */
-internal fun EchoMuseUiState.mayCallForNotice() = autoCalls && isPaired && !nightDimEnabled && !wakeTuning &&
-    music?.playing != true && alertPanel == null && earlyWarning == null
+internal fun EchoMuseUiState.mayCallForNotice(atNight: Boolean = false) = autoCalls && isPaired && (atNight || !nightDimEnabled) && !wakeTuning &&
+    music?.playing != true && alertPanel == null && earlyWarning == null && callCamera == null && phone == null

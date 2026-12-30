@@ -1,0 +1,58 @@
+package jp.nuits.echomuse.ui
+
+import android.app.Application
+import jp.nuits.echomuse.service.CardPlace
+import jp.nuits.echomuse.service.DisasterPicture
+import jp.nuits.echomuse.service.DisasterSamples
+import jp.nuits.echomuse.service.DisasterView
+import jp.nuits.echomuse.service.Disasters
+import jp.nuits.echomuse.service.MapAreas
+import jp.nuits.echomuse.service.NewsFlash
+import jp.nuits.echomuse.service.Region
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [30], application = Application::class, qualifiers = "ja")
+class NewsCardTest {
+    private val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
+    private val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
+
+    private fun card(view: DisasterView) = DisasterPanel(RuntimeEnvironment.getApplication(), areas) { areas }.draw(view) as DisasterPicture
+
+    /** The example of the documentation of AXIS. */
+    private val example = NewsFlash.of(JSONObject(
+        """{"Title": "NHKニュース速報", "Text": ["第１６５回直木賞に", "佐藤究さんと澤田瞳子さん", "佐藤究さん「テスカトリポカ」", "澤田瞳子さん「星落ちて、なお」"], "ReportDateTime": "2021-07-14T17:55:00+09:00"}""",
+    ))!!
+
+    @Test fun readsTheExampleOfTheSource() {
+        assertEquals("NHKニュース速報", example.source)
+        assertEquals(4, example.lines.size)
+        assertEquals(Instant.parse("2021-07-14T08:55:00Z"), example.reported)
+    }
+
+    @Test fun onlyTheButtonsLeadSomewhere() {
+        val latest = card(DisasterView.News(example, CardPlace(1, 3, null, "older")))
+        assertEquals(Disasters.NEWS_VIEW + "older", latest.at(692f, 332f))
+        assertNull("nothing is newer", latest.at(628f, 332f))
+        assertNull("there is no arrow to the summary", latest.at(39f, 33f))
+        assertNull(latest.at(300f, 200f))
+        assertEquals(Disasters.NEWS_VIEW + "newer", card(DisasterView.News(example, CardPlace(2, 3, "newer", "older"))).at(628f, 332f))
+        assertNull("there is only one", card(DisasterView.News(example, CardPlace(1, 1, null, null))).at(692f, 332f))
+    }
+
+    @Test fun theFieldsOfTheSummaryLeadToTheirViews() {
+        val summary = card(DisasterView.Summary(region, null, null, null, null, emptyList(), null, null))
+        assertEquals(listOf("weather", "rain_0", "earthquake", "volcano"), listOf(190f to 210f, 550f to 210f, 190f to 300f, 550f to 300f).map { (x, y) -> summary.at(x, y) })
+    }
+}

@@ -25,6 +25,16 @@ enum class ErrorSeverity {
     AUTH_REQUIRED,
 }
 
+/**
+ * What a score has to reach now, from 0 to 1. While a sound goes on in the room ([ongoing]), it is always [WAKE_OFFSET] more,
+ * even above what the user can choose. The setting stays as it is. The detectors take no threshold of 1.
+ */
+internal fun EchoMuseUiState.wakeThresholdNow(ongoing: Boolean): Float =
+    (if (ongoing) (wakeThreshold + WAKE_OFFSET).coerceAtMost(99) else wakeThreshold) / 100f
+
+/** In hundredths. */
+private const val WAKE_OFFSET = 10
+
 data class EchoMuseUiState(
     val initialized: Boolean = false,
     val hasMicPermission: Boolean = false,
@@ -61,24 +71,34 @@ data class EchoMuseUiState(
     val replyQueued: Boolean = false,
     /** What Muse is doing while it works, in the words of the chat. Empty if unknown. */
     val workText: String = "",
+    /** Muse gets ready to speak first in a call. Then [workText] is not shown. */
+    val callPreparing: Boolean = false,
     val transcriptText: String = "",
     /** Parts of the transcript that the user said. */
     val transcriptUserParts: List<IntRange> = emptyList(),
     /** Emojis in the transcript that Muse gave to what the user said. */
     val transcriptReactions: List<IntRange> = emptyList(),
+    /** Stands in the transcript for what the user is saying, until its text arrives. */
+    val transcriptWaiting: IntRange? = null,
     /** Shown instead of the transcript until Muse answers the next request. */
     val callPicture: Drawable? = null,
     /** The picture comes from the chat, not from a command. */
     val callPictureFromChat: Boolean = false,
-    /** Disaster information that opened the call screen by itself. A call and its pictures cover it. */
+    /** Disaster information that opened the call screen by itself, or a picture just taken without a call. A call and its pictures cover it. */
     val alertPanel: Drawable? = null,
     /** An earthquake early warning. It covers everything. */
     val earlyWarning: EarlyWarningScreen? = null,
     /** The least shaking to warn of. */
     val earlyWarningFrom: Shaking = EarlyWarnings.DEFAULT,
     val earlyWarningSound: Boolean = true,
+    /** From which intensity at the place of the user a report on an earthquake appears by itself. */
+    val quakeFrom: Shaking = DisasterRules.QUAKE_DEFAULT,
+    /** The same in night mode. Never below [quakeFrom]. */
+    val quakeNightFrom: Shaking = DisasterRules.QUAKE_NIGHT_DEFAULT,
     /** Set while the camera is on for the user. */
     val callCamera: CameraShot? = null,
+    /** What the camera took last without a call. It is on the screen while it is also [alertPanel]. */
+    val remotePicture: Drawable? = null,
     val hangupSeconds: Int = 0,
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
@@ -89,13 +109,25 @@ data class EchoMuseUiState(
     val notices: List<MuseNotice> = emptyList(),
     /** IDs of [notices] that the device is about to tell in a call. The standby screen shows them only if they are still unread afterwards. */
     val heldNotices: Set<String> = emptySet(),
+    /** A talk from the phone that waits on the standby screen. */
+    val talk: ContinuedTalk? = null,
+    /** The user reads it as a card of the standby screen. It stays there for a moment after it has left [notices]. */
+    val openNotice: MuseNotice? = null,
     /** The device starts calls by itself: for a new notice in a quiet room, and for a report on a disaster. */
     val autoCalls: Boolean = true,
+    /** The room has been quiet and nothing else has kept a new notice from starting a call for a moment. See [startsCallNow]. */
+    val autoCallReady: Boolean = false,
+    /** From this level on, a sound that goes on keeps the device from starting a call. See [RoomNoise.ongoingFrom]. */
+    val ongoingSoundFrom: Int = RoomNoise.ONGOING_FROM_RMS,
+    /** It has to be quiet for this long before the device starts a call. See [RoomNoise.quietMs]. */
+    val quietSeconds: Int = (RoomNoise.WINDOW_MS / 1_000).toInt(),
     val nightDimEnabled: Boolean = false,
     val autoNightDim: Boolean = false,
     val videoCallEnabled: Boolean = false,
-    /** Muse may use the camera during a call when the user asks for it. */
+    /** Muse may use the camera when the user asks for it. */
     val cameraEnabled: Boolean = false,
+    /** Muse may also use it without a call, when the user asks in the chat. Counts only with [cameraEnabled]. */
+    val remoteCameraEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
     /** How much louder than the music Muse's voice and the chimes are, in dB. */
@@ -115,6 +147,15 @@ data class EchoMuseUiState(
     /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */
     val orderedMotion: Motion? = null,
     val weather: WeatherState = WeatherState(),
+    val cards: CardSettings = CardSettings(),
+    /** The card on the standby screen. Without one, the screen has the large clock. */
+    val standbyCard: Drawable? = null,
+    /** [standbyCard] came because of news, so it also shows while the cards are off. */
+    val cardArrived: Boolean = false,
+    /** That card is important enough for night mode, where it has the usual brightness. */
+    val cardAtNight: Boolean = false,
+    /** The app is on the screen, and the settings are not over it. */
+    val standbyInFront: Boolean = false,
     /** The connection that brings disaster information. */
     val axis: AxisStatus = AxisStatus(),
     /** Music of a phone that plays through this device over Bluetooth. */
@@ -142,9 +183,18 @@ data class EchoMuseUiState(
     val standbyNotices: List<MuseNotice>
         get() = notices.filter { it.id !in heldNotices }
 
+    /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
+    val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
+
+    /** The camera takes a picture without a call, or shows for a moment what it took. */
+    val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
+
+    /** A call waits for the user, who has turned off the microphone. */
+    val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING
+
     val effectiveStage: ScreenStage
         get() = when {
-            callPhase != CallPhase.IDLE || alertPanel != null -> ScreenStage.CALL
+            callPhase != CallPhase.IDLE || alertPanel != null || callCamera?.remote == true -> ScreenStage.CALL
             setupOverrideStep != null -> ScreenStage.SETUP
             !hasSdkToken || !isPaired -> ScreenStage.SETUP
             else -> ScreenStage.STANDBY
@@ -153,3 +203,7 @@ data class EchoMuseUiState(
     val effectiveSetupStep: Int
         get() = setupOverrideStep ?: if (!hasSdkToken) 1 else if (!isPaired) 2 else 3
 }
+
+/** Neither a call with Muse nor one of the iPhone. Only the earthquake early warning interrupts either of them. */
+internal val EchoMuseUiState.noCall: Boolean
+    get() = callPhase == CallPhase.IDLE && phone == null

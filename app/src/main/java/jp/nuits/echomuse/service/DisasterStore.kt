@@ -16,7 +16,9 @@ internal interface DisasterStore {
     /** Returns false if the report is known already. */
     fun save(event: DisasterEvent): Boolean
     fun latest(subject: String): DisasterEvent?
-    fun latestQuake(): Quake?
+    /** The last report on each of the last [count] quakes, the latest quake first. */
+    fun lastQuakes(count: Int): List<Quake>
+    fun latestQuake(): Quake? = lastQuakes(1).firstOrNull()
     /** The last report on each quake since then, newest first. */
     fun quakes(since: Instant, atLeast: Shaking): List<Quake>
     /** The reports of warnings since then, newest first. */
@@ -150,7 +152,9 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
     override fun latest(subject: String): DisasterEvent? =
         read("subject = ?", arrayOf(subject), limit = 1).firstOrNull()
 
-    override fun latestQuake(): Quake? = read("kind = '$QUAKE' AND $LAST", emptyArray(), limit = 9).filterIsInstance<Quake>().firstOrNull { !it.withdrawn }
+    // An earlier quake can get another report after a later one, so a few more are read and sorted by when they happened.
+    override fun lastQuakes(count: Int): List<Quake> = read("kind = '$QUAKE' AND $LAST", emptyArray(), limit = count + SPARE_QUAKES)
+        .filterIsInstance<Quake>().filter { !it.withdrawn }.sortedByDescending { it.occurred }.take(count)
 
     // Uses only the last report on each quake, because an early one can give another intensity.
     override fun quakes(since: Instant, atLeast: Shaking): List<Quake> = read(
@@ -221,6 +225,8 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
         /** Leaves only the last report on each subject. */
         private const val LAST = "NOT EXISTS (SELECT 1 FROM reports later WHERE later.subject = reports.subject AND " +
             "(later.reported, later.id) > (reports.reported, reports.id))"
+        /** Room for reports that were taken back or came out of order. */
+        private const val SPARE_QUAKES = 10
         private const val MAX_ROWS = 2_000
         private val KEPT = Duration.ofDays(365)
     }

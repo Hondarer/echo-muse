@@ -45,4 +45,13 @@ class WakeWordsTest {
         assertEquals(WakeWord.HEY_MUSE, WakeWords.choose(words, "hey-muse"))
         assertEquals(WakeWord.HEY_MUSE, WakeWords.choose(listOf(WakeWord.HEY_MUSE), null))
     }
+
+    @Test fun aSoundThatGoesOnAlwaysRaisesTheThresholdByTheSame() {
+        for ((set, raised) in listOf(10 to 0.20f, 22 to 0.32f, 26 to 0.36f, 50 to 0.60f, 85 to 0.95f)) {
+            val state = EchoMuseUiState(wakeThreshold = set)
+            assertEquals(set / 100f, state.wakeThresholdNow(ongoing = false), 0f)
+            assertEquals(raised, state.wakeThresholdNow(ongoing = true), 0.0001f)
+        }
+        assertEquals("The detectors need less than 1", 0.99f, EchoMuseUiState(wakeThreshold = 90).wakeThresholdNow(true), 0.0001f)
+    }
 }

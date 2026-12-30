@@ -44,7 +44,7 @@ internal class DisasterSamples(private val region: Region, private val areas: Ma
     }
 
     /** The first report: no epicenter, and only what shook with 3 or more. */
-    fun early(now: Instant): Quake = quake(now, strong = false).let { quake ->
+    fun early(now: Instant): Quake = quake(now, strong = true).let { quake ->
         quake.copy(place = "", latitude = null, longitude = null, magnitude = null, depthKm = null, tsunami = "", places = quake.places.filter { it.shaking >= Shaking.THREE })
     }
 

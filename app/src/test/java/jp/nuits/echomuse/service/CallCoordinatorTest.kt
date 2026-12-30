@@ -45,8 +45,10 @@ class CallCoordinatorTest {
         level(speaking = false)
         assertEquals(CallPhase.THINKING, phase)
         assertEquals(0, chimes)
+        assertTrue(state.value.callPreparing)
         events.preparing(false)
         assertEquals(CallPhase.LISTENING, phase)
+        assertFalse(state.value.callPreparing)
     }
 
     @Test fun callTimeStartsWhenTheUserCanTalk() {
@@ -106,8 +108,10 @@ class CallCoordinatorTest {
             call.preparing(true)
             if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
             assertEquals(CallPhase.THINKING, phase)
+            assertTrue(state.value.callPreparing)
             call.announcing(true)
             assertEquals(CallPhase.SPEAKING, phase)
+            assertFalse(state.value.callPreparing)
             call.preparing(false)
             assertEquals(CallPhase.SPEAKING, phase)
             call.announcing(false)
@@ -533,5 +537,105 @@ class CallCoordinatorTest {
         active = false
         events.onUserLine(UserLine("v", "late"))
         assertEquals("question\n\nanswer", state.value.transcriptText)
+    }
+
+    /** The microphone hears [rms] for [ms]. */
+    private fun mic(rms: Int, ms: Int) = repeat(ms / 40) {
+        now += 40
+        send(VoiceCallEvent.AudioLevel(rms, false))
+        if (it % 6 == 5) events.tickWork(false)
+    }
+
+    private fun shown() = state.value.run {
+        jp.nuits.echomuse.ui.captionMessages(transcriptText, transcriptUserParts, transcriptReactions, transcriptWaiting)
+            .map { if (it.waiting) "..." else it.text }
+    }
+
+    @Test fun dotsStandForTheUserUntilTheTextArrives() {
+        send(VoiceCallEvent.Ready)
+        mic(40, 1_000)
+        assertEquals(emptyList<String>(), shown())
+        mic(200, 400)
+        assertEquals(listOf("..."), shown())
+        assertTrue("nothing is known to be said", state.value.transcriptUserParts.isEmpty())
+        mic(40, 1_000)
+        events.onUserLine(UserLine("1", "hi"))
+        assertEquals("the first line waits for its turn", listOf("..."), shown())
+        send(VoiceCallEvent.WorkingChanged(true))
+        assertEquals(listOf("hi"), shown())
+        send(VoiceCallEvent.TranscriptDone("a", "hello"), VoiceCallEvent.WorkingChanged(false))
+        mic(200, 800)
+        assertEquals(listOf("hi", "hello", "..."), shown())
+        events.onUserLine(UserLine("2", "more"))
+        assertEquals(listOf("hi", "hello", "more"), shown())
+    }
+
+    @Test fun onlyTheDotsLeaveWithoutAText() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("a", "hello"))
+        mic(200, 800)
+        assertEquals(listOf("hello", "..."), shown())
+        mic(40, 5_000)
+        assertEquals(listOf("hello"), shown())
+        assertNull(state.value.transcriptWaiting)
+        mic(200, 800)
+        assertEquals(listOf("hello", "..."), shown())
+        send(VoiceCallEvent.InputSuppressed)
+        assertEquals(listOf("hello"), shown())
+    }
+
+    @Test fun theFirstDotsLeadBackToTheHint() {
+        send(VoiceCallEvent.Ready)
+        mic(200, 800)
+        mic(40, 5_000)
+        assertEquals("", state.value.transcriptText)
+    }
+
+    @Test fun aReplyBeforeTheTextStaysBelowIt() {
+        send(VoiceCallEvent.Ready)
+        mic(200, 800)
+        send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDone("a", "hello"))
+        assertEquals(listOf("...", "hello"), shown())
+        events.onUserLine(UserLine("1", "hi"))
+        assertEquals(listOf("hi", "hello"), shown())
+    }
+
+    @Test fun thereIsOneSetOfDotsForSeveralSentences() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("a", "hello"))
+        repeat(3) {
+            mic(200, 800)
+            mic(40, 600)
+        }
+        assertEquals(listOf("hello", "..."), shown())
+        events.onUserLine(UserLine("1", "one"))
+        events.onUserLine(UserLine("2", "two"))
+        assertEquals(listOf("hello", "one", "two"), shown())
+    }
+
+    @Test fun museAndAClosedMicrophoneBringNoDots() {
+        send(VoiceCallEvent.Ready)
+        repeat(20) {
+            now += 40
+            send(VoiceCallEvent.AudioLevel(500, true))
+        }
+        assertEquals(emptyList<String>(), shown())
+        events.preparing(true)
+        mic(500, 800)
+        assertEquals(emptyList<String>(), shown())
+        events.preparing(false)
+        mic(500, 800)
+        assertEquals(listOf("..."), shown())
+        events.announcing(true)
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    @Test fun videoCallsShowTheDotsToo() {
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        repeat(20) {
+            now += 40
+            events.onVideo(VideoCallEvent.AudioLevel(200, false))
+        }
+        assertEquals(listOf("..."), shown())
+        events.onVideoUserLine(UserLine("1", "hi"))
+        assertEquals(listOf("hi"), shown())
     }
 }

@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.content.ContextWrapper
+import jp.nuits.echomuse.phone.PhoneCall
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -122,6 +123,15 @@ class NoticeAnnouncerTest {
         assertEquals(listOf("a"), shown())
     }
 
+    @Test fun aCallOfTheIPhoneStopsTheChimeAndKeepsTheDeviceFromCalling() =
+        assertEquals(listOf("chime"), announce("a") { state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.RINGING)) } })
+
+    @Test fun aNoticeWaitsForTheEndOfACallOfTheIPhone() {
+        state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)) }
+        assertFalse(state.value.mayCallForNotice())
+        assertEquals(emptyList<String>(), announce("a"))
+    }
+
     @Test fun nightModeIsSilent() {
         state.update { it.copy(nightDimEnabled = true) }
         assertEquals(emptyList<String>(), announce("a"))
@@ -133,5 +143,26 @@ class NoticeAnnouncerTest {
         assertFalse(ready.copy(music = NowPlaying("a", "b", playing = true)).mayCallForNotice())
         assertTrue(ready.copy(music = NowPlaying("a", "b", playing = false)).mayCallForNotice())
         assertFalse(ready.copy(wakeTuning = true).mayCallForNotice())
+    }
+
+    @Test fun aYieldingSoundGivesWayToAChime() = runBlocking {
+        var wanted = { false }
+        var duringChime: Boolean? = null
+        announce { duringChime = wanted() }
+        var before = false
+        val sound = launch {
+            announcer.yielding {
+                wanted = it
+                before = it()
+                delay(100)
+            }
+        }
+        delay(20)
+        announcer.chime()
+        sound.join()
+        assertTrue(before)
+        assertEquals(false, duringChime)
+        inCall = true
+        assertFalse(announcer.yielding { })
     }
 }

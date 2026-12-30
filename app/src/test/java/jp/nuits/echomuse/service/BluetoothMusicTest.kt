@@ -42,12 +42,54 @@ class BluetoothMusicTest {
         assertEquals(listOf("0:00", "1:23", "59:59", "1:00:05"), listOf(999L, 83_900, 3_599_000, 3_605_000).map(TrackProgress::text))
     }
 
-    @Test fun leavesOutATrackFromBeforeTheStartUntilSomethingPlays() {
-        for (state in listOf(null, PlaybackState.STATE_NONE, PlaybackState.STATE_STOPPED, PlaybackState.STATE_PAUSED)) {
-            assertTrue(BluetoothMusic.isLeftover(state, hasPlayed = false))
-            assertFalse(BluetoothMusic.isLeftover(state, hasPlayed = true))
-        }
-        assertFalse(BluetoothMusic.isLeftover(PlaybackState.STATE_PLAYING, hasPlayed = false))
+    /** Times in milliseconds are from a recording on the device. */
+    @Test fun knowsWhetherThePhonePlaysHere() {
+        val place = SoundPlace()
+        // Connected during a pause: the last track of the phone can be very old.
+        assertFalse(place.update(playing = false, sound = false, now = 0))
+        // Plays here. The sound follows a moment later.
+        assertFalse(place.update(playing = true, sound = false, now = 9_000))
+        assertFalse(place.update(playing = true, sound = true, now = 9_250))
+        assertTrue(place.update(playing = true, sound = true, now = 10_250))
+        // A pause here keeps the card, however long the sound takes to end.
+        assertTrue(place.update(playing = false, sound = true, now = 19_000))
+        assertTrue(place.update(playing = false, sound = false, now = 90_000))
+        // Plays on here at once, then moves to the phone.
+        assertTrue(place.update(playing = true, sound = false, now = 100_000))
+        assertTrue(place.update(playing = true, sound = true, now = 100_400))
+        assertTrue(place.update(playing = true, sound = false, now = 110_000))
+        assertTrue(place.update(playing = true, sound = false, now = 112_900))
+        assertFalse(place.update(playing = true, sound = false, now = 113_000))
+        // A pause on the phone does not bring the card back, but playing here does.
+        assertFalse(place.update(playing = false, sound = false, now = 120_000))
+        assertFalse(place.update(playing = true, sound = true, now = 130_000))
+        assertTrue(place.update(playing = true, sound = true, now = 131_000))
+        place.forget()
+        assertFalse(place.update(playing = false, sound = false, now = 132_000))
+    }
+
+    @Test fun looksOftenOnlyWhileTheAnswerCanChangeSoon() {
+        val place = SoundPlace()
+        place.update(playing = true, sound = false, now = 0)
+        assertEquals(SoundPlace.STEP_MS, place.nextMs(0))
+        place.update(playing = true, sound = false, now = 5_000)
+        assertEquals(SoundPlace.CALM_MS, place.nextMs(5_000))
+        place.update(playing = true, sound = true, now = 6_000)
+        assertEquals(SoundPlace.STEP_MS, place.nextMs(6_000))
+    }
+
+    @Test fun shortSoundsAndGapsDoNotMoveTheMusic() {
+        val place = SoundPlace()
+        assertFalse(place.update(playing = true, sound = true, now = 0))
+        assertFalse(place.update(playing = true, sound = false, now = 500))
+        assertFalse(place.update(playing = true, sound = true, now = 1_100))
+        assertTrue(place.update(playing = true, sound = true, now = 2_100))
+        assertTrue(place.update(playing = true, sound = false, now = 5_000))
+        assertTrue(place.update(playing = true, sound = true, now = 7_000))
+        assertTrue(place.update(playing = true, sound = false, now = 9_000))
+        // A pause between two silent moments starts the wait over.
+        assertTrue(place.update(playing = false, sound = false, now = 11_000))
+        assertTrue(place.update(playing = true, sound = false, now = 13_000))
     }
 
     @Test fun voiceCommandsGoToThePhoneUnlessOnlyAnAppPlays() {

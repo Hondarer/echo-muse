@@ -82,9 +82,12 @@ internal object MediaControls {
                 PlaybackState.STATE_ERROR -> "error"
                 else -> "unknown"
             }
-            if (isPhone && BluetoothMusic.isLeftover(state?.state)) {
-                return payload.put("state", status)
-                    .put("note", "Nothing has played since the device started, so there is no current track.")
+            if (isPhone && !BluetoothMusic.isHere) {
+                if (!NowPlaying.isPlaying(state?.state)) {
+                    return payload.put("state", status)
+                        .put("note", "The phone has not played through this device, so there is no current track.")
+                }
+                payload.put("note", "The phone plays this on its own speaker or elsewhere, not through this device.")
             }
             return payload.put("state", status)
                 .put("title", metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))

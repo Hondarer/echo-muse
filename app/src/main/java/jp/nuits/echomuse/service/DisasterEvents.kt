@@ -95,7 +95,7 @@ data class Quake(
     val magnitude: Double?,
     val depthKm: Int?,
     val strongest: Shaking,
-    /** In the region of the user. Null when it was not felt there. */
+    /** In the city of the user, but in the first report the strongest of the area around it. Null when it was not felt there. */
     val home: Shaking?,
     val places: List<ShakenPlace> = emptyList(),
     /** What the source says about a tsunami, in words. */
@@ -242,14 +242,24 @@ internal object DisasterRules {
         is Outlook, is WeekForecast, is NewsFlash, is LongShaking, is Typhoon, is StormChance, is HeatAlert -> DisasterSound.INFO
     }
 
+    /** From this intensity on, the strongest of the area is reason enough. Weaker ones wait some minutes for that of the city. */
+    private val AREA_FROM = Shaking.FIVE_LOW
+    val QUAKE_CHOICES = Shaking.entries.filter { it <= Shaking.SIX_LOW }
+    val QUAKE_DEFAULT = Shaking.THREE
+    val QUAKE_NIGHT_DEFAULT = Shaking.FIVE_LOW
+
+    /** What the user chose for the day and the night. The [night] must not be below the day, so the one that was not [changed] follows. */
+    fun quakeFrom(day: Shaking, night: Shaking, changed: Shaking) = if (day <= night) day to night else changed to changed
+
+    /** True if the shaking at the user's place is worth showing. [from] is what the user chose for this time of day. */
+    fun felt(quake: Quake, from: Shaking) = quake.home != null && quake.home >= (if (quake.early) maxOf(from, AREA_FROM) else from)
+
     /**
      * [previous] is the last report on the same subject. Something that was already announced opens the screen
      * again only when it has become worse. Old quakes stay silent, but warnings that are still in force do not.
      */
-    fun react(event: DisasterEvent, previous: DisasterEvent?, now: Instant, night: Boolean): DisasterReaction {
+    fun react(event: DisasterEvent, previous: DisasterEvent?, now: Instant, night: Boolean, quakeFrom: Shaking = if (night) QUAKE_NIGHT_DEFAULT else QUAKE_DEFAULT): DisasterReaction {
         val fresh = now.toEpochMilli() - event.reported.toEpochMilli() < FRESH_MS
-        // Not worth disturbing the user again.
-        var silent = false
         val open = when (event) {
             is RegionWarnings -> {
                 val before = (previous as? RegionWarnings)?.warnings.orEmpty().groupBy({ it.danger }, { it.level }).mapValues { it.value.max() }
@@ -257,11 +267,8 @@ internal object DisasterRules {
             }
             is Quake -> {
                 val last = previous as? Quake
-                val before = last?.home?.code ?: 0
-                val home = event.home?.code ?: 0
-                // The epicenter follows some minutes after the first report.
-                silent = !event.withdrawn && home <= before
-                fresh && home >= Shaking.THREE.code && (home > before || event.withdrawn || last?.early == true && !event.early)
+                // Once for each earthquake, and again only if the agency takes it back.
+                fresh && felt(event, quakeFrom) && (event.withdrawn || last == null || !felt(last, quakeFrom))
             }
             is Tsunami -> {
                 val last = previous as? Tsunami
@@ -292,7 +299,8 @@ internal object DisasterRules {
         }
         return when {
             !open -> DisasterReaction.NONE
-            silent || night && !severe(event) -> DisasterReaction.SCREEN
+            // For earthquakes the user has chosen an intensity for the night.
+            night && event !is Quake && !severe(event) -> DisasterReaction.SCREEN
             else -> DisasterReaction.ANNOUNCE
         }
     }

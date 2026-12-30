@@ -17,6 +17,7 @@ fake settings 'echo "settings $*" >>"$LOG"; [ "$1" != get ] || echo "${TEST_POLI
 export PATH="$T/bin:$PATH" LOG="$T/log" SYS="$D" TEST_SLEEP=0
 DRIVER=$D/system/vendor/lib/modules/mt76x8_bt.ko; LIBRARY=$D/system/lib/libbluetooth.so
 head -c 20000 /dev/zero >"$DRIVER"; head -c 700000 /dev/zero >"$LIBRARY"
+mkdir -p "$D/dev/block/by-name"; echo 'TWRP 3.7' >"$D/dev/block/by-name/recovery"
 sum() { sha256sum "$1" | cut -c1-64; }
 put() { for at in $3; do printf "$2" | dd of="$1" bs=1 seek="$at" conv=notrunc 2>/dev/null; done; }
 cp "$DRIVER" "$T/d"; put "$T/d" '\001' 14289
@@ -35,6 +36,9 @@ listing | cmp -s - "$T/before" || bad 'check changed something'
 if TEST_DEVICE=checkers run install >/dev/null; then bad 'install on another device'; fi
 listing | cmp -s - "$T/before" || bad 'install on another device changed something'
 
+echo other >"$D/dev/block/by-name/recovery"
+if run check >/dev/null; then bad 'check without TWRP'; fi
+echo 'TWRP 3.7' >"$D/dev/block/by-name/recovery"
 run install >/dev/null || bad install
 [ "$(sum "$DRIVER")" = "$TEST_DRIVER_IS" ] && [ "$(sum "$LIBRARY")" = "$TEST_LIBRARY_IS" ] || bad 'the changed files'
 [ -s "$D/system/priv-app/EchoMusePhonebook/EchoMusePhonebook.apk" ] && [ -s "$D/system/etc/permissions/privapp-permissions-echomuse.xml" ] || bad helper
