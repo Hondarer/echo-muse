@@ -109,6 +109,19 @@ class UnreadNoticesTest {
         assertTrue(ids.isEmpty())
     }
 
+    @Test fun pickingAnOptionConfirmsTheNotice() {
+        listOf("Tea or coffee?", "b").forEach { unread.put(notice(it)) }
+        unread.forgetTold(guide = true)
+        assertTrue("picks any of the options, call ${UnreadNotices.MARK_READ}" in list().getString("do"))
+        unread.awaitAnswer()
+        unread.heard("coffee")
+        val next = confirm()
+        assertEquals(listOf("b"), ids)
+        assertTrue("What was picked comes before the next one", next.getString("do").startsWith("If the user picked an option"))
+        unread.heard("ok")
+        assertTrue("Also after the last one", confirm().getString("do").startsWith("If the user picked an option"))
+    }
+
     @Test fun aNoticeThatArrivesWhileTheCallConnectsHasItsTurn() {
         listOf("a", "b").forEach { unread.put(notice(it)) }
         unread.forgetTold(guide = true)
