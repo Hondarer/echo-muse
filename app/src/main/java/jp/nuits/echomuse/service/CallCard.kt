@@ -25,7 +25,6 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
         const val COMMAND = "echo_muse.standby.explain_card"
         /** As many as the other commands give. */
         private const val MAX_HAZARDS = 3
-        private const val MAX_NEWS = 20
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
         /** What the user sees in [st], or null without a card. [briefing] is the panel that Muse explains in the call. */
@@ -44,10 +43,6 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
             }
             fun put(key: String, region: Region, event: DisasterEvent?) =
                 result.put(key, event?.let { DisasterFacts.of(it, region, japanese) } ?: Disasters.NOT_RECEIVED)
-            fun news(reports: List<NewsFlash>) = JSONArray(reports.take(MAX_NEWS).map {
-                JSONObject().put("source", it.source).put("text", it.lines.joinToString("\n")).put("reported", DisasterFacts.time(it.reported))
-                    .put("sample", if (it.sample) DisasterFacts.SAMPLE else null)
-            })
             when (view) {
                 is DisasterView.Summary -> {
                     val region = view.region
@@ -56,9 +51,6 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
                     put("next_hours", region, view.outlook)
                     list("bulletins", region, view.bulletins)
                     put("weather", region, view.week)
-                    if (view.coming.isNotEmpty()) result.put("weather_soon", JSONArray(view.coming.map {
-                        JSONObject().put("time", TIME.format(it.time)).put("sky", it.sky.name.lowercase()).put("temperature_c", it.temperature)
-                    }))
                     result.put("rain", view.rain?.facts() ?: Disasters.NOT_RECEIVED)
                     put("earthquake", region, view.quake)
                     put("tsunami", region, view.tsunami)
@@ -68,7 +60,6 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
                     list("storm_probability", region, view.hazards.chances)
                     list("river_floods", region, view.hazards.rivers)
                     list("heat_alerts", region, view.hazards.heat)
-                    result.put("news", news(view.news))
                 }
                 is DisasterView.Warnings -> {
                     result.put("type", "warnings")
@@ -92,7 +83,14 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
                     list("heat_alerts", view.region, view.heat)
                 }
                 is DisasterView.Mountains -> return DisasterFacts.of(view.report, view.region, japanese)
-                is DisasterView.News -> result.put("type", "news").put("news", news(view.reports))
+                is DisasterView.News -> {
+                    val news = view.report
+                    result.put("type", "news").put("source", news.source).put("text", news.lines.joinToString("\n")).put("reported", DisasterFacts.time(news.reported))
+                        .put("sample", if (news.sample) DisasterFacts.SAMPLE else null)
+                        // For the command that shows it.
+                        .put(Disasters.NEWS_ID, news.id)
+                    view.place?.let { result.put("position", it.number) }
+                }
                 is DisasterView.GreatQuakes -> {
                     result.put("type", "great_earthquake_information")
                     list("reports", view.region, view.reports)

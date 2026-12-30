@@ -660,7 +660,7 @@
     <string name="disaster_ash_none">None expected in %1$s</string>
     <string name="disaster_country">Japan</string>
     <string name="disaster_news">News flashes</string>
-    <string name="disaster_news_count">%1$d in 24 hours</string>
+    <string name="disaster_news_time">Reported %1$s</string>
     <string name="disaster_period_span">From %1$s until about %2$s</string>
     <string name="disaster_period_open">From %1$s, expected to continue</string>
     <string name="disaster_hour">%1$d:00</string>
@@ -726,13 +726,9 @@
     <string name="rain_button_30">In 30 min</string>
     <string name="rain_button_60">In 1 hour</string>
     <string name="disaster_weather_today">Today</string>
-    <string name="disaster_coming">Later (Open-Meteo)</string>
     <string name="disaster_quake_strongest">Intensity %1$s</string>
     <string name="disaster_volcano_high">Level 3 or more: %1$d</string>
     <string name="disaster_volcano_high_none">Level 3 or more: none</string>
-    <string name="disaster_news_empty">None</string>
-    <string name="disaster_news_period">In 24 hours</string>
-    <string name="disaster_news_field">News, %1$d more</string>
     <string name="rain_field">Rain radar</string>
     <string name="rain_loading">Loading</string>
     <string name="rain_short_begins">Rain from %1$s</string>
@@ -757,7 +753,7 @@
     <string name="sample_volcano_label">Do not approach the crater</string>
     <string name="sample_news_source">Sample source</string>
     <string name="sample_news_headline">Sample headline</string>
-    <string name="sample_news_text">The text goes on here. At most two lines are shown.</string>
+    <string name="sample_news_text">The text goes on here</string>
     <string name="sample_no_tsunami">No danger of a tsunami</string>
     <string name="disaster_great_quake_until">Be ready until about %1$s</string>
     <string name="disaster_great_quake_result">The result is announced once it is known</string>

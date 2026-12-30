@@ -6,7 +6,7 @@ import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.MapAreas
 import jp.nuits.echomuse.service.Quake
-import jp.nuits.echomuse.service.QuakePlace
+import jp.nuits.echomuse.service.CardPlace
 import jp.nuits.echomuse.service.Region
 import jp.nuits.echomuse.service.Shaking
 import jp.nuits.echomuse.service.SqliteDisasterStore
@@ -43,13 +43,13 @@ class QuakeCardTest {
     @Test fun arrowsLeadToTheEarthquakesBeside() {
         val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
         val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
-        fun card(place: QuakePlace?) =
+        fun card(place: CardPlace?) =
             DisasterPanel(RuntimeEnvironment.getApplication(), areas) { areas }.draw(DisasterView.Earthquake(region, quake("q", now), null, place)) as DisasterPicture
-        val latest = card(QuakePlace(1, 3, null, "older")).apply { back = "summary" }
+        val latest = card(CardPlace(1, 3, null, "older")).apply { back = "summary" }
         assertEquals(Disasters.QUAKE + "older", latest.at(309f, 332f))
         assertNull("a button that leads nowhere does not lead back", latest.at(245f, 332f))
         assertEquals("summary", latest.at(500f, 200f))
-        assertEquals(Disasters.QUAKE + "newer", card(QuakePlace(2, 3, "newer", "older")).at(245f, 332f))
-        assertNull("there is only one", card(QuakePlace(1, 1, null, null)).at(309f, 332f))
+        assertEquals(Disasters.QUAKE + "newer", card(CardPlace(2, 3, "newer", "older")).at(245f, 332f))
+        assertNull("there is only one", card(CardPlace(1, 1, null, null)).at(309f, 332f))
     }
 }

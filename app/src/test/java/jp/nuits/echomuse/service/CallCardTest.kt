@@ -37,7 +37,7 @@ class CallCardTest {
     private val news = NewsFlash("見本", now, listOf("見出し", "本文"))
     private val notice = MuseNotice("1", "牛乳を買う時間です。".repeat(30), LocalDateTime.of(2026, 12, 30, 14, 0))
 
-    private fun picture(view: DisasterView = DisasterView.News(listOf(news))) = DisasterPicture(resources, bitmap, view, emptyList())
+    private fun picture(view: DisasterView = DisasterView.News(news, CardPlace(2, 3, "a", "b"))) = DisasterPicture(resources, bitmap, view, emptyList())
 
     private fun ask(card: CallCard?, inCall: Boolean = true): Pair<JSONObject, List<Drawable>> {
         val shown = mutableListOf<Drawable>()
@@ -63,7 +63,9 @@ class CallCardTest {
         val (result, shown) = ask(CallCard.of(EchoMuseUiState(standbyCard = card)))
         assertSame(card, shown.single())
         assertTrue(result.getBoolean("shown"))
-        assertEquals("見出し\n本文", result.getJSONObject("card").getJSONArray("news").getJSONObject(0).getString("text"))
+        val facts = result.getJSONObject("card")
+        assertEquals("見出し\n本文", facts.getString("text"))
+        assertEquals(news.id to 2, facts.getString(Disasters.NEWS_ID) to facts.getInt("position"))
         assertFalse(ask(CallCard.of(EchoMuseUiState(standbyCard = card)), inCall = false).first.getBoolean("shown"))
     }
 
@@ -75,7 +77,7 @@ class CallCardTest {
     }
 
     @Test fun tellsWhatIsMissingInTheSummary() {
-        val view = DisasterView.Summary(region, null, null, null, null, emptyList(), null, null, listOf(news))
+        val view = DisasterView.Summary(region, null, null, null, null, emptyList(), null, null)
         val card = picture(view)
         val facts = card.facts(true)
         for (key in listOf("warnings", "weather", "rain", "earthquake", "tsunami", "volcanoes")) assertEquals(key, Disasters.NOT_RECEIVED, facts.get(key))

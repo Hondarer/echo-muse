@@ -10,6 +10,7 @@ import android.view.SoundEffectConstants
 import android.view.View
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
+import jp.nuits.echomuse.service.NewsFlash
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +18,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
+import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class)
@@ -38,7 +40,7 @@ class CallPictureViewTest {
         val view = CallPictureView(activity).apply {
             open = { events += it }
             touched = { events += "touched" }
-            setImageDrawable(DisasterPicture(resources, Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888), DisasterView.News(emptyList()), listOf(RectF(0f, 0f, 50f, 50f) to "weather")))
+            setImageDrawable(DisasterPicture(resources, Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888), DisasterView.News(NewsFlash("", Instant.EPOCH, listOf("a"))), listOf(RectF(0f, 0f, 50f, 50f) to "weather")))
         }
         activity.setContentView(view)
         val room = 2 * CallPictureView.ROOM
