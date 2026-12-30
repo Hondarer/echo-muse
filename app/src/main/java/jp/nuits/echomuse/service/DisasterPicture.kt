@@ -7,7 +7,7 @@ import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import org.json.JSONObject
 
-/** A panel of the dashboard. Pressing one of its [parts] opens the view with that name. */
+/** A panel of the dashboard. Pressing one of its [parts] opens the view with that name, or nothing if it is empty. */
 internal class DisasterPicture(
     resources: Resources, bitmap: Bitmap, private var view: DisasterView, private val parts: List<Pair<RectF, String>>,
 ) : BitmapDrawable(resources, bitmap), ExplainedPicture {
@@ -24,5 +24,5 @@ internal class DisasterPicture(
     }
 
     /** The view to open for a point of the picture. */
-    fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second ?: back
+    fun at(x: Float, y: Float): String? = (parts.firstOrNull { it.first.contains(x, y) }?.second ?: back)?.ifEmpty { null }
 }

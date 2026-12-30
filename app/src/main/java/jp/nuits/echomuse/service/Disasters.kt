@@ -39,7 +39,7 @@ internal sealed interface DisasterView {
     /** How the dangers change in the next hours. */
     data class Hours(val region: Region, val report: Outlook) : DisasterView
     data class Words(val region: Region, val report: Bulletin) : DisasterView
-    data class Earthquake(val region: Region, val report: Quake, val long: LongShaking? = null) : DisasterView
+    data class Earthquake(val region: Region, val report: Quake, val long: LongShaking? = null, val place: QuakePlace? = null) : DisasterView
     data class Sea(val region: Region, val report: Tsunami) : DisasterView
     data class Week(val region: Region, val report: WeekForecast, val heat: List<HeatAlert> = emptyList()) : DisasterView
     data class Mountains(val region: Region, val report: Volcanoes) : DisasterView
@@ -61,6 +61,9 @@ internal sealed interface DisasterView {
         val all: List<DisasterEvent> get() = greatQuakes + typhoons + chances + rivers + heat
     }
 }
+
+/** Where a quake stands among the last ones. [number] 1 is the latest. [newer] and [older] are the ids of those beside it. */
+internal data class QuakePlace(val number: Int, val count: Int, val newer: String?, val older: String?)
 
 /**
  * Keeps the reports, opens the screen by itself when an important one arrives, and answers Muse.
@@ -155,7 +158,7 @@ internal class Disasters(
             Sample.QUAKE -> receive(samples.quake(now, strong = false))
             Sample.STRONG_QUAKE -> receive(samples.quake(now, strong = true))
             // As after a power cut: these are stored, but do not open the screen.
-            Sample.HISTORY -> for (days in 1L..6) receive(samples.quake(now.minus(Duration.ofDays(days)), strong = days == 5L, id = "sample-$days"))
+            Sample.HISTORY -> for (days in 1L..9) receive(samples.quake(now.minus(Duration.ofDays(days)), strong = days == 5L, id = "sample-$days"))
             Sample.TORNADO -> receive(samples.tornado(now))
             // Muse does not explain these by itself, so they only show the screen.
             Sample.OUTLOOK -> samples.outlook(now, city(place)).also(store::save).let { open(DisasterView.Hours(place, it)) }
@@ -178,7 +181,8 @@ internal class Disasters(
             }
             Sample.LONG_SHAKING -> {
                 val quake = samples.quake(now, strong = true).also(store::save)
-                open(DisasterView.Earthquake(place, quake, samples.longShaking(quake).also(store::save)))
+                samples.longShaking(quake).also(store::save)
+                open(earthquake(place, quake))
             }
             Sample.RAIN -> open(DisasterView.Rainfall(place, rain.makeUp(place), 0))
             Sample.SUMMARY -> open(summary(place).copy(rain = rain.makeUp(place)))
@@ -218,6 +222,12 @@ internal class Disasters(
 
     private fun long(quake: Quake) = store.latest(LongShaking.subject(quake.id)) as? LongShaking
 
+    private fun earthquake(region: Region, quake: Quake, last: List<Quake> = store.lastQuakes(MAX_QUAKES)): DisasterView.Earthquake {
+        val at = last.indexOfFirst { it.id == quake.id }
+        val place = if (at < 0) null else QuakePlace(at + 1, last.size, last.getOrNull(at - 1)?.id, last.getOrNull(at + 1)?.id)
+        return DisasterView.Earthquake(region, quake, long(quake), place)
+    }
+
     /** Null if all of it is over. */
     private fun latestOutlook(region: Region) = (store.latest("outlook:${city(region)}") as? Outlook)?.from(clock())?.takeIf { it.times.isNotEmpty() }
 
@@ -255,7 +265,8 @@ internal class Disasters(
         val before = state.value.alertPanel
         val open = { panel: Drawable ->
             next = panel
-            if (panel is DisasterPicture && name != "summary") panel.back = "summary"
+            // From one quake to the next, only the arrow leads back, so that a touch beside a button does nothing.
+            if (panel is DisasterPicture && name != "summary" && !name.startsWith(QUAKE)) panel.back = "summary"
             if (!show(panel)) state.update {
                 // The radar takes a moment. What has appeared meanwhile stays.
                 if (it.alertPanel != null && it.alertPanel === before) it.copy(alertPanel = panel) else it
@@ -266,11 +277,20 @@ internal class Disasters(
             in RainScreen.VIEWS -> open(rain.panel(name))
             "weather" -> weather(open)
             "news" -> news(open)
-            else -> report(name, rain.sample, open)
+            else -> if (name.startsWith(QUAKE)) quake(name.removePrefix(QUAKE), open) else report(name, rain.sample, open)
         }
         val shown = next ?: return
         withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
         state.update { if (it.alertPanel === shown) it.copy(alertPanel = null) else it }
+    }
+
+    /** The numbers move on when a new quake comes, so the buttons name the quake itself. */
+    private fun quake(id: String, show: (Drawable) -> Boolean) {
+        val region = region ?: return
+        val last = store.lastQuakes(MAX_QUAKES)
+        // The oldest one can have left the list meanwhile.
+        val quake = last.firstOrNull { it.id == id } ?: last.lastOrNull() ?: return
+        show(panel(earthquake(region, quake, last)))
     }
 
     fun dismiss() = state.update { it.copy(alertPanel = null) }
@@ -279,7 +299,7 @@ internal class Disasters(
     private fun view(event: DisasterEvent): DisasterView? = region?.let {
         when (event) {
             is RegionWarnings -> DisasterView.Warnings(it, event, runCatching { latestOutlook(it) }.getOrNull())
-            is Quake -> DisasterView.Earthquake(it, event, runCatching { long(event) }.getOrNull())
+            is Quake -> runCatching { earthquake(it, event) }.getOrElse { _ -> DisasterView.Earthquake(it, event) }
             is Tsunami -> DisasterView.Sea(it, event)
             is Volcanoes -> DisasterView.Mountains(it, event)
             is Bulletin -> DisasterView.Words(it, event)
@@ -353,12 +373,14 @@ internal class Disasters(
 
     private fun chosenRegion() = region.orAsk()
 
-    fun show(name: String, show: (Drawable) -> Boolean): JSONObject {
+    /** [quake] is the id of one of the last earthquakes. Without it, the latest one is shown. */
+    fun show(name: String, quake: String = "", show: (Drawable) -> Boolean): JSONObject {
+        if (quake.isNotEmpty() && name != "earthquake") throw CommandFailure("bad_params", "$QUAKE_ID is only for the view earthquake")
         rain.sample = null
-        return report(name, null, show)
+        return report(name, null, show, quake)
     }
 
-    private fun report(name: String, sample: Rain?, show: (Drawable) -> Boolean): JSONObject {
+    private fun report(name: String, sample: Rain?, show: (Drawable) -> Boolean, wanted: String = ""): JSONObject {
         if (name !in VIEWS) throw CommandFailure("bad_params", "view must be one of ${VIEWS.joinToString()}")
         val region = chosenRegion()
         fun asked(vararg names: String) = name == "summary" || name in names
@@ -366,10 +388,12 @@ internal class Disasters(
         val outlook = if (asked("warnings", "outlook")) latestOutlook(region) else null
         val bulletins = if (asked("warnings", "outlook")) store.bulletins(clock()) else emptyList()
         val volcanoes = if (asked("volcano")) latestVolcanoes() else null
-        val quake = if (asked("earthquake")) store.latestQuake() else null
-        // An earthquake raises the question of a tsunami.
-        val tsunami = if (asked("tsunami", "earthquake")) latestTsunami() else null
-        val greatQuakes = if (asked("great_quake", "earthquake")) greatQuakes() else emptyList()
+        val quakes = if (asked("earthquake")) store.lastQuakes(MAX_QUAKES) else emptyList()
+        val quake = if (wanted.isEmpty()) quakes.firstOrNull() else quakes.firstOrNull { it.id == wanted }
+        val latest = wanted.isEmpty() || quake != null && quake.id == quakes.first().id
+        // An earthquake raises the question of a tsunami, but what is in force now does not belong to an earlier one.
+        val tsunami = if (asked("tsunami", "earthquake") && latest) latestTsunami() else null
+        val greatQuakes = if (asked("great_quake", "earthquake") && latest) greatQuakes() else emptyList()
         // Without anything in force, the last explanation tells more than nothing.
         val explained = if (name == "great_quake") greatQuakes.ifEmpty { store.each(GreatQuake::class.java).filter { it.until > clock() }.take(1) } else emptyList()
         val typhoons = if (asked("typhoon")) typhoons(region) else emptyList()
@@ -383,7 +407,7 @@ internal class Disasters(
             name == "warnings" && warnings != null -> DisasterView.Warnings(region, warnings, outlook)
             name == "outlook" && outlook != null -> DisasterView.Hours(region, outlook)
             name == "volcano" && volcanoes != null -> DisasterView.Mountains(region, volcanoes)
-            name == "earthquake" && quake != null -> DisasterView.Earthquake(region, quake, long)
+            name == "earthquake" && quake != null -> earthquake(region, quake, quakes)
             name == "tsunami" && tsunami != null -> DisasterView.Sea(region, tsunami)
             else -> null
         }
@@ -399,6 +423,9 @@ internal class Disasters(
             else -> true
         }
         val rain = if (name == "summary") sample ?: this.rain.radar.held(region) else null
+        // Without the wanted one, the screen stays as it is. Another earthquake in its place would mislead.
+        if (wanted.isNotEmpty() && quake == null) return JSONObject().put("shown", false).put("reason", "not_found")
+            .put("message", "This earthquake is not or no longer among the last $MAX_QUAKES of this device. Tell the user so. last_earthquakes has those that can be shown now.").put("last_earthquakes", listed(quakes, region)).noted()
         val result = JSONObject().put("shown", received && if (view == null) showSummary(region, rain, show) else show(panel(view)))
         fun put(key: String, event: DisasterEvent?) = result.put(key, event?.let { DisasterFacts.of(it, region, japanese()) } ?: NOT_RECEIVED)
         if (asked("warnings", "outlook")) {
@@ -408,7 +435,8 @@ internal class Disasters(
         }
         if (asked("volcano")) put("volcanoes", volcanoes)
         if (asked("earthquake")) put("earthquake", quake)
-        if (asked("tsunami", "earthquake")) put("tsunami", tsunami)
+        if (name == "earthquake" && quake != null) result.put(QUAKE_ID, quake.id).put("last_earthquakes", listed(quakes, region))
+        if (asked("tsunami", "earthquake") && latest) put("tsunami", tsunami)
         fun list(key: String, events: List<DisasterEvent>, always: Boolean) {
             if (events.isNotEmpty()) result.put(key, JSONArray(events.take(MAX_HAZARDS).map { DisasterFacts.of(it, region, japanese()) })) else if (always) result.put(key, NONE_RECEIVED)
         }
@@ -427,6 +455,12 @@ internal class Disasters(
         }
         return result.noted()
     }
+
+    /** Enough to choose one of them by its id. The position is what the card shows, and it changes with every new earthquake. */
+    private fun listed(quakes: List<Quake>, region: Region) = JSONArray(quakes.mapIndexed { i, quake ->
+        val facts = DisasterFacts.of(quake, region, japanese())
+        JSONObject().put(QUAKE_ID, quake.id).put("position", i + 1).apply { for (key in LISTED) put(key, facts.opt(key)) }
+    })
 
     private fun JSONObject.noted() = apply { problem(state.value.axis.phase)?.let { put("receiver", it) } }
 
@@ -469,7 +503,7 @@ internal class Disasters(
             if (rivers.isEmpty()) null else "flood" to DisasterView.Rivers(place, rivers),
             if (typhoons.isEmpty()) null else "typhoon" to DisasterView.Typhoons(place, typhoons, chances()),
             volcanoes?.let { "volcano" to DisasterView.Mountains(place, it) },
-            quake?.let { "earthquake" to DisasterView.Earthquake(place, it, long(it)) },
+            quake?.let { "earthquake" to earthquake(place, it) },
         )
     }
 
@@ -510,6 +544,13 @@ internal class Disasters(
         const val NOT_RECEIVED = "not_received"
         /** These reports come only when there is something, so that it is not known whether one is missing. */
         const val NONE_RECEIVED = "This device has received none that is in force now. Say only that, and not that there is no danger."
+        /** How many of the last earthquakes the card and Muse can go through. */
+        const val MAX_QUAKES = 10
+        /** Begins the name of the view of one quake, before its id. */
+        const val QUAKE = "earthquake/"
+        /** The source gives an earthquake the same id in all of its reports. */
+        const val QUAKE_ID = "earthquake_id"
+        private val LISTED = listOf("occurred", "epicenter", "magnitude", "max_intensity", "intensity_in_region", "sample")
         private const val MAX_HAZARDS = 3
         private const val CHECK_MS = 200L
         /** For how long an earthquake or a tsunami has a card on the standby screen. */
@@ -534,16 +575,19 @@ internal class Disasters(
             Command(
                 SHOW,
                 "Show disaster information on this device's screen and return its facts: weather warnings and advisories (警報・注意報) for the user's region, " +
-                    "how they will change in the next hours, the last earthquake (地震), tsunami warnings (津波), volcanoes (火山), typhoons (台風), river floods (川の氾濫, 指定河川洪水予報), " +
+                    "how they will change in the next hours, the last $MAX_QUAKES earthquakes (地震), tsunami warnings (津波), volcanoes (火山), typhoons (台風), river floods (川の氾濫, 指定河川洪水予報), " +
                     "and 南海トラフ地震臨時情報 or 後発地震注意情報. " +
                     "Always call it first when the user asks about 防災情報, まとめ, ダッシュボード, warnings, earthquakes, tsunami, volcanoes, typhoons, floods or disaster information, also in the middle of a call. " +
                     "The device receives official reports live, so do not search the web instead. Search only if the result lacks what was asked or the user asks for the web. " +
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",
                 required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\", \"volcano\", \"typhoon\", \"flood\" for rivers, or \"great_quake\" for 南海トラフ and 後発地震")),
+                optional = mapOf(QUAKE_ID to Parameter(JsonType.STRING, "Only for \"earthquake\": the $QUAKE_ID of one of the last $MAX_QUAKES. The latest one if left out. " +
+                    "last_earthquakes in the result lists all of them, newest first, so for \"the one before\" or \"the one in Chiba\" find the $QUAKE_ID there and call this again. " +
+                    "Never make one up. position is what the card shows, such as 3 of 10, and changes when a new earthquake comes.")),
             ) { args ->
                 allowed()
-                answerCommand(SHOW) { disasters().show(args.optString("view"), show) }
+                answerCommand(SHOW) { disasters().show(args.optString("view"), args.optString(QUAKE_ID), show) }
             },
             Command(
                 WEATHER,
@@ -566,6 +610,7 @@ internal class Disasters(
                 HISTORY,
                 "List earlier earthquakes or warnings that this device has received, newest first. " +
                     "Use it, and not the web, for questions about the past, such as \"were there any earthquakes of intensity 3 or more this week?\". " +
+                    "To show one of the last $MAX_QUAKES earthquakes on the screen, use $SHOW with its $QUAKE_ID. " +
                     "The list can have gaps, so an empty list does not prove that nothing happened.",
                 required = mapOf("kind" to Parameter(JsonType.STRING, "\"earthquake\" or \"warnings\"")),
                 optional = mapOf(

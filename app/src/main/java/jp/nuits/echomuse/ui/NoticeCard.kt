@@ -224,7 +224,7 @@ internal class NoticeDetail(
         }, at(DisasterPanel.HEAD.toInt(), 14, RIGHT - DisasterPanel.HEAD.toInt(), 40))
         addView(scroll, at(LEFT, TOP, RIGHT - LEFT + BAR_ROOM, BODY))
         addView(imageScroll, at(RIGHT - IMAGE_WIDTH, TOP, IMAGE_WIDTH + BAR_ROOM, BODY))
-        addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - 16, 40))
+        addView(position, at(LEFT, BUTTONS, RIGHT - LEFT - 2 * ARROW - CONFIRM - 2 * GAP - DisasterPanel.POSITION_GAP, 40))
         addView(earlier, at(RIGHT - 2 * ARROW - CONFIRM - 2 * GAP, BUTTONS, ARROW, 40))
         addView(done, at(RIGHT - ARROW - GAP - CONFIRM, BUTTONS, CONFIRM, 40))
         addView(later, at(RIGHT - ARROW, BUTTONS, ARROW, 40))
@@ -246,7 +246,7 @@ internal class NoticeDetail(
             set(value) {
                 field = value
                 isEnabled = value != null
-                background = fill(if (value != null) DisasterPanel.BUTTON else OFF, 12f)
+                background = fill(if (value != null) DisasterPanel.BUTTON else DisasterPanel.OFF, 12f)
                 invalidate()
             }
 
@@ -365,9 +365,6 @@ internal class NoticeDetail(
         private const val SHADOW = 11
         private const val TITLE_WIDTH = 500
         private const val FADE_MS = 300L
-        /** A button that has nowhere to lead. */
-        private const val OFF = 0xFF1C2A55.toInt()
-        private const val OFF_ARROW = 0xFF56648F.toInt()
         private val SHORT_TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
 }

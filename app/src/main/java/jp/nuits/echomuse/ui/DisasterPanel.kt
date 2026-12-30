@@ -16,6 +16,7 @@ import android.text.TextUtils
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CoastTsunami
 import jp.nuits.echomuse.service.DisasterPicture
+import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.EarlyWarning
 import jp.nuits.echomuse.service.EarlyWarningScreen
@@ -92,9 +93,16 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
             is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" }
             is DisasterView.Warnings -> arrow + (RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
+            // A button without a target takes the touch all the same, so that it does not lead back.
+            is DisasterView.Earthquake -> arrow + (view.place?.takeIf { it.count > 1 }?.let { place ->
+                listOf(false to place.newer, true to place.older).map { (right, id) -> quakeButton(right).apply { inset(-4f, -8f) } to id?.let { Disasters.QUAKE + it }.orEmpty() }
+            } ?: emptyList())
             else -> arrow
         })
     }
+
+    /** In the size of the buttons of a notice. The right one leads to the earthquake before. */
+    private fun quakeButton(right: Boolean) = (if (right) 281f else 217f).let { RectF(it, 312f, it + 56, 352f) }
 
     private fun field(column: Int, row: Int) = (20f + 236 * column to 168f + 94 * row).let { (x, y) -> RectF(x, y, x + 228, y + 86) }
 
@@ -535,8 +543,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val quake = view.report
         heading(s(R.string.disaster_quake))
         text(s(R.string.disaster_quake_time, day(quake.occurred), clock(quake.reported)), 20f, 79f, 18f, SOFT, maxWidth = 330f)
-        shaking(RectF(20f, 95f, 173f, 183f), s(R.string.disaster_strongest), quake.strongest)
-        shaking(RectF(183f, 95f, 337f, 183f), view.region.shortName(japanese), quake.home)
+        shaking(RectF(20f, 91f, 173f, 173f), s(R.string.disaster_strongest), quake.strongest)
+        shaking(RectF(183f, 91f, 337f, 173f), view.region.shortName(japanese), quake.home)
         val long = view.long
         val facts = listOfNotNull(
             s(R.string.disaster_epicenter) to quake.place.ifEmpty { s(R.string.disaster_epicenter_unknown) },
@@ -551,10 +559,22 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             },
         )
         facts.forEachIndexed { row, (name, value) ->
-            text(name, 20f, 217f + 31 * row, 19f, FAINT, maxWidth = if (japanese) 48f else 94f)
-            text(value, if (japanese) 72f else 120f, 217f + 31 * row, 20f, bold = true, maxWidth = if (japanese) 262f else 214f)
+            text(name, 20f, 201f + 27 * row, 19f, FAINT, maxWidth = if (japanese) 48f else 94f)
+            text(value, if (japanese) 72f else 120f, 201f + 27 * row, 20f, bold = true, maxWidth = if (japanese) 262f else 214f)
         }
-        wrapped(if (quake.withdrawn) s(R.string.disaster_withdrawn) else quake.tsunami, 20f, 322f, 19f, 320f)
+        wrapped(if (quake.withdrawn) s(R.string.disaster_withdrawn) else quake.tsunami, 20f, 281f, 18f, 317f)
+        view.place?.takeIf { it.count > 1 }?.let { place ->
+            // Beside the buttons and level with them, as in a notice.
+            val position = s(R.string.notice_position, place.number, place.count)
+            val font = paint(18f, false, SOFT)
+            val first = quakeButton(false)
+            drawText(position, first.left - POSITION_GAP - font.measureText(position), first.centerY() - (font.fontMetrics.ascent + font.fontMetrics.descent) / 2, font)
+            for ((right, id) in listOf(false to place.newer, true to place.older)) {
+                val button = quakeButton(right)
+                drawRoundRect(button, 12f, 12f, fill(if (id != null) BUTTON else OFF))
+                arrow(button.centerX(), button.centerY(), right, if (id != null) Color.WHITE else OFF_ARROW)
+            }
+        }
         val region = view.region
         // Without an epicenter, the place that shook most stands for it.
         val strongest = quake.places.maxByOrNull { it.shaking }
@@ -1003,6 +1023,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val BACKGROUND = 0xFF121F45.toInt()
         const val TILE = 0xFF23335F.toInt()
         const val BUTTON = 0xFF33457A.toInt()
+        /** Between the number of a card, such as 1 / 10, and the buttons that go through the cards. */
+        const val POSITION_GAP = 16
+        /** A button that leads nowhere now, and its arrow. */
+        const val OFF = 0xFF1C2A55.toInt()
+        const val OFF_ARROW = 0xFF56648F.toInt()
         const val SEA = 0xFF0A2447.toInt()
         const val LAND = 0xFF3A4A72.toInt()
         const val OUTLINE = 0xFF0C1735.toInt()

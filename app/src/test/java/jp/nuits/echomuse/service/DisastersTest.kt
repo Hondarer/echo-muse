@@ -61,7 +61,7 @@ class DisastersTest {
             return (events.none { it.key == event.key }).also { if (it) events += event }
         }
         override fun latest(subject: String) = check(!broken).let { newest.firstOrNull { it.subject == subject } }
-        override fun latestQuake() = newest.filterIsInstance<Quake>().distinctBy { it.id }.firstOrNull { !it.withdrawn }
+        override fun lastQuakes(count: Int) = newest.filterIsInstance<Quake>().distinctBy { it.id }.filter { !it.withdrawn }.sortedByDescending { it.occurred }.take(count)
         override fun quakes(since: Instant, atLeast: Shaking) =
             newest.filterIsInstance<Quake>().distinctBy { it.id }.filter { it.reported >= since && it.strongest >= atLeast && !it.withdrawn }
         override fun warnings(area: String, since: Instant) = newest.filterIsInstance<RegionWarnings>().filter { it.area == area && it.reported >= since }
@@ -327,15 +327,15 @@ class DisastersTest {
         assertNull(shown)
         val events = listOf(samples.outlook(now, "1310100"), samples.forecast(now), samples.volcanoes(now), samples.tornado(now), samples.warnings(now, danger = false)) + samples.news(now)
         events.forEach(store::save)
-        val summary = center.show("summary", show)
+        val summary = center.show("summary", show = show)
         val view = shown as DisasterView.Summary
         assertEquals(listOf(3, 1, 7), listOf(view.news.size, view.bulletins.size, view.week!!.days.size))
         assertTrue(view.outlook != null && view.volcanoes!!.main!!.level == 2)
         assertEquals(3, summary.getInt("news"))
         assertEquals("竜巻注意情報", summary.getJSONArray("bulletins").getJSONObject(0).getString("about"))
-        assertEquals("advisory", center.show("outlook", show).getJSONObject("next_hours").getJSONArray("dangers").getJSONObject(0).getJSONArray("expected").getJSONObject(0).getString("as_strong_as"))
+        assertEquals("advisory", center.show("outlook", show = show).getJSONObject("next_hours").getJSONArray("dangers").getJSONObject(0).getJSONArray("expected").getJSONObject(0).getString("as_strong_as"))
         assertTrue(shown is DisasterView.Hours)
-        assertEquals(1, center.show("volcano", show).getJSONObject("volcanoes").getJSONArray("near_region").length())
+        assertEquals(1, center.show("volcano", show = show).getJSONObject("volcanoes").getJSONArray("near_region").length())
         assertTrue(shown is DisasterView.Mountains)
         assertEquals(7, center.weather(show).getJSONObject("forecast").getJSONArray("days").length())
         assertTrue(shown is DisasterView.Week)
@@ -377,32 +377,32 @@ class DisastersTest {
         var shown: DisasterView? = null
         val show = { picture: Drawable -> shown = (picture as Picture).view; true }
         for ((view, key) in listOf("typhoon" to "typhoons", "flood" to "river_floods", "great_quake" to "great_earthquake_information")) {
-            val empty = center.show(view, show)
+            val empty = center.show(view, show = show)
             assertFalse(empty.getBoolean("shown"))
             assertEquals(Disasters.NONE_RECEIVED, empty.getString(key))
         }
         val quake = quake(Shaking.FOUR)
         val events = listOf(samples.typhoon(now), samples.stormChance(now), samples.river(now), samples.greatQuake(now), samples.heat(now), samples.forecast(now), quake, samples.longShaking(quake))
         events.forEach(store::save)
-        val typhoon = center.show("typhoon", show).getJSONArray("typhoons").getJSONObject(0)
+        val typhoon = center.show("typhoon", show = show).getJSONArray("typhoons").getJSONObject(0)
         assertEquals(5, typhoon.getJSONObject("storm_probability").getJSONArray("percent").length())
         assertTrue(typhoon.getJSONObject("nearest_to_user").getInt("km") < 100)
         assertTrue(shown is DisasterView.Typhoons)
-        assertEquals(4, center.show("flood", show).getJSONArray("river_floods").getJSONObject(0).getInt("level"))
+        assertEquals(4, center.show("flood", show = show).getJSONArray("river_floods").getJSONObject(0).getInt("level"))
         assertTrue(shown is DisasterView.Rivers)
-        assertTrue(center.show("great_quake", show).getBoolean("shown") && shown is DisasterView.GreatQuakes)
-        assertEquals(3, center.show("earthquake", show).getJSONObject("long_period_ground_motion").getInt("max_class"))
+        assertTrue(center.show("great_quake", show = show).getBoolean("shown") && shown is DisasterView.GreatQuakes)
+        assertEquals(3, center.show("earthquake", show = show).getJSONObject("long_period_ground_motion").getInt("max_class"))
         assertEquals(3, (shown as DisasterView.Earthquake).long!!.strongest)
         assertEquals(1, center.weather(show).getJSONArray("heat_alerts").length())
         assertEquals(1, (shown as DisasterView.Week).heat.size)
-        val summary = center.show("summary", show)
+        val summary = center.show("summary", show = show)
         for (key in listOf("typhoons", "river_floods", "great_earthquake_information", "heat_alerts")) assertEquals(1, summary.getJSONArray(key).length())
         assertEquals(5, (shown as DisasterView.Summary).hazards.all.size)
         // What is over is not shown.
         store.save(samples.typhoon(now.plusSeconds(1)).copy(over = true))
         store.save(samples.river(now.plusSeconds(1)).copy(level = 0))
         store.save(samples.greatQuake(now.plusSeconds(1)).copy(stage = GreatQuake.Stage.OVER))
-        center.show("summary", show)
+        center.show("summary", show = show)
         assertEquals(DisasterView.Hazards(chances = listOf(samples.stormChance(now)), heat = listOf(samples.heat(now))), (shown as DisasterView.Summary).hazards)
         for (event in events) if (event != quake) assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
     }
@@ -425,6 +425,53 @@ class DisastersTest {
         var shown: Drawable? = null
         center.browse("volcano") { shown = it; true }
         assertTrue(shown is Picture && state.value.alertPanel == null)
+    }
+
+    @Test fun goesThroughTheLastEarthquakes() = runBlocking {
+        val store = MemoryStore()
+        val center = center(store)
+        for (hours in 0L..11) store.save(quake(Shaking.ONE, "q$hours", now.minus(Duration.ofHours(hours))))
+        // A later report on an earlier quake does not make it the latest.
+        store.save(quake(Shaking.TWO, "q3", now.minus(Duration.ofHours(3))).copy(reported = now.plusSeconds(60)))
+        var shown: Drawable? = null
+        fun view() = (shown as Picture).view as DisasterView.Earthquake
+        val show = { panel: Drawable -> shown = panel; true }
+        val first = center.show("earthquake", show = show)
+        assertEquals("q0", view().report.id)
+        assertEquals(QuakePlace(1, 10, null, "q1"), view().place)
+        assertTrue(first.has("tsunami"))
+        val list = first.getJSONArray("last_earthquakes")
+        assertEquals((1..10).toList(), (0 until list.length()).map { list.getJSONObject(it).getInt("position") })
+        assertEquals("q0", first.getString(Disasters.QUAKE_ID))
+        for (i in 0 until list.length()) {
+            val id = list.getJSONObject(i).getString(Disasters.QUAKE_ID)
+            assertEquals(id, center.show("earthquake", id, show).getString(Disasters.QUAKE_ID))
+            assertEquals("q$i", view().report.id)
+        }
+        assertEquals(QuakePlace(10, 10, "q8", null), view().place)
+        assertEquals(10, CallCard.facts(view(), japanese = true).getInt("position"))
+        assertEquals("q9", CallCard.facts(view(), japanese = true).getString(Disasters.QUAKE_ID))
+        assertFalse("the tsunami of now is not that of an earlier quake", center.show("earthquake", "q1", show).has("tsunami"))
+        center.browse(Disasters.QUAKE + "q2", show)
+        assertEquals("q2", view().report.id)
+        // It has left the list, so the oldest one takes its place.
+        center.browse(Disasters.QUAKE + "q11", show)
+        assertEquals("q9", view().report.id)
+        // A new one moves the others on, but an id still means the same earthquake.
+        store.save(quake(Shaking.ONE, "new", now.plusSeconds(900)))
+        center.show("earthquake", "q2", show)
+        assertEquals("q2" to 4, view().let { it.report.id to it.place!!.number })
+        assertThrows(CommandFailure::class.java) { center.show("volcano", "q2", show) }
+        Unit
+    }
+
+    @Test fun showsNoOtherEarthquakeForOneThatIsGone() {
+        val store = MemoryStore()
+        store.save(quake(Shaking.ONE, "only"))
+        val answer = center(store).show("earthquake", "gone") { error("must not be shown") }
+        assertEquals("not_found", answer.getString("reason"))
+        assertFalse(answer.getBoolean("shown"))
+        assertEquals(1, answer.getJSONArray("last_earthquakes").length())
     }
 
     @Test fun picksTheHazardsOfTheStandbyScreen() {
