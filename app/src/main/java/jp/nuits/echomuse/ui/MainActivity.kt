@@ -862,12 +862,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         panel.addView(cardMic)
-        // At the lower right of the avatar, on both sides of the screen.
+        // At the lower right of the avatar, on both sides of the screen. It is just outside the ring of a notice, the widest one.
         cardAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }.apply {
             setPadding(12, 0, 12, 0)
             visibility = View.GONE
         }
-        muse.place(cardAutoCallBtn, 184, 160, 50, 50)
+        muse.place(cardAutoCallBtn, 193, 192, 50, 50)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
@@ -897,7 +897,7 @@ class MainActivity : Activity() {
             rim.around(size + 6)
             standbyRing.around(size + 2 * MuseRingView.STANDBY_MARGIN)
             noticeRing.around(size + 2 * MuseRingView.MARGIN)
-            if (card) talk.at(61, 236, 178, 54) else talk.at(0, 258, 300, 60)
+            if (card) talk.at(61, 247, 178, 54) else talk.at(0, 258, 300, 60)
             // It shrinks with the avatar.
             standbyPrimaryTitle.setAutoSizeTextTypeUniformWithConfiguration(if (card) 17 else 11, if (card) 28 else 20, 1, TypedValue.COMPLEX_UNIT_PX)
             walk.arrange(card)
@@ -2130,9 +2130,9 @@ class MainActivity : Activity() {
                 if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26)
                 else button.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
             }
-            // The avatar and its ring must not show through.
-            cardAutoCallBtn.background = if (st.autoCalls) roundedBg(0xFF22304F.toInt(), 25f, 0x66FFFFFF, 1) else roundedBg(0xFF3B3A45.toInt(), 25f, 0xFFFFCF87.toInt(), 1)
-            standbyAutoCallBtn.background = if (st.autoCalls) roundedBg(0x12FFFFFF, 27f, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, 27f, 0x99FFCF87.toInt(), 1)
+            for ((button, radius) in listOf(standbyAutoCallBtn to 27f, cardAutoCallBtn to 25f)) {
+                button.background = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
+            }
             standbyAutoCallBtn.contentDescription = getString(if (st.autoCalls) R.string.cd_auto_calls_on else R.string.cd_auto_calls_off)
             cardAutoCallBtn.contentDescription = standbyAutoCallBtn.contentDescription
         }
