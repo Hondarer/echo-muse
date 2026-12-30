@@ -87,7 +87,11 @@ internal class IphoneData(private val context: Context) {
         if (this.connected == connected) return
         this.connected = connected
         main.removeCallbacks(ask)
-        if (connected) ASK_AFTER_MS.forEach { main.postDelayed(ask, it) } else box.clear()
+        main.removeCallbacks(askOn)
+        if (connected) {
+            ASK_AFTER_MS.forEach { main.postDelayed(ask, it) }
+            main.postDelayed(askOn, ASK_ON_MS)
+        } else box.clear()
     }
 
     /** Without contacts, the helper only closes their connection, so it is asked once more to open it again. */
@@ -95,6 +99,14 @@ internal class IphoneData(private val context: Context) {
         val empty = contacts() == 0
         send(empty)
         if (empty) main.postDelayed({ if (connected) send(empty = false) }, REOPEN_MS)
+    }
+
+    /** The user can allow the contacts at any time. */
+    private val askOn: Runnable = object : Runnable {
+        override fun run() {
+            if (contacts() == 0) ask.run()
+            main.postDelayed(this, ASK_ON_MS)
+        }
     }
 
     private fun send(empty: Boolean) = context.sendBroadcast(
@@ -143,7 +155,8 @@ internal class IphoneData(private val context: Context) {
         const val EXTRA = "android.bluetooth.mapmce.profile.extra"
         const val FROM_BLUETOOTH = "android.permission.BLUETOOTH_PRIVILEGED"
         /** The first once the connection for the sound has settled. */
-        val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000, 900_000)
+        val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000)
+        const val ASK_ON_MS = 900_000L
         const val REOPEN_MS = 5_000L
         /** The system app of phone-calls/contacts-helper. */
         val HELPER = ComponentName("jp.nuits.echomuse.phonebook", "jp.nuits.echomuse.phonebook.ContactsReceiver")
