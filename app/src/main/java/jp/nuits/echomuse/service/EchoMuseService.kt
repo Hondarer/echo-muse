@@ -300,7 +300,7 @@ object EchoMuseRuntime {
     private val iphoneCards = IphoneCards(
         content = {
             val data = iphoneData
-            IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages.orEmpty())
+            IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages().orEmpty())
         },
         clearNotices = pastNotices::clear,
         draw = { view, content -> IphoneCardPanel(checkNotNull(appContext)).draw(view, content) },

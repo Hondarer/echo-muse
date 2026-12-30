@@ -11,12 +11,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.ContactsContract
-import android.provider.ContactsContract.PhoneLookup
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
 
@@ -28,6 +26,7 @@ import java.lang.reflect.InvocationTargetException
 @SuppressLint("MissingPermission")
 internal class HandsFree(private val context: Context, private val onChange: (PhoneCall?) -> Unit) {
     private val worker by lazy { Handler(HandlerThread("hands-free").apply { start() }.looper) }
+    private val phoneBook = PhoneBook(context)
     private var client: BluetoothProfile? = null
     private var call: PhoneCall? = null
 
@@ -101,19 +100,10 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         val (index, stage) = PhoneCall.chosen(calls.map(::stateOf)) ?: return null
         val number = numberOf(calls[index])
         val known = call?.takeIf { it.number == number }?.name.orEmpty()
-        return PhoneCall(stage, number, known.ifEmpty { nameOf(number) }, soundHere = hf.tell("getAudioState", device) == AUDIO_CONNECTED)
+        return PhoneCall(stage, number, known.ifEmpty { phoneBook.name(number) }, soundHere = hf.tell("getAudioState", device) == AUDIO_CONNECTED)
     }
 
     private fun mayReadContacts() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-
-    private fun nameOf(number: String): String {
-        if (number.isEmpty() || !mayReadContacts()) return ""
-        return first(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), PhoneLookup.DISPLAY_NAME).orEmpty().trim()
-    }
-
-    private fun first(uri: Uri, column: String): String? = runCatching {
-        context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-    }.onFailure { Log.w(TAG, "cannot look up a name: ${it.javaClass.simpleName}") }.getOrNull()
 
     /** How many contacts have been copied, or null without the permission. */
     fun contacts(): Int? = if (!mayReadContacts()) null else runCatching {

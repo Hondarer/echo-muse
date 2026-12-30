@@ -68,7 +68,16 @@ internal class IphoneData(private val context: Context) {
     private val box = MessageBox()
     @Volatile var connected = false
         private set
-    val messages get() = box.messages
+    private val phoneBook = PhoneBook(context)
+
+    /** The newest messages first. The contacts can arrive after a message. Takes a moment. */
+    fun messages(): List<PhoneMessage> = names { name -> box.messages.map { if (CallerNumber.real(it.sender).isEmpty()) it else it.copy(sender = name(it.sender).ifEmpty { CallerNumber.of(it.sender) }) } }
+
+    /** Looks up each number only once. */
+    private fun <T> names(use: ((String) -> String) -> T): T {
+        val known = HashMap<String, String>()
+        return use { number -> known.getOrPut(number) { phoneBook.name(number) } }
+    }
 
     /** The helper is only there after the setup. */
     fun ready() = runCatching { context.packageManager.getPackageInfo(HELPER.packageName, 0) }.isSuccess
@@ -130,9 +139,13 @@ internal class IphoneData(private val context: Context) {
         context.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID), null, null, null)?.use { it.count }
     }.getOrNull()
 
-    /** The newest calls first. Takes a moment. */
+    /** The newest calls first. Android copies them without the names, so those come from the contacts. Takes a moment. */
+    fun calls(): List<PastCall> = names { name -> copied().map { call ->
+        call.copy(name = call.name.ifEmpty { name(CallerNumber.real(call.number)) }, number = CallerNumber.of(call.number))
+    } }
+
     @SuppressLint("MissingPermission")
-    fun calls(): List<PastCall> = if (!may(Manifest.permission.READ_CALL_LOG)) emptyList() else runCatching {
+    private fun copied(): List<PastCall> = if (!may(Manifest.permission.READ_CALL_LOG)) emptyList() else runCatching {
         val columns = arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE)
         context.contentResolver.query(CallLog.Calls.CONTENT_URI, columns, null, null, "${CallLog.Calls.DATE} DESC")?.use {
             buildList {
@@ -145,7 +158,7 @@ internal class IphoneData(private val context: Context) {
 
     /** For dumpsys. It holds no names, numbers or messages. */
     fun report(): String = "iPhone data: ${if (ready()) "set up" else "not set up"}, connected=$connected, " +
-        "contacts=${contacts() ?: "not allowed"}, calls=${calls().size}, messages=${messages.size}, " +
+        "contacts=${contacts() ?: "not allowed"}, calls=${copied().size}, messages=${box.messages.size}, " +
         "may receive messages=${may(Manifest.permission.RECEIVE_SMS)}"
 
     companion object {
