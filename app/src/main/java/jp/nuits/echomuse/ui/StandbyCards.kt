@@ -88,8 +88,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
     init {
         gravity = Gravity.CENTER
         background = fill(CARD, CARD_RADIUS, CARD_EDGE, 1)
-        // Lines have more space below their characters, so the content moves down a little to look centered.
-        setPadding(8, 3, 8, 0)
+        setPadding(8, 0, 8, 0)
         region.gravity = Gravity.CENTER_VERTICAL
         region.setAutoSizeTextTypeUniformWithConfiguration(13, 19, 1, TypedValue.COMPLEX_UNIT_PX)
         val texts = LinearLayout(context).apply {
@@ -103,7 +102,8 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
             gravity = Gravity.CENTER
             addView(icon, LayoutParams(56, 56))
             addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10 })
-            addView(texts)
+            // The characters are low in their lines, so the lines move up a little to look centered.
+            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = 2 })
         }, LayoutParams(NARROW - 16, MATCH_PARENT))
         // The 8px padding of the narrow card less its 1px edge puts the line where that card has its right edge.
         addView(divider, LayoutParams(1, 74).apply { marginStart = 7 })
@@ -297,9 +297,9 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
         val texts = LinearLayout(context).apply {
             orientation = VERTICAL
             addView(title)
-            addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = 3 })
+            addView(detail)
             // The lower card has no room for a line below the buttons.
-            if (compact) addView(progress, LayoutParams(MATCH_PARENT, 18).apply { topMargin = 1; marginEnd = 6 })
+            if (compact) addView(progress, LayoutParams(MATCH_PARENT, 18).apply { marginEnd = 6 })
         }
         val row = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -359,6 +359,7 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
         if (compact) {
             title.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (width < COMPACT_LARGE_FROM) 18f else 20f)
             detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f)
+            arrange(5, -1)
         } else fitTitle(space.width - paddingLeft - end - 3 * 60 - if (showCover) cover.layoutParams.width + 14 else 0)
         if (play.tag != music.playing) {
             play.tag = music.playing
@@ -375,10 +376,20 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
         title.maxLines = if (long) 2 else 1
         detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (long) 17f else 20f)
         detail.isFallbackLineSpacing = !long
-        // The two lines start close to the edge of the card, so everything moves down a little.
-        val top = if (long) 2 else 0
-        val space = lines.layoutParams as LayoutParams
-        if (space.topMargin != top) lines.layoutParams = space.apply { topMargin = top }
+        title.setLineSpacing(if (long) -2f else 0f, 1f)
+        arrange(5, if (long) -1 else -2)
+        val space = progress.layoutParams as LayoutParams
+        val gap = if (long) -1 else 2
+        if (space.topMargin != gap) progress.layoutParams = space.apply { topMargin = gap }
+    }
+
+    /** The title starts a little below the top of the cover, and the detail follows closely. */
+    private fun arrange(above: Int, between: Int) {
+        val alone = detail.visibility == GONE
+        for ((view, top) in listOf(title to if (alone) 0 else above, detail to between)) {
+            val space = view.layoutParams as LayoutParams
+            if (space.topMargin != top) view.layoutParams = space.apply { topMargin = top }
+        }
     }
 
     companion object {
