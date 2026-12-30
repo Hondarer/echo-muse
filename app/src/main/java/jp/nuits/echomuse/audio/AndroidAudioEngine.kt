@@ -21,6 +21,8 @@ object EarconPlayer {
     private const val TYPING_MS = 680
     private const val ENTER_MS = 150
     private const val TYPING_GAIN = 0.087
+    /** A track stays open for so long after its sound. */
+    private const val TAIL_MS = 90L
 
     private data class ToneSpec(
         val freqHz: Double,
@@ -171,11 +173,10 @@ object EarconPlayer {
         typingExecutor.execute { playPcm(typingPcm, CallVolume.VOICE_USAGE) { typingTurn.get() == turn } }
         return TYPING_MS.toLong()
     }
-    /** Cuts the typing short. Returns how many ms it takes. */
+    /** Cuts the typing short. Returns in how many ms it ends, also if another sound comes first. */
     fun playEnter(): Long {
         typingTurn.incrementAndGet()
-        playPcmAsync(enterPcm)
-        return ENTER_MS.toLong()
+        return playPcmAsync(enterPcm)
     }
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
@@ -255,7 +256,20 @@ object EarconPlayer {
         return bytes
     }
 
-    private fun playPcmAsync(pcm: ByteArray) = executor.execute { playPcm(pcm, CallVolume.VOICE_USAGE) }
+    /** When the sounds that wait on [executor] have all been played. */
+    private var freeAtMs = 0L
+
+    /** Returns in how many ms the sound ends. */
+    @Synchronized
+    private fun playPcmAsync(pcm: ByteArray): Long {
+        val now = System.nanoTime() / 1_000_000
+        val end = maxOf(now, freeAtMs) + durationMs(pcm)
+        freeAtMs = end + TAIL_MS
+        executor.execute { playPcm(pcm, CallVolume.VOICE_USAGE) }
+        return end - now
+    }
+
+    private fun durationMs(pcm: ByteArray) = pcm.size / 2L * 1000L / SAMPLE_RATE
 
     private fun playPcm(pcm: ByteArray, usage: Int, wanted: () -> Boolean = { true }) {
         if (!wanted()) return
@@ -281,8 +295,7 @@ object EarconPlayer {
             track.write(pcm, 0, pcm.size)
             track.setVolume(if (usage == CallVolume.VOICE_USAGE) CallVolume.voiceGain else 1f)
             track.play()
-            val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
-            val end = System.nanoTime() + (durationMs + 90L) * 1_000_000
+            val end = System.nanoTime() + (durationMs(pcm) + TAIL_MS) * 1_000_000
             while (wanted()) {
                 val restMs = (end - System.nanoTime()) / 1_000_000
                 if (restMs <= 0) break

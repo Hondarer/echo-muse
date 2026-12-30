@@ -22,6 +22,8 @@ internal class ChatPictures(
     private val turn: () -> Turn,
     private val commandLoading: () -> Boolean,
     private val phase: () -> CallPhase,
+    /** Whether another sound should be over before a picture appears with its own. */
+    private val soundFirst: () -> Boolean = { false },
     private val show: (Drawable) -> Boolean,
     private val isShown: (Drawable) -> Boolean,
     /** Puts the second picture in the place of the first one, if that is still shown. */
@@ -48,6 +50,8 @@ internal class ChatPictures(
         val contents = mutableSetOf(first.loaded.content)
         /** When it should have appeared, if it still waits for pictures before it. */
         var dueMs: Long? = null
+        /** Muse has begun to speak about it, but another sound comes first. */
+        var cued = false
     }
 
     private val arrivals = Channel<Arrival>(16)
@@ -139,7 +143,7 @@ internal class ChatPictures(
                 cue.sample(phase(), clock())
                 synchronized(slides) {
                     held?.let(::revealInTime)
-                    turnPage()
+                    if (!soundFirst()) turnPage()
                 }
                 delay(TICK_MS)
             }
@@ -212,6 +216,7 @@ internal class ChatPictures(
     private fun visible(): Group? = shown?.takeIf { slides.current?.let(isShown) == true }
 
     private fun hold(group: Group) {
+        group.cued = held?.let { it.cued && it.turn.number == group.turn.number } == true
         held = group
         tellReplacing()
     }
@@ -254,7 +259,13 @@ internal class ChatPictures(
         if (outdated(group.turn)) {
             held = null
             CallDiagnostics.record(OPERATION, "dropped")
-        } else if ((group.dueMs != null || cue.due(if (group.prompt) 0 else group.atMs, clock())) && !incomplete(group)) {
+        } else if (group.dueMs == null && !group.cued && !cue.due(if (group.prompt) 0 else group.atMs, clock())) {
+            // Muse does not speak about it yet.
+        } else if (soundFirst()) {
+            // If Muse goes back to work meanwhile, the picture belongs to its next words.
+            group.cued = phase() != CallPhase.THINKING
+            if (!group.cued) group.dueMs = null
+        } else if (!incomplete(group)) {
             held = null
             reveal(group, visible()?.takeIf { it.turn.number == group.turn.number }?.let { slides.current })
         }
