@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
@@ -122,9 +123,58 @@ internal class CoverSlot<T : Any> {
 }
 
 /**
+ * Whether the music sounds here. A connected phone also reports what it plays on its own speaker or elsewhere, but then
+ * it sends no sound. Nothing sounds during a pause, so a pause keeps the answer of the music before it.
+ */
+internal class SoundPlace {
+    var here = false
+        private set
+
+    /** Since when the sound says something else than [here]. */
+    private var changedAt: Long? = null
+    private var playingSince: Long? = null
+
+    /** [sound] is whether this device plays music at this moment. Returns whether the music sounds here. */
+    fun update(playing: Boolean, sound: Boolean, now: Long): Boolean {
+        playingSince = if (playing) playingSince ?: now else null
+        if (!playing || sound == here) {
+            changedAt = null
+            return here
+        }
+        val since = changedAt ?: now.also { changedAt = it }
+        if (now - since >= if (sound) START_MS else END_MS) {
+            here = sound
+            changedAt = null
+        }
+        return here
+    }
+
+    /** When to look again while the phone plays. */
+    fun nextMs(now: Long): Long =
+        if (changedAt != null || now - (playingSince ?: now) < END_MS) STEP_MS else CALM_MS
+
+    /** Another phone, or the same one later, starts over. */
+    fun forget() {
+        here = false
+        changedAt = null
+        playingSince = null
+    }
+
+    companion object {
+        /** The Bluetooth app plays a short silence of its own when a phone starts to play. */
+        const val START_MS = 1_000L
+
+        /** Sound can pause between tracks, and it can end shortly before the phone reports a pause. */
+        const val END_MS = 3_000L
+        const val STEP_MS = 250L
+        const val CALM_MS = 1_000L
+    }
+}
+
+/**
  * Music that a phone plays through this device over Bluetooth. The Bluetooth app of LineageOS publishes the
  * phone's player as a media browser service, so no notification access is needed to show and control it.
- * Everything here runs on the main thread, except [phone] and [isLeftover].
+ * Everything here runs on the main thread, except [phone] and [isHere].
  */
 @SuppressLint("StaticFieldLeak") // Holds the application context only.
 internal object BluetoothMusic {
@@ -147,8 +197,7 @@ internal object BluetoothMusic {
     private var retryMs = RETRY_MIN_MS
     private var pausedAt: Long? = null
 
-    /** Whether anything has played since the app started. */
-    @Volatile private var hasPlayed = false
+    private val place = SoundPlace()
 
     private val coverLoader by lazy { Executors.newSingleThreadExecutor() }
     private val slot = CoverSlot<Bitmap>()
@@ -169,12 +218,11 @@ internal object BluetoothMusic {
     internal fun isConnected(state: Int?): Boolean = state != null && state != PlaybackState.STATE_ERROR
 
     /**
-     * A phone that is paused when the app starts still names its last track, which can be very old.
-     * It is left out until something plays. Safe on any thread.
+     * Whether the phone plays through this device, or did before the pause. False for a phone that is paused when it
+     * connects, because its last track can be very old. Safe on any thread.
      */
-    fun isLeftover(state: Int?): Boolean = isLeftover(state, hasPlayed)
-
-    internal fun isLeftover(state: Int?, hasPlayed: Boolean): Boolean = !hasPlayed && !NowPlaying.isPlaying(state)
+    @Volatile var isHere = false
+        private set
 
     fun togglePlay() {
         val controls = controller?.transportControls ?: return
@@ -192,6 +240,7 @@ internal object BluetoothMusic {
     private val retry = Runnable { connect() }
     private val expire = Runnable { publish() }
     private val coverExpire = Runnable { publish() }
+    private val listen = Runnable { publish() }
 
     private val connection = object : MediaBrowser.ConnectionCallback() {
         override fun onConnected() {
@@ -238,14 +287,14 @@ internal object BluetoothMusic {
     private fun publish() {
         val metadata = controller?.metadata
         val state = controller?.playbackState
-        if (NowPlaying.isPlaying(state?.state)) hasPlayed = true
+        findPlace(state?.state)
         val track = NowPlaying.of(
             metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
             metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
             metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM),
             state?.state,
         )
-            ?.takeUnless { isLeftover(state?.state) }
+            ?.takeIf { isHere }
             ?.let { withCover(it, metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)) }
             ?.copy(progress = TrackProgress.of(
                 metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION), state?.position, state?.lastPositionUpdateTime, state?.playbackSpeed,
@@ -261,6 +310,19 @@ internal object BluetoothMusic {
         val left = (pausedAt ?: now.also { pausedAt = it }) + NowPlaying.PAUSED_MS - now
         _state.value = track.takeIf { left > 0 }
         if (left > 0) main.postDelayed(expire, left)
+    }
+
+    private fun findPlace(state: Int?) {
+        main.removeCallbacks(listen)
+        if (!isConnected(state)) place.forget()
+        val playing = NowPlaying.isPlaying(state)
+        // The sound of the phone is music for Android. Muse's voice and the sounds of this app are not.
+        val sound = playing && context?.getSystemService(AudioManager::class.java)?.isMusicActive == true
+        val now = SystemClock.elapsedRealtime()
+        val here = place.update(playing, sound, now)
+        if (here != isHere) Log.i(TAG, "the music plays ${if (here) "here" else "elsewhere or not at all"}")
+        isHere = here
+        if (playing) main.postDelayed(listen, place.nextMs(now))
     }
 
     /**
