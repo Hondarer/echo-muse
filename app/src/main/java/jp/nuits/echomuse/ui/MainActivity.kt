@@ -2101,9 +2101,14 @@ class MainActivity : Activity() {
             val plain = blocked || st.errorSeverity != ErrorSeverity.NONE
             talk.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (besideCard) (if (plain) 16f else 18f) else if (blocked) 20f else 24f)
             talk.text = if (plain) action else fitTalk(st.museName)
+            // Two lines are closer to each other than to the edge of the button.
+            val rows = talk.text.contains('\n')
+            talk.isFallbackLineSpacing = !rows
+            talk.setLineSpacing(0f, 1f)
+            if (rows) talk.lineHeight = (talk.textSize * 1.25f).roundToInt()
             // Android puts the icon at the edge, so the padding brings it next to the centered text.
             val inset = if (plain) 12 else (((if (besideCard) 178 - 30 else 300 - 40) - talk.text.lines().maxOf(talk.paint::measureText)) / 2).toInt().coerceAtLeast(if (besideCard) 6 else 12)
-            talk.setPadding(inset, 0, inset, 0)
+            talk.setPadding(inset, if (rows) 3 else 0, inset, 0)
             talk.background = roundedBg(if (blocked) 0xE64A5270.toInt() else mint, 30f)
             talk.setTextColor(if (blocked) Color.WHITE else ink)
             if (plain) talk.setCompoundDrawables(null, null, null, null)
