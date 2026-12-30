@@ -19,7 +19,7 @@ internal interface CallSpeaker : Closeable {
  * The Echo Show's speaker, on the voice call volume and as loud as Muse's voice: the music volume is muted
  * while the owner is on the phone.
  */
-internal class EchoSpeaker(private val probe: CallProbe? = null) : CallSpeaker {
+internal class EchoSpeaker : CallSpeaker {
     private val converter = PhoneToSpeaker()
     /** Less than for Muse: what comes out of the speaker can go back to the caller. */
     private val lift = VoiceLift(startDb = 6f, mostDb = 10f, rate = CallSound.RATE)
@@ -52,7 +52,6 @@ internal class EchoSpeaker(private val probe: CallProbe? = null) : CallSpeaker {
         if (track.bufferSizeInFrames < room.frames) track.bufferSizeInFrames = room.frames
         val taken = track.write(sound, 0, sound.size, AudioTrack.WRITE_NON_BLOCKING)
         lost += sound.size - taken.coerceAtLeast(0)
-        probe?.went(sound, taken)
     }
 
     override val report get() = "speaker: ${room.frames * 1_000 / CallSound.SPEAKER_RATE} ms may wait, ${track.underrunCount} breaks, ${lost * 1_000 / CallSound.SPEAKER_RATE} ms lost, caller ${lift.speechDb?.roundToInt()} dB, up by ${lift.liftDb.roundToInt()} dB, trim ${0f.roundToInt()} dB"
@@ -60,7 +59,6 @@ internal class EchoSpeaker(private val probe: CallProbe? = null) : CallSpeaker {
     override fun close() {
         runCatching { track.pause(); track.flush() }
         track.release()
-        runCatching { probe?.save() }
     }
 
     private companion object {
