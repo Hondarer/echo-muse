@@ -107,7 +107,7 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
 
     /** Another device is connected, or the user looks for one. */
     private fun inUse(adapter: BluetoothAdapter) = adapter.isDiscovering ||
-        listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET, HID_HOST).any { adapter.getProfileConnectionState(it) != BluetoothProfile.STATE_DISCONNECTED }
+        listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET, HID_HOST).any { adapter.getProfileConnectionState(it) != BluetoothAdapter.STATE_DISCONNECTED }
 
     /** Android takes this only once Bluetooth is off for good, which takes a few seconds. */
     private fun turnOn(left: Int) {
