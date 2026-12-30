@@ -404,6 +404,11 @@ object EchoMuseRuntime {
 
     /** On the main thread. A notice does not wait for the end of a call: it is still on the iPhone. */
     private fun iphoneNoticeArrived(notice: PhoneNotice) {
+        if (!notice.ringing) {
+            // Also those that do not appear now, so that the list is complete.
+            changeNoticeApps { arrived(notice.app, notice.appName) }
+            if (noticeApps.choice(notice.app) == NoticeChoice.IGNORE) return
+        }
         // With the hands-free, a ringing call has the whole screen.
         // They do not disturb a call or the settings. The iPhone keeps them.
         if (!_state.value.noCall || _state.value.settingsOpen || (notice.ringing && phone != null)) return
@@ -413,6 +418,25 @@ object EchoMuseRuntime {
         mainHandler.postDelayed(iphoneNoticeEnd, if (notice.ringing) IPHONE_RING_MS else notice.readingMs)
         if (notice.ringing) wakeDisplayAndBringToFront() else soundIphoneNotice(notice)
     }
+
+    private val noticeApps = NoticeApps(
+        load = { appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.getString("iphone_apps", null) },
+        save = { appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putString("iphone_apps", it)?.apply() },
+    )
+
+    private fun changeNoticeApps(change: NoticeApps.() -> Unit) {
+        noticeApps.change()
+        _state.update { it.copy(noticeApps = noticeApps.all()) }
+    }
+
+    fun setNoticeApp(id: String, choice: NoticeChoice) = changeNoticeApps { choose(id, choice) }
+
+    fun clearNoticeApps() = changeNoticeApps { clear() }
+
+    internal fun noticeAppsReport() = noticeApps.report()
+
+    /** Whether the text of this notification may leave the device to become speech. */
+    private fun reads(notice: PhoneNotice) = _state.value.readsIphone && noticeApps.choice(notice.app) == NoticeChoice.READ
 
     private val noticeVoices = NoticeVoiceCache({ appContext?.let { File(it.filesDir, NoticeVoiceCache.FOLDER) } })
     private val noticeVoice = NoticeVoice(
@@ -432,18 +456,20 @@ object EchoMuseRuntime {
         scope.launch {
             val sounded = announcer.iphone { wanted -> withContext(Dispatchers.IO) { EarconPlayer.playIphoneNotice(wanted) } }
             // Where the soft sound would disturb, the text does not leave the device either.
-            if (sounded && _state.value.readsIphone) toRead.trySend(notice)
+            if (sounded && reads(notice)) toRead.trySend(notice)
         }
         if (readingJob?.isActive != true) readingJob = scope.launch { for (next in toRead) readIphoneNotice(next) }
     }
 
     private suspend fun readIphoneNotice(notice: PhoneNotice) {
+        // The user may have changed it while others were read.
+        if (!reads(notice)) return
         val closed = closedNotices.get()
         val text = NoticeVoice.words(notice, s(R.string.iphone_voice_link, "link"), s(R.string.iphone_voice_more, "And more."))
         if (text.isEmpty()) return
         val mp3 = noticeVoice.load(text) ?: return
         val speech = MuseSpeech { CallDiagnostics.record(NoticeVoice.OPERATION, it) }
-        fun wanted() = closedNotices.get() == closed && _state.value.let { it.readsIphone && !it.nightDimEnabled && it.iphoneNotice?.ringing != true }
+        fun wanted() = closedNotices.get() == closed && reads(notice) && _state.value.let { !it.nightDimEnabled && it.iphoneNotice?.ringing != true }
         val begun = wanted() && announcer.iphone { free ->
             CallDiagnostics.record(NoticeVoice.OPERATION, "started")
             // The one that is read is on the screen until its end.
@@ -542,7 +568,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 }
                 _state.update {
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
-                        readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true))
+                        readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
+                        noticeApps = noticeApps.all())
                 }
                 setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))
                 setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
@@ -2776,8 +2803,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             } else {
                 pendingEndCalls.clear()
                 if (baseDir != null) AvatarSync.clearCache(baseDir)
-                noticeVoices.clear()
             }
+            noticeVoices.clear()
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3383,6 +3410,7 @@ class EchoMuseService : Service() {
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
         writer.println(EchoMuseRuntime.noticeVoiceReport())
+        writer.println(EchoMuseRuntime.noticeAppsReport())
     }
 
     companion object {

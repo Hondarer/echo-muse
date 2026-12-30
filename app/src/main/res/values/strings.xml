@@ -827,6 +827,14 @@
     <string name="settings_row_iphone">Calls and messages</string>
     <string name="settings_iphone_open">Open</string>
     <string name="settings_row_read_iphone">Read notifications aloud</string>
+    <string name="settings_row_notice_apps">Notifications by app</string>
+    <string name="notice_app_read">Read aloud</string>
+    <string name="notice_app_show">Show</string>
+    <string name="notice_app_ignore">Ignore</string>
+    <string name="notice_apps_clear">Clear list</string>
+    <string name="notice_apps_note">New apps are added when they send something, and are read aloud. Calls are not affected.</string>
+    <string name="notice_apps_note_silent">\"Read notifications aloud\" is off, so \"Read aloud\" only shows them. Calls are not affected.</string>
+    <string name="dialog_notice_apps_body">This removes the apps and what you chose for them. Muse goes back to \"Ignore\", and all others to \"Read aloud\". Apps are added again when their next notification arrives.</string>
     <string name="iphone_voice_link">link</string>
     <string name="iphone_voice_more">And more.</string>
     <string name="iphone_title">iPhone</string>

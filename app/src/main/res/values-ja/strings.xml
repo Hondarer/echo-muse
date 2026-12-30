@@ -825,6 +825,14 @@
     <string name="settings_row_iphone">履歴とメッセージ</string>
     <string name="settings_iphone_open">開く</string>
     <string name="settings_row_read_iphone">通知を声で読み上げる</string>
+    <string name="settings_row_notice_apps">アプリごとの通知</string>
+    <string name="notice_app_read">読み上げる</string>
+    <string name="notice_app_show">表示する</string>
+    <string name="notice_app_ignore">対象外</string>
+    <string name="notice_apps_clear">一覧を消す</string>
+    <string name="notice_apps_note">初めてのアプリは、通知が届くと加わり、読み上げます。着信の表示は変わりません。</string>
+    <string name="notice_apps_note_silent">「通知を声で読み上げる」がオフなので、「読み上げる」のアプリも表示だけです。着信の表示は変わりません。</string>
+    <string name="dialog_notice_apps_body">覚えたアプリと、アプリごとの選択を消します。消すと、Muse は「対象外」、ほかのアプリは「読み上げる」に戻ります。アプリは、次に通知が届いたときにまた加わります。</string>
     <string name="iphone_voice_link">リンク</string>
     <string name="iphone_voice_more">以下省略。</string>
     <string name="iphone_title">iPhone</string>

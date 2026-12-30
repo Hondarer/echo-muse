@@ -169,6 +169,8 @@ data class EchoMuseUiState(
     val iphoneNotice: PhoneNotice? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,
+    /** The apps of the iPhone that have sent notifications, the latest first. */
+    val noticeApps: List<NoticeApp> = emptyList(),
     val avatarAssets: AvatarAssets = AvatarAssets(),
     val liveVideoActive: Boolean = false,
     val liveVideoWidth: Int = 0,
