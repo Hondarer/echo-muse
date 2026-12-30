@@ -918,22 +918,8 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_XY
         }
         place(callScenery, -67, -34, SCENERY_WIDTH, SCENERY_HEIGHT)
-        // The clock is on the left in every call, so its shade is always there.
+        // The same shade as on the standby screen with its clock on the left, and no other one.
         place(clockShade(), 0, 0, 720, 480)
-        // Captions are read for longer than the clock, so this is darker than the standby shade.
-        val captionShade = View(context).apply {
-            background = GradientDrawable().apply {
-                orientation = GradientDrawable.Orientation.LEFT_RIGHT
-                setColors(intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()), floatArrayOf(0f, .33f, 1f))
-            }
-        }
-        place(captionShade, 240, 0, 720, 480)
-        // The name and the state are at the bottom left, outside the caption shade.
-        val bottomShade = View(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x000A1536, 0xB40A1536.toInt(), 0xD80B1639.toInt()))
-        }
-        place(bottomShade, 0, 300, 960, 180)
         // The text starts at the outer edge of the ring around the avatar. It keeps its place in every state of the call.
         callClock = label("", 43).apply {
             typeface = resources.getFont(R.font.clock)
