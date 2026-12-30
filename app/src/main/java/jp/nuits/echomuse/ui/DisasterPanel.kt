@@ -960,8 +960,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         if (end < value.length) text(value.substring(end).trim(), x, y + size * 1.3f, size, MINT, bold = true, maxWidth = width)
     }
 
-    /** The last place up to [end] where Japanese words begin after a particle or a comma, or [end] itself. */
-    private fun phrase(value: String, end: Int): Int = (end downTo 1).firstOrNull { value[it - 1] in HIRAGANA_OR_COMMA && value[it] !in HIRAGANA_OR_COMMA && value[it] !in NOT_FIRST } ?: end
+    /** The last place up to [end] where a Japanese phrase begins, or [end] itself. What の joins stays together if possible. */
+    private fun phrase(value: String, end: Int): Int {
+        val places = (end downTo 1).filter { value[it - 1] in HIRAGANA_OR_COMMA && value[it] !in HIRAGANA_OR_COMMA && value[it] !in NOT_FIRST }
+        return places.firstOrNull { value[it - 1] != 'の' } ?: places.firstOrNull() ?: end
+    }
 
     /** Breaks anywhere, as Japanese does, and ends with dots if there is no room for all of it. */
     private fun Canvas.paragraph(value: String, x: Float, y: Float, size: Float, width: Float, lines: Int, color: Int = Color.WHITE, bold: Boolean = false) {
