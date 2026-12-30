@@ -1129,15 +1129,12 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
             }
         }
-        place(bargeInBtn, 544, 400, 190, 64)
-        callHangup = label(getString(R.string.call_hangup), 23, true).apply {
+        place(bargeInBtn, 666, 400, 190, 64)
+        callHangup = roundButton(R.drawable.ic_phone, getString(R.string.call_hangup)) { EchoMuseRuntime.hangupCall() }.apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
-            setTextColor(0xFF240D14.toInt())
-            icon(R.drawable.ic_phone, 26, 0xFF240D14.toInt())
-            setPadding(30, 0, 30, 0)
-            setOnClickListener { EchoMuseRuntime.hangupCall() }
+            icon(R.drawable.ic_phone, 36, 0xFF240D14.toInt())
         }
-        place(callHangup, 766, 400, 154, 64)
+        place(callHangup, 880, 400, 64, 64)
         arrangeCall(picture = false)
     }
 
