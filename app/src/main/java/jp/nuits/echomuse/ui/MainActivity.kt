@@ -350,6 +350,9 @@ class MainActivity : Activity() {
     private lateinit var standbyWithoutCard: List<View>
     /** Moves the parts of the standby screen to their places without a card or beside it. */
     private lateinit var arrangeStandby: (Boolean) -> Unit
+    private lateinit var placePortrait: (Boolean) -> Unit
+    /** Without the button, the avatar stands in the middle of the room for both. */
+    private var talkHidden = false
     private var besideCard = false
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
@@ -935,6 +938,12 @@ class MainActivity : Activity() {
             StandbyChange.Part(cardMic, micState, StandbyChange.Anchor.ICON) { if (it === cardMic) 30f else 25f },
             StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { it.width.toFloat() },
         ), card = listOf(deckRoom), plain = listOf(lower, chatLabel, pinnedNoticeView))
+        placePortrait = { card ->
+            val drop = if (!talkHidden) 0 else if (card) 46 else 35
+            for ((view, top) in listOf(portrait to 0, cardAutoCallBtn to 184)) {
+                view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply { topMargin = top + drop }
+            }
+        }
         arrangeStandby = { card ->
             fun View.at(x: Int, y: Int, w: Int, h: Int) {
                 layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
@@ -960,6 +969,7 @@ class MainActivity : Activity() {
             // The avatar has the size and place that it has beside a panel in a call.
             val size = if (card) 150 else 232
             if (card) muse.at(-43, 167, 300, 318) else muse.at(620, 16, 300, 318)
+            placePortrait(card)
             standbyPrimaryCard.scaleX = size / 232f
             standbyPrimaryCard.scaleY = size / 232f
             halo.around(size + 16)
@@ -2228,14 +2238,24 @@ class MainActivity : Activity() {
         val turns = besideCard != beside
         val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
+        val muted = st.hardwareMicMuted
+        val blocked = muted && st.errorSeverity == ErrorSeverity.NONE
+        // Without the button, the same place still tells what the user has to do.
+        val hidden = !st.talkButton && !blocked && st.errorSeverity == ErrorSeverity.NONE
         if (turns) {
             clockTouched = false
             if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
+            talkHidden = hidden
             arrangeStandby(besideCard)
             standbyBesideCard.forEach { it.visibility = if (besideCard) View.VISIBLE else View.GONE }
             standbyWithoutCard.forEach { it.visibility = if (besideCard) View.GONE else View.VISIBLE }
+        }
+        if (talkHidden != hidden) {
+            standbyChange.settle()
+            talkHidden = hidden
+            placePortrait(besideCard)
         }
         standbyDeck.show(card)
         val label = when (val selected = st.chats?.selected) {
@@ -2244,12 +2264,10 @@ class MainActivity : Activity() {
             else -> selected
         }
         if (chatLabel.text != label) chatLabel.text = label
-        val muted = st.hardwareMicMuted
-        val blocked = muted && st.errorSeverity == ErrorSeverity.NONE
         standbyPrimaryCard.isEnabled = !blocked
         talk.isEnabled = !blocked
-        // Without the button, the same place still tells what the user has to do. It keeps its size for the change to a card.
-        talk.visibility = if (st.talkButton || blocked || st.errorSeverity != ErrorSeverity.NONE) View.VISIBLE else View.INVISIBLE
+        // It keeps its size for the change to a card.
+        talk.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
         val action = when (st.errorSeverity) {
             ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)

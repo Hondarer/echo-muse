@@ -1,7 +1,9 @@
 package jp.nuits.echomuse.ui
 
 import android.app.Application
+import android.graphics.drawable.ColorDrawable
 import android.view.View
+import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.TextView
 import jp.nuits.echomuse.R
@@ -29,6 +31,30 @@ class TalkButtonTest {
     private fun visibility(st: EchoMuseUiState, text: String): Int {
         render.invoke(activity, st)
         return activity.window.decorView.texts().single { it.text.toString() == text && it.background != null }.visibility
+    }
+
+    /** The circle, with its place on the screen. */
+    private fun middle(st: EchoMuseUiState): Float {
+        render.invoke(activity, st)
+        val root = activity.window.decorView
+        root.measure(MeasureSpec.makeMeasureSpec(960, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(480, MeasureSpec.EXACTLY))
+        root.layout(0, 0, 960, 480)
+        val circle = MainActivity::class.java.getDeclaredField("standbyPrimaryCard").apply { isAccessible = true }.get(activity) as View
+        return generateSequence(circle) { it.parent as? View }.sumOf { it.top }.toFloat() + circle.height / 2f
+    }
+
+    @Test fun withoutTheButtonTheAvatarStandsInTheMiddleOfBoth() {
+        for ((st, above, bottom) in listOf(Triple(ready, 124, 334), Triple(ready.copy(standbyCard = ColorDrawable(), cardArrived = true), 83, 467))) {
+            val shown = middle(st)
+            // The top of the ring and the bottom of the button.
+            val center = (shown - above + bottom) / 2
+            val hidden = st.copy(talkButton = false)
+            assertEquals(center, middle(hidden), 0.5f)
+            assertEquals("room for the button", shown, middle(hidden.copy(errorSeverity = ErrorSeverity.AUTH_REQUIRED)))
+            assertEquals(center, middle(hidden), 0.5f)
+            assertEquals(shown, middle(hidden.copy(hardwareMicMuted = true)))
+            assertEquals(shown, middle(st))
+        }
     }
 
     @Test fun theSettingHidesOnlyTheTalk() {
