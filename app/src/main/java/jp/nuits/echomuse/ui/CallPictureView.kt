@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Matrix
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.SoundEffectConstants
 import jp.nuits.echomuse.service.DisasterPicture
 
 /** A picture or a card that stands out. The padding is the room for the shadow. */
@@ -18,7 +19,13 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
             touched?.invoke()
             return part(e) != null || touched != null
         }
-        override fun onSingleTapUp(e: MotionEvent) = part(e)?.let(open) != null
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val view = part(e) ?: return false
+            // What is drawn in a picture sounds like a button of its own.
+            playSoundEffect(SoundEffectConstants.CLICK)
+            open(view)
+            return true
+        }
     })
 
     init {

@@ -44,13 +44,8 @@ internal class RegionPicker(context: Context, private val scope: CoroutineScope)
         visibility = View.GONE
         isClickable = true
         setBackgroundColor(0xFF0B1123.toInt())
-        place(key(R.drawable.ic_back, 14, context.getString(R.string.cd_back)) { visibility = View.GONE }.apply {
-            background = fill(0xFF314161.toInt(), 27f)
-        }, 40, 11, 54, 54)
-        place(context.text(30, true).apply {
-            text = context.getString(R.string.region_title)
-            gravity = Gravity.CENTER_VERTICAL
-        }, 112, 11, 700, 54)
+        backHeading(context.text(DisasterPanel.TITLE.toInt(), true).apply { text = context.getString(R.string.region_title) },
+            BackButton(context) { visibility = View.GONE })
         place(context.text(30).apply { text = "〒"; gravity = Gravity.CENTER_VERTICAL }, 40, 112, 42, 64)
         boxes.forEachIndexed { index, box -> place(box, 86 + index * 51 + (if (index < 3) 0 else 20), 112, 46, 64) }
         place(context.text(34, color = 0xFF7389A9.toInt()).apply { text = "-"; gravity = Gravity.CENTER }, 235, 112, 23, 64)
