@@ -341,6 +341,7 @@ class MainActivity : Activity() {
     private var lastRenderedTranscript = ""
     private var lastRenderedUserParts = emptyList<IntRange>()
     private var lastRenderedReactions = emptyList<IntRange>()
+    private var lastRenderedWaiting: IntRange? = null
     private var lastRenderedBubbleColor: BubbleColor? = null
     private var lastRenderedThinking = false
 
@@ -2406,13 +2407,14 @@ class MainActivity : Activity() {
         // The words of the reply can come before its sound, while the call still shows the work.
         val thinking = st.callPhase == CallPhase.THINKING && !st.replyQueued
         if (thinking != lastRenderedThinking || transcript != lastRenderedTranscript || st.transcriptUserParts != lastRenderedUserParts ||
-            st.transcriptReactions != lastRenderedReactions || st.bubbleColor != lastRenderedBubbleColor) {
+            st.transcriptReactions != lastRenderedReactions || st.transcriptWaiting != lastRenderedWaiting || st.bubbleColor != lastRenderedBubbleColor) {
             lastRenderedThinking = thinking
             lastRenderedTranscript = transcript
             lastRenderedUserParts = st.transcriptUserParts
             lastRenderedReactions = st.transcriptReactions
+            lastRenderedWaiting = st.transcriptWaiting
             lastRenderedBubbleColor = st.bubbleColor
-            val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions)
+            val messages = if (st.transcriptText.isNotBlank()) captionMessages(transcript, st.transcriptUserParts, st.transcriptReactions, st.transcriptWaiting)
                 else if (transcript.isEmpty()) emptyList() else listOf(CaptionMessage(transcript, user = false, plain = true))
             captionBubbles.show(messages, st.bubbleColor.argb, thinking)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
