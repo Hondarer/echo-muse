@@ -1122,14 +1122,13 @@ class MainActivity : Activity() {
             }
         }
         place(jumpLatestBtn, 739, 334, 176, 54)
-        bargeInBtn = label(getString(R.string.call_barge_in), 22, true).apply {
-            setTextColor(ink)
+        bargeInBtn = roundButton(R.drawable.ic_stop, getString(R.string.call_barge_in)) {
+            if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
+        }.apply {
             background = roundedBg(mint, 32f)
-            setOnClickListener {
-                if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
-            }
+            icon(R.drawable.ic_stop, 36, ink)
         }
-        place(bargeInBtn, 666, 400, 190, 64)
+        place(bargeInBtn, 792, 400, 64, 64)
         callHangup = roundButton(R.drawable.ic_phone, getString(R.string.call_hangup)) { EchoMuseRuntime.hangupCall() }.apply {
             background = roundedBg(0xFFFA686D.toInt(), 32f)
             icon(R.drawable.ic_phone, 36, 0xFF240D14.toInt())
