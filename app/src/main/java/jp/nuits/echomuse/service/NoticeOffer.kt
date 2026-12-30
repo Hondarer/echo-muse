@@ -2,9 +2,12 @@ package jp.nuits.echomuse.service
 
 import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lets Muse ask once in a call whether the user wants to hear the unread notices, and say that an approval is open.
@@ -23,19 +26,26 @@ internal class NoticeOffer(
     private val approvalDue: () -> Boolean = { false },
     private val approvalTold: () -> Unit = {},
     /**
-     * Set if the device started the call for the notices, in which Muse reads them one by one. Closes the microphone, and shows that Muse is at work,
-     * until Muse begins. What the call says by itself meanwhile is not heard.
+     * Set if there were unread notices when the call started. Closes the microphone, and shows that Muse gets ready, until Muse has spoken about them.
+     * What the call says by itself meanwhile is not heard. Null if only an approval may be due, for which the user's request comes first.
      */
     private val preparing: ((Boolean) -> Unit)? = null,
     /** Muse has read a notice, and the user can answer. Only used with [preparing]. */
     private val awaitAnswer: () -> Unit = {},
     /** The user can talk now, although there was no question. Only used with [preparing]. */
     private val ready: () -> Unit = {},
+    /** The user started the call, and is told by [ready] when to talk after the question, too. */
+    private val asked: Boolean = false,
+    /** The user started the call, so without a question by then, the user can talk. */
+    private val limitMs: Long? = null,
 ) : CallOpening {
     private val spoken = SpokenReply(OPERATION, state, silenceTimer, load, play)
 
     /** Muse has begun to speak, or said something itself. */
-    private var heard = false
+    @Volatile private var heard = false
+    /** Muse has its question ready, or took longer than [limitMs]. Whichever is first counts. */
+    private val decided = AtomicBoolean()
+    private var toldReady = false
     /** The user can talk with the call. */
     private var released = false
 
@@ -47,11 +57,28 @@ internal class NoticeOffer(
         state.first { it.callPhase == CallPhase.LISTENING || it.callPhase == CallPhase.THINKING }
         preparing.invoke(true)
         try {
-            open()
+            coroutineScope {
+                val opening = launch { open() }
+                val limit = limitMs?.let {
+                    launch {
+                        delay(it)
+                        if (!decided.compareAndSet(false, true)) return@launch
+                        CallDiagnostics.record(OPERATION, "timeout")
+                        opening.cancel()
+                    }
+                }
+                opening.join()
+                limit?.cancel()
+            }
         } finally {
             release()
         }
-        if (!heard) ready()
+        if (asked || !heard) tellReady()
+    }
+
+    private fun tellReady() {
+        if (!toldReady) ready()
+        toldReady = true
     }
 
     private fun release() {
@@ -87,7 +114,9 @@ internal class NoticeOffer(
             ready = { museSpoke ->
                 if (museSpoke) heard = true
                 if (approval && museSpoke) approvalTold()
-                approval || state.value.notices.any { left -> notices.any { it.id == left.id } }
+                val wanted = approval || state.value.notices.any { left -> notices.any { it.id == left.id } }
+                // Not if the user has been told to talk in the meantime.
+                wanted && decided.compareAndSet(false, true)
             },
             begin = {
                 heard = true
@@ -99,6 +128,7 @@ internal class NoticeOffer(
             // From now on, the user talks with the call.
             release()
             awaitAnswer()
+            if (asked) tellReady()
         }
         if (played != null) recordAnswer()
     }
@@ -119,6 +149,8 @@ internal class NoticeOffer(
 
     companion object {
         const val OPERATION = "notice.offer"
+        /** Since the call was connected. Replies in voice mode usually come well before. */
+        const val LIMIT_MS = 15_000L
         private const val ANSWER_MS = 10_000L
     }
 }

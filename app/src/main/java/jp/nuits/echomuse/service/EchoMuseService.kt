@@ -2725,8 +2725,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             }
             events.preparing(on)
         }
+        // A second connection of the same call stays closed if the first one was.
+        val closed = started || input.muted || _state.value.notices.isNotEmpty()
+        // What the user says right after the wake word must not get through before the question.
+        input.muted = closed
         // Before the call connects, so that it does not ask the user to talk and says nothing by itself.
-        if (started) {
+        if (closed) {
             events.preparing(true)
             events.quiet(true)
         }
@@ -2757,9 +2761,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
             play = replyPlayer(events, input),
             approvalDue = { approvals.due(threadId) },
             approvalTold = { approvals.told(threadId) },
-            preparing = preparing.takeIf { started },
+            preparing = preparing.takeIf { closed },
             awaitAnswer = unread::awaitAnswer,
             ready = EarconPlayer::playReadyChime,
+            asked = !started,
+            limitMs = NoticeOffer.LIMIT_MS.takeIf { !started },
         )
     }
 

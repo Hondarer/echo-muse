@@ -233,6 +233,44 @@ class UnreadNoticesTest {
         assertEquals("Closed while the call connected", listOf("closed", "open", "ready"), openStartedCall())
     }
 
+    /** Runs the start of a call that the user started with unread notices. Muse needs [replyMs] to reply. */
+    private fun openAskedCall(replyMs: Long, reply: ReplyLine? = ReplyLine("r", "聞きますか?", done = true), limitMs: Long = 1_000): List<String> = runBlocking {
+        val log = java.util.Collections.synchronizedList(mutableListOf<String>())
+        state.update { it.copy(callPhase = CallPhase.THINKING) }
+        NoticeOffer(
+            state, unread, CallSilenceTimer {},
+            ask = { _, _ ->
+                delay(replyMs)
+                reply
+            },
+            load = { MuseSpeech.Clip(ByteArray(1), null) },
+            play = { line, _ ->
+                log += "play ${line.id}"
+                // Longer than the limit, which must not cut the question off.
+                delay(1_200)
+                state.update { it.copy(callPhase = CallPhase.SPEAKING) }
+            },
+            preparing = { log += if (it) "closed" else "open" },
+            ready = { log += "ready" },
+            asked = true,
+            limitMs = limitMs,
+        ).run()
+        log.toList()
+    }
+
+    @Test fun theUserTalksAfterTheQuestion() {
+        unread.put(notice("a"))
+        assertEquals(listOf("closed", "play r", "open", "ready"), openAskedCall(replyMs = 100))
+        assertEquals(listOf("a"), ids)
+    }
+
+    @Test fun theUserTalksIfTheQuestionDoesNotCome() {
+        unread.put(notice("a"))
+        assertEquals("Too late", listOf("closed", "open", "ready"), openAskedCall(replyMs = 5_000, limitMs = 300))
+        assertEquals("No reply", listOf("closed", "open", "ready"), openAskedCall(replyMs = 0, reply = null))
+        assertEquals("Muse asks again in the next call", listOf("a"), ids)
+    }
+
     @Test fun asksOnceAndKeepsTheNoticesUnread() {
         listOf("a", "b").forEach { unread.put(notice(it)) }
         assertEquals(listOf("ask a, b", "play r"), offer())
