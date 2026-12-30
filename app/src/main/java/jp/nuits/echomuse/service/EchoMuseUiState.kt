@@ -65,6 +65,10 @@ data class EchoMuseUiState(
     val wakeThreshold: Int = WakeTest.DEFAULT,
     val wakeTuning: Boolean = false,
     val wakeTest: WakeTest? = null,
+    /** The test for which the user has been asked to talk. */
+    val wakeTestReady: WakeTest? = null,
+    /** The device leaves out its own sounds when it listens for the wake word. */
+    val wakePausesForSounds: Boolean = false,
     val wakeListeningActive: Boolean = false,
     val hardwareMicMuted: Boolean = false,
     val micRms: Int = 0,
@@ -105,6 +109,8 @@ data class EchoMuseUiState(
     val hangupSeconds: Int = 0,
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
+    /** The microphone stays closed between the sentences of a reply in a voice call. */
+    val holdsMicInReply: Boolean = false,
     /** What the user chose in the settings, see [CallLimit]. */
     val callLimitMinutes: Int = CallLimit.DEFAULT,
     /** The limit with which the present call started. */

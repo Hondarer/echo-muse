@@ -91,6 +91,7 @@ import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
+import jp.nuits.echomuse.service.wakeTestPrepares
 import jp.nuits.echomuse.service.wakeThresholdNow
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
@@ -293,6 +294,8 @@ class MainActivity : Activity() {
     private lateinit var autoNightSwitch: android.widget.Switch
     private lateinit var talkButtonSwitch: android.widget.Switch
     private lateinit var autoCallsSwitch: android.widget.Switch
+    private lateinit var wakePausesSwitch: android.widget.Switch
+    private lateinit var holdsMicSwitch: android.widget.Switch
     private lateinit var readsIphoneSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
@@ -1333,7 +1336,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 10)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 11)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1363,7 +1366,7 @@ class MainActivity : Activity() {
                 voiceBoostBar = bar
                 voiceBoostValue = value
             }
-        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave)
+        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, rows = 3)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
             thumbTintList = android.content.res.ColorStateList(
@@ -1399,6 +1402,16 @@ class MainActivity : Activity() {
             if (!EchoMuseRuntime.beginWakeTuning()) {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
+        }
+        wakePausesSwitch = settingSwitch(R.string.settings_row_wake_pauses, EchoMuseRuntime::setWakePausesForSounds)
+        wake.row(R.string.settings_row_wake_pauses, 2).apply {
+            explained(getString(R.string.settings_note_wake_pauses))
+            addView(wakePausesSwitch, 80, SETTINGS_ROW)
+        }
+        holdsMicSwitch = settingSwitch(R.string.settings_row_hold_mic, EchoMuseRuntime::setHoldsMicInReply)
+        conversation.row(R.string.settings_row_hold_mic, 10).apply {
+            explained(getString(R.string.settings_note_hold_mic))
+            addView(holdsMicSwitch, 80, SETTINGS_ROW)
         }
         val connection = group(R.string.settings_group_link, R.drawable.ic_link)
         val pairing = connection.row(R.string.settings_row_pairing, 0)
@@ -2004,6 +2017,7 @@ class MainActivity : Activity() {
             val color = if (failed || result?.detected == false) amber else mint
             status.setTextColor(color)
             status.text = when {
+                st.wakeTestPrepares -> getString(R.string.tune_preparing)
                 running -> getString(R.string.tune_speak, word)
                 failed -> getString(R.string.tune_failed)
                 result == null -> getString(R.string.tune_ready)
@@ -2017,6 +2031,7 @@ class MainActivity : Activity() {
             }, 32, color)
             hint.setText(when {
                 failed -> R.string.tune_failed_hint
+                st.wakeTestPrepares -> R.string.tune_preparing_hint
                 changed -> R.string.tune_changed
                 else -> R.string.tune_hint
             })
@@ -2792,6 +2807,8 @@ class MainActivity : Activity() {
         quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
+        wakePausesSwitch.isChecked = st.wakePausesForSounds
+        holdsMicSwitch.isChecked = st.holdsMicInReply
         readsIphoneSwitch.isChecked = st.readsIphone
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)

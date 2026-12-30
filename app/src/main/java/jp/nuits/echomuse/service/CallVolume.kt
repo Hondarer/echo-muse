@@ -146,6 +146,11 @@ internal object CallVolume {
     @Synchronized
     fun level(audio: AudioManager): Int = ducked?.level ?: audio.getStreamVolume(MUSIC)
 
+    /** Whether the user has turned the sound off, and not only a call the music. */
+    @Synchronized
+    fun muted(audio: AudioManager): Boolean =
+        ducked?.let { it.level == 0 } ?: (audio.isStreamMute(MUSIC) || audio.getStreamVolume(MUSIC) == 0)
+
     /** Sets the volume that the user hears Muse at, and the music after the call. */
     @Synchronized
     fun setLevel(ctx: Context, audio: AudioManager, level: Int) {

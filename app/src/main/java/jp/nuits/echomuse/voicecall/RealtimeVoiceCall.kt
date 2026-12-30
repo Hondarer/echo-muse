@@ -16,7 +16,8 @@ internal fun safeDeviceLatencyMs(read: () -> Long): Long =
 
 /**
  * The voice call of muse-gadget-android v0.4.0 (MIT License, Copyright (c) 2026 Atsushi Nakamura), like the other files here.
- * The only change: [onServerEvent] gets every event of the server, also those that the library drops without a notice.
+ * Two changes: [onServerEvent] gets every event of the server, also those that the library drops without a notice, and
+ * [holdMicDuringReplyTurn] comes from v0.5.0. Without it, everything is as before.
  */
 internal class RealtimeVoiceCall(
     private val session: LinkSession,
@@ -36,6 +37,8 @@ internal class RealtimeVoiceCall(
     private val device: String? = null,
     private val timezone: String? = null,
     onRemoteCleanupFailed: ((callId: String, bodyBytes: ByteArray) -> Unit)? = null,
+    /** Keeps the microphone closed also between the sentences of a reply. */
+    private val holdMicDuringReplyTurn: Boolean = false,
     private val onServerEvent: (JSONObject) -> Unit = {},
     private val onEvent: (VoiceCallEvent) -> Unit = {},
 ) : RealtimeCall {
@@ -156,7 +159,10 @@ internal class RealtimeVoiceCall(
         }) {
             val started = monotonicMs()
             source.wakePreRollBytes?.let(mic::armWake)
-            playback = VoicePlayback(sink, halfDuplex, onEvent, inputLatency = { source.inputLatencyMs })
+            playback = VoicePlayback(
+                sink, halfDuplex, onEvent, inputLatency = { source.inputLatencyMs },
+                holdReplyTurn = holdMicDuringReplyTurn, replyDone = { turns.isReplyDone },
+            )
             if (stop.isCompleted) return@runOnce stop.await()
             // A suspended capture finalizer cannot delay explicit end-call past the join bound.
             val owner = SupervisorJob()

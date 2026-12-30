@@ -16,7 +16,7 @@ class CallCoordinatorTest {
     private var farewells = 0
     private var reactions = 0
     private var now = 0L
-    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, farewell = { farewells++ },
+    private val events = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, farewell = { farewells++ },
         reactionShown = { reactions++ }) { chimes++ }
 
     private val speaker = object : VoicePcmSink {
@@ -67,7 +67,7 @@ class CallCoordinatorTest {
     /** Connects a call that does not ask the user to talk before the returned function is called. */
     private fun connectWithoutCue(video: Boolean = false): Pair<CallCoordinator, () -> Boolean> {
         var cue: (() -> Boolean)? = null
-        val call = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, awaitCue = { cue = it }) { chimes++ }
+        val call = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, awaitCue = { cue = it }) { chimes++ }
         if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
         return call to checkNotNull(cue)
     }
@@ -104,7 +104,7 @@ class CallCoordinatorTest {
     @Test fun explanationStartsWithoutAskingTheUserToTalk() {
         for (video in listOf(false, true)) {
             state.value = EchoMuseUiState(callPhase = CallPhase.CONNECTING)
-            val call = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, awaitCue = { fail("waits for the sound") }) { chimes++ }
+            val call = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, awaitCue = { fail("waits for the sound") }) { chimes++ }
             call.preparing(true)
             if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
             assertEquals(CallPhase.THINKING, phase)

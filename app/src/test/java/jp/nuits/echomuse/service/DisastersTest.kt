@@ -728,7 +728,7 @@ class DisastersTest {
     }
 
     private fun opening(briefing: DisasterBriefing, limitMs: Long = 5_000) = BriefingOpening(
-        briefing, state, CallSilenceTimer {},
+        briefing, state, CallSilence(CallSilenceTimer {}),
         ask = { log += "ask $it"; ReplyLine("r", "説明", done = true) },
         load = { MuseSpeech.Clip(ByteArray(1), null) },
         play = { line, _ -> log += "play ${line.id}" },

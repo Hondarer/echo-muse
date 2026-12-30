@@ -21,6 +21,11 @@ internal class VoiceTurns(private val emit: (VoiceCallEvent) -> Unit) {
     var working = false
         private set
     val busy get() = active.isNotEmpty()
+    /** The turn of the last reply has settled. Only for [isReplyDone], so that it changes nothing else. */
+    private var replySettled = false
+    /** Whether nothing more is to come of the reply. From v0.5.0 of the SDK. */
+    val isReplyDone get() =
+        if (replySettled) openResponse == null || openResponse == replyResponse else !awaitingReply && openResponse == null
 
     /** Returns true only for fresh activity, never for replays or unidentified settlements. */
     fun turn(event: JSONObject): Boolean {
@@ -55,6 +60,7 @@ internal class VoiceTurns(private val emit: (VoiceCallEvent) -> Unit) {
         if (item != replyItem && item !in active.values && item !in settled.values) {
             awaitingReply = true
             keptReply = false
+            replySettled = false
             replyItem = item
             replyResponse = if (unmarked) openResponse else null
         }
@@ -67,6 +73,7 @@ internal class VoiceTurns(private val emit: (VoiceCallEvent) -> Unit) {
         val completed = active.keys.takeWhile { it != id }.filter { active[it] == item } + id
         require(settled.size + completed.size <= 1024) { "Too many settled voice turns" }
         for (key in completed) settled[key] = active.remove(key)!!
+        if (item == replyItem && active.values.none { it == item }) replySettled = true
         return true
     }
 

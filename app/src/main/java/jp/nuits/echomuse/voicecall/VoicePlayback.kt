@@ -17,6 +17,9 @@ internal class VoicePlayback(
     private val halfDuplex: Boolean,
     private val emit: (VoiceCallEvent) -> Unit,
     private val inputLatency: () -> Long = { 0L },
+    /** Keeps the microphone closed between the sentences of a reply. From v0.5.0 of the SDK. */
+    private val holdReplyTurn: Boolean = false,
+    private val replyDone: () -> Boolean = { true },
     private val clock: () -> Long = ::monotonicMs,
 ) {
     private val gate = ReplyGate()
@@ -50,6 +53,7 @@ internal class VoicePlayback(
     fun hold(value: Boolean) {
         if (value != held) epoch++
         held = value
+        if (value) clearReplyTurn()
     }
 
     fun active() { activity = clock() }
@@ -57,12 +61,45 @@ internal class VoicePlayback(
     private fun outputLatencyMs(): Long = safeDeviceLatencyMs { sink.outputLatencyMs }
     private fun inputLatencyMs(): Long = safeDeviceLatencyMs(inputLatency)
 
+    private var replyTurn = false
+    private var replyHeardAt = 0L
+    private var captionUntil = 0L
+
+    private fun startReplyTurn(withCaption: Boolean = false) {
+        if (!holdReplyTurn || held) return
+        val now = clock()
+        replyTurn = true
+        replyHeardAt = now
+        if (withCaption) captionUntil = maxOf(captionUntil, now + 600L)
+    }
+
+    private fun clearReplyTurn() {
+        replyTurn = false
+        replyHeardAt = 0L
+        captionUntil = 0L
+    }
+
+    /** Always false without [holdReplyTurn]. */
+    private fun inReplyTurn(): Boolean {
+        if (!replyTurn) return false
+        val now = clock()
+        if (audibleFrames > 0 || audibleQueued > 0 || waiting.isNotEmpty()) {
+            replyHeardAt = now
+            return true
+        }
+        val quietSince = maxOf(replyHeardAt, playingUntil, captionUntil)
+        // The end of the reply may never be reported.
+        if (now >= quietSince && (replyDone() || now - quietSince >= REPLY_END_MS)) clearReplyTurn()
+        return replyTurn
+    }
+
     val response get() = gate.openResponse
     val audible get() = audibleFrames > 0 || audibleQueued > 0 || clock() < playingUntil
-    val gated get() = held || halfDuplex && (audibleFrames > 0 || audibleQueued > 0 || clock() < playingUntil + inputLatencyMs())
-    val speaking get() = audible || response != null
+    val gated get() = held || halfDuplex && (audibleFrames > 0 || audibleQueued > 0 || clock() < playingUntil + inputLatencyMs() || inReplyTurn())
+    val speaking get() = audible || if (holdReplyTurn) inReplyTurn() else response != null
 
     fun interrupt() {
+        clearReplyTurn()
         gate.interrupt()
         applyFlush()
     }
@@ -77,7 +114,10 @@ internal class VoicePlayback(
                 require(queuedBytes + waitingBytes <= MAX_PLAYBACK_BYTES) { "Voice playback buffer full" }
                 for (held in waiting) when (held) {
                     is Audio -> enqueue(held.data.toByteArray(), held.id)
-                    is Words -> emit(held.event)
+                    is Words -> {
+                        startReplyTurn(withCaption = true)
+                        emit(held.event)
+                    }
                 }
             }
             clearWaiting()
@@ -89,7 +129,10 @@ internal class VoicePlayback(
 
     fun words(event: VoiceCallEvent, text: String) {
         when (gate.wordsVerdict()) {
-            ReplyGate.VERDICT_PLAY -> emit(event)
+            ReplyGate.VERDICT_PLAY -> {
+                startReplyTurn(withCaption = true)
+                emit(event)
+            }
             ReplyGate.VERDICT_HOLD -> {
                 val size = text.encodeToByteArray().size
                 require(waiting.size < 4096 && waitingTextBytes + size <= 65536) { "Unconfirmed voice reply buffer full" }
@@ -140,6 +183,7 @@ internal class VoicePlayback(
             queue.addLast(Frame(part, audible, id))
             if (audible) {
                 audibleFrames++
+                startReplyTurn()
                 if (halfDuplex) epoch++
                 active()
             }
@@ -167,7 +211,10 @@ internal class VoicePlayback(
                     it.providers.all { source -> gate.ids[source] == ReplyGate.STALE } }
                 waitingBytes = 0
                 waitingTextBytes = waiting.sumOf { (it as Words).size }
-            } else clearWaiting()
+            } else {
+                clearReplyTurn()
+                clearWaiting()
+            }
         }
     }
 
@@ -290,5 +337,9 @@ internal class VoicePlayback(
             }
             delay(FRAME_MS)
         }
+    }
+
+    companion object {
+        const val REPLY_END_MS = 3_000L
     }
 }

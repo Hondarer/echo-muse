@@ -11,7 +11,7 @@ class MutedWaitTest {
     /** The second in which the call ends if [state] tells what goes on in each. */
     private fun end(state: (Int) -> EchoMuseUiState): Int {
         val timer = CallSilenceTimer {}
-        val wait = MutedWait(timer)
+        val wait = MutedWait(CallSilence(timer))
         timer.speech()
         return (0..1_000).first { second ->
             wait.tick(state(second), second * 1_000L)

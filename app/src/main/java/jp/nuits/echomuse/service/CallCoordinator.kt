@@ -3,7 +3,6 @@ package jp.nuits.echomuse.service
 import android.graphics.drawable.Drawable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.VoiceCallEvent
 import jp.nuits.muse.protocol.VoicePcmSink
 import jp.nuits.muse.rtc.VideoCallEvent
@@ -11,7 +10,7 @@ import jp.nuits.muse.rtc.VideoCallEvent
 internal class CallCoordinator(
     private val _state: MutableStateFlow<EchoMuseUiState>,
     private val active: () -> Boolean,
-    private val silenceTimer: CallSilenceTimer,
+    private val silenceTimer: CallSilence,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pictureRemoved: () -> Unit = {},
     /** Whether a picture that will take the place of the shown one is loading. */
@@ -154,6 +153,8 @@ internal class CallCoordinator(
         val changed = when (speech) {
             is UserSpeech.Started -> {
                 userTalks = true
+                // Muse also hears words that are too soft for [CallSilence.hear].
+                if (!awaitingCue) silenceTimer.speech()
                 // The wake word can still be in the first sound. Then the dots would replace the hint, so words must come first.
                 // The event's own audio_start_ms does not tell it: it was small again for later utterances.
                 heardAt - connectedAt >= OPENING_MS && transcript.hears(speech.item, "")
@@ -476,6 +477,7 @@ internal class CallCoordinator(
                 // Levels keep arriving during the whole call, so they also notice when the sound ends.
                 speaking = ev.speaking
                 rms = ev.micRms
+                silenceTimer.hear(ev.micRms, clock())
                 // Muse can end the call itself, too, but works on something first at times.
                 // The library's speaking also goes on for a moment after the last sound.
                 if (goodbye.ended(speech.audible || announcing || ev.speaking && responseOpen, clock())) {
@@ -520,6 +522,7 @@ internal class CallCoordinator(
             }
             is VideoCallEvent.AudioLevel -> {
                 val speaking = ev.speaking && !drops(null)
+                silenceTimer.hear(ev.micRms, clock())
                 // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()

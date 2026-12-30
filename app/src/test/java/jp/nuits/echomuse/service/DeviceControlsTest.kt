@@ -197,6 +197,31 @@ class DeviceControlsTest {
         assertEquals(255, EchoMuseRuntime.levelForPercent(100, 255))
     }
 
+    @Test fun theWakeWordPausesForASoundOnlyIfTheUserWantsIt() {
+        val sounding = object : SoundPlayer {
+            override val state = SoundPlayer.State.BUSY
+            override val interruptions = 0L
+            override suspend fun play(mp3: ByteArray, limitMs: Int, beforeStart: () -> Unit) = 1
+        }
+        val factory = EchoMuseRuntime.soundPlayerFactory
+        EchoMuseRuntime.closeSoundPlayer()
+        EchoMuseRuntime.soundPlayerFactory = { sounding }
+        try {
+            assertFalse(EchoMuseUiState().wakePausesForSounds)
+            assertFalse(EchoMuseUiState().holdsMicInReply)
+            EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState())
+            runBlocking { EchoMuseRuntime.runtimeSoundPlayer.play(byteArrayOf(1), 1_000) {} }
+            assertFalse(EchoMuseRuntime.wakePaused(5_000, 5_040))
+            EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState(wakePausesForSounds = true))
+            runBlocking { EchoMuseRuntime.runtimeSoundPlayer.play(byteArrayOf(1), 1_000) {} }
+            assertTrue(EchoMuseRuntime.wakePaused(5_000, 5_040))
+        } finally {
+            EchoMuseRuntime.closeSoundPlayer()
+            EchoMuseRuntime.soundPlayerFactory = factory
+            EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState())
+        }
+    }
+
     @Test fun runtimeSoundPlayerRecoversAfterClose() {
         class FakeSoundPlayer : SoundPlayer, Closeable {
             override var state: SoundPlayer.State = SoundPlayer.State.IDLE

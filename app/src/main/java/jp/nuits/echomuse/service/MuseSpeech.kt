@@ -121,7 +121,7 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
         }
     }
 
-    private class Source(private val bytes: ByteArray) : MediaDataSource() {
+    internal class Source(private val bytes: ByteArray) : MediaDataSource() {
         override fun getSize() = bytes.size.toLong()
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
             if (position !in 0 until getSize()) return -1
