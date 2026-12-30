@@ -19,7 +19,8 @@ import java.time.format.DateTimeFormatter
 private val TIME = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
 /** The color of the ring while a notice waits. */
 private const val ORANGE = 0xFF000000.toInt() or MuseRingView.COUNTDOWN
-private const val NOTICE_FILL = 0xFF0F1B45.toInt()
+/** As translucent as the other boxes, so what is in the same place has to disappear. */
+private const val NOTICE_FILL = WeatherCard.CARD
 
 private fun Context.noticeTitle(name: String, notice: MuseNotice, more: Int): String {
     val title = getString(R.string.notice_title, name, TIME.format(notice.time))

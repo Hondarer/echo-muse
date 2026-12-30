@@ -103,7 +103,7 @@ internal class WeatherCard(context: Context, private val chooseRegion: () -> Uni
             addView(icon, LayoutParams(56, 56))
             addView(temperature, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 6; marginEnd = 10 })
             // The characters are low in their lines, so the lines move up a little to look centered.
-            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = 2 })
+            addView(texts, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = 3 })
         }, LayoutParams(NARROW - 16, MATCH_PARENT))
         // The 8px padding of the narrow card less its 1px edge puts the line where that card has its right edge.
         addView(divider, LayoutParams(1, 74).apply { marginStart = 7 })
@@ -359,7 +359,7 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
         if (compact) {
             title.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (width < COMPACT_LARGE_FROM) 18f else 20f)
             detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f)
-            arrange(5, -1)
+            arrange(4, 0)
         } else fitTitle(space.width - paddingLeft - end - 3 * 60 - if (showCover) cover.layoutParams.width + 14 else 0)
         if (play.tag != music.playing) {
             play.tag = music.playing
@@ -377,7 +377,7 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
         detail.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (long) 17f else 20f)
         detail.isFallbackLineSpacing = !long
         title.setLineSpacing(if (long) -2f else 0f, 1f)
-        arrange(5, if (long) -1 else -2)
+        arrange(4, if (long) 0 else -1)
         val space = progress.layoutParams as LayoutParams
         val gap = if (long) -1 else 2
         if (space.topMargin != gap) progress.layoutParams = space.apply { topMargin = gap }

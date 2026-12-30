@@ -2195,14 +2195,19 @@ class MainActivity : Activity() {
         }
     }
 
+    /** A translucent card takes the place of the lower row, which would show through. */
+    private fun coverLowerRow(covered: Boolean) {
+        for (view in listOf(weatherCard, weatherCard.credit, musicCard)) view.alpha = if (covered) 0f else 1f
+        standbyDeck.coverRow(covered)
+    }
+
     private fun showNotice(st: EchoMuseUiState) {
         val notices = st.standbyNotices
         val notice = notices.firstOrNull()
         noticeCard.show(st.museName, notice, notices.size - 1)
         standbyDeck.showNotice(st.museName, notice, notices.size - 1)
         noticePage.keep(st.museName, notices)
-        // The credit belongs to the weather, which the card covers.
-        weatherCard.credit.alpha = if (notice == null) 1f else 0f
+        coverLowerRow(notice != null)
         // A connection problem has a ring of its own.
         val ring = notice != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
