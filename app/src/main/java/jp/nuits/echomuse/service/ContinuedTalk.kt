@@ -96,7 +96,7 @@ internal class ContinuedTalks(
         Command(
             HAND_OVER,
             "Hand the present talk over to this Echo Show. Call it when the user, in the chat or in a call on the phone, wants to go on here, " +
-                "such as \"続きは Echo で\", \"エコーに引き継いで\" or \"continue on the Echo\". The Echo Show knows nothing of the talk, so pass all it needs. " +
+                "such as \"続きは Echo で\", \"この会話の続きを echo でして\", \"エコーに引き継いで\" or \"continue on the Echo\". The Echo Show knows nothing of the talk, so pass all it needs. " +
                 "It shows a card and waits: the talk goes on when the user taps the card or says the wake word. " +
                 "Then tell the user in one short sentence that it is ready there. Only the newest talk is kept, for an hour.",
             required = mapOf(
@@ -142,6 +142,14 @@ internal class ContinuedTalks(
         const val HAND_OVER = "echo_muse.talk.hand_over"
         const val READ = "echo_muse.talk.read"
         const val OPERATION = "talk.continue"
+        /**
+         * Muse once took "この会話の続きを echo でして" for a change of the chat for calls. The results of the chat commands say this as well,
+         * because they reach Muse even if it still has older descriptions.
+         */
+        const val NOT_A_SWITCH = "Not for going on with the present talk on the Echo (\"続きは Echo で\"): " +
+            "for that, do not switch or create a chat, but call $HAND_OVER with topic (a few words) and summary (what was said and decided)."
+        fun undoSwitch(before: String) = "If the user only wanted to go on with the present talk on the Echo, this was the wrong command: " +
+            "switch back to \"$before\" and call $HAND_OVER with topic (a few words) and summary (what was said and decided). Do not say it is ready before that."
         val KEPT: Duration = Duration.ofHours(1)
         private const val TOPIC = 60
         private const val SUMMARY = 1_500

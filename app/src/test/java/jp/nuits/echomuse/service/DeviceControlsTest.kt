@@ -106,6 +106,14 @@ class DeviceControlsTest {
         assertTrue("${guide.toByteArray().size} bytes", guide.toByteArray().size <= 3_900)
     }
 
+    @Test fun goingOnWithATalkIsNotAChangeOfTheChat() {
+        val guide = requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide)
+        assertTrue(guide.contains("call `echo_muse.talk.hand_over`, not `echo_muse.chat.switch`"))
+        val undo = ContinuedTalks.undoSwitch("Living Room")
+        for (hint in listOf(ContinuedTalks.NOT_A_SWITCH, undo)) assertTrue(hint, "call echo_muse.talk.hand_over with topic" in hint)
+        assertTrue(undo, "switch back to \"Living Room\"" in undo)
+    }
+
     @Test fun guideKeepsWeatherOutOfNotes() {
         val description = EchoMuseRuntime.buildDeviceDescription("test")
         assertTrue(requireNotNull(description.guide).contains("Leave out weather, which is already shown there"))
