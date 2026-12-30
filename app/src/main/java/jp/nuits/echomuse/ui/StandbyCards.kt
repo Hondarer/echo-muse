@@ -390,11 +390,10 @@ internal class MusicCard(context: Context, private val compact: Boolean = false)
         val alone = detail.visibility == GONE
         // The title moves up and the progress a little down, and the detail to the middle between them. Two lines already start at the top of the cover.
         val single = title.maxLines == 1
-        title.translationY = if (alone || !single) 0f else if (compact) -2f else -4f
-        if (!compact) {
-            progress.translationY = 1f
-            detail.translationY = if (single && progress.visibility == VISIBLE) 2f else 0f
-        }
+        title.translationY = if (alone || !single) 0f else if (compact) -3f else -4f
+        progress.translationY = if (compact) 2f else 1f
+        // In the lower card, the detail already is there.
+        if (!compact) detail.translationY = if (single && progress.visibility == VISIBLE) 2f else 0f
         for ((view, top) in listOf(title to if (alone) 0 else above, detail to between)) {
             val space = view.layoutParams as LayoutParams
             if (space.topMargin != top) view.layoutParams = space.apply { topMargin = top }
