@@ -115,8 +115,14 @@ internal class AxisLink(
     private val _status = MutableStateFlow(AxisStatus())
     val status: StateFlow<AxisStatus> = _status
     @Volatile private var token: AxisToken? = storage.token?.let(AxisToken::of)
-    /** Counts the tokens that the user has set. A renewed token leaves the connection alone. */
-    private val chosen = MutableStateFlow(0)
+    /** [count] is that of the changes by the user, and [there] tells whether a token was there after the last one. */
+    private data class Chosen(val count: Int, val there: Boolean)
+
+    /**
+     * A renewed token leaves the connection alone. [run] has to go by this and not by [token], which changes a moment earlier:
+     * if it starts in between, it would connect twice.
+     */
+    private val chosen = MutableStateFlow(Chosen(0, token != null))
     private val refills = Channel<Unit>(Channel.CONFLATED)
     private val messages = Channel<String>(Channel.UNLIMITED)
 
@@ -128,7 +134,7 @@ internal class AxisLink(
         save(new)
         storage.failures = 0
         storage.connectAfter = Instant.EPOCH
-        chosen.update { it + 1 }
+        chosen.update { Chosen(it.count + 1, true) }
         return new.expires
     }
 
@@ -136,7 +142,7 @@ internal class AxisLink(
     fun clearToken() {
         storage.token = null
         token = null
-        chosen.update { it + 1 }
+        chosen.update { Chosen(it.count + 1, false) }
     }
 
     private fun save(new: AxisToken) {
@@ -149,9 +155,9 @@ internal class AxisLink(
     suspend fun run(): Unit = coroutineScope {
         launch { for (text in messages) if (handle(text)) launch { delay(FEED_DELAY_MS); refills.trySend(Unit) } }
         launch { refill() }
-        chosen.collectLatest {
+        chosen.collectLatest { (_, there) ->
             _status.value = AxisStatus(expires = token?.expires)
-            if (token == null) return@collectLatest
+            if (!there) return@collectLatest
             coroutineScope {
                 launch { renew() }
                 launch { region.drop(1).collect { refills.trySend(Unit) } }
