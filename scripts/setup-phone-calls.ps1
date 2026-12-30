@@ -135,6 +135,9 @@ try {
         }
         if ($Undo) { Write-Host 'Done. The Echo Show takes nothing but music and notifications from the iPhone again.' }
         else {
+            # Only now does Android know the helper. Installed once more, it may be given a permission for messages.
+            $null = Invoke-Adb install -r (Join-Path $Root $Files['EchoMusePhonebook.apk'])
+            $null = Invoke-Shell 'pm grant jp.nuits.echomuse.phonebook android.permission.READ_SMS'
             $null = Invoke-Adb root   # The folder outlasts a restart, but not everything can be read without root.
             for ($i = 1; -not (Test-OnDevice "status$Part"); $i++) {
                 if ($i -ge 10) { Write-Host $script:Said; throw 'It is not ready. Run this with -Undo to put everything back.' }

@@ -57,7 +57,7 @@ class ContactsReceiver : BroadcastReceiver() {
         val type = book.javaClass
         if (id == MAP_CLIENT && state == BluetoothProfile.STATE_CONNECTED) {
             runCatching { type.getMethod("getUnreadMessages", BluetoothDevice::class.java).invoke(book, phone) }
-                .onFailure { Log.w(TAG, "no unread messages: ${it.javaClass.simpleName}") }
+                .onFailure { Log.w(TAG, "no unread messages: ${reason(it)}") }
         }
         if (id == PBAP_CLIENT && empty && state == BluetoothProfile.STATE_CONNECTED) {
             // Connected before the user allowed the contacts, and Android copies them only when it connects.
@@ -75,9 +75,11 @@ class ContactsReceiver : BroadcastReceiver() {
             }
             Log.i(TAG, "profile $id: ${if (asked == false) "refused" else "asked"}")
         } catch (e: Exception) {
-            Log.w(TAG, "profile $id failed: ${((e as? InvocationTargetException)?.targetException ?: e).javaClass.simpleName}")
+            Log.w(TAG, "profile $id failed: ${reason(e)}")
         }
     }
+
+    private fun reason(e: Throwable) = ((e as? InvocationTargetException)?.targetException ?: e).javaClass.simpleName
 
     private companion object {
         const val TAG = "EchoMuseContacts"

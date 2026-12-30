@@ -196,6 +196,8 @@ status() {
     case "$bluetooth" in *"Profile: MapClientService"*) ok 'Bluetooth takes messages' ;; *) ng 'Bluetooth does not take messages.' ;; esac
     if dumpsys package $HELPER_PKG 2>/dev/null | grep -q 'BLUETOOTH_PRIVILEGED: granted=true'; then ok 'The helper may ask the iPhone'
     else ng 'The helper for contacts and messages is not ready.'; fi
+    if dumpsys package $HELPER_PKG 2>/dev/null | grep -q 'READ_SMS: granted=true'; then ok 'The helper may ask for unread messages'
+    else ng 'The helper may not ask for unread messages.'; fi
     package=$(dumpsys package $PKG 2>/dev/null)
     for p in $PERMISSIONS; do
         case "$package" in *"$p: granted=true"*) ok "Echo Muse has $p" ;; *) ng "Echo Muse does not have $p." ;; esac

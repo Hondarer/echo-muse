@@ -44,6 +44,7 @@ D:\echo-unlock\platform-tools\adb.exe shell "dumpsys activity service jp.nuits.e
 | `/system/etc/echomuse-phone-calls` | 設定値を変えたことの目印 |
 | 設定値 `hidden_api_policy` | 通常のアプリに公開されていない Bluetooth の操作を呼べるようにする |
 | Echo Muse の権限 3 つ | 連絡先、通話の履歴、メッセージの受信 |
+| 補助アプリの権限 `READ_SMS` | つないだときに、iPhone の未読メッセージ (1 週間以内、50 件まで) を取り寄せる |
 
 `hidden_api_policy` を変えると、本体に入れたほかのアプリも非公開の機能を呼べるようになります。各アプリの権限は変わりません。
 
