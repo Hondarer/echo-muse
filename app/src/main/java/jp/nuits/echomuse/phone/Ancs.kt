@@ -47,12 +47,9 @@ internal object Ancs {
     /** Whether a notification of [category] from [app] is a call going on. */
     fun isTalking(category: Int, app: String) = category == CATEGORY_ACTIVE_CALL && app == PHONE_APP
 
-    /**
-     * A new notification to show: not a call, and not one the phone had already. Silent ones count as well, because an
-     * iPhone may mark every notification as silent while it is muted.
-     */
+    /** A new notification to show: not a call, not one the phone had already, not one marked as silent. A muted iPhone does not mark them. */
     fun isNews(e: Event) = !mayBeCall(e.category) && e.category != CATEGORY_MISSED_CALL &&
-        e.flags and FLAG_PRE_EXISTING == 0
+        e.flags and (FLAG_PRE_EXISTING or FLAG_SILENT) == 0
 
     /**
      * GetNotificationAttributes for [uid]: everything the phone tells about it. The app, the title (the
