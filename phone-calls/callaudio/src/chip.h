@@ -17,7 +17,7 @@
 #include "sound.h"
 #include "speaker.h"
 
-/* Measured on the Echo Show 5, 2nd generation. It takes 1 to 4 periods. With 16 ms more gaps came into our voice. test/try.c is built with other values, to measure them. */
+/* Measured on the Echo Show 5, 2nd generation. It takes 1 to 4 periods. 16 ms works as well. test/try.c is built with other values, to measure them. */
 #ifndef OUT_MS
 #define OUT_MS 24
 #define OUT_PERIODS 4
