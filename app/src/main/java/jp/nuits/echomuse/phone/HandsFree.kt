@@ -10,11 +10,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.provider.ContactsContract
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
 
@@ -24,9 +22,8 @@ import java.lang.reflect.InvocationTargetException
  * Works on its own thread, as the Bluetooth service can take its time. [onChange] comes from there too.
  */
 @SuppressLint("MissingPermission")
-internal class HandsFree(private val context: Context, private val onChange: (PhoneCall?) -> Unit) {
+internal class HandsFree(private val context: Context, private val phoneBook: PhoneBook, private val onChange: (PhoneCall?) -> Unit) {
     private val worker by lazy { Handler(HandlerThread("hands-free").apply { start() }.looper) }
-    private val phoneBook = PhoneBook(context)
     private var client: BluetoothProfile? = null
     private var call: PhoneCall? = null
 
@@ -102,13 +99,6 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         val known = call?.takeIf { it.number == number }?.name.orEmpty()
         return PhoneCall(stage, number, known.ifEmpty { phoneBook.name(number) }, soundHere = hf.tell("getAudioState", device) == AUDIO_CONNECTED)
     }
-
-    private fun mayReadContacts() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-
-    /** How many contacts have been copied, or null without the permission. */
-    fun contacts(): Int? = if (!mayReadContacts()) null else runCatching {
-        context.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID), null, null, null)?.use { it.count }
-    }.getOrNull()
 
     private fun BluetoothProfile.tell(method: String, phone: BluetoothDevice): Any? =
         javaClass.getMethod(method, BluetoothDevice::class.java).invoke(this, phone)
