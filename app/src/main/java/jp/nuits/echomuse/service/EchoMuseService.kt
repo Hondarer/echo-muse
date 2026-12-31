@@ -2482,7 +2482,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val coasts by map(MapAreas.COASTS)
         val quakeAreas by map(MapAreas.QUAKE_AREAS)
         val japanese = { java.util.Locale.getDefault().language == "ja" }
-        val rain = RainScreen(RainRadar(), { _state.value.weather.region }, { DisasterPanel(ctx, areas) { coasts }.draw(it) }, japanese)
+        val redraw = { shown: Drawable, view: DisasterView ->
+            val fresh = DisasterPanel(ctx, areas) { coasts }.draw(view)
+            if (shown is DisasterPicture && fresh is DisasterPicture) scope.launch(Dispatchers.Main) { shown.replace(fresh) }
+        }
+        val later = { action: suspend () -> Unit -> scope.launch { action() }.let {} }
+        val rain = RainScreen(RainRadar(), { _state.value.weather.region }, { DisasterPanel(ctx, areas) { coasts }.draw(it) }, japanese, redraw = redraw, later = later)
         rainScreen = rain
         lateinit var center: Disasters
         val newsKind = CardArrival.Kind(
@@ -2520,11 +2525,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             newsArrived = { cardArrival?.arrived(newsKind, it) },
             quakeArrived = { quake, atNight -> cardArrival?.arrived(quakeKind, quake, atNight) },
             rain = rain,
-            redraw = { shown, view ->
-                val fresh = DisasterPanel(ctx, areas) { coasts }.draw(view)
-                if (shown is DisasterPicture && fresh is DisasterPicture) scope.launch(Dispatchers.Main) { shown.replace(fresh) }
-            },
-            later = { action -> scope.launch { action() } },
+            redraw = redraw,
+            later = later,
         )
         disasters = center
         startCards(center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }

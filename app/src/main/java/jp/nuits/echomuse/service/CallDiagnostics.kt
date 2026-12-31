@@ -26,7 +26,7 @@ internal object CallDiagnostics {
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
-        "bad_params", "no_call", "goodbye", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
+        "bad_params", "map_received", "no_call", "goodbye", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
         "blocked_address", "no_image", "skipped", "reordered", "landscape", "portrait", "square",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",
@@ -41,13 +41,18 @@ internal object CallDiagnostics {
         return "$operation " + if (event in events || httpStatus.matches(event)) event else "other"
     }
 
+    fun record(operation: String, event: String) = record(operation, event, "")
+
     @Synchronized
-    fun record(operation: String, event: String) {
-        val message = message(operation, event) ?: return
+    private fun record(operation: String, event: String, detail: String) {
+        val message = (message(operation, event) ?: return) + detail
         if (recent.size == MAX_RESULTS) recent.removeFirst()
         recent.addLast("${Instant.now()} $message")
         Log.i("EchoMuseChat", message)
     }
+
+    /** The same with the time since [start], a value of [System.nanoTime]. */
+    fun took(operation: String, event: String, start: Long) = record(operation, event, " ${(System.nanoTime() - start) / 1_000_000} ms")
 
     /** Records how a chat event names pictures. [shape] must contain field names and value types only. */
     @Synchronized

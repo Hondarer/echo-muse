@@ -644,6 +644,42 @@ class DisastersTest {
         assertSame(report, state.value.alertPanel)
     }
 
+    @Test fun theTimesOfTheRadarDoNotWaitForNewerRain() = runBlocking {
+        state.update { it.copy(weather = it.weather.copy(region = tokyo)) }
+        fun rain(at: Instant) = Rain(tokyo, listOf(0, 10).map { RainFrame(it, at.plusSeconds(it * 60L), emptyMap()) })
+        val old = rain(now.minusSeconds(600))
+        val new = rain(now)
+        var renewed = false
+        var filled = 0
+        val radar = object : RainSource {
+            override fun held(region: Region): Rain? = null
+            override suspend fun load(region: Region, maps: Boolean) = new.also { renewed = true }
+            override suspend fun load(region: Region, minutes: Int) = if (renewed) new else old
+            override suspend fun fill(region: Region) { filled++ }
+        }
+        val after = mutableListOf<suspend () -> Unit>()
+        val drawn = mutableListOf<Pair<Drawable, DisasterView>>()
+        val screen = RainScreen(radar, { tokyo }, ::Picture, { true }, { now }, { shown, view -> drawn += shown to view }, { after += it })
+        val shown = mutableListOf<Drawable>()
+        screen.browse("rain_10") { shown.add(it) }
+        // The panel has the times of what it shows.
+        assertEquals(DisasterView.Rainfall(tokyo, old, 10), (shown.single() as Picture).view)
+        assertTrue(!renewed)
+        after.single()()
+        assertSame(shown.single(), drawn.single().first)
+        assertEquals(DisasterView.Rainfall(tokyo, new, 10), drawn.single().second)
+        assertEquals(1, filled)
+        // Nothing is drawn again without news, or for a panel that is no longer there.
+        screen.browse("rain_0") { shown.add(it) }
+        after.last()()
+        renewed = false
+        screen.browse("rain_0") { shown.add(it) }
+        val left = after.last()
+        screen.browse("rain_10") { shown.add(it) }
+        left()
+        assertEquals(1, drawn.size)
+    }
+
     @Test fun listsTheHistory() {
         val store = MemoryStore()
         val center = center(store)

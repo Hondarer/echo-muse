@@ -851,7 +851,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 rain.begins != null -> s(R.string.rain_begins, clock(rain.begins.at))
                 rain.ends != null -> s(R.string.rain_ends, clock(rain.ends.at))
                 rain.home[0] != null -> s(if (rain.home.all { it != null }) R.string.rain_goes_on else R.string.rain_on_and_off)
-                RainRadar.MAPS.all { rain.nearest(it, RainLevel.TRACE) == null } -> s(R.string.rain_none_around)
+                RainRadar.MAPS.all(rain::clear) -> s(R.string.rain_none_around)
                 else -> s(R.string.rain_none)
             },
             36f, 158f, 17f, ink, maxWidth = 281f,
