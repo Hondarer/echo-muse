@@ -36,11 +36,11 @@ internal sealed interface IphoneView {
         override val list = null
     }
 
-    /** [index] counts from 0. */
-    data class Page(override val list: IphoneList, val index: Int) : IphoneView
+    /** The list, scrolled down by [offset] pixels. */
+    data class Page(override val list: IphoneList, val offset: Int) : IphoneView
 
-    /** The whole text of the item [at] the time in milliseconds, opened from page [index]. */
-    data class Item(override val list: IphoneList, val index: Int, val at: Long) : IphoneView
+    /** The whole text of the item [at] the time in milliseconds, opened from the list at [offset]. */
+    data class Item(override val list: IphoneList, val offset: Int, val at: Long) : IphoneView
 }
 
 /** The pages. The [id] is part of the names of the views, so it has no underscore. */
@@ -76,9 +76,9 @@ internal class IphoneCards(
         if (view == SUMMARY) return IphoneView.Summary
         val parts = view.removePrefix(VIEW).split('_')
         val list = IphoneList.entries.firstOrNull { it.id == parts[0] } ?: return null
-        val index = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
-        val at = parts.getOrNull(2) ?: return IphoneView.Page(list, index)
-        return IphoneView.Item(list, index, at.toLongOrNull() ?: return null)
+        val offset = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        val at = parts.getOrNull(2) ?: return IphoneView.Page(list, offset)
+        return IphoneView.Item(list, offset, at.toLongOrNull() ?: return null)
     }
 
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
@@ -104,7 +104,7 @@ internal class IphoneCards(
         const val SUMMARY = VIEW + "summary"
         const val CLEAR = VIEW + "clear"
 
-        fun name(list: IphoneList, index: Int = 0) = "$VIEW${list.id}_$index"
-        fun name(list: IphoneList, index: Int, at: Instant) = "${name(list, index)}_${at.toEpochMilli()}"
+        fun name(list: IphoneList, offset: Int = 0) = "$VIEW${list.id}_$offset"
+        fun name(list: IphoneList, offset: Int, at: Instant) = "${name(list, offset)}_${at.toEpochMilli()}"
     }
 }

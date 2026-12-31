@@ -25,7 +25,7 @@ internal interface CardGroup {
 internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, private val parts: List<Pair<RectF, String>>) :
     BitmapDrawable(resources, bitmap), ExplainedPicture {
     /** The view to open for a point of the picture. A touch beside all parts opens nothing, and only the arrow leads back. */
-    fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second?.ifEmpty { null }
+    open fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second?.ifEmpty { null }
 }
 
 /** The disaster information, the weather and the news. */

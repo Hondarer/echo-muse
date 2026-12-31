@@ -67,16 +67,6 @@ class IphoneCardPanelTest {
         for (unknown in listOf("iphone_other_0", "iphone_calls", "iphone_calls_x")) assertNull(cards.open(unknown))
     }
 
-    @Test fun buttonsGoThroughThePages() {
-        val first = cards().open("iphone_notices_0")!!
-        assertEquals("iphone_notices_1", first.at(690f, 330f))
-        assertNull("there is nothing newer", first.at(630f, 330f))
-        assertNull("a touch beside the buttons is easily meant for them", first.at(450f, 330f))
-        val last = cards().open("iphone_notices_9")!!
-        assertEquals("iphone_notices_0", last.at(630f, 330f))
-        assertNull(last.at(690f, 330f))
-    }
-
     @Test fun aLongTextOpensAndLeadsBackToItsPage() {
         val cards = cards()
         val page = cards.open("iphone_notices_0")!!
@@ -91,8 +81,8 @@ class IphoneCardPanelTest {
 
     @Test fun clearsTheNotifications() {
         val cards = cards()
-        assertEquals(IphoneCards.CLEAR, cards.open("iphone_notices_0")!!.at(90f, 330f))
-        assertNull("nothing is left to clear", cards.open(IphoneCards.CLEAR)!!.at(90f, 330f))
+        assertEquals(IphoneCards.CLEAR, cards.open("iphone_notices_0")!!.at(650f, 30f))
+        assertNull("nothing is left to clear", cards.open(IphoneCards.CLEAR)!!.at(650f, 30f))
         assertTrue(notices.isEmpty())
     }
 
@@ -104,32 +94,60 @@ class IphoneCardPanelTest {
         assertEquals(listOf(IphoneList.NOTICES, IphoneList.CALLS, null), asked)
     }
 
-    @Test fun allCallsAreInOneListThatScrolls() {
-        val names = listOf("佐藤 一郎", "山田 花子", "鈴木 次郎", "高橋 三郎", "田中 ゆい")
-        val many = List(40) { PastCall(names[it % 5], "", PastCall.Kind.entries[it % 3], ago(50L + 97 * it)) }
-        val list = cards { IphoneContent(true, notices, many, messages, now) }.open("iphone_calls_0") as ScrolledPicture
-        assertEquals("the last of 40 rows of 82 ends at the lower edge", 40 * 82f - (364 - 62), list.range)
-        fun shot(name: String) = Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).also { shot ->
-            list.setBounds(0, 0, 740, 364)
-            list.draw(Canvas(shot))
-            System.getenv("DEVICE_OUT")?.let { out -> File(out, "iphone_scroll_$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    private fun ScrolledPicture.shot(name: String) = Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).also { shot ->
+        setBounds(0, 0, 740, 364)
+        draw(Canvas(shot))
+        System.getenv("DEVICE_OUT")?.let { out -> File(out, "iphone_scroll_$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    private fun part(shot: Bitmap, y: Int, height: Int) = Bitmap.createBitmap(shot, 0, y, 720, height)
+
+    private val names = listOf("佐藤 一郎", "山田 花子", "鈴木 次郎", "高橋 三郎", "田中 ゆい")
+
+    /** Enough of each to scroll. */
+    private fun full() = cards {
+        IphoneContent(true, List(14) { PastNotice(PhoneNotice(it, if (it % 3 == 1) "メール" else "LINE", names[it % 5], if (it % 4 == 1) long else "了解です。"), ago(20L + 60 * it)) },
+            List(40) { PastCall(names[it % 5], "", PastCall.Kind.entries[it % 3], ago(50L + 97 * it)) },
+            List(9) { PhoneMessage("$it", names[it % 5], if (it % 4 == 2) long else "明日の件、確認しました。", ago(30L + 80 * it)) }, now)
+    }
+
+    @Test fun allListsScrollInTheSameWay() {
+        for ((id, count) in listOf("notices" to 14, "calls" to 40, "messages" to 9)) {
+            val list = full().open("iphone_${id}_0") as ScrolledPicture
+            assertEquals("the last row ends above the edge of the card", count * 82f - 6 - (352 - 62), list.range)
+            val start = list.shot("${id}_start")
+            list.scrollTo(82f * 2)
+            val moved = list.shot("${id}_moved")
+            assertTrue("the heading stays", part(start, 0, 62).sameAs(part(moved, 0, 62)))
+            assertTrue("the third is now the first", part(start, 62 + 164, 82).sameAs(part(moved, 62, 82)))
+            list.scrollTo(120f)
+            val middle = list.shot("${id}_middle")
+            list.scrollTo(1e6f)
+            val end = list.shot("${id}_end")
+            assertEquals(list.range, list.offset)
+            for (shot in listOf(start, moved, middle, end)) for (y in 352 until 364) assertEquals("nothing touches the edge", DisasterPanel.BACKGROUND, shot.getPixel(300, y))
+            assertEquals(IphoneCards.SUMMARY, list.at(30f, 30f))
+            list.scrollTo(-5f)
+            assertEquals(0f, list.offset)
         }
-        fun part(shot: Bitmap, y: Int, height: Int) = Bitmap.createBitmap(shot, 0, y, 700, height)
-        val start = shot("start")
-        list.scrollTo(82f * 2)
-        val moved = shot("moved")
-        assertTrue("the heading stays", part(start, 0, 62).sameAs(part(moved, 0, 62)))
-        assertTrue("the third call is now the first", part(start, 62 + 164, 82).sameAs(part(moved, 62, 82)))
-        list.scrollTo(120f)
-        shot("middle")
-        list.scrollTo(1e6f)
-        shot("end")
-        assertEquals(list.range, list.offset)
-        assertEquals("only the arrow can be pressed", IphoneCards.SUMMARY, list.at(30f, 30f))
-        assertNull(list.at(690f, 330f))
-        list.scrollTo(-5f)
-        assertEquals(0f, list.offset)
         assertEquals("few calls fit", 0f, (cards().open("iphone_calls_0") as ScrolledPicture).range)
+    }
+
+    @Test fun aRowOpensWhereTheListIsAndTheArrowReturnsThere() {
+        val cards = full()
+        val list = cards.open("iphone_notices_0") as ScrolledPicture
+        assertNull("the row below is short", list.at(300f, 240f))
+        list.scrollTo(300f)
+        // The sixth row begins at 62 + 5 * 82 - 300 = 172.
+        val item = list.at(300f, 200f)!!
+        assertEquals("iphone_notices_300_${ago(320).toEpochMilli()}", item)
+        assertNull("the space below the list opens nothing", list.at(300f, 356f))
+        val back = cards.open(cards.open(item)!!.at(30f, 30f)!!) as ScrolledPicture
+        assertEquals(300f, back.offset)
+        assertTrue(list.shot("notices_before").sameAs(back.shot("notices_back")))
+        back.scrollTo(0f)
+        assertTrue(back.shot("notices_top").sameAs((cards.open("iphone_notices_0") as ScrolledPicture).shot("notices_again")))
+        assertEquals("fewer are left", 0f, (cards().open("iphone_messages_900") as ScrolledPicture).offset)
     }
 
     @Test fun museGetsNothingPrivate() {

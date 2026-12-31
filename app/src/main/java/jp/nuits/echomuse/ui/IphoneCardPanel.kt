@@ -28,9 +28,6 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL_GAP
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.EDGE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEAD
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEIGHT
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.OFF
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.OFF_ARROW
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.POSITION_GAP
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.TILE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.TITLE
@@ -41,7 +38,6 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.backButton
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.centered
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.position
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
 import org.json.JSONObject
 import java.time.Instant
@@ -49,8 +45,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** A card about the iPhone. */
-internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?) :
-    ScrolledPicture(context.resources, bitmap, parts, rows) {
+internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?, start: Int) :
+    ScrolledPicture(context.resources, bitmap, parts, rows, start.toFloat()) {
     /** Muse only learns what kind of card it is. */
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "iphone")
         .put("note", "Notifications, calls and messages of the user's iPhone. They are private, so they are not here. If the user asks what they say, call ${IphoneHistory.COMMAND}.")
@@ -58,20 +54,20 @@ internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<
 
 /** Draws the cards about the iPhone in the way of [DisasterPanel]. */
 internal class IphoneCardPanel(private val context: Context, private val zone: ZoneId = ZoneId.systemDefault()) {
-    /** One item of a page. The [text] can be opened if it does not fit. */
+    /** One item of a list. The [text] can be opened if it does not fit. */
     private class Row(val name: String, val text: String, val time: Instant, val color: Int = SOFT)
 
     private fun s(id: Int, vararg args: Any): String = context.getString(id, *args)
 
     fun draw(view: IphoneView, content: IphoneContent): Drawable = when (view) {
         IphoneView.Summary -> summary(content)
-        is IphoneView.Page -> if (view.list == IphoneList.CALLS && content.calls.isNotEmpty()) calls(content) else page(view.list, view.index, content)
+        is IphoneView.Page -> page(view.list, view.offset, content)
         is IphoneView.Item -> rows(view.list, content).firstOrNull { it.time.toEpochMilli() == view.at }?.let { item(view, it, content) }
             // It has gone in the meantime.
-            ?: page(view.list, view.index, content)
+            ?: page(view.list, view.offset, content)
     }
 
-    private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, draw: Canvas.() -> Unit): Drawable {
+    private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, start: Int = 0, draw: Canvas.() -> Unit): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -79,7 +75,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         // The shadow behind the picture needs to know that nothing shows through.
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
-        return IphonePicture(context, bitmap, parts, rows)
+        return IphonePicture(context, bitmap, parts, rows, start)
     }
 
     private fun summary(content: IphoneContent): Drawable {
@@ -132,13 +128,31 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         time?.let { text(time(it, content), left, box.top + 120, 17f, SOFT, maxWidth = room) }
     }
 
-    /** All calls in one list that scrolls, the newest first. */
-    private fun calls(content: IphoneContent): Drawable {
-        val rows = rows(IphoneList.CALLS, content)
-        // Drawn while the user scrolls, so the texts are ready.
+    /** All items in one list that scrolls, the newest first. */
+    private fun page(list: IphoneList, start: Int, content: IphoneContent): Drawable {
+        val rows = rows(list, content)
+        val clears = list == IphoneList.NOTICES && rows.isNotEmpty()
+        // Larger than what is drawn, for a finger.
+        val parts = listOf(DevicePanel.ARROW to IphoneCards.SUMMARY) + if (clears) listOf(RectF(CLEAR).apply { inset(-8f, -8f) } to IphoneCards.CLEAR) else emptyList()
+        // Drawn while the user scrolls, so what takes time is ready.
         val times = rows.map { time(it.time, content) }
-        val list = ScrolledRows(rows.size, ROW, FIRST_ROW, BACKGROUND) { row(box(0).apply { offsetTo(left, 0f) }, rows[it], times[it], opens = false) }
-        return picture(listOf(DevicePanel.ARROW to IphoneCards.SUMMARY), list) { heading(IphoneList.CALLS, "") }
+        val long = rows.map { paint(18f, false).measureText(it.text) > TEXT_WIDTH || '\n' in it.text }
+        val tile = RectF(EDGE, 0f, WIDTH - EDGE, ROW - GAP)
+        val items = if (rows.isEmpty()) null else ScrolledRows(rows.size, ROW, GAP, FIRST_ROW, LAST_EDGE, BACKGROUND,
+            open = { i, offset -> if (long[i]) IphoneCards.name(list, offset.toInt(), rows[i].time) else null },
+        ) { row(tile, rows[it], times[it], long[it]) }
+        return picture(parts, items, start) {
+            heading(list, if (clears) s(R.string.iphone_notice_count, rows.size) else "")
+            if (rows.isEmpty()) paragraph(s(when (list) {
+                IphoneList.NOTICES -> R.string.iphone_no_notices
+                IphoneList.CALLS -> R.string.iphone_no_calls
+                IphoneList.MESSAGES -> R.string.iphone_no_messages
+            }), 72f, 4)
+            if (clears) {
+                drawRoundRect(CLEAR, 12f, 12f, fill(BUTTON))
+                centered(s(R.string.iphone_clear), CLEAR.centerX(), CLEAR.top + 26, 18f, Color.WHITE, CLEAR.width() - 16)
+            }
+        }
     }
 
     private fun Canvas.row(box: RectF, row: Row, time: String, opens: Boolean) {
@@ -149,52 +163,15 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         if (opens) arrow(box.right - 25, box.top + 54, true, Color.WHITE)
     }
 
-    private fun page(list: IphoneList, wanted: Int, content: IphoneContent): Drawable {
-        val rows = rows(list, content)
-        val count = maxOf(1, (rows.size + ROWS - 1) / ROWS)
-        // There may be fewer than when the button was drawn.
-        val index = wanted.coerceIn(0, count - 1)
-        val shown = rows.drop(index * ROWS).take(ROWS)
-        val long = shown.map { paint(18f, false).measureText(it.text) > TEXT_WIDTH || '\n' in it.text }
-        val clears = list == IphoneList.NOTICES && rows.isNotEmpty()
-        // Larger than what is drawn, for a finger. A button without a target takes the touch all the same.
-        val parts = listOf(DevicePanel.ARROW to IphoneCards.SUMMARY) +
-            (if (count < 2) emptyList() else listOf(NEWER to index - 1, OLDER to index + 1).map { (box, to) ->
-                RectF(box).apply { inset(-4f, -4f) } to if (to in 0 until count) IphoneCards.name(list, to) else ""
-            }) +
-            (if (clears) listOf(RectF(CLEAR).apply { inset(-4f, -4f) } to IphoneCards.CLEAR) else emptyList()) +
-            shown.indices.filter { long[it] }.map { box(it) to IphoneCards.name(list, index, shown[it].time) }
-        return picture(parts) {
-            heading(list, if (list == IphoneList.NOTICES && rows.isNotEmpty()) s(R.string.iphone_notice_count, rows.size) else "")
-            if (rows.isEmpty()) paragraph(s(when (list) {
-                IphoneList.NOTICES -> R.string.iphone_no_notices
-                IphoneList.CALLS -> R.string.iphone_no_calls
-                IphoneList.MESSAGES -> R.string.iphone_no_messages
-            }), 72f, 4)
-            shown.forEachIndexed { i, row -> row(box(i), row, time(row.time, content), long[i]) }
-            if (clears) {
-                drawRoundRect(CLEAR, 12f, 12f, fill(BUTTON))
-                centered(s(R.string.iphone_clear), CLEAR.centerX(), 339f, 18f, Color.WHITE, CLEAR.width() - 16)
-            }
-            if (count > 1) {
-                position("${index + 1} / $count", NEWER.left - POSITION_GAP, NEWER.bottom)
-                for ((box, right, on) in listOf(Triple(NEWER, false, index > 0), Triple(OLDER, true, index < count - 1))) {
-                    drawRoundRect(box, 12f, 12f, fill(if (on) BUTTON else OFF))
-                    arrow(box.centerX(), box.centerY(), right, if (on) Color.WHITE else OFF_ARROW)
-                }
-            }
-        }
-    }
-
     private fun item(view: IphoneView.Item, row: Row, content: IphoneContent): Drawable {
-        return picture(listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.index))) {
+        return picture(listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.offset))) {
             heading(view.list, time(row.time, content))
             text(row.name, EDGE, 92f, 22f, bold = true, maxWidth = WIDTH - 2 * EDGE)
             paragraph(row.text, 108f, 8)
         }
     }
 
-    /** Only what fits in a line of a page. */
+    /** Only what fits in a line of a list. */
     private fun cut(value: String, font: Paint) = if (font.measureText(value) <= TEXT_WIDTH) value else
         value.take(font.breakText(value, true, TEXT_WIDTH - font.measureText("…"), null)).trimEnd() + "…"
 
@@ -258,16 +235,14 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         return (if (time.toLocalDate() == content.now.atZone(zone).toLocalDate()) CLOCK else DAY).format(time)
     }
 
-    private fun box(row: Int) = RectF(EDGE, FIRST_ROW + ROW * row, WIDTH - EDGE, FIRST_ROW + ROW * row + 76)
-
     private companion object {
-        const val ROWS = 3
         const val FIRST_ROW = 62f
         const val ROW = 82f
+        const val GAP = 6f
+        /** The rows end as far from the edge of the card as the fields of the summary. */
+        const val LAST_EDGE = HEIGHT - 12f
         const val TEXT_WIDTH = 630f
-        val CLEAR = RectF(EDGE, 312f, EDGE + 150, 352f)
-        val NEWER = RectF(600f, 312f, 656f, 352f)
-        val OLDER = RectF(664f, 312f, 720f, 352f)
+        val CLEAR = RectF(WIDTH - EDGE - 150, 13f, WIDTH - EDGE, 53f)
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
