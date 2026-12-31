@@ -66,6 +66,7 @@ import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
 import jp.nuits.echomuse.ui.DisasterPanel
@@ -299,6 +300,8 @@ object EchoMuseRuntime {
     private const val ECHO_MS = 250L
     /** The iPhone tells when it stops ringing. This is for when that gets lost. */
     private const val IPHONE_RING_MS = 120_000L
+    /** How long the end of a call of the iPhone stays on the screen. */
+    private const val PHONE_ENDED_MS = 3_000L
     private const val WORK_TICK_MS = 250L
     private const val TAKEN_MS = 5_000L
     private const val RAIN_CHECK_MS = 30_000L
@@ -421,8 +424,14 @@ object EchoMuseRuntime {
 
     internal fun closeIphoneNotice() = _state.update { it.copy(iphoneNotice = null) }
 
+    private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null) } }
+
     private fun phoneChanged(call: PhoneCall?) {
-        val before = _state.getAndUpdate { it.copy(phone = call) }.phone
+        val before = _state.getAndUpdate {
+            it.copy(phone = call, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
+        }.phone
+        mainHandler.removeCallbacks(phoneEndedOver)
+        if (call == null) mainHandler.postDelayed(phoneEndedOver, PHONE_ENDED_MS)
         if (call == null || before != null) return
         closeSoundPlayer()
         // A call that is just starting either sees the phone or is seen here.
@@ -1227,8 +1236,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                 it.copy(phone = PhoneCall(PhoneCall.Stage.RINGING, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada")))
             }
             "phone_talking" -> _state.update {
-                it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada"), soundHere = true))
+                it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE, "090-0000-0000", s(R.string.phone_sample_name, "Hanako Yamada"), soundHere = true, since = System.nanoTime() / 1_000_000))
             }
+            "phone_ended" -> phoneChanged(null)
             "iphone_notice" -> {
                 _state.update {
                     it.copy(iphoneNotice = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm.")))
@@ -1371,6 +1381,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                         errorMessage = "",
                         music = BluetoothMusic.state.value,
                         phone = null,
+                        phoneEnded = null,
                         iphoneNotice = null,
                     )
                 }

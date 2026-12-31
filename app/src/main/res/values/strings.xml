@@ -819,7 +819,14 @@
     <string name="phone_unmute">Unmute</string>
     <string name="phone_to_iphone">Talk on iPhone</string>
     <string name="phone_to_echo">Talk here</string>
-    <string name="phone_hide">Hide</string>
+    <string name="phone_keypad">Keypad</string>
+    <string name="phone_volume">Volume</string>
+    <string name="phone_quieter">Turn the volume down</string>
+    <string name="phone_louder">Turn the volume up</string>
+    <string name="phone_muted">Muted</string>
+    <string name="phone_ended">Call ended</string>
+    <string name="phone_length">Length %1$s</string>
+    <string name="standby_on_phone">On the phone</string>
     <string name="phone_sample_name">Hanako Yamada</string>
     <string name="iphone_notice">Notification</string>
     <string name="iphone_sample_text">I\'ll be there around 6 pm.</string>

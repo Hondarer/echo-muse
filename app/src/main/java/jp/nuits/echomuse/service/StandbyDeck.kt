@@ -9,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
@@ -85,6 +86,11 @@ internal class StandbyDeck(
     /** Waits for the end of what is shown. A touch in the meantime can move it. */
     private suspend fun rest() {
         while (true) {
+            if (state.value.phoneCard) {
+                state.first { !it.phoneCard }
+                // The card that was there before the call is there again, and the user should see it.
+                until = maxOf(until, clock() + state.value.cards.seconds * 1_000L)
+            }
             val left = until - clock()
             if (left <= 0) return
             withTimeoutOrNull(left) { leave.receive() }

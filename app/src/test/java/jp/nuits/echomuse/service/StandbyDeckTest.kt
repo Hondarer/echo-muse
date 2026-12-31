@@ -3,6 +3,8 @@ package jp.nuits.echomuse.service
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneEnded
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -60,6 +62,25 @@ class StandbyDeckTest {
         there = listOf(CardKind.SUMMARY to "", CardKind.NEWS to "")
         assertEquals("news", after(10_000))
         assertEquals("summary", after(10_000))
+    }
+
+    @Test fun theSameCardIsThereAfterACallOfTheIphone() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        // The call is still there after the turn of the card, and it ends while the deck waits.
+        state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)) }
+        assertEquals("summary", after(60_000))
+        val running = launch { deck.run() }
+        delay(30)
+        now += 60_000
+        state.update { it.copy(phone = null, phoneEnded = PhoneEnded("", "", 1)) }
+        delay(30)
+        state.update { it.copy(phoneEnded = null) }
+        delay(30)
+        running.cancel()
+        assertEquals("summary", shown)
+        assertEquals("summary", after(9_000))
+        assertEquals("weather", after(1_000))
     }
 
     @Test fun leavesOutWhatIsOffOrFails() = runBlocking {

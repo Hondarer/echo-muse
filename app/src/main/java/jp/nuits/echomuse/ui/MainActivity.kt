@@ -320,7 +320,8 @@ class MainActivity : Activity() {
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
-    private lateinit var phonePanel: PhonePanel
+    /** A call of the iPhone is on the screen, or its end is. */
+    private var phoneShown = false
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var quakeFromBar: SeekBar
@@ -432,7 +433,7 @@ class MainActivity : Activity() {
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
                 if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
-                if (!standbyChange.running) walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
+                if (!standbyChange.running) walk.tick(standbyContainer.isShown && !phoneShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
             }
@@ -552,7 +553,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (phonePanel.visibility == View.VISIBLE) return phonePanel.hide()
+        if (::settingsOverlay.isInitialized && settingsOverlay.visibility != View.VISIBLE && standbyDeck.phoneBack()) return
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
@@ -680,8 +681,6 @@ class MainActivity : Activity() {
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        phonePanel = PhonePanel(this) { EchoMuseRuntime.phone }
-        rootFrame.addView(phonePanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         earlyWarningView = EarlyWarningView(this).apply {
             visibility = View.GONE
             setOnClickListener { EchoMuseRuntime.dismissEarlyWarning() }
@@ -715,7 +714,7 @@ class MainActivity : Activity() {
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
     // Dark enough for a white text or icon.
-    private val talkFill = 0xFF117A6B.toInt()
+    private val talkFill = PhoneCard.TALK
     private val endFill = 0xFFC9414B.toInt()
 
     private fun noteLines(note: String): String {
@@ -816,7 +815,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -985,6 +984,7 @@ class MainActivity : Activity() {
             if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
             // Beside a card, a touch leads to the screen without one.
             clock.setOnClickListener {
+                if (phoneShown) return@setOnClickListener
                 clockTouched = true
                 EchoMuseRuntime.putCardAway()
             }
@@ -2189,7 +2189,8 @@ class MainActivity : Activity() {
     private fun renderState(st: EchoMuseUiState) {
         liftStartCover(st)
         val stage = st.effectiveStage
-        if (stage != ScreenStage.STANDBY || !st.isPaired) {
+        // A call that comes in is not hidden by the settings. The user can still open them during it.
+        if (stage != ScreenStage.STANDBY || !st.isPaired || st.phone != null && !phoneShown) {
             chatDialog?.dismiss()
             settingsOverlay.visibility = View.GONE
             if (st.wakeTuning) EchoMuseRuntime.endWakeTuning()
@@ -2204,11 +2205,10 @@ class MainActivity : Activity() {
             }
         }
         earlyWarningView.show(st.earlyWarning)
-        phonePanel.show(st.phone)
         // The volume keys change how loud the caller is.
         volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
         // Disaster information without a call must not light up a dark room. The camera has to be noticed.
-        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && (st.iphoneNotice?.ringing != true || st.settingsOpen) && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && !st.phoneCard && (st.iphoneNotice?.ringing != true || st.settingsOpen) && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -2217,7 +2217,7 @@ class MainActivity : Activity() {
             window.attributes = lp
         }
 
-        val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null
+        val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null && !st.phoneCard
         // After a call, the standby screen is there at once. Only what the user can watch changes step by step.
         val watched = standbyContainer.isShown
         suspendedPanel.visibility = if (showSuspended) View.VISIBLE else View.GONE
@@ -2240,6 +2240,7 @@ class MainActivity : Activity() {
         }
         musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
+        phoneShown = st.phoneCard
     }
 
     /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
@@ -2262,17 +2263,20 @@ class MainActivity : Activity() {
 
     private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {
         val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
-        val beside = card != null || st.openNotice != null
+        val beside = card != null || st.openNotice != null || st.phoneCard
         val turns = besideCard != beside
         val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         val muted = st.hardwareMicMuted
-        val blocked = muted && st.errorSeverity == ErrorSeverity.NONE
+        val silenced = muted && st.errorSeverity == ErrorSeverity.NONE
+        val onPhone = st.phone != null
+        val blocked = silenced || onPhone
         // Without the button, the same place still tells what the user has to do.
-        val hidden = !st.talkButton && !blocked && st.errorSeverity == ErrorSeverity.NONE
+        val hidden = !st.talkButton && !silenced && st.errorSeverity == ErrorSeverity.NONE
         if (turns) {
             clockTouched = false
-            if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            // A call comes and goes at once.
+            if (st.phoneCard == phoneShown && resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
             talkHidden = hidden
@@ -2286,6 +2290,7 @@ class MainActivity : Activity() {
             placePortrait(besideCard)
         }
         standbyDeck.show(card)
+        standbyDeck.showPhone(st.phone, st.phoneEnded, st.caller)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)
@@ -2296,7 +2301,7 @@ class MainActivity : Activity() {
         talk.isEnabled = !blocked
         // It keeps its size for the change to a card.
         talk.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-        val action = when (st.errorSeverity) {
+        val action = if (onPhone) getString(R.string.standby_on_phone) else when (st.errorSeverity) {
             ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
             else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
@@ -2463,7 +2468,7 @@ class MainActivity : Activity() {
             return
         }
         val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
-            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.phoneCard)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,

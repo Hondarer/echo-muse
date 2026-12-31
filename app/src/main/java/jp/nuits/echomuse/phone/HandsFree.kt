@@ -68,6 +68,11 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
     fun moveToPhone() = ask("move to the phone") { hf, phone -> hf.tell("disconnectAudio", phone) }
     fun moveHere() = ask("move here") { hf, phone -> hf.tell("connectAudio", phone) }
 
+    /** Sends the tone of one of 0 to 9, * and # to the other end. Which one is not in the log. */
+    fun press(key: Char) = ask("send a tone") { hf, phone ->
+        hf.javaClass.getMethod("sendDTMF", BluetoothDevice::class.java, Byte::class.javaPrimitiveType).invoke(hf, phone, key.code.toByte())
+    }
+
     private fun ask(what: String, step: (BluetoothProfile, BluetoothDevice) -> Any?) {
         worker.post {
             val hf = client
