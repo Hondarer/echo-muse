@@ -64,6 +64,7 @@ import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.echomuse.audio.CallSoundPlayer
 import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
+import jp.nuits.echomuse.audio.ScreenSound
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.phone.EchoPhone
 import jp.nuits.echomuse.phone.IphoneData
@@ -3783,6 +3784,7 @@ class EchoMuseService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
+        ScreenSound.clean(this)
         EchoMuseRuntime.initialize(this)
     }
 
@@ -3851,6 +3853,8 @@ class AdminCommandReceiver : BroadcastReceiver() {
         const val ACTION_HANGUP = "jp.nuits.echomuse.ACTION_HANGUP"
         const val ACTION_TOGGLE_WAKEWORD = "jp.nuits.echomuse.ACTION_TOGGLE_WAKEWORD"
         const val ACTION_MAKE_MOTION = "jp.nuits.echomuse.ACTION_MAKE_MOTION"
+        /** For scripts/record-screen.ps1. */
+        const val ACTION_RECORD_SOUND = "jp.nuits.echomuse.ACTION_RECORD_SOUND"
         /** Android waits 10 seconds for a receiver. */
         private const val REPLY_MS = 8_000L
 
@@ -3919,12 +3923,28 @@ class AdminCommandReceiver : BroadcastReceiver() {
                 resultData = "OK: wakeWordEnabled=$next"
             }
             ACTION_MAKE_MOTION -> makeMotion(intent)
+            ACTION_RECORD_SOUND -> recordSound(context, intent)
             "jp.nuits.echomuse.ACTION_PREVIEW_UI" -> {
                 val mode = intent.getStringExtra("mode") ?: "reset"
                 EchoMuseRuntime.applyUiPreview(mode)
                 resultCode = 0
                 resultData = "OK: preview=$mode"
             }
+        }
+    }
+
+    private fun recordSound(context: Context, intent: Intent) {
+        val reply = goAsync()
+        val answer = { text: String ->
+            reply.setResultCode(if (text.startsWith("OK")) 0 else 1)
+            reply.setResultData(text)
+            reply.finish()
+        }
+        when (intent.getStringExtra("do")) {
+            "start" -> ScreenSound.start(context.applicationContext, answer)
+            "stop" -> ScreenSound.stop(answer)
+            "delete" -> ScreenSound.discard(answer)
+            else -> answer("ERROR: do must be start, stop or delete")
         }
     }
 

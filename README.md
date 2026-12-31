@@ -299,6 +299,20 @@ To watch entries as you use the device, run `adb logcat -T 1 -s EchoMuseChat:I` 
 - Lines with `audio gap` appear when Muse's voice ran out during a call. In a video call, long `noAudio` and `noVideo` values together point to the network, and a long `decode` or `timer` value points to a busy device. `audio end` closes each call. These lines use local time.
 - These diagnostics do not record conversation content, local names, IDs, credentials, or operation arguments. Chat destination changes made from the Settings screen are not included in the voice operation entries.
 
+### Recording the screen with sound (admin use)
+
+`adb shell screenrecord` records the screen without sound. This script also has Echo Muse record the sound, and makes one MP4 of both on the PC. Nothing has to be touched on the device. The PC needs [ffmpeg](https://ffmpeg.org/):
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\record-screen.ps1 -Out talk.mp4
+```
+
+- Press Enter to stop. A recording ends after 3 minutes at the latest, the limit of `screenrecord` on Android 11. `-Seconds 30` sets a shorter time.
+- The left channel is the microphone as the app hears it, so it also has what comes out of the speaker. The right channel has Muse's voice and the sounds of the app, always at full level. Music from a phone, the sounds of disaster alerts other than the alarm of the app itself, and anything else that the app does not make itself are only on the left.
+- The sound of a phone call is not recorded, but the picture shows the name or number of the caller.
+- Only adb can start it: the command needs `android.permission.DUMP`, which other apps do not get. The device does not show that it records.
+- The sound is kept on the device until the script has copied it. If that fails, it is deleted 10 minutes after the longest recording, or when the app starts again.
+
 ### Specifying a chat for a single call (admin use)
 
 To start a call by directly specifying an existing chat's ID, replace `SIDE_CHAT_ID` below. Whether the call uses voice or video follows the app settings.

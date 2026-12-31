@@ -3,6 +3,7 @@ package jp.nuits.echomuse.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.SystemClock
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import java.nio.ByteBuffer
@@ -323,6 +324,7 @@ object EarconPlayer {
             track.write(pcm, 0, pcm.size)
             track.setVolume(if (usage == CallVolume.VOICE_USAGE) CallVolume.voiceGain else 1f)
             track.play()
+            ScreenSound.play(track, pcm, SystemClock.elapsedRealtime() + ScreenSound.latencyMs)
             begun()
             val end = System.nanoTime() + (durationMs(pcm) + TAIL_MS) * 1_000_000
             while (wanted()) {
@@ -332,6 +334,7 @@ object EarconPlayer {
             }
         } catch (_: Exception) {
         } finally {
+            track?.let(ScreenSound::cut)
             try {
                 track?.stop()
             } catch (_: Exception) {

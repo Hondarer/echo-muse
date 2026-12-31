@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import jp.nuits.echomuse.audio.ScreenSound
 import jp.nuits.echomuse.phone.MicLoan
 import jp.nuits.muse.audio.AndroidMic24kCapture
 import jp.nuits.muse.protocol.RealtimeVoiceCall
@@ -105,6 +106,8 @@ internal class AudioCaptureLoop(
                         if (callActive || hwMuted || _state.value.phone != null) room.forget()
                         else room.hear(RealtimeVoiceCall.pcmRms(pcmBytes), pcmBytes.size / 2 * 1000 / RealtimeVoiceCall.SAMPLE_RATE, nowElapsed)
                         onSound(pcmBytes)
+                        // Never the sound of a phone call.
+                        if (_state.value.phone == null) ScreenSound.mic(pcmBytes, nowElapsed)
                         if (callActive) {
                             try {
                                 preRollBuffer.pushFrame(pcmBytes, nowElapsed)
