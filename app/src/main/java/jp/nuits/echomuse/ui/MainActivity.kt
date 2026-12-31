@@ -37,7 +37,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.format.DateFormat
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -2858,7 +2857,7 @@ class MainActivity : Activity() {
         if (pause != null) motionsNote.text = when {
             pause.untilMs == MotionSet.STOPPED -> getString(R.string.settings_motions_stopped)
             else -> getString(if (pause.limited) R.string.settings_motions_limited else R.string.settings_motions_paused,
-                resources.configuration.locales[0].let { SimpleDateFormat(DateFormat.getBestDateTimePattern(it, "MMMd"), it) }.format(Date(pause.untilMs)))
+                SimpleDateFormat("M/d", Locale.getDefault()).format(Date(pause.untilMs)))
         }
         showSpecials(st)
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
