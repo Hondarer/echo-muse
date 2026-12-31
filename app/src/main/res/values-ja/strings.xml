@@ -622,7 +622,7 @@
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
     <string name="settings_row_remote_camera">遠隔撮影（通話していないとき）</string>
-    <string name="resource_title">本体の状態まとめ</string>
+    <string name="resource_title">Echo の状態まとめ</string>
     <string name="resource_now">%1$s 現在</string>
     <string name="resource_growth">増え続けていないか</string>
     <string name="resource_none">増え続けていません</string>
@@ -646,7 +646,7 @@
     <string name="resource_files">開いているファイル</string>
     <string name="resource_threads_files">スレッド / ファイル</string>
     <string name="resource_threads_title">スレッドとファイル</string>
-    <string name="resource_device">本体のメモリとストレージ</string>
+    <string name="resource_device">Echo のメモリとストレージ</string>
     <string name="resource_free_memory">空きメモリ</string>
     <string name="resource_temperature">温度</string>
     <string name="resource_storage">ストレージの空き</string>
