@@ -870,7 +870,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         RainRadar.MAPS.forEachIndexed { i, minutes ->
             val button = rainButton(i)
             val chosen = frame === rain.map(minutes)
-            drawRoundRect(button, 12f, 12f, fill(if (chosen) Color.WHITE else BUTTON))
+            drawRoundRect(button, 12f, 12f, fill(if (chosen) MINT else BUTTON))
             centered(s(RAIN_BUTTONS[i]), button.centerX(), button.top + 26, 17f, if (chosen) OUTLINE else Color.WHITE, button.width() - 10)
         }
         val step = 262f / RainLevel.entries.size

@@ -77,6 +77,11 @@ class DevicePanelTest {
             assertNull(picture.at(300f, 150f))
         }
         assertEquals("device_cpu_168", screen.open("device_cpu_24")!!.at(580f, 320f))
+        // The chosen span has the color of what is chosen in the settings.
+        for ((i, hours) in listOf(24, 168, 336).withIndex()) {
+            val bitmap = screen.open("device_cpu_$hours")!!.bitmap
+            assertEquals(listOf(i), (0..2).filter { bitmap.getPixel(450 + 92 * it, 334) == MINT })
+        }
         screen.picture("device_memory_168")
         for (unknown in listOf("device_memory_5", "device_other_24", "device_room_168")) assertNull(screen.open(unknown))
     }

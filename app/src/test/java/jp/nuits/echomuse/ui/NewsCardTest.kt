@@ -68,7 +68,7 @@ class NewsCardTest {
             if (rain.lacks(minutes) != null) rain = rain.with(RainRadar.sample(region, rain.time, minutes, whole = true))
             val picture = card(DisasterView.Rainfall(region, rain, minutes))
             val colors = listOf(25, 132, 239).map { picture.bitmap.getPixel(it, 282) }
-            return colors.indices.filter { colors[it] != DisasterPanel.BUTTON }.map { RainRadar.MAPS[it] }
+            return colors.indices.filter { colors[it] == MINT }.map { RainRadar.MAPS[it] }
         }
         for (minutes in RainRadar.STEPS) assertEquals(listOf(minutes).filter { it in RainRadar.MAPS }, chosen(minutes))
         assertNull("without data there is nothing to choose", card(DisasterView.Rainfall(region, null, 0)).at(100f, 224f))
