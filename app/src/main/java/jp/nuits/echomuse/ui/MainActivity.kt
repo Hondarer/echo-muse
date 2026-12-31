@@ -1483,13 +1483,6 @@ class MainActivity : Activity() {
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
-        val autoNight = display.row(R.string.settings_row_auto_night, 6)
-        autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
-        autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
-        if (lightSensor() == null) {
-            autoNightSwitch.isEnabled = false
-            autoNight.alpha = 0.45f
-        }
         val specials = group(R.string.settings_group_special, R.drawable.ic_play, rows = specialNames.size)
         specialRows = specialNames.entries.withIndex().associate { (index, entry) ->
             val (kind, name) = entry
@@ -1497,6 +1490,13 @@ class MainActivity : Activity() {
             kind to SpecialRow(row.explained(""),
                 row.option("") { confirmSpecial(kind, delete = false) }.apply { minWidth = 128 },
                 row.option(getString(R.string.settings_special_delete)) { confirmSpecial(kind, delete = true) }.apply { minWidth = 104 })
+        }
+        val autoNight = display.row(R.string.settings_row_auto_night, 6)
+        autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
+        autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
+        if (lightSensor() == null) {
+            autoNightSwitch.isEnabled = false
+            autoNight.alpha = 0.45f
         }
         val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
         cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
@@ -2498,7 +2498,7 @@ class MainActivity : Activity() {
             return
         }
         val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
-            astir = st.phone != null || st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
