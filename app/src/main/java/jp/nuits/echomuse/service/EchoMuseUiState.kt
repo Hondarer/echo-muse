@@ -76,6 +76,8 @@ data class EchoMuseUiState(
     val workText: String = "",
     /** Muse gets ready to speak first in a call. Then [workText] is not shown. */
     val callPreparing: Boolean = false,
+    /** Muse speaks first in a call, with the microphone closed, until the ready sound. */
+    val museOpens: Boolean = false,
     val transcriptText: String = "",
     /** Parts of the transcript that the user said. */
     val transcriptUserParts: List<IntRange> = emptyList(),
@@ -203,6 +205,9 @@ data class EchoMuseUiState(
 
     /** The camera takes a picture without a call, or shows for a moment what it took. */
     val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
+
+    /** The user cannot talk before the ready sound, so there is no reason to interrupt Muse until then. */
+    val canInterrupt get() = callPhase == CallPhase.SPEAKING && !museOpens
 
     /** A call waits for the user, who has turned off the microphone. */
     val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING

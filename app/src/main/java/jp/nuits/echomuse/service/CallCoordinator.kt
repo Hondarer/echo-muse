@@ -322,6 +322,9 @@ internal class CallCoordinator(
         updateCall { if (if (on) it.callPhase in talking else it.callPhase == CallPhase.THINKING) it.inPhase(resting).copy(micRms = 0) else it }
     }
 
+    /** Muse speaks first, from before the connection until the ready sound. Unlike [preparing], it includes the words themselves. */
+    fun opening(on: Boolean) = updateCall { it.copy(museOpens = on) }
+
     /** Call when such a sound begins or ends. The microphone is closed meanwhile, so no levels arrive that would show it. */
     fun announcing(on: Boolean) {
         announcing = on

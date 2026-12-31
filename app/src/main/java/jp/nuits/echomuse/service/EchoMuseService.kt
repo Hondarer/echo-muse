@@ -1522,6 +1522,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     callPhase = CallPhase.CONNECTING,
                     workText = "",
                     callPreparing = false,
+                    museOpens = false,
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     callTalkSince = null,
@@ -3074,6 +3075,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
     private fun museFirst(operation: String, byDevice: Boolean, events: CallCoordinator, input: CallInput, stopCall: () -> Unit): MuseFirst {
         // What the user says right after the wake word must not get through either.
         input.muted = true
+        events.opening(true)
         events.preparing(true)
         events.quiet(true)
         return MuseFirst(
@@ -3085,6 +3087,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
                     stopCall()
                 }
                 events.preparing(on)
+                events.opening(on)
             },
             ready = EarconPlayer::playReadyChime,
         )
