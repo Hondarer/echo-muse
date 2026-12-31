@@ -2,20 +2,30 @@ package jp.nuits.echomuse.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.EchoMuseUiState
+import jp.nuits.echomuse.service.ScrolledPicture
+import jp.nuits.echomuse.service.ScrolledRows
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = Application::class, qualifiers = "ja-w960dp-h480dp-land-mdpi")
@@ -25,7 +35,7 @@ class CardAfterCallTest {
         MainActivity::class.java.getDeclaredMethod("buildLayout").apply { isAccessible = true }.invoke(it)
     }
     private val render = MainActivity::class.java.getDeclaredMethod("renderState", EchoMuseUiState::class.java).apply { isAccessible = true }
-    private val ready = EchoMuseUiState(hasSdkToken = true, isPaired = true, museName = "もふこ")
+    private val ready = EchoMuseUiState(hasSdkToken = true, isPaired = true, museName = "もふこ", starting = false)
 
     private fun card(color: Int) = BitmapDrawable(activity.resources, Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).apply { eraseColor(color) })
 
@@ -62,6 +72,71 @@ class CardAfterCallTest {
             val (after, here) = only(ready.copy(standbyCard = panel, cardArrived = true))
             assertSame(panel, after)
             assertEquals(there, here)
+        }
+    }
+
+    /** A list that is 1000 longer than its room. */
+    private fun list(): ScrolledPicture {
+        val rows = ScrolledRows(16, 80f, 0f, 60f, 340f, Color.BLACK, open = { row, offset -> "row $row at ${offset.toInt()}" }) {}
+        return object : ScrolledPicture(activity.resources, Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).apply { density = Bitmap.DENSITY_NONE }, emptyList(), rows) {
+            override fun facts(japanese: Boolean) = JSONObject()
+        }
+    }
+
+    private val start = SystemClock.uptimeMillis()
+
+    /** A finger on the screen, in the middle of the card. Android passes it on from the root, also when the screen changes below it. */
+    private fun finger(action: Int, y: Float, after: Long) = activity.window.decorView.dispatchTouchEvent(MotionEvent.obtain(start, start + after, action, 500f, y, 0))
+
+    private fun drawn() = Canvas(Bitmap.createBitmap(960, 480, Bitmap.Config.ARGB_8888)).also { activity.window.decorView.draw(it) }
+
+    @Test fun aListStaysWhereItWasAndScrollsOn() {
+        val list = list()
+        val call = ready.copy(callPhase = CallPhase.SPEAKING, callPicture = list)
+        val standby = ready.copy(standbyCard = list, cardArrived = true)
+        only(call)
+        list.scrollTo(300f)
+        only(standby)
+        assertEquals(300f, list.offset)
+        // A new finger.
+        finger(MotionEvent.ACTION_DOWN, 300f, 0)
+        finger(MotionEvent.ACTION_MOVE, 200f, 100)
+        finger(MotionEvent.ACTION_MOVE, 200f, 900)
+        finger(MotionEvent.ACTION_UP, 200f, 1_000)
+        assertEquals(400f, list.offset, 1f)
+    }
+
+    @Test fun aFingerOnTheListScrollsOnThroughTheEndOfTheCall() {
+        val list = list()
+        only(ready.copy(callPhase = CallPhase.SPEAKING, callPicture = list))
+        finger(MotionEvent.ACTION_DOWN, 300f, 0)
+        finger(MotionEvent.ACTION_MOVE, 250f, 100)
+        assertEquals(50f, list.offset, 1f)
+        only(ready.copy(standbyCard = list, cardArrived = true))
+        finger(MotionEvent.ACTION_MOVE, 200f, 200)
+        assertEquals(100f, list.offset, 1f)
+    }
+
+    @Test fun aListThatStillMovesGoesOnMoving() {
+        for (endsFirst in listOf(false, true)) {
+            val list = list()
+            only(ready.copy(callPhase = CallPhase.SPEAKING, callPicture = list))
+            finger(MotionEvent.ACTION_DOWN, 300f, 0)
+            for (i in 1..5) finger(MotionEvent.ACTION_MOVE, 300f - 20 * i, 10L * i)
+            if (endsFirst) only(ready.copy(standbyCard = list, cardArrived = true))
+            finger(MotionEvent.ACTION_UP, 180f, 60)
+            only(ready.copy(standbyCard = list, cardArrived = true))
+            val released = list.offset
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            drawn()
+            assertTrue("$endsFirst: $released to ${list.offset}", list.offset > released + 20)
+            // A touch stops it.
+            finger(MotionEvent.ACTION_DOWN, 300f, 500)
+            val held = list.offset
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            drawn()
+            assertEquals(held, list.offset)
+            finger(MotionEvent.ACTION_CANCEL, 300f, 600)
         }
     }
 }

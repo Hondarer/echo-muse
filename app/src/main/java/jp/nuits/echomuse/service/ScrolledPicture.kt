@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.widget.OverScroller
 
 /**
  * Rows of the same height between [top], below the heading of a card, and [bottom], a little above its lower edge.
@@ -70,6 +71,15 @@ internal abstract class ScrolledPicture(resources: Resources, bitmap: Bitmap, pa
         rows?.drawAt(offset, Canvas(bitmap), bitmap.width.toFloat())
     }
     private val opened = offset
+    /** Moves the list on after the finger. It belongs to the card, because the card can change from the view of a call to that of the standby screen meanwhile. */
+    var fling: OverScroller? = null
+
+    /** The next step of the [fling]. Returns false if there is none. */
+    fun goOn(): Boolean {
+        val moving = fling ?: return false
+        if (moving.computeScrollOffset()) scrollTo(moving.currY.toFloat()) else fling = null
+        return fling != null
+    }
 
     override fun at(x: Float, y: Float): String? = super.at(x, y) ?: rows?.run { at(y, offset)?.let { open(it, offset) } }
 

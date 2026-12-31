@@ -276,6 +276,18 @@ class StandbyDeckTest {
         }
     }
 
+    @Test fun whatWasPressedInTheCallFollows() = runBlocking {
+        val card = Card("rain now")
+        state.update { deck.keep(it, card) }
+        assertEquals("rain now", after(0))
+        assertTrue(deck.follow(card, Card("rain later")))
+        assertEquals("rain later", after(29_000))
+        // Another card has come, or none has stayed.
+        assertFalse(deck.follow(card, Card("too late")))
+        assertFalse(deck.follow(null, Card("too late")))
+        assertEquals("rain later", after(0))
+    }
+
     @Test fun aPhotoOfACallDoesNotStay() {
         assertEquals(state.value, deck.keep(state.value, Picture("photo")))
         assertEquals(state.value, deck.keep(state.value, null))
