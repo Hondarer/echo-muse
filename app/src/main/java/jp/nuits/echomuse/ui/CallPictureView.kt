@@ -16,13 +16,10 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
     var open: (String) -> Unit = {}
     /** The user touched the picture anywhere, even if that opens nothing. */
     var touched: (() -> Unit)? = null
-    private val fling = OverScroller(context)
-    /** The list that goes on moving. Another card can take its place meanwhile. */
-    private var flung: ScrolledPicture? = null
     private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             touched?.invoke()
-            fling.forceFinished(true)
+            scrolls()?.fling = null
             return part(e) != null || touched != null || scrolls() != null
         }
 
@@ -35,9 +32,9 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
             val picture = scrolls() ?: return false
-            flung = picture
-            fling.fling(0, picture.offset.toInt(), 0, (-velocityY / scale()).toInt(), 0, 0, 0, picture.range.toInt())
-            postInvalidateOnAnimation()
+            picture.fling = OverScroller(context).apply { fling(0, picture.offset.toInt(), 0, (-velocityY / scale()).toInt(), 0, 0, 0, picture.range.toInt()) }
+            // The finger can go up after the end of a call, when another view has the list.
+            picture.invalidateSelf()
             return true
         }
 
@@ -59,14 +56,8 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
     override fun onTouchEvent(event: MotionEvent) = taps.onTouchEvent(event) || super.onTouchEvent(event)
 
     override fun computeScroll() {
-        // The view is not ready yet when its parent class first asks.
-        val picture = flung ?: return
-        if (picture !== drawable || !fling.computeScrollOffset()) {
-            flung = null
-            return
-        }
-        picture.scrollTo(fling.currY.toFloat())
-        postInvalidateOnAnimation()
+        val picture = drawable as? ScrolledPicture ?: return
+        if (picture.goOn()) postInvalidateOnAnimation()
     }
 
     private fun scrolls() = (drawable as? ScrolledPicture)?.takeIf { it.range > 0 }

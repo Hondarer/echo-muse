@@ -1573,9 +1573,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     /** The user pressed a part of a panel that is on the screen. */
     internal fun openDashboard(view: String) {
-        val pressed = _state.value.callPicture
         scope.launch {
             try {
+                // The finger can go up just after the end of the call.
+                val pressed = _state.value.let { it.callPicture ?: it.standbyCard }
                 val show = { panel: Drawable ->
                     val callGen = activeCallGen
                     callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
