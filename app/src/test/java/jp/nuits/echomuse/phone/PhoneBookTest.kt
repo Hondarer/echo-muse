@@ -20,6 +20,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.time.Duration
 
 /** Answers each path with its rows, of the columns that are asked for. */
 abstract class Rows : ContentProvider() {
@@ -122,5 +124,25 @@ class PhoneBookTest {
         val asked = Contacts.asked
         assertSame("a card opens from memory", calls, data.calls())
         assertEquals(asked, Contacts.asked)
+    }
+
+    @Test fun givesAndroidTimeToCopyBeforeItStartsOver() {
+        allow()
+        Contacts.people = emptyList()
+        val data = IphoneData(app, PhoneBook(app))
+        data.follow(true)
+        val worker = shadowOf(ShadowLooper.getAllLoopers().single { it.thread.name == "iphone-data" })
+        fun asked(ms: Long): List<Boolean> {
+            worker.idleFor(Duration.ofMillis(ms))
+            return shadowOf(app).broadcastIntents.map { it.getBooleanExtra("empty", false) }
+        }
+        assertEquals(listOf(false), asked(59_000))
+        // The second one opens again what the first one closed.
+        assertEquals(listOf(false, true, false), asked(10_000))
+        Contacts.people = listOf("09000000009" to "Yui")
+        app.contentResolver.notifyChange(ContactsContract.AUTHORITY_URI, null)
+        assertEquals(listOf(false, true, false, false), asked(240_000))
+        data.follow(false)
+        assertEquals(4, asked(2_000_000).size)
     }
 }

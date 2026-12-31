@@ -179,7 +179,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1
 
 ### iPhone で許可する
 
-iPhone の「設定」→「Bluetooth」で Echo Show の横の情報ボタンを開きます。「連絡先を同期」と「メッセージの通知を表示」が出たら ON にします。出るまで数分かかることがあります。出ないときは、Bluetooth をつなぎ直します。それでも出ないときだけ、登録を解除してから、もう一度ペアリングします。
+iPhone の「設定」→「Bluetooth」で Echo Show の横の情報ボタンを開きます。「連絡先を同期」と「メッセージの通知を表示」が出たら ON にします。出るまで数分かかることがあります。出ないときは、Bluetooth をつなぎ直します。前は出ていた連絡先が 0 件のまま戻らないときは、Echo Show の Bluetooth を一度オフにします。それでも出ないときだけ、登録を解除してから、もう一度ペアリングします。
 
 次のコマンドで状態を見られます。件数だけで、名前と本文は出ません。
 
