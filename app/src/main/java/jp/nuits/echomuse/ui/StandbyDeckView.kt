@@ -234,7 +234,10 @@ internal class StandbyDeckView(
 
     /** What the user touches is always at its place. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) slide.settle()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            slide.settle()
+            back?.forget()
+        }
         return super.dispatchTouchEvent(event)
     }
 
