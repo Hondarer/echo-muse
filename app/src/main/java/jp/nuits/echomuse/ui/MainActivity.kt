@@ -2932,7 +2932,7 @@ class MainActivity : Activity() {
                 // The first time, onSurfaceTextureAvailable renders again.
                 if (next.surfaceTexture == null) return
                 fadingClip = current
-                startClip(next, file, assets, keyed)
+                startClip(next, file, st, keyed)
                 return
             }
         }
@@ -2946,14 +2946,14 @@ class MainActivity : Activity() {
         view.visibility = if (file != null && target === view) View.VISIBLE else View.GONE
         top?.visibility = if (file != null && target === top) View.VISIBLE else View.GONE
         if (!resumed || file == null || target.surfaceTexture == null) return
-        startClip(target, file, assets, keyed)
+        startClip(target, file, st, keyed)
     }
 
-    private fun startClip(view: TextureView, file: File, assets: AvatarAssets, keyed: Boolean) {
+    private fun startClip(view: TextureView, file: File, st: EchoMuseUiState, keyed: Boolean) {
         val texture = view.surfaceTexture ?: return
-        val started = Clip(view, file, assets, keyed)
+        val started = Clip(view, file, st.avatarAssets, keyed)
         clip = started
-        started.act = EchoMuseRuntime.state.value.cameraAct?.takeIf { it.clip.file == file }
+        started.act = st.cameraAct?.takeIf { it.clip.file == file }
         if (keyed) {
             started.keyer = KeyedVideo(texture, view.width, view.height, WhiteKey.MEDIA,
                 { if (started === clip || started === fadingClip) playClip(started, it) }, ::onKeyingFailed)
