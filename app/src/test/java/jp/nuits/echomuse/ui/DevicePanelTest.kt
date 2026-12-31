@@ -124,6 +124,6 @@ class DevicePanelTest {
 
     @Test fun everyPageHasANameOfItsOwn() {
         assertEquals(DevicePages.ALL.size, DevicePages.ALL.map { it.id }.toSet().size)
-        assertTrue(DevicePages.ALL.none { '_' in it.id || it.id == "summary" })
+        assertTrue(DevicePages.ALL.none { '_' in it.id || it.id == "portal" })
     }
 }

@@ -624,7 +624,7 @@
     <string name="preview_notice">Time for tea. Enjoy it while it is warm.</string>
     <string name="settings_row_camera">Camera (take photos, look)</string>
     <string name="settings_row_remote_camera">Camera without a call (asked from afar)</string>
-    <string name="resource_title">Echo status</string>
+    <string name="resource_title">Echo status portal</string>
     <string name="resource_now">as of %1$s</string>
     <string name="resource_growth">Is anything growing?</string>
     <string name="resource_none">Nothing keeps growing</string>
@@ -689,7 +689,7 @@
     <string name="camera_permission_denied">Allow the camera for Echo Muse in the Android settings</string>
 
     <!-- Disaster information -->
-    <string name="disaster_summary">Summary</string>
+    <string name="disaster_summary">Disaster portal</string>
     <string name="disaster_warnings">Warnings and advisories</string>
     <string name="disaster_quake">Earthquake</string>
     <string name="disaster_volcano">Volcanoes</string>
@@ -930,7 +930,7 @@
     <string name="cards_iphone_notices">With some in the last 24 hours. Shows the text</string>
     <string name="cards_iphone_calls">With calls. Shows the names</string>
     <string name="cards_iphone_messages">With messages. Shows the text</string>
-    <string name="iphone_summary">iPhone overview</string>
+    <string name="iphone_summary">iPhone portal</string>
     <string name="iphone_connected">Connected to the iPhone</string>
     <string name="iphone_not_connected">Not connected to the iPhone</string>
     <string name="iphone_notices">Notifications</string>

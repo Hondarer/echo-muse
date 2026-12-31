@@ -93,9 +93,9 @@ internal class DeviceScreen(
     }
 
     fun show(view: String, hours: Int, until: String, show: (Drawable) -> Boolean): JSONObject {
-        val wanted = view.trim().lowercase().ifEmpty { "summary" }
+        val wanted = view.trim().lowercase().ifEmpty { "portal" }
         val page = pages.firstOrNull { it.id == wanted }
-        if (page == null && wanted != "summary") throw CommandFailure("bad_params", "view must be one of summary, ${pages.joinToString { it.id }}")
+        if (page == null && wanted != "portal") throw CommandFailure("bad_params", "view must be one of portal, ${pages.joinToString { it.id }}")
         val now = clock()
         val end = try {
             until.trim().ifEmpty { null }?.let { LocalDateTime.parse(it).atZone(zone()).toInstant() }?.coerceAtMost(now) ?: now
@@ -111,14 +111,15 @@ internal class DeviceScreen(
 
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
         COMMAND,
-        "Show the status of this device (Echo の状態まとめ, Echo まとめ, also called 本体の状態, 本体まとめ) on its screen and return it: the memory (メモリ), the CPU, the threads and open files of the app, the free memory, storage and temperature of the device, and the light and noise around it. " +
-            "Always call it when the user asks for example \"Echo まとめを出して\", \"Echo の状態を見せて\", \"本体の状態は?\", \"メモリは増え続けてない?\", \"メモリリークしてない?\", \"Echo は熱くない?\" or \"is the memory growing?\", also in the middle of a call. " +
+        "Show the status of this device (Echo の状態ポータル, Echo ポータル, also called 本体の状態, 本体ポータル) on its screen and return it: the memory (メモリ), the CPU, the threads and open files of the app, the free memory, storage and temperature of the device, and the light and noise around it. " +
+            "Always call it when the user asks for example \"Echo ポータルを出して\", \"Echo の状態を見せて\", \"本体の状態は?\", \"メモリは増え続けてない?\", \"メモリリークしてない?\", \"Echo は熱くない?\" or \"is the memory growing?\", also in the middle of a call. " +
+            "The name need not match exactly: show it also for the まとめ or 一覧 of the Echo or 本体. " +
             MEANING + " With \"not_known_yet\", say that it cannot be told yet and in how many hours it can, and never that there is no problem. " +
             "\"suspected\" is not certain either. Tell the user the result and what stands out in one to three short sentences, not the list.",
         optional = mapOf(
-            "view" to Parameter(JsonType.STRING, "\"summary\" for everything (default), or the course over time of ${pages.joinToString { "\"${it.id}\" (${it.help})" }}"),
-            "hours" to Parameter(JsonType.INTEGER, "Not for the summary: how many hours back from until, from 1 to ${pages.joinToString { "${it.maxHours} for ${it.id}" }}. $DAY if left out."),
-            "until" to Parameter(JsonType.STRING, "Not for the summary: end of the time, in the local time of the device, such as \"2026-01-31T21:30\". Now if left out."),
+            "view" to Parameter(JsonType.STRING, "\"portal\" for everything (default), or the course over time of ${pages.joinToString { "\"${it.id}\" (${it.help})" }}"),
+            "hours" to Parameter(JsonType.INTEGER, "Not for the portal: how many hours back from until, from 1 to ${pages.joinToString { "${it.maxHours} for ${it.id}" }}. $DAY if left out."),
+            "until" to Parameter(JsonType.STRING, "Not for the portal: end of the time, in the local time of the device, such as \"2026-01-31T21:30\". Now if left out."),
         ),
     ) { args ->
         allowed()
@@ -129,7 +130,7 @@ internal class DeviceScreen(
         const val COMMAND = "echo_muse.device_status.show"
         /** The start of the names of the views, followed by the page and the hours. */
         const val VIEW = "device_"
-        const val SUMMARY = VIEW + "summary"
+        const val SUMMARY = VIEW + "portal"
         const val DAY = 24
 
         fun name(page: DevicePage, hours: Int = DAY) = "$VIEW${page.id}_$hours"

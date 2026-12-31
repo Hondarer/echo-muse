@@ -411,7 +411,7 @@ internal class Disasters(
     private fun report(name: String, sample: Rain?, show: (Drawable) -> Boolean, wanted: String = ""): JSONObject {
         if (name !in VIEWS) throw CommandFailure("bad_params", "view must be one of ${VIEWS.joinToString()}")
         val region = chosenRegion()
-        fun asked(vararg names: String) = name == "summary" || name in names
+        fun asked(vararg names: String) = name == "portal" || name in names
         val warnings = if (asked("warnings", "outlook")) latestWarnings(region) else null
         val outlook = if (asked("warnings", "outlook")) latestOutlook(region) else null
         val bulletins = if (asked("warnings", "outlook")) store.bulletins(clock()) else emptyList()
@@ -450,7 +450,7 @@ internal class Disasters(
             "flood" -> rivers.isNotEmpty()
             else -> true
         }
-        val rain = if (name == "summary") sample ?: this.rain.radar.held(region) else null
+        val rain = if (name == "portal") sample ?: this.rain.radar.held(region) else null
         // Without the wanted one, the screen stays as it is. Another earthquake in its place would mislead.
         if (wanted.isNotEmpty() && quake == null) return JSONObject().put("shown", false).put("reason", "not_found")
             .put("message", "This earthquake is not or no longer among the last $MAX_QUAKES of this device. Tell the user so. last_earthquakes has those that can be shown now.").put("last_earthquakes", listed(quakes, region)).noted()
@@ -475,7 +475,7 @@ internal class Disasters(
         for (chance in chances) typhoons.indexOfFirst { it.id == chance.typhoon }.takeIf { it in 0 until MAX_HAZARDS }
             ?.let { result.getJSONArray("typhoons").getJSONObject(it).put("storm_probability", DisasterFacts.of(chance, region, japanese())) }
         list("river_floods", rivers, name == "flood")
-        if (name == "summary") {
+        if (name == "portal") {
             put("weather", latestWeek(region))
             result.put("rain", rain?.facts() ?: "Loading on the screen. If asked, call ${RainScreen.COMMAND}.")
             list("heat_alerts", heat(), always = false)
@@ -591,7 +591,7 @@ internal class Disasters(
         const val HISTORY = "echo_muse.disaster.history"
         const val WEATHER = "echo_muse.weather.show"
         const val NEWS = "echo_muse.news.show"
-        private val VIEWS = listOf("summary", "warnings", "outlook", "earthquake", "tsunami", "volcano", "great_quake", "typhoon", "flood")
+        private val VIEWS = listOf("portal", "warnings", "outlook", "earthquake", "tsunami", "volcano", "great_quake", "typhoon", "flood")
         const val NOT_RECEIVED = "not_received"
         /** These reports come only when there is something, so that it is not known whether one is missing. */
         const val NONE_RECEIVED = "This device has received none that is in force now. Say only that, and not that there is no danger."
@@ -630,11 +630,11 @@ internal class Disasters(
                 "Show disaster information on this device's screen and return its facts: weather warnings and advisories (警報・注意報) for the user's region, " +
                     "how they will change in the next hours, the last $MAX_QUAKES earthquakes (地震), tsunami warnings (津波), volcanoes (火山), typhoons (台風), river floods (川の氾濫, 指定河川洪水予報), " +
                     "and 南海トラフ地震臨時情報 or 後発地震注意情報. " +
-                    "Always call it first when the user asks about 防災情報, 気象・災害まとめ, まとめ (but not Echo まとめ or 本体まとめ, which is echo_muse.device_status.show), ダッシュボード, warnings, earthquakes, tsunami, volcanoes, typhoons, floods or disaster information, also in the middle of a call. " +
+                    "Always call it first when the user asks about 防災情報, 気象災害ポータル (気象・災害情報ポータル), 天気のまとめ, or just the ポータル, まとめ or 一覧 (the name need not match exactly: choose the portal closest in meaning, echo_muse.device_status.show for the Echo or 本体, echo_muse.iphone.show for the iPhone), ダッシュボード, warnings, earthquakes, tsunami, volcanoes, typhoons, floods or disaster information, also in the middle of a call. " +
                     "The device receives official reports live, so do not search the web instead. Search only if the result lacks what was asked or the user asks for the web. " +
                     "Then explain it briefly in your own words. Use only the returned facts. " +
                     "If something is not_received, say that this device has no information on it. Never say then that there is no warning or no danger.",
-                required = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\", \"volcano\", \"typhoon\", \"flood\" for rivers, or \"great_quake\" for 南海トラフ and 後発地震")),
+                required = mapOf("view" to Parameter(JsonType.STRING, "\"portal\" for everything, \"warnings\" for those in force, \"outlook\" for how long they last, \"earthquake\", \"tsunami\", \"volcano\", \"typhoon\", \"flood\" for rivers, or \"great_quake\" for 南海トラフ and 後発地震")),
                 optional = mapOf(QUAKE_ID to Parameter(JsonType.STRING, "Only for \"earthquake\": the $QUAKE_ID of one of the last $MAX_QUAKES. The latest one if left out. " +
                     "last_earthquakes in the result lists all of them, newest first, so for \"the one before\" or \"the one in Chiba\" find the $QUAKE_ID there and call this again. " +
                     "Never make one up. position is what the card shows, such as 3 of 10, and changes when a new earthquake comes.")),

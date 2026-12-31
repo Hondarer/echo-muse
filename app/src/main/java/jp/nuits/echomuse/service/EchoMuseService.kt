@@ -1505,7 +1505,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             "disaster_typhoon" -> sampleDisaster(Disasters.Sample.TYPHOON)
             "disaster_heat" -> sampleDisaster(Disasters.Sample.HEAT)
             "disaster_long_shaking" -> sampleDisaster(Disasters.Sample.LONG_SHAKING)
-            "disaster_summary" -> sampleDisaster(Disasters.Sample.SUMMARY)
+            "disaster_portal" -> sampleDisaster(Disasters.Sample.SUMMARY)
             "disaster_rain" -> sampleDisaster(Disasters.Sample.RAIN)
             // The real radar. Needs a region.
             "rain" -> scope.launch {
