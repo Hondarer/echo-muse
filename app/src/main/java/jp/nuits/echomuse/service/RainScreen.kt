@@ -25,7 +25,10 @@ internal class RainScreen(
     suspend fun panel(name: String): Drawable {
         val made = sample
         val place = made?.region ?: region().orAsk()
-        return panel(DisasterView.Rainfall(place, made ?: radar.load(place), name.removePrefix(VIEW).toInt()))
+        val minutes = name.removePrefix(VIEW).toInt()
+        val rain = if (made == null) radar.load(place, minutes) else if (made.lacks(minutes) == null) made
+            else made.with(RainRadar.sample(place, made.time, minutes, whole = true)).also { sample = it }
+        return panel(DisasterView.Rainfall(place, rain, minutes))
     }
 
     /** Shows the radar even without data, so that the screen says so and does not look as if it were dry. */
@@ -42,7 +45,7 @@ internal class RainScreen(
         const val COMMAND = "echo_muse.rain.show"
         /** The start of the names of the views, followed by the minutes. */
         const val VIEW = "rain_"
-        val VIEWS = RainRadar.MAPS.map { "$VIEW$it" }
+        val VIEWS = RainRadar.STEPS.map { "$VIEW$it" }
 
         /** [show] shows a panel in the current call and returns false if there is none. */
         fun command(screen: () -> RainScreen, allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(

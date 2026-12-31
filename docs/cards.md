@@ -35,7 +35,7 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - The round arrow **<** at the upper left always leads one step up: from a page to its summary, and from 警報・注意報の見通し to 警報・注意報. It does so also if the page took its turn on the standby screen or was opened by Muse. It takes the touch in the corner of 88 x 72 pixels.
 - Nothing else leads back. A touch beside all parts only holds the card. This is the same on every card.
 - What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
-- Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is white. The arrow still leads up in one step.
+- Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is white. In the rain map, the field of the chosen time has a frame in the color of what is chosen in the settings (`MINT`). The arrow still leads up in one step.
 - Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.
 - A page behind a page needs a visible button or field on the page before it, and its `CardKind` has that page as the `parent`. Do not go deeper than this, except for the whole text of an item of a list.
 

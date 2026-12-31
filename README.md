@@ -211,7 +211,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\set-axis-token.ps1
 
 `-Status` shows the state of the connection, and so does **Settings → Weather → Disaster information (AXIS)**. The device renews the token in the last week of each month. If it is off all that week, the token expires, and you have to issue a new one. [docs/axis.md](docs/axis.md) has the details.
 
-"Show me the rain radar" (雨雲レーダーを見せて, 雨雲を見せて or レーダーを見せて) in a call opens a map of the rain within about 80 km, with the next hour for the city of the region. Touch **In 30 min** or **In 1 hour** for the maps of the forecast. The summary has a field with the rain of the next hour, too. The radar needs the region, but not AXIS: the device reads the [radar of the Japan Meteorological Agency](https://www.jma.go.jp/bosai/nowc/) when you ask or for the [standby cards](#cards-on-the-standby-screen), and draws it itself. The radar does not tell snow from rain.
+"Show me the rain radar" (雨雲レーダーを見せて, 雨雲を見せて or レーダーを見せて) in a call opens a map of the rain within about 80 km, with the next hour for the city of the region. Touch **In 30 min** or **In 1 hour** for the maps of the forecast, or one of the seven colored fields above them for the map of that time. The summary has a field with the rain of the next hour, too. The radar needs the region, but not AXIS: the device reads the [radar of the Japan Meteorological Agency](https://www.jma.go.jp/bosai/nowc/) when you ask or for the [standby cards](#cards-on-the-standby-screen), and draws it itself. The radar does not tell snow from rain.
 
 To try the screens, made-up reports can be sent over ADB, each marked as a sample:
 

@@ -125,6 +125,29 @@ class RainRadarTest {
         assertSame(whole, radar.load(tokyo, maps = false))
     }
 
+    @Test fun readsTheOtherMapsWhenAsked() = runBlocking {
+        // Far enough away to be on the map only.
+        rain = { valid, x, y -> RainLevel.HEAVY.takeIf { valid == "20261229042000" && x in 60..70 && y in -3..3 } }
+        val first = requireNotNull(load())
+        assertEquals(listOf(0, 30, 60), first.frames.filter { it.whole }.map { it.minutes })
+        val before = asked.size
+        val more = requireNotNull(radar.load(tokyo, 20))
+        assertEquals(20, more.map(20).minutes)
+        assertNotNull(more.nearest(20))
+        assertTrue(asked.drop(before).all { "/20261229040000/none/20261229042000/" in it.encodedPath })
+        assertTrue(asked.size - before <= 9)
+        // Once is enough, and the others are still there.
+        val after = asked.size
+        assertSame(more, radar.load(tokyo, 20))
+        assertSame(more, radar.load(tokyo, 60))
+        assertSame(more, load())
+        assertEquals(after, asked.size)
+        // Without it, the nearest map stays.
+        online = false
+        assertSame(more, radar.load(tokyo, 50))
+        assertEquals(60, more.map(50).minutes)
+    }
+
     @Test fun keepsTheDataForAWhile() {
         val first = requireNotNull(load())
         val requests = asked.size
@@ -156,5 +179,9 @@ class RainRadarTest {
         assertNull(sample.home[0])
         assertTrue(sample.begins != null && sample.home.filterNotNull().max() >= RainLevel.HEAVY)
         assertTrue(sample.facts().has("sample"))
+        val more = sample.with(RainRadar.sample(tokyo, now, 20, whole = true))
+        assertEquals(sample.home, more.home)
+        assertEquals(sample.frames.map { it.at }, more.frames.map { it.at })
+        assertEquals(20, more.map(20).minutes)
     }
 }

@@ -91,7 +91,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 field(0, 1) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami", field(1, 1) to "volcano",
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
-            is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" }
+            is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" } +
+                // With the times above them, and without a gap between them.
+                view.rain?.frames.orEmpty().let { steps -> steps.mapIndexed { i, step -> rainCell(i, steps.size).apply { inset(-1.5f, 0f); top = 180f; bottom = 250f } to "${RainScreen.VIEW}${step.minutes}" } }
             is DisasterView.Warnings -> if (view.outlook == null) arrow else arrow + (RectF(OUTLOOK).apply { inset(-6f, -10f) } to "outlook")
             // It belongs to the warnings.
             is DisasterView.Hours -> listOf(arrow.single().first to "warnings")
@@ -815,6 +817,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     private fun rainButton(i: Int) = RectF(20f + 107 * i, 262f, 119f + 107 * i, 302f)
 
+    /** The rain at the place of the user at one of [count] times. */
+    private fun rainCell(i: Int, count: Int) = (313f / count).let { RectF(20f + it * i + 1.5f, 208f, 20f + it * (i + 1) - 1.5f, 240f) }
+
     private fun Canvas.rain(view: DisasterView.Rainfall) {
         val region = view.region
         val rain = view.rain
@@ -851,13 +856,16 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             },
             36f, 158f, 17f, ink, maxWidth = 281f,
         )
-        val width = 313f / rain.frames.size
         rain.frames.forEachIndexed { i, step ->
-            val cell = RectF(20f + width * i + 1.5f, 208f, 20f + width * (i + 1) - 1.5f, 240f)
+            val cell = rainCell(i, rain.frames.size)
             if (i % 3 == 0) centered(clock(step.at), cell.centerX().coerceIn(40f, 313f), 201f, 15f, SOFT)
             drawRoundRect(cell, 6f, 6f, fill(TILE))
             rain.home[i]?.let { drawRoundRect(cell, 6f, 6f, fill(RainMap.color(it))) }
-            if (step === frame) drawRoundRect(cell, 6f, 6f, line(Color.WHITE, 2.5f))
+            if (step === frame) {
+                drawRoundRect(cell, 6f, 6f, line(MINT, 2.5f))
+                // The light blue of weak rain is close to the color of the frame.
+                if (rain.home[i] != null) drawRoundRect(RectF(cell).apply { inset(2.25f, 2.25f) }, 4f, 4f, line(BACKGROUND, 2f))
+            }
         }
         RainRadar.MAPS.forEachIndexed { i, minutes ->
             val button = rainButton(i)

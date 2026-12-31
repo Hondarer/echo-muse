@@ -8,6 +8,7 @@ import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.MapAreas
 import jp.nuits.echomuse.service.NewsFlash
+import jp.nuits.echomuse.service.RainRadar
 import jp.nuits.echomuse.service.Region
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -54,5 +55,13 @@ class NewsCardTest {
     @Test fun theFieldsOfTheSummaryLeadToTheirViews() {
         val summary = card(DisasterView.Summary(region, null, null, null, null, emptyList(), null, null))
         assertEquals(listOf("weather", "rain_0", "earthquake", "volcano"), listOf(190f to 210f, 550f to 210f, 190f to 300f, 550f to 300f).map { (x, y) -> summary.at(x, y) })
+    }
+
+    @Test fun theTimesOfTheRadarCanBeTouched() {
+        val radar = card(DisasterView.Rainfall(region, RainRadar.sample(region, Instant.EPOCH), 0))
+        assertEquals(RainRadar.STEPS.map { "rain_$it" }, RainRadar.STEPS.indices.map { radar.at(20f + 313f / 7 * (it + .5f), 224f) })
+        // The buttons are still the same.
+        assertEquals(listOf("rain_0", "rain_30", "rain_60"), listOf(70f, 176f, 283f).map { radar.at(it, 282f) })
+        assertNull("without data there is nothing to choose", card(DisasterView.Rainfall(region, null, 0)).at(100f, 224f))
     }
 }
