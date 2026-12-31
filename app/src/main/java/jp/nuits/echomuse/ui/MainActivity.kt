@@ -2284,6 +2284,8 @@ class MainActivity : Activity() {
         val blocked = muted && st.errorSeverity == ErrorSeverity.NONE
         // Without the button, the same place still tells what the user has to do.
         val hidden = !st.talkButton && !blocked && st.errorSeverity == ErrorSeverity.NONE
+        // A call has the card on the right, and one that stays after it must not jump.
+        if (card != null && !watched) walk.home()
         if (turns) {
             clockTouched = false
             if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
@@ -2299,7 +2301,7 @@ class MainActivity : Activity() {
             talkHidden = hidden
             placePortrait(besideCard)
         }
-        standbyDeck.show(card)
+        standbyDeck.show(card, fade = watched)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)

@@ -102,6 +102,12 @@ internal class StandbyDeckView(
         }
     }
 
+    /** Without [fade], the [card] is there at once: after a call, the user has not seen the one before it for a while, or saw this one in the call. */
+    fun show(card: Drawable?, fade: Boolean) {
+        if (!fade && card != null && shown !== card) shown = null
+        show(card)
+    }
+
     /** Also stops touches, and lets go of the large bitmap. */
     private fun CallPictureView.clear() {
         visibility = INVISIBLE
