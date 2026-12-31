@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import jp.nuits.echomuse.phone.CallerCheck
+import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
@@ -199,6 +200,8 @@ data class EchoMuseUiState(
     val phoneEnded: PhoneEnded? = null,
     /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */
     val iphoneNotice: PhoneNotice? = null,
+    /** The user is about to call somebody with the iPhone. */
+    val dial: Dial? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,
     /** How loud that is, on the scale of the volume of the device. Null until the user chooses it: as loud as a conversation. */
@@ -247,8 +250,11 @@ data class EchoMuseUiState(
     /** A call waits for the user, who has turned off the microphone. */
     val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING
 
-    /** A call of the iPhone, or one that has just ended, takes the place of a card on the standby screen. */
-    val phoneCard get() = phone != null || phoneEnded != null
+    /** A call of the iPhone, or one that has just ended. */
+    val phoneOn get() = phone != null || phoneEnded != null
+
+    /** That, or the card for calling somebody, takes the place of a card on the standby screen. */
+    val phoneCard get() = phoneOn || dial != null
 
     val effectiveStage: ScreenStage
         get() = when {

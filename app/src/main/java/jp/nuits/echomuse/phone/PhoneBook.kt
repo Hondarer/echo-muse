@@ -15,7 +15,7 @@ import android.util.Log
  */
 internal class PhoneBook(private val context: Context) {
     /** [change] counts those before it was read. */
-    private class Kept(val change: Int, val names: Map<String, List<String>>, val contacts: Int, val tookMs: Long)
+    private class Kept(val change: Int, val names: Map<String, List<String>>, val entries: List<PhoneContact>, val contacts: Int, val tookMs: Long)
 
     @Volatile private var kept: Kept? = null
     @Volatile private var changes = 0
@@ -37,6 +37,9 @@ internal class PhoneBook(private val context: Context) {
         return if (key.isEmpty()) "" else read()?.names?.get(key).orEmpty().take(2).joinToString(" / ")
     }
 
+    /** All numbers with their names, sorted for reading. Not on the main thread. */
+    fun entries(): List<PhoneContact> = read()?.entries.orEmpty()
+
     /** How many contacts have been copied, or null if they cannot be read. Not on the main thread. */
     fun contacts(): Int? {
         refresh()
@@ -49,7 +52,7 @@ internal class PhoneBook(private val context: Context) {
     }
 
     /** For dumpsys, from what was read before, as that runs on the main thread. It holds no names or numbers. */
-    fun report(): String = if (!allowed()) "not allowed" else kept?.let { "${it.contacts} (${it.names.size} numbers, read in ${it.tookMs}[ms])" } ?: "not read yet"
+    fun report(): String = if (!allowed()) "not allowed" else kept?.let { "${it.contacts} (${it.names.size} numbers, ${it.entries.count { entry -> entry.reading.isNotEmpty() }} with a reading, read in ${it.tookMs}[ms])" } ?: "not read yet"
 
     private fun allowed() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
@@ -67,24 +70,32 @@ internal class PhoneBook(private val context: Context) {
         val start = SystemClock.elapsedRealtime()
         val names = LinkedHashMap<String, MutableList<String>>()
         val resolver = context.contentResolver
-        checkNotNull(resolver.query(Phone.CONTENT_URI, arrayOf(Phone.NUMBER, Phone.DISPLAY_NAME), null, null, Phone.CONTACT_ID)).use {
+        val entries = LinkedHashMap<Pair<String, String>, PhoneContact>()
+        val columns = arrayOf(Phone.NUMBER, Phone.DISPLAY_NAME, Phone.TYPE, Phone.LABEL, ContactsContract.Contacts.PHONETIC_NAME)
+        checkNotNull(resolver.query(Phone.CONTENT_URI, columns, null, null, Phone.CONTACT_ID)).use {
             while (it.moveToNext()) {
                 val key = key(it.getString(0).orEmpty())
                 val name = it.getString(1).orEmpty().trim()
                 if (key.isEmpty() || name.isEmpty()) continue
                 val all = names.getOrPut(key) { mutableListOf() }
                 if (name !in all) all += name
+                entries.getOrPut(name to key) {
+                    PhoneContact(name, it.getString(0).orEmpty(), Phone.getTypeLabel(context.resources, it.getInt(2), it.getString(3)).toString(), it.getString(4).orEmpty().trim())
+                }
             }
         }
         val contacts = checkNotNull(resolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID), null, null, null)).use { it.count }
         // A change while reading may be missing, so it counts as a later one.
-        Kept(before, names, contacts, SystemClock.elapsedRealtime() - start).also { kept = it }
+        Kept(before, names, KanaIndex.sorted(entries.values.toList()), contacts, SystemClock.elapsedRealtime() - start).also { kept = it }
     }.onFailure { Log.w("EchoMusePhone", "cannot read the contacts: ${it.javaClass.simpleName}") }.getOrNull()
 
     companion object {
+        /** Without spaces, hyphens and the like. */
+        internal fun plain(number: String) = number.mapNotNull { if (it.isDigit()) it.digitToInt().digitToChar() else it.takeIf { sign -> sign in "+*#" } }.joinToString("")
+
         /** The same for both ways to write a number of Japan, +81 and 0. The contacts have both. */
         internal fun key(number: String): String {
-            val plain = number.mapNotNull { if (it.isDigit()) it.digitToInt().digitToChar() else it.takeIf { sign -> sign in "+*#" } }.joinToString("")
+            val plain = plain(number)
             return if (plain.startsWith("+81")) "0" + plain.drop(3).removePrefix("0") else plain
         }
     }

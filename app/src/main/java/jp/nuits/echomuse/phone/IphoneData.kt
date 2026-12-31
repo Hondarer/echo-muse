@@ -25,7 +25,11 @@ internal data class PhoneMessage(val handle: String, val sender: String, val tex
 }
 
 /** A call in the history of the iPhone. */
-internal data class PastCall(val name: String, val number: String, val kind: Kind, val time: Instant) {
+data class PastCall(
+    val name: String, val number: String, val kind: Kind, val time: Instant,
+    /** The number as the network gave it, or empty if it was withheld. */
+    val raw: String = "",
+) {
     enum class Kind { INCOMING, OUTGOING, MISSED }
 
     override fun toString() = "PastCall($kind)"
@@ -159,7 +163,7 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
 
     /** Android copies the calls without the names, so those come from the contacts. */
     private fun readCalls(): List<PastCall> = copied()?.map { call ->
-        call.copy(name = call.name.ifEmpty { phoneBook.name(CallerNumber.real(call.number)) }, number = CallerNumber.of(call.number))
+        call.copy(name = call.name.ifEmpty { phoneBook.name(CallerNumber.real(call.number)) }, number = CallerNumber.of(call.number), raw = CallerNumber.real(call.number))
     }?.also { known = it }.orEmpty()
 
     @SuppressLint("MissingPermission")

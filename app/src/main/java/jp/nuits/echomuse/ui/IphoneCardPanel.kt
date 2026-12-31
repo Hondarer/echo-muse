@@ -10,6 +10,7 @@ import android.graphics.drawable.Drawable
 import android.text.StaticLayout
 import android.text.TextUtils
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.phone.DialNumber
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.service.IphoneCards
@@ -55,7 +56,7 @@ internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<
 /** Draws the cards about the iPhone in the way of [DisasterPanel]. */
 internal class IphoneCardPanel(private val context: Context, private val zone: ZoneId = ZoneId.systemDefault()) {
     /** One item of a list. The [text] can be opened if it does not fit. */
-    private class Row(val name: String, val text: String, val time: Instant, val color: Int = SOFT)
+    private class Row(val name: String, val text: String, val time: Instant, val color: Int = SOFT, val opens: String? = null)
 
     private fun s(id: Int, vararg args: Any): String = context.getString(id, *args)
 
@@ -82,10 +83,15 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         val notices = RectF(EDGE, 60f, WIDTH - EDGE, 202f)
         val calls = RectF(EDGE, 210f, 366f, 352f)
         val messages = RectF(374f, 210f, WIDTH - EDGE, 352f)
-        return picture(listOf(notices to IphoneCards.name(IphoneList.NOTICES), calls to IphoneCards.name(IphoneList.CALLS), messages to IphoneCards.name(IphoneList.MESSAGES))) {
+        return picture(listOf(notices to IphoneCards.name(IphoneList.NOTICES), calls to IphoneCards.name(IphoneList.CALLS), messages to IphoneCards.name(IphoneList.MESSAGES)) +
+            if (content.calling) listOf(RectF(DIAL).apply { inset(-8f, -8f) } to IphoneCards.DIAL) else emptyList()) {
             val title = s(R.string.iphone_summary)
             text(title, EDGE, 44f, TITLE, bold = true)
             text(s(if (content.connected) R.string.iphone_connected else R.string.iphone_not_connected), EDGE + DETAIL_GAP + paint(TITLE, true).measureText(title), 44f, DETAIL, SOFT)
+            if (content.calling) {
+                drawRoundRect(DIAL, 12f, 12f, fill(PhoneCard.TALK))
+                centered(s(R.string.dial_title), DIAL.centerX(), DIAL.top + 27, 20f, Color.WHITE, DIAL.width() - 16)
+            }
 
             tile(notices, IphoneList.NOTICES)
             val left = notices.left + 62
@@ -139,8 +145,8 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         val long = rows.map { paint(18f, false).measureText(it.text) > TEXT_WIDTH || '\n' in it.text }
         val tile = RectF(EDGE, 0f, WIDTH - EDGE, ROW - GAP)
         val items = if (rows.isEmpty()) null else ScrolledRows(rows.size, ROW, GAP, FIRST_ROW, LAST_EDGE, BACKGROUND,
-            open = { i, offset -> if (long[i]) IphoneCards.name(list, offset.toInt(), rows[i].time) else null },
-        ) { row(tile, rows[it], times[it], long[it]) }
+            open = { i, offset -> rows[i].opens ?: if (long[i]) IphoneCards.name(list, offset.toInt(), rows[i].time) else null },
+        ) { row(tile, rows[it], times[it], long[it] || rows[it].opens != null) }
         return picture(parts, items, start) {
             heading(list, if (clears) s(R.string.iphone_notice_count, rows.size) else "")
             if (rows.isEmpty()) paragraph(s(when (list) {
@@ -210,7 +216,9 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
 
     private fun rows(list: IphoneList, content: IphoneContent) = when (list) {
         IphoneList.NOTICES -> content.notices.map { Row(name(it), it.notice.message.ifEmpty { it.notice.title }, it.time) }
-        IphoneList.CALLS -> content.calls.map { Row(name(it), kind(it), it.time, if (it.kind == PastCall.Kind.MISSED) WARM else SOFT) }
+        IphoneList.CALLS -> content.calls.map { Row(name(it), kind(it), it.time, if (it.kind == PastCall.Kind.MISSED) WARM else SOFT,
+            // One without a number leads nowhere.
+            opens = if (content.calling && DialNumber.of(it.raw).isNotEmpty()) IphoneCards.name(it) else null) }
         IphoneList.MESSAGES -> content.messages.map { Row(it.sender, it.text, it.time) }
     }
 
@@ -243,6 +251,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         const val LAST_EDGE = HEIGHT - 12f
         const val TEXT_WIDTH = 630f
         val CLEAR = RectF(WIDTH - EDGE - 150, 13f, WIDTH - EDGE, 53f)
+        val DIAL = RectF(WIDTH - EDGE - 170, 12f, WIDTH - EDGE, 52f)
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
