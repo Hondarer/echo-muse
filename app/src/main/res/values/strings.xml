@@ -129,6 +129,17 @@
     <string name="settings_row_motions">Let Muse make new standby clips</string>
     <string name="settings_motions_count">%1$d of %2$d</string>
     <string name="dialog_motions_body">Muse makes clips of the character for the standby screen in the background: %1$d at first (awake, asleep and enjoying music), then one a day. One in four shows the character asleep. These appear after 20 minutes on the standby screen without music or another sound that goes on. Another one in four shows it enjoying music. These appear while music plays over Bluetooth. Up to %2$d are kept, and new ones replace the oldest.\n\nWhile the camera is turned on, Muse also makes one clip to go with photos and one to go with videos, once for each avatar.\n\nEach clip uses some of your Muse allowance. The requests go to a side chat of their own.</string>
+    <string name="settings_row_remake">Make a clip for the camera anew</string>
+    <string name="settings_remake_photo">Photo</string>
+    <string name="settings_remake_video">Video</string>
+    <string name="settings_remake_making">Making…</string>
+    <string name="settings_remake_waiting">Next</string>
+    <string name="settings_remake_help">The present clip stays until the new one arrives</string>
+    <string name="settings_remake_asked">%1$s: asked for. The present clip stays until then</string>
+    <string name="settings_remake_later">Muse is asked after the request before</string>
+    <string name="settings_remake_off">Needs the setting above and the camera</string>
+    <string name="dialog_remake_body">%1$s: Muse makes a new clip. This uses your Muse allowance for one clip.\n\nThe present clip stays until the new one arrives.</string>
+    <string name="dialog_remake_start">Make anew</string>
     <string name="dialog_motions_start">Start</string>
     <string name="settings_row_avatar_color">Avatar background</string>
     <string name="settings_avatar_white">White</string>

@@ -151,6 +151,10 @@ data class EchoMuseUiState(
     val standbyMotions: List<Motion> = emptyList(),
     /** The clips that go with the camera, at most one for photos and one for videos. Empty while clips of Muse are off. */
     val cameraMotions: List<Motion> = emptyList(),
+    /** The one that Muse is making. */
+    val cameraMaking: Motion.Kind? = null,
+    /** Those that the user wants anew, and that are next. */
+    val cameraWaiting: Set<Motion.Kind> = emptySet(),
     /** The one that the avatar plays now. */
     val cameraAct: CameraAct? = null,
     /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */

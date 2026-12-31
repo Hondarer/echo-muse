@@ -897,6 +897,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen, 
         motions.setEnabled(enabled)
     }
 
+    fun remakeCameraMotion(kind: Motion.Kind) = motions.remake(kind)
+
     /** For tests with adb. Returns null when the request was sent, or else the reason why not. */
     internal suspend fun orderMotion(kind: Motion.Kind, pose: String?, prop: String?, mood: String?, replace: Boolean): String? =
         motions.order(kind, MotionScenes.custom(pose, prop, mood, s(R.string.motion_any_pose, "your choice")), replace)

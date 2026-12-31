@@ -112,6 +112,30 @@ class StandbyMotionsTest {
         assertFalse(done.due(noon + 2, zone, camera = true))
     }
 
+    @Test fun theUserCanHaveOneClipForTheCameraMadeAnew() {
+        val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it, scene = MotionSet.SHOT_VERSION) }
+        val rest = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, shots = old)
+        assertFalse(rest.due(noon, zone, camera = true))
+        val set = rest.failed(noon).remake(VIDEO)
+        assertTrue("At once", set.due(noon, zone, camera = true))
+        assertEquals(VIDEO, set.nextKind(camera = true))
+        assertEquals(old, set.shots)
+        set.save(folder.root)
+        assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
+        val done = made(set, noon + 1)
+        assertEquals(old[0], done.shots.single { it.kind == PHOTO })
+        assertFalse(old[1] in done.shots)
+        assertFalse(done.due(noon + 1, zone, camera = true))
+        // After the last try, the button can be pressed again.
+        var failing = set
+        repeat(MotionSet.MAX_TRIES) {
+            assertEquals(setOf(VIDEO), failing.remakes)
+            failing = failing.requested("a", noon, kind = VIDEO).missed(noon)
+        }
+        assertTrue(failing.remakes.isEmpty())
+        assertEquals(VIDEO, failing.remake(VIDEO).nextKind(camera = true))
+    }
+
     @Test fun aClipThatTookTooLongIsStillTaken() {
         val sent = empty.requested("a", noon, kind = PHOTO)
         assertFalse(sent.overdue(noon + 2 * hour))

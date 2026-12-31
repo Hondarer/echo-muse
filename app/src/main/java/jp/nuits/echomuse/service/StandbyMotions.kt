@@ -70,6 +70,24 @@ internal class StandbyMotions(
         scope.launch { check() }
     }
 
+    /** Asks for a new clip for the camera as soon as no other request is open. */
+    fun remake(kind: Motion.Kind) {
+        scope.launch {
+            try {
+                mutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        val dir = dir() ?: return@withContext
+                        val current = open(state.value, dir) ?: return@withContext
+                        if (current.pending?.kind != kind) store(dir, current.remake(kind))
+                    }
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "The new clip was not noted: ${e.javaClass.simpleName}")
+            }
+            check()
+        }
+    }
+
     private suspend fun check() = try {
         mutex.withLock { withContext(Dispatchers.IO) { update() } }
     } catch (e: CancellationException) {
@@ -191,7 +209,10 @@ internal class StandbyMotions(
         val set = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey && set.black == it.avatarBlack }
         val clips = set?.clips.orEmpty()
         val shots = set?.shots.orEmpty()
-        if (it.standbyMotions == clips && it.cameraMotions == shots) it else it.copy(standbyMotions = clips, cameraMotions = shots)
+        val making = set?.pending?.kind?.takeIf { kind -> kind.camera }
+        val waiting = set?.remakes.orEmpty() - setOfNotNull(making)
+        if (it.standbyMotions == clips && it.cameraMotions == shots && it.cameraMaking == making && it.cameraWaiting == waiting) it
+        else it.copy(standbyMotions = clips, cameraMotions = shots, cameraMaking = making, cameraWaiting = waiting)
     }
 
     fun command(session: LinkSession, owner: String) = Command(
