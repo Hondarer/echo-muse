@@ -38,7 +38,12 @@ import java.time.format.DateTimeFormatter
  * When the call begins, the [PhoneCard] takes its place.
  */
 @SuppressLint("ViewConstructor")
-internal class DialCard(context: Context, private val actions: () -> DialActions?, private val close: () -> Unit) : FrameLayout(context) {
+internal class DialCard(
+    context: Context, private val actions: () -> DialActions?,
+    /** Its pages move like the cards of the standby screen. In a call with Muse, all cards change at once. */
+    private val slides: Boolean = true,
+    private val close: () -> Unit,
+) : FrameLayout(context) {
     private enum class Page { KEYPAD, CONTACTS, CONFIRM }
 
     private val raised = Raised()
@@ -63,6 +68,10 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
 
     private var dial: Dial? = null
     private var page = Page.KEYPAD
+    private val slide = CardSlide { invalidate() }
+    /** The user went back from it, so it did not close by itself. */
+    var left = false
+        private set
     private var number = ""
     private var to: Dial.To? = null
     private var people = emptyList<PhoneContact>()
@@ -120,6 +129,8 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
     fun show(new: Dial?) {
         if (new === dial) return
         dial = new
+        slide.settle()
+        left = false
         removeCallbacks(giveUp)
         asked = false
         failed = false
@@ -128,7 +139,7 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
         contacts.setImageDrawable(null)
         to = new as? Dial.To
         visibility = if (new == null) GONE else VISIBLE
-        if (new != null) open(if (to == null) Page.KEYPAD else Page.CONFIRM)
+        if (new != null) open(if (to == null) Page.KEYPAD else Page.CONFIRM, moves = false)
         again()
         stay()
     }
@@ -140,16 +151,25 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
         when {
             page == Page.CONTACTS -> open(Page.KEYPAD)
             page == Page.CONFIRM && dial == Dial.Keypad -> open(Page.CONTACTS)
-            else -> close()
+            else -> { left = true; close() }
         }
         return true
     }
 
-    private fun open(next: Page) {
+    private fun open(next: Page, moves: Boolean = slides) {
+        slide.settle()
+        val before = page
         page = next
         keypadCall.arm()
         confirmCall.arm()
+        if (moves && next != before) slide.start(view(before), view(next), next > before, ::render)
         render()
+    }
+
+    private fun view(page: Page) = when (page) {
+        Page.KEYPAD -> keypad
+        Page.CONTACTS -> contacts
+        Page.CONFIRM -> confirm
     }
 
     private fun type(new: String) {
@@ -190,9 +210,8 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
     }
 
     private fun render() {
-        keypad.visibility = if (page == Page.KEYPAD) VISIBLE else GONE
-        contacts.visibility = if (page == Page.CONTACTS) VISIBLE else GONE
-        confirm.visibility = if (page == Page.CONFIRM) VISIBLE else GONE
+        // The one before leaves for a moment.
+        for (one in Page.entries) view(one).let { it.visibility = if (one == page || it === slide.old) VISIBLE else GONE }
         invalidate()
         if (page == Page.KEYPAD) {
             typed.text = number
@@ -281,6 +300,7 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         stay()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) slide.settle()
         return super.dispatchTouchEvent(event)
     }
 
@@ -312,7 +332,7 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
 
     override fun onDraw(canvas: Canvas) {
         // The list has its own shadow.
-        if (page == Page.CONTACTS) return
+        if (page == Page.CONTACTS && !slide.running) return
         val edge = ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
         raised.shadow(canvas, area)

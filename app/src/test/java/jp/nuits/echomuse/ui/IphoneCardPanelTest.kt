@@ -95,6 +95,7 @@ class IphoneCardPanelTest {
         val whole = cards.open(item)!!
         assertEquals("iphone_notices_0", whole.at(30f, 30f))
         assertNull("only the arrow leads back", whole.at(300f, 200f))
+        assertEquals(listOf(0, 1, 2), listOf(cards.open(IphoneCards.SUMMARY)!!, page, whole).map { it.depth })
         notices = notices.drop(2)
         assertEquals("the page is there instead of what has gone", IphoneCards.SUMMARY, cards.open(item)!!.at(30f, 30f))
     }

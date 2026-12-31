@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -181,6 +182,30 @@ class DialCardTest {
         assertEquals(0, closed)
         assertTrue(card.back())
         assertEquals(1, closed)
+    }
+
+    @Test fun thePagesMoveLikeCards() {
+        // Otherwise an animation is at its end at once.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(10))
+        fun frames(ms: Int) = repeat(ms / 10) { idle(10) }
+        open(Dial.Keypad)
+        val pages = { card.shown().filter { it.translationX != 0f }.sortedBy { it.translationX } }
+        assertEquals("the card itself is there at once", 0, pages().size)
+        val button = card.shown().first { (it as? TextView)?.text == "連絡先からさがす" }
+        button.performClick()
+        frames(100)
+        assertTrue(pages().let { (keypad, contacts) -> keypad.translationX < 0 && contacts is CallPictureView && contacts.translationX > 0 })
+        save("contacts-slide")
+        frames(300)
+        assertEquals(0, pages().size)
+        assertFalse(button.isShown)
+        assertTrue(card.back())
+        frames(100)
+        assertTrue(pages().let { (keypad, contacts) -> keypad.translationX < 0 && contacts is CallPictureView && contacts.translationX > 0 })
+        // A call begins.
+        open(null)
+        assertEquals(0, pages().size)
     }
 
     @Test fun itLeavesWhenNobodyTouchesIt() {

@@ -9,6 +9,9 @@ import org.json.JSONObject
 /** A panel of the dashboard. */
 internal class DisasterPicture(resources: Resources, bitmap: Bitmap, private var view: DisasterView, parts: List<Pair<RectF, String>>) :
     PagePicture(resources, bitmap, parts) {
+    /** The outlook belongs to the warnings. */
+    override val depth get() = if (view is DisasterView.Hours) 2 else super.depth
+
     override fun facts(japanese: Boolean): JSONObject = CallCard.facts(view, japanese)
 
     /** Whether both are the rain radar of one place, at different times. */
