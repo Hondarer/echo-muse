@@ -15,6 +15,8 @@ internal class EchoPhone private constructor(
     private val phoneBook: PhoneBook,
     /** The call, or null after it. Comes from other threads. */
     private val onChange: (PhoneCall?) -> Unit,
+    /** The user calls somebody. [onChange] follows once the iPhone does it. */
+    private val onDial: () -> Unit,
 ) : PhoneActions, DialActions {
     private val hands = HandsFree(context, phoneBook, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
@@ -38,6 +40,7 @@ internal class EchoPhone private constructor(
     override fun dial(number: String): Boolean {
         val wanted = DialNumber.of(number)
         if (wanted.isEmpty() || DialNumber.emergency(wanted) || call != null || !ready) return false
+        onDial()
         hands.dial(wanted)
         return true
     }
@@ -90,7 +93,7 @@ internal class EchoPhone private constructor(
         private const val AFTER_PHONE_MS = 1_000L
 
         /** Null on a device without callaudio, which scripts/setup-phone-calls.ps1 installs. */
-        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit): EchoPhone? =
-            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange).also { it.hands.start() } else null
+        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit, onDial: () -> Unit): EchoPhone? =
+            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange, onDial).also { it.hands.start() } else null
     }
 }

@@ -14,6 +14,8 @@ internal class CallInput(
      * so Muse hears everything, but does not answer before that.
      */
     private val held: () -> Boolean = { false },
+    /** While true, the sound is dropped as with [muted]: the user calls somebody, and what is said is not for Muse. */
+    private val dropped: () -> Boolean = { false },
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val active: () -> Boolean,
 ) : VoicePcmSource {
@@ -72,7 +74,7 @@ internal class CallInput(
     }
 
     @Synchronized
-    private fun nextLate() = if (muted) null.also { late.clear() } else late.removeFirstOrNull()
+    private fun nextLate() = if (muted || dropped()) null.also { late.clear() } else late.removeFirstOrNull()
 
     @Synchronized
     private fun lateBytes() = late.sumOf { it.size }
@@ -86,7 +88,7 @@ internal class CallInput(
             nextLate()?.let { return it }
             val frame = buffer.pollTriggeredFrame()
             if (frame != null) {
-                if (!muted) return covered(frame)
+                if (!muted && !dropped()) return covered(frame)
                 mutedRms = RealtimeVoiceCall.pcmRms(frame)
                 if (silenceWhenMuted) return ByteArray(frame.size)
                 continue

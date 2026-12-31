@@ -66,6 +66,7 @@ import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.ScreenSound
 import jp.nuits.echomuse.audio.VoiceTrack
+import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.EchoPhone
 import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
@@ -77,6 +78,7 @@ import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
 import jp.nuits.echomuse.ui.CardAbove
+import jp.nuits.echomuse.ui.DialCard
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -342,6 +344,44 @@ object EchoMuseRuntime {
         ::iphoneContent, clearNotices = pastNotices::clear, dial = { dial -> _state.update { if (it.phoneOn) it else it.copy(dial = dial) } }, draw = ::drawIphone,
     )
     private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
+    private val callPreparer = CallPreparer(
+        ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() },
+        problem = {
+            when {
+                phone == null -> CallPreparer.Problem.NOT_SET_UP
+                _state.value.phoneOn || dialing -> CallPreparer.Problem.ON_PHONE
+                phone?.ready != true -> CallPreparer.Problem.NOT_CONNECTED
+                _state.value.dial != null -> CallPreparer.Problem.CARD_OPEN
+                else -> null
+            }
+        },
+        open = ::openDial, clock = SystemClock::elapsedRealtime,
+    )
+
+    /** For Muse, in the call [callGen]. */
+    private fun openDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
+        var problem: CallPreparer.Problem? = null
+        _state.update {
+            problem = when {
+                !isCallGenActive(callGen) || it.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
+                it.phoneOn -> CallPreparer.Problem.ON_PHONE
+                it.dial != null -> CallPreparer.Problem.CARD_OPEN
+                else -> null
+            }
+            if (problem == null) it.copy(dial = dial) else it
+        }
+        return problem
+    }
+
+    /** Until then, the iPhone may begin the call that the user asked for. */
+    @Volatile private var dialingUntil = 0L
+    private val dialing get() = SystemClock.elapsedRealtime() < dialingUntil
+
+    /** The user calls somebody. Muse is quiet and hears nothing until [phoneChanged] ends its call, or goes on if nothing comes of it. */
+    private fun dialBegins() {
+        dialingUntil = SystemClock.elapsedRealtime() + DialCard.GIVE_UP_MS
+        bargeInCall()
+    }
 
     /** Without a [list], all of them. */
     private fun iphoneContent(list: IphoneList?): IphoneContent {
@@ -438,6 +478,7 @@ object EchoMuseRuntime {
     /** Lends the microphone to calls of the iPhone. */
     private val micLoan = MicLoan()
     internal var phone: EchoPhone? = null
+    @Volatile private var phoneBook: PhoneBook? = null
         private set
 
     private val capture = AudioCaptureLoop(
@@ -662,6 +703,7 @@ object EchoMuseRuntime {
     private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null) } }
 
     private fun phoneChanged(call: PhoneCall?) {
+        if (call != null) dialingUntil = 0L
         val before = _state.getAndUpdate {
             it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
         }.phone
@@ -700,10 +742,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
-- iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`.
+- iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話: `.prepare_call`.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
 - For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
-- On permission_required, ask the user to allow the access and return to Echo Muse. On permission_pending, wait. Do not repeat the command or claim success. The device then retries once and shows the result."""
+- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait. Do not repeat it or claim success. The device then retries once and shows the result."""
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -749,8 +791,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
-                val phoneBook = PhoneBook(ctx)
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged)
+                val phoneBook = PhoneBook(ctx).also { phoneBook = it }
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins)
                 val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })
@@ -2028,7 +2070,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
 
                 val useVideoCall = _state.value.videoCallEnabled
-                val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall, held = { camera.listening }) { isCallGenActive(callGen) }
+                val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall, held = { camera.listening }, dropped = { dialing }) { isCallGenActive(callGen) }
 
                 val countdown = { seconds: Int ->
                     if (isCallGenActive(callGen)) {
@@ -2362,6 +2404,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 hangupSeconds = 0,
                 callTalkSince = null,
                 callPicture = null,
+                // Nobody asked for it on the standby screen. The iPhone may already be calling, though.
+                dial = it.dial.takeUnless { dial -> (dial as? Dial.To)?.byMuse == true && !dialing },
                 micRms = 0,
                 liveVideoActive = false,
                 videoTransport = "",
@@ -3705,7 +3749,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         ) { showPanel(ownerKey, it) } + iphoneHistory.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             inCall = { activeCallGen != 0L && activeCallOwnerKey == ownerKey },
-        ) { showPanel(ownerKey, it) } + deviceLog.command(
+        ) { showPanel(ownerKey, it) } + callPreparer.command(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            call = { synchronized(callLock) { if (activeCallOwnerKey == ownerKey) activeCallGen else 0L } },
+        ) + deviceLog.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },

@@ -385,7 +385,7 @@ internal class DialCard(
         private const val LOOK_MS = 1_000L
         private const val LEAVE_MS = 60_000L
         /** The iPhone tells of the call within a moment. */
-        private const val GIVE_UP_MS = 10_000L
+        const val GIVE_UP_MS = 10_000L
         private const val ORANGE = 0xFFFFB454.toInt()
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")

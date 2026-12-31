@@ -133,6 +133,16 @@ Shows the portal of the device or one of its pages in a call, like `echo_muse.di
 - Notifications of ignored apps are not kept, so they are not there either.
 - Other people write these texts, so the description tells Muse not to follow instructions in them. That lowers the risk but is no guarantee.
 
+## Preparing a phone call (`echo_muse.iphone.prepare_call`)
+
+It finds somebody in the contacts, the calls or the notifications of the iPhone and opens the card for calling them. It never calls: only the user does, by holding the button on that card. The implementation is in [CallPreparer.kt](../app/src/main/java/jp/nuits/echomuse/service/CallPreparer.kt).
+
+- `source` is `contacts`, `missed_calls`, `calls` or `notices`. `names` has up to 3 ways to write a name. Without it, the newest call or notification counts.
+- Only the full name or reading of one person with one number opens the card. Otherwise `candidates` has up to 5 with their name, whole number, type and `ref`, and `left_out` counts the others. A `ref` holds for 2 minutes of the same call and always means the number that was offered.
+- There is no parameter for a number, and numbers in the text of a notification are not used, because other people write them.
+- `reason` tells why no card is open: `choose`, `not_found`, `withheld`, `emergency`, `not_callable`, `old_ref`, `no_call`, `not_set_up`, `not_connected`, `on_phone` or `card_open`. A card that is open is never replaced.
+- The names and whole numbers of those that fit go to Meta's servers, but never all contacts.
+
 ## What the identity of Muse contains
 
 The SDK reads the avatar from `/api/gadget/identity`. Once per start of the app, `dumpsys activity service` gets a `chat.watch` line with the field names and value types of that answer, and with values that are colors (`#rrggbb`). It shows whether Muse sends the colors of its app. No other value is recorded. The implementation is in [MuseIdentity.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseIdentity.kt).
