@@ -107,7 +107,7 @@ internal class AudioCaptureLoop(
                         else room.hear(RealtimeVoiceCall.pcmRms(pcmBytes), pcmBytes.size / 2 * 1000 / RealtimeVoiceCall.SAMPLE_RATE, nowElapsed)
                         onSound(pcmBytes)
                         // Never the sound of a phone call.
-                        if (_state.value.phone == null) ScreenSound.mic(pcmBytes, nowElapsed)
+                        if (_state.value.phone == null) ScreenSound.mic(pcmBytes, captured.captureEndElapsedMs ?: nowElapsed)
                         if (callActive) {
                             try {
                                 preRollBuffer.pushFrame(pcmBytes, nowElapsed)
