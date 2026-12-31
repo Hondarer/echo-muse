@@ -133,6 +133,8 @@ class PhoneBookTest {
         data.follow(true)
         val worker = shadowOf(ShadowLooper.getAllLoopers().single { it.thread.name == "iphone-data" })
         fun asked(ms: Long): List<Boolean> {
+            // It runs on its own thread, so what was just posted has to begin before the clock moves on.
+            worker.idle()
             worker.idleFor(Duration.ofMillis(ms))
             return shadowOf(app).broadcastIntents.map { it.getBooleanExtra("empty", false) }
         }
