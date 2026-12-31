@@ -8,6 +8,8 @@
 #   sh phone-calls-device.sh status | status-calls     after a restart
 #   sh phone-calls-device.sh rescue                    in TWRP, with SYS set to where the system area is mounted
 #
+# On the 1st generation (checkers), check and install need the word untested after them: nobody has tried this there.
+#
 # install only adds files, for the contacts, the call history and the messages of the iPhone. install-calls also
 # makes the device a hands-free. For that, two files of the system are changed, 7 bytes in all, and only when they are
 # exactly the ones this was made with. undo puts the same bytes back and checks that the original files are there again.
@@ -33,6 +35,7 @@ CALL_OVERLAYS='EchoMusePhoneBluetooth EchoMusePhoneAndroid'
 CALLAUDIO=$S/system/bin/callaudio
 CALLAUDIO_RC=$S/system/etc/init/callaudio.rc
 RECOVERY=$S/dev/block/by-name/recovery
+UNTESTED=${2:-}
 HELPER_PKG=jp.nuits.echomuse.phonebook
 HELPER=$S/system/priv-app/EchoMusePhonebook
 PRIVAPP=$S/system/etc/permissions/privapp-permissions-echomuse.xml
@@ -74,8 +77,18 @@ needs() { # files
     for f in "$@"; do [ -s "$HERE/$f" ] || ng "$f is missing."; done
 }
 
+device() {
+    case "$(getprop ro.product.device)" in
+        cronos) ok 'Echo Show 5, 2nd generation (cronos)' ;;
+        checkers)
+            [ "$UNTESTED" = untested ] || { ng 'Echo Show 5, 1st generation (checkers): nobody has tried this on it. It needs -Untested.'; return 1; }
+            echo '  ??  Echo Show 5, 1st generation (checkers): NOT TESTED. It should work by its code, but nobody has tried this on it.' ;;
+        *) ng 'This is not an Echo Show 5, 1st or 2nd generation (checkers or cronos).'; return 1 ;;
+    esac
+}
+
 check() {
-    [ "$(getprop ro.product.device)" = cronos ] || { ng 'This is not an Echo Show 5, 2nd generation (cronos).'; return; }
+    device || return
     if [ -n "$(pm path $PKG 2>/dev/null)" ]; then ok 'Echo Muse is installed'; else ng 'Echo Muse is not installed.'; fi
     # The way back for a device that no longer starts. Only a hint: starting TWRP is the real check.
     if [ "$(tr -d '\0' 2>/dev/null <"$RECOVERY" | grep -c -a -i twrp)" -gt 0 ]; then ok 'TWRP is in the recovery area'
@@ -224,7 +237,8 @@ check) check; [ $problems = 0 ] ;;
 check-calls) check; check_calls; [ $problems = 0 ] ;;
 check-undo)
     # A changed file that is not known cannot be put back by its bytes. Without one, there is nothing to put back.
-    [ "$(getprop ro.product.device)" = cronos ] || { ng 'This is not an Echo Show 5, 2nd generation (cronos).'; exit 1; }
+    UNTESTED=untested   # What is in can always go out.
+    device || exit 1
     check_files
     [ $problems = 0 ] || [ ! -e "$CALLAUDIO" ] ;;
 install)
@@ -253,5 +267,5 @@ rescue)
     sync
     [ ! -e "$CALLAUDIO_RC" ] && [ ! -e "$OVERLAY/EchoMusePhoneBluetooth" ] || fail 'The added files are still there.'
     echo 'The original Bluetooth files are back, and the parts for calls are gone.' ;;
-*) sed -n '2,14p' "$0"; exit 2 ;;
+*) sed -n '2,16p' "$0"; exit 2 ;;
 esac

@@ -7,10 +7,6 @@
 #define TO_PHONE "/dev/snd/pcmC0D10p"
 #define FROM_PHONE "/dev/snd/pcmC0D11c"
 
-/* On the 1st generation device 10 starts again after the speaker (1). On the 2nd that halves the speaker's pace. */
-#ifndef RESTART
-#define RESTART 0
-#endif
 _Static_assert(OUT_MS * OUT_PERIODS >= 64, "MOST has to fit");
 enum { OUT_PERIOD = OUT_MS * MS, IN_PERIOD = 16 * MS, PERIODS = 4 };
 enum {
@@ -24,8 +20,9 @@ enum {
     SHUT_TURNS = 5,     /* closed for 100 ms: really closed */
 };
 
-void chip_init(chip_t *c) {
+void chip_init(chip_t *c, bool restarts) {
     memset(c, 0, sizeof *c);
+    c->restarts = restarts;
     c->in = c->out = -1;
 }
 
@@ -72,9 +69,7 @@ int chip_hear(chip_t *c, int16_t *block) {
 static int follow_speaker(chip_t *c) {
     if (++c->turn % LOOK_TURNS == 0) {
         speaker_look(&c->speaker);
-#if RESTART
-        if (c->speaker.started) c->restart_at = c->turn + SETTLE_TURNS;
-#endif
+        if (c->restarts && c->speaker.started) c->restart_at = c->turn + SETTLE_TURNS;
     }
     if (!c->restart_at || c->turn < c->restart_at) return 0;
     c->restart_at = 0;

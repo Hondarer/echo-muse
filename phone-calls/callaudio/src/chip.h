@@ -30,13 +30,14 @@ typedef struct {
 
 typedef struct {
     int in, out;       /* -1 when closed */
+    bool restarts;     /* device 10 starts again after the speaker */
     speaker_t speaker;
     queue_t voice;     /* ours, not yet in device 10 */
     unsigned turn, restart_at, quiet_turns;
     chip_stats_t stats;
 } chip_t;
 
-void chip_init(chip_t *c);
+void chip_init(chip_t *c, bool restarts);   /* see device.h */
 bool chip_busy(const chip_t *c);            /* device 10 is open and may not simply be closed */
 int chip_start(chip_t *c);                  /* for a call */
 int chip_hear(chip_t *c, int16_t *block);   /* waits for the next CHIP_BLOCK samples: the call's clock */

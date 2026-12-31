@@ -10,11 +10,15 @@ clang=$(find "$ndk/toolchains/llvm/prebuilt" -name armv7a-linux-androideabi30-cl
 [ -n "$clang" ] || { echo "ERROR: no Android NDK was found. Set ANDROID_NDK_HOME." >&2; exit 1; }
 mkdir -p "$out"
 flags='-O2 -Wall -Wextra -Werror'
-# The part that needs no device is tested on this computer first.
+# The parts that need no device are tested on this computer first.
 # shellcheck disable=SC2086
 cc $flags -o "$out/queue_test" "$here/test/queue_test.c" "$here/src/queue.c"
 "$out/queue_test"
 rm "$out/queue_test"
+# shellcheck disable=SC2086
+cc $flags -o "$out/chip_test" "$here/test/chip_test.c" "$here/src/chip.c" "$here/src/queue.c"
+"$out/chip_test"
+rm "$out/chip_test"
 # shellcheck disable=SC2086
 "$clang" $flags -s -o "$out/callaudio" "$here"/src/*.c -llog
 cp "$here/callaudio.rc" "$out/callaudio.rc"
