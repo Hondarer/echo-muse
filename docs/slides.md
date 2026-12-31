@@ -42,7 +42,7 @@ Muse sees only `device_error: unknown` for a `CommandFailure`. So whatever is wr
 ## In a call
 
 - A slide goes the way of the other panels (`showPanel`), so it appears when Muse speaks about it, and several slides of one reply share the time that Muse speaks. At most 5 slides wait together. One more is refused with `reason: too_many`.
-- It is an `ExplainedPicture`, so it stays on the standby screen when the user ends the call. It has no parts to touch and no arrow. Its `facts` are `{"type": "slide", "slide": ...}`.
+- It is an `ExplainedPicture`, so it stays on the standby screen when the user ends the call, as any card does (`StandbyDeck.keep` of #62). It has no parts to touch and no arrow. Its `facts` are `{"type": "slide", "slide": ...}`.
 - The slides of the present call are remembered, the last 5, and are gone when the call ends. Nothing is saved.
 - `echo_muse.standby.explain_card` takes an optional `which`: `before_call` for the card that was there when the call started, or `last_slide`. Without it, it is the last slide if there is one in this call, and else the card from before the call. Its description says so, and that 「さっきのカード」 can mean either.
 - An `image` part is loaded with the same checks as `echo_muse.display.draw_file` (`MusePictures.download` and `decode`), before the slide is drawn. A slide has at most 2. If it cannot be loaded, that is a refusal at its `path`.
