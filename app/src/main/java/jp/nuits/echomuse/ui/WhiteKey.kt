@@ -69,9 +69,15 @@ internal object WhiteKey {
     fun isBlack(white: IntArray, black: IntArray, limit: Int): Boolean? {
         var whites = 0
         var blacks = 0
-        for (i in 0 until GRID) for (cell in intArrayOf(i, (GRID - 1) * GRID + i, i * GRID, i * GRID + GRID - 1)) {
-            if (white[cell] <= limit) whites++
-            if (black[cell] <= BLACK.limit) blacks++
+        val blackLimit = BLACK.limit
+        // The top, bottom, left and right edge.
+        for (side in 0 until 4) {
+            val first = if (side == 1) (GRID - 1) * GRID else if (side == 3) GRID - 1 else 0
+            val step = if (side < 2) 1 else GRID
+            for (i in 0 until GRID) {
+                if (white[first + i * step] <= limit) whites++
+                if (black[first + i * step] <= blackLimit) blacks++
+            }
         }
         return if (blacks > 2 * GRID) true else if (whites > 2 * GRID) false else null
     }
@@ -86,66 +92,91 @@ internal object WhiteKey {
         reported = name
     }
 
-    /** Finds the background. Keeps its memory between calls because this runs for every video frame. */
+    /**
+     * Finds the background. Keeps its memory between calls because this runs for every video frame.
+     * The loops call no functions for each cell: in a debuggable app, Android does not inline them.
+     */
     class Search {
         /** [CLEAR], [EDGE] or 0 for each cell. */
         val mask = ByteArray(GRID * GRID)
-        private val found = BooleanArray(GRID * GRID)
+        /** The grid with a margin of one cell, so that the search needs no checks for the ends of a row. */
+        private val marks = ByteArray(WIDE * WIDE)
         private val queue = IntArray(GRID * GRID)
-        private var tail = 0
-
-        private fun visit(cells: IntArray, limit: Int, i: Int) {
-            if (found[i] || cells[i] > limit) return
-            found[i] = true
-            queue[tail++] = i
-        }
 
         /** [cells] holds the largest distance in each cell. The result is in [mask]. */
         fun run(cells: IntArray, limit: Int) {
             require(cells.size == GRID * GRID)
-            found.fill(false)
-            mask.fill(0)
-            tail = 0
-            for (i in 0 until GRID) {
-                visit(cells, limit, i)
-                visit(cells, limit, (GRID - 1) * GRID + i)
-                visit(cells, limit, i * GRID)
-                visit(cells, limit, i * GRID + GRID - 1)
+            val marks = marks
+            marks.fill(FOUND)
+            for (y in 0 until GRID) {
+                val from = y * GRID
+                val to = (y + 1) * WIDE + 1
+                for (x in 0 until GRID) marks[to + x] = if (cells[from + x] <= limit) OPEN else CLOSED
+            }
+            spread(marks)
+            fillMask(marks)
+        }
+
+        /** Marks what is connected to the edge of the picture. */
+        private fun spread(marks: ByteArray) {
+            val queue = queue
+            var tail = 0
+            for (i in 1..GRID) {
+                val top = WIDE + i
+                val bottom = GRID * WIDE + i
+                val left = i * WIDE + 1
+                val right = i * WIDE + GRID
+                if (marks[top] == OPEN) { marks[top] = FOUND; queue[tail++] = top }
+                if (marks[bottom] == OPEN) { marks[bottom] = FOUND; queue[tail++] = bottom }
+                if (marks[left] == OPEN) { marks[left] = FOUND; queue[tail++] = left }
+                if (marks[right] == OPEN) { marks[right] = FOUND; queue[tail++] = right }
             }
             var head = 0
             while (head < tail) {
                 val i = queue[head++]
-                val x = i % GRID
-                if (x > 0) visit(cells, limit, i - 1)
-                if (x < GRID - 1) visit(cells, limit, i + 1)
-                if (i >= GRID) visit(cells, limit, i - GRID)
-                if (i < (GRID - 1) * GRID) visit(cells, limit, i + GRID)
-            }
-            for (n in 0 until tail) {
-                val i = queue[n]
-                if (isInside(i)) mask[i] = CLEAR else markEdge(i)
+                if (marks[i - 1] == OPEN) { marks[i - 1] = FOUND; queue[tail++] = i - 1 }
+                if (marks[i + 1] == OPEN) { marks[i + 1] = FOUND; queue[tail++] = i + 1 }
+                if (marks[i - WIDE] == OPEN) { marks[i - WIDE] = FOUND; queue[tail++] = i - WIDE }
+                if (marks[i + WIDE] == OPEN) { marks[i + WIDE] = FOUND; queue[tail++] = i + WIDE }
             }
         }
 
-        private fun isInside(i: Int): Boolean {
-            val x = i % GRID
-            val y = i / GRID
-            for (ny in maxOf(0, y - 1)..minOf(GRID - 1, y + 1)) {
-                for (nx in maxOf(0, x - 1)..minOf(GRID - 1, x + 1)) if (!found[ny * GRID + nx]) return false
+        /** Background with nothing else around it is [CLEAR]. The margin counts as background here. */
+        private fun fillMask(marks: ByteArray) {
+            val mask = mask
+            mask.fill(0)
+            for (y in 0 until GRID) {
+                val row = (y + 1) * WIDE + 1
+                // Whether the three cells above each other are all background, for the columns before, at and after x.
+                var before = true
+                var here = marks[row - WIDE] == FOUND && marks[row] == FOUND && marks[row + WIDE] == FOUND
+                for (x in 0 until GRID) {
+                    val i = row + x
+                    val after = marks[i + 1 - WIDE] == FOUND && marks[i + 1] == FOUND && marks[i + 1 + WIDE] == FOUND
+                    if (before && here && after) mask[y * GRID + x] = CLEAR
+                    else if (marks[i] == FOUND) markEdge(mask, x, y)
+                    before = here
+                    here = after
+                }
             }
-            return true
         }
 
         /** Include the cells around it so that blended outline pixels are keyed too. */
-        private fun markEdge(i: Int) {
-            val x = i % GRID
-            val y = i / GRID
-            for (ny in maxOf(0, y - REACH)..minOf(GRID - 1, y + REACH)) {
-                for (nx in maxOf(0, x - REACH)..minOf(GRID - 1, x + REACH)) {
-                    val cell = ny * GRID + nx
-                    if (mask[cell] != CLEAR) mask[cell] = EDGE
-                }
+        private fun markEdge(mask: ByteArray, x: Int, y: Int) {
+            val left = if (x > REACH) x - REACH else 0
+            val right = if (x + REACH < GRID) x + REACH else GRID - 1
+            val top = if (y > REACH) y - REACH else 0
+            val bottom = if (y + REACH < GRID) y + REACH else GRID - 1
+            for (ny in top..bottom) {
+                for (cell in ny * GRID + left..ny * GRID + right) if (mask[cell] != CLEAR) mask[cell] = EDGE
             }
+        }
+
+        private companion object {
+            const val WIDE = GRID + 2
+            const val CLOSED: Byte = 0
+            const val OPEN: Byte = 1
+            const val FOUND: Byte = 2
         }
     }
 
