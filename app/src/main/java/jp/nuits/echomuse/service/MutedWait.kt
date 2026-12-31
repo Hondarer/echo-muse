@@ -1,12 +1,10 @@
 package jp.nuits.echomuse.service
 
-import jp.nuits.muse.protocol.CallSilenceTimer
-
 /**
  * Keeps a call open for up to [TOTAL_MS] while the user has turned off the microphone with the button on top of the device,
  * which is meant to be for a moment. The time runs only while Muse waits for the user, and starts again after each reply.
  */
-internal class MutedWait(private val timer: CallSilenceTimer) {
+internal class MutedWait(private val timer: CallSilence) {
     private var since: Long? = null
 
     /** Call several times a second. */
@@ -24,7 +22,7 @@ internal class MutedWait(private val timer: CallSilenceTimer) {
 
     companion object {
         const val TOTAL_MS = 120_000L
-        /** How long the timer runs after the last [CallSilenceTimer.speech]. */
+        /** How long the timer runs after the last [CallSilence.speech]. */
         private const val SILENCE_MS = 15_000L
     }
 }

@@ -1,6 +1,5 @@
 package jp.nuits.echomuse.service
 
-import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +12,7 @@ import kotlinx.coroutines.flow.first
 internal class NoticeOffer(
     private val state: StateFlow<EchoMuseUiState>,
     private val unread: UnreadNotices,
-    silenceTimer: CallSilenceTimer,
+    silenceTimer: CallSilence,
     /** Writes to the chat of the call and returns the reply, or null without one. The second value asks to mention the open approval. */
     private val ask: suspend (List<MuseNotice>, Boolean) -> ReplyLine?,
     load: suspend (ReplyLine) -> MuseSpeech.Clip?,

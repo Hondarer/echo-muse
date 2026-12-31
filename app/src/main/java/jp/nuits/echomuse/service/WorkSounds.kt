@@ -70,6 +70,6 @@ internal class WorkSounds(
     companion object {
         const val REPEAT_MS = 4_000L
         const val REPLY_WAIT_MS = 3_000L
-        const val PAUSE_MS = 500L
+        const val PAUSE_MS = 800L
     }
 }

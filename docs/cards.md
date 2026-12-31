@@ -1,0 +1,110 @@
+# Design guide for cards
+
+A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen, opens in a call when Muse calls a command, and leads to other cards when it is touched. This guide says how the cards work now and how to add one.
+
+## Kinds of cards
+
+| Kind | What it is | Examples |
+| --- | --- | --- |
+| Portal | The start of a group. It has one field for each page and no arrow. | 気象・災害情報ポータル, Echo の状態ポータル, iPhone ポータル |
+| Page | One subject in detail. A field of the portal leads to it, and its arrow leads back. It can also take a turn on the standby screen. | 天気, 雨雲レーダー, 地震の情報, アプリのメモリ, 明るさと物音の推移 |
+| Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
+| Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse |
+
+The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
+
+## Choosing the kind
+
+- Make it a page if it is about the same subject as a portal. Prefer this to a card of its own.
+- Every page can take a turn on the standby screen. Let it start as on only if it is worth a look without being asked for, as the weather is, and shows nothing private. The text of a message is private.
+- Make it a card of its own only if it has nothing in common with a portal, or arrives by itself and is read one at a time, as a news flash is.
+
+## Titles
+
+- The title of a portal ends with ポータル. In English it names the subject.
+- The title of a page names its subject, without the name of the portal. For a course over time, it ends with の推移 if the subject alone could also mean the present value.
+- 気象・災害情報ポータル, Echo の状態ポータル, 地震の情報, 津波の情報 and 火山の情報 are the full names. Do not shorten them.
+- If the content itself has a name, that name is the title, such as that of a typhoon or the sender of a news flash.
+- The title is bold, 27 px, with its baseline at y = 44. It begins at x = 20 (`EDGE`) without an arrow and at x = 71 (`HEAD`) beside one.
+- What the card is about, such as the place and the time, follows in 20 px and a softer color: beside the title, or below it if a map on the right leaves no room.
+- The settings use the title of the card (`CardKind.title`), never a short name. If the content gives the title, they name the subject, such as 台風の情報. A field or a button may shorten the title, with its words, such as 見通し.
+
+## Going to other cards and back
+
+- A field of a portal opens its page. The whole field takes the touch.
+- The round arrow **<** at the upper left always leads one step up: from a page to its portal, and from 警報・注意報の見通し to 警報・注意報. It does so also if the page took its turn on the standby screen or was opened by Muse. It takes the touch in the corner of 88 x 72 pixels.
+- Nothing else leads back. A touch beside all parts only holds the card. This is the same on every card.
+- On the standby screen, what is higher lies on the left. If the user goes on to a page, it comes from the right in 0.3 s, and what is above it comes back from the left (`CardSlide`). So it is with 警報・注意報の見通し, the whole text of an item of a list, and the card for calling somebody with its pages. A touch in the meantime ends the movement.
+  - `PagePicture.depth` tells which card is higher. It is 0 without an arrow and 1 with one. A card behind a page overrides it with 2.
+  - A card that comes by itself fades in. What the user changes within a card is there at once, so that they can compare it: the hours of a graph, the time of the rain map, the next earthquake or news flash, and a cleared list (`PagePicture.isChangeOf`). In a call with Muse, a touch changes the cards at once. So do the cards of a call of the iPhone.
+- A finger that moves to the right leads to where the arrow does, on the standby screen and in a call with Muse (`Swipe`, `CardSwipe`). The card follows the finger, and the one above it is on its left. After a fifth of the width or a fast movement, it goes there, and else the card comes back.
+  - Fast means 400 px in a second over the last 100 ms, and at least 24 px. If the card above is not there yet when the finger goes up, it follows as soon as it is.
+  - `SwipeFeel` has these values. To try others, set the share of the width, the speed, the least way, and how much more to the right than up or down, with `adb shell settings put global echo_muse_swipe 0.2,400,24,1.5`. They count from the next touch. `adb shell settings delete global echo_muse_swipe` brings back those of the app. `adb logcat -s EchoMuseSwipe` shows each swipe.
+  - It works on every `PagePicture` with an arrow, and on the pages of the card for calling somebody. It does not on a call of the iPhone and on a message from Muse, which has no card above it.
+  - It has to begin on the card and go clearly to the right. Up and down scrolls. It does not begin on a `HoldButton`, nor within 32 px of the left edge of the screen, where Android has gestures of its own.
+- What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
+- Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is filled with `MINT` and has dark text, like what is chosen in the settings. Always use that constant and never white. Where the fill already has a meaning, such as the field of a time in the rain map, the chosen one has a frame in `MINT` instead. The arrow still leads up in one step.
+- Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.
+- A list of the same kind of items, such as the notifications, calls and messages, scrolls up and down below its heading instead (`ScrolledPicture`), the newest first. It has no buttons to go through pages.
+  - The rows end 12 px above the lower edge of the card (y = 352), also in the middle of the list. Below that is only the background, so no row touches the edge.
+  - A row that is cut off at the end and a bar at the right show that there is more. If all rows fit, there is no bar.
+  - A finger that moves scrolls, and only one that does not move presses a part. The heading, with the arrow and any button for the whole list, stays.
+  - A row that opens looks like it, with an arrow to the right. The way back leads to the same place in the list.
+- A page behind a page needs a visible button or field on the page before it, and its `CardKind` has that page as the `parent`. Do not go deeper than this, except for the whole text of an item of a list.
+
+## On the standby screen
+
+The rules are in `StandbyDeck` and hold for every card. A new card needs nothing for them.
+
+- The cards take turns in the order of `CardKind`, which is also that of the settings: a portal, its pages, and then the next portal. If a portal and its pages are both on, each has its turn. Each stays for the time under **Change every** (10 to 60 seconds). A card without anything to show is left out.
+- `shown` in `CardKind` tells the user when the card has something to show. Keep it in step with what `cards` of the group does.
+- When the user returns to the screen, it first has no card for twice that time, but at least 30 seconds. A card that the user touches or opens stays for the same time, counted from the last touch.
+- After an opened page comes the card after the last one that came by itself. Opening pages does not change the order.
+- What arrives by itself (`CardArrival`) shows at once, also while the cards are off.
+- In night mode there are no cards, except for what is important enough to arrive at night and what stays after a call.
+- In a call the same card opens in the call, with the same parts and the same way back.
+- If the user ends the call with the button, or it ends by itself after silence or at the limit for its length, while a card is open in it, the card stays on the standby screen (`StandbyDeck.keep`), at the same place, with all that was chosen in it, its list scrolled as far and still moving, and without a change that can be seen, as long as one that the user opened, also while the cards are off. A photo does not stay, and neither does a card after a call that ends by talking, because the bubbles have taken its place by then, or after one that fails.
+- `echo_muse.standby.explain_card` gives Muse the `facts` of the card that was there when the call began, so they have to match the picture.
+- What is private, such as the text of a message, stands on a page and not on the portal, and never in the `facts`. Muse gets it only with a command that the user asks for. See `IphoneCards` and `IphoneHistory`.
+
+## Opening without a wait
+
+- A card that the user opens is drawn from what is already in memory. Read slow sources, such as the contacts of Android, ahead on a thread of their own and again when they change.
+- A page only asks for what it shows, not for all of its group.
+- Nothing of this runs on the main thread, and neither does what `dumpsys` prints.
+
+## Adding a page about the device
+
+1. Add a `CardKind` below `DEVICE`, as described below.
+2. Write an object in [DevicePages.kt](../app/src/main/java/jp/nuits/echomuse/ui/DevicePages.kt): a `ResourcePage` for charts of the values in `ResourceHistory`, or a `DevicePage` that draws itself, such as `RoomPage`. It has the `CardKind`, whose title it takes, the icon, its field in the portal, the values for Muse and the drawing.
+3. Add it to `DevicePages.ALL`.
+
+The field, the way there and back, the buttons for the hours, the view of `echo_muse.device_status.show` and its description follow from the list. The `id` is part of the names of the views, so it has no underscore. The portal has two columns for up to five pages and three columns, without curves in the fields, for more.
+
+## Adding a page to the weather and disasters
+
+These pages come from reports of many forms, so there is no single list.
+
+1. Add a `DisasterView` and draw it in `DisasterPanel`, beginning with `heading`. The compiler then points to every other place that has to know it, among them `CallCard.facts`.
+2. Add its name to `VIEWS` and its data to `report` in `Disasters`, and describe it in the command.
+3. Give it a field or a mark in the portal, in the parts of `DisasterPanel.draw`.
+4. If it is worth a card while something is in force, add it to `hazardViews`, and its `CardKind` to `HAZARDS` in `DisasterCards`.
+
+## Adding a `CardKind`
+
+1. Add it below its `parent` and beside its siblings, because the order counts. It has a `key`, the `title` of the card, when it is `shown`, and `startsOn`. The settings and the count there follow from it. The `key` is what is saved, so never change it, not even if the card gets another name or place.
+2. A page about the device names it as its `card`. In other groups, add it to `kinds` and `cards`.
+3. A card without a `parent` needs an `icon` for the settings. If it is no portal, it has no arrow. If it has several items, use the buttons that go through them or a list that scrolls.
+4. A new group is a `CardGroup` in the list in `EchoMuseService.startCards`. The names of its views need a beginning of their own, and it has to stand before `DisasterCards`, which takes all other names.
+
+## Rows in the settings
+
+A row tells what is chosen before the user opens anything.
+
+| What the button does | What it shows | Examples |
+| --- | --- | --- |
+| Opens a screen of its own (`opens`) | What is chosen there, and an arrow to the right | 15 / 19 枚 ›, 標準 ›, 東京都千代田区 › |
+| Opens a list to choose from | What is chosen, and ▾ | Hey Muse ▾ |
+| Starts something | What it does. The state stands to its left | 登録済み, 変更 |
+
+If several things are chosen there, show how many: n / m, or the number for each choice, such as 読み上げる 2 / 表示する 1 / 対象外 2. Never use a word such as 開く alone.

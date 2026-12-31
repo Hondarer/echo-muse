@@ -6,29 +6,49 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import jp.nuits.echomuse.service.CallVolume
+import java.util.concurrent.Executors
 
 /** Phone calls on the Echo Show: the calls of the iPhone and their sound. See docs/phone-calls.md. */
 internal class EchoPhone private constructor(
     private val context: Context,
     mic: MicLoan,
+    private val phoneBook: PhoneBook,
     /** The call, or null after it. Comes from other threads. */
     private val onChange: (PhoneCall?) -> Unit,
-) {
-    private val hands = HandsFree(context, ::follow)
+) : PhoneActions, DialActions {
+    private val hands = HandsFree(context, phoneBook, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
     private val level = Runnable { CallVolume.matchVoice(context) }
     private var call: PhoneCall? = null
     @Volatile private var lastSound = "none"
 
-    fun answer() = hands.answer()
-    fun decline() = hands.decline()
-    fun hangUp() = hands.hangUp()
-    fun moveToPhone() = hands.moveToPhone()
-    fun moveHere() = hands.moveHere()
+    override fun answer() = hands.answer()
+    override fun decline() = hands.decline()
+    override fun hangUp() = hands.hangUp()
+    override fun moveToPhone() = hands.moveToPhone()
+    override fun moveHere() = hands.moveHere()
+    override fun press(key: Char) = hands.press(key)
+
+    /** Reading the contacts can take seconds. */
+    private val reader by lazy { Executors.newSingleThreadExecutor() }
+    override val ready get() = hands.problem.isEmpty()
 
     @Synchronized
-    fun mute(on: Boolean) {
+    override fun dial(number: String): Boolean {
+        val wanted = DialNumber.of(number)
+        if (wanted.isEmpty() || DialNumber.emergency(wanted) || call != null || !ready) return false
+        hands.dial(wanted)
+        return true
+    }
+
+    override fun name(number: String, then: (String) -> Unit) = read(then) { phoneBook.name(number) }
+    override fun contacts(then: (List<PhoneContact>) -> Unit) = read(then) { phoneBook.entries() }
+
+    private fun <T> read(then: (T) -> Unit, look: () -> T) = reader.execute { look().let { main.post { then(it) } } }
+
+    @Synchronized
+    override fun mute(on: Boolean) {
         val now = call ?: return
         voice.muted = on
         call = now.copy(muted = on)
@@ -39,7 +59,7 @@ internal class EchoPhone private constructor(
     private fun follow(next: PhoneCall?) {
         note("phone: $next")
         if (call == null) voice.muted = false
-        call = next?.copy(muted = voice.muted)
+        call = next?.copy(muted = voice.muted, since = PhoneCall.since(call, next, System.nanoTime() / 1_000_000))
         if (PhoneCall.talksHere(next)) {
             if (!voice.running) {
                 voice.start()
@@ -63,14 +83,14 @@ internal class EchoPhone private constructor(
     }
 
     /** For dumpsys. It holds no names or numbers. */
-    fun report(): String = "phone ${hands.problem.ifEmpty { "ready" }}; call=$call; contacts=${hands.contacts() ?: "not allowed"}; sound: $lastSound"
+    fun report(): String = "phone ${hands.problem.ifEmpty { "ready" }}; call=$call; contacts=${phoneBook.report()}; sound: $lastSound"
 
     companion object {
         private const val TAG = "EchoMusePhone"
         private const val AFTER_PHONE_MS = 1_000L
 
         /** Null on a device without callaudio, which scripts/setup-phone-calls.ps1 installs. */
-        fun install(context: Context, mic: MicLoan, onChange: (PhoneCall?) -> Unit): EchoPhone? =
-            if (CallAudioSocket.installed()) EchoPhone(context, mic, onChange).also { it.hands.start() } else null
+        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit): EchoPhone? =
+            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange).also { it.hands.start() } else null
     }
 }

@@ -17,6 +17,42 @@ import jp.nuits.muse.protocol.LinkSession
 
 private const val TARGET_MAX_AGE_MS = 25 * 60_000L
 
+/** How long the control link waits before it connects again: longer after each failure, and at least 15 seconds once the server has refused it. */
+internal class ControlReconnectBackoff {
+    private var nextMs = FIRST_MS
+    private var floorMs = 0L
+
+    fun reset() {
+        nextMs = FIRST_MS
+        floorMs = 0L
+    }
+
+    fun take(): Long = maxOf(floorMs, nextMs).also { nextMs = (nextMs * 2).coerceAtMost(LONGEST_MS) }
+
+    /** [registeredMs] is how long the server had accepted the link. */
+    fun onSessionEnded(outcome: LinkOutcome, registeredMs: Long): Long {
+        val stable = registeredMs >= STABLE_MS
+        if (stable) reset()
+        return when (outcome) {
+            LinkOutcome.STOPPED -> 500L
+            LinkOutcome.UNPAIRED -> 0L
+            LinkOutcome.CLOSED -> if (stable) 1_000L else take()
+            LinkOutcome.UNREACHABLE -> take()
+            LinkOutcome.AUTH_REJECTED, LinkOutcome.FORBIDDEN -> {
+                floorMs = REFUSED_MS
+                take()
+            }
+        }
+    }
+
+    private companion object {
+        const val FIRST_MS = 2_000L
+        const val LONGEST_MS = 60_000L
+        const val STABLE_MS = 30_000L
+        const val REFUSED_MS = 15_000L
+    }
+}
+
 internal class LinkCoordinator(
     private val scope: CoroutineScope,
     private val store: () -> GadgetStateStore?,

@@ -69,6 +69,8 @@ class DeviceControlsTest {
                 "echo_muse.display.card",
                 "echo_muse.display.draw_file",
                 "echo_muse.display.draw_url",
+                "echo_muse.slide.show",
+                "echo_muse.slide.guide",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",
                 "echo_muse.weather.show",
@@ -80,6 +82,9 @@ class DeviceControlsTest {
                 "echo_muse.camera.record",
                 "echo_muse.sensors.read",
                 "echo_muse.sensors.history",
+                "echo_muse.device_status.show",
+                "echo_muse.iphone.show",
+                "echo_muse.iphone.read",
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",
@@ -103,6 +108,25 @@ class DeviceControlsTest {
             names,
         )
         assertFalse("device.health" in names)
+    }
+
+    @Test fun slideCommandsFitAndUseThePublishedGuide() {
+        val tools = dummyCommands().associateBy { it.name }
+        val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
+        fun description(name: String) = field.get(tools.getValue(name)) as String
+        assertTrue(description(Slides.SHOW).toByteArray().size <= 300)
+        assertTrue(description(Slides.GUIDE).contains("before the first slide"))
+        val guide = java.io.File("../docs/slides.md").readText().replace("\r\n", "\n")
+            .substringAfter("```text\n").substringBefore("\n```")
+        assertEquals(guide, Slides.TEXT)
+        val explain = description(CallCard.COMMAND)
+        for (word in listOf("さっきのカード", "last_slide", "before_call")) assertTrue(word in explain)
+        for (name in listOf(Slides.SHOW, Slides.GUIDE)) {
+            assertTrue(name in EchoMuseRuntime.buildDeviceDescription("test").guide!!)
+            assertEquals("$name ok", CallDiagnostics.message(name, "ok"))
+            assertEquals("$name other", CallDiagnostics.message(name, "private text"))
+        }
+        for (reason in listOf("no_call", "invalid_slide")) assertEquals("echo_muse.slide.show $reason", CallDiagnostics.message(Slides.SHOW, reason))
     }
 
     @Test fun guidePrefersBluetoothMusicOverSpotify() {
@@ -195,6 +219,31 @@ class DeviceControlsTest {
         assertEquals(15, EchoMuseRuntime.levelForPercent(100, 15))
         assertEquals(128, EchoMuseRuntime.levelForPercent(50, 255))
         assertEquals(255, EchoMuseRuntime.levelForPercent(100, 255))
+    }
+
+    @Test fun theWakeWordPausesForASoundOnlyIfTheUserWantsIt() {
+        val sounding = object : SoundPlayer {
+            override val state = SoundPlayer.State.BUSY
+            override val interruptions = 0L
+            override suspend fun play(mp3: ByteArray, limitMs: Int, beforeStart: () -> Unit) = 1
+        }
+        val factory = EchoMuseRuntime.soundPlayerFactory
+        EchoMuseRuntime.closeSoundPlayer()
+        EchoMuseRuntime.soundPlayerFactory = { sounding }
+        try {
+            assertFalse(EchoMuseUiState().wakePausesForSounds)
+            assertFalse(EchoMuseUiState().holdsMicInReply)
+            EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState())
+            runBlocking { EchoMuseRuntime.runtimeSoundPlayer.play(byteArrayOf(1), 1_000) {} }
+            assertFalse(EchoMuseRuntime.wakePaused(5_000, 5_040))
+            EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState(wakePausesForSounds = true))
+            runBlocking { EchoMuseRuntime.runtimeSoundPlayer.play(byteArrayOf(1), 1_000) {} }
+            assertTrue(EchoMuseRuntime.wakePaused(5_000, 5_040))
+        } finally {
+            EchoMuseRuntime.closeSoundPlayer()
+            EchoMuseRuntime.soundPlayerFactory = factory
+            EchoMuseRuntime.attachStoreForTest(null, initialState = EchoMuseUiState())
+        }
     }
 
     @Test fun runtimeSoundPlayerRecoversAfterClose() {

@@ -92,6 +92,12 @@ internal class CustomWakeWordDetector(model: ByteArray) : WakeEngine {
         threshold = value
     }
 
+    override fun resetWindow(value: Float) {
+        changeThreshold(value)
+        score = 0f
+        peak = 0f
+    }
+
     override fun reset() {
         if (state !== warm) state?.close()
         state = warm

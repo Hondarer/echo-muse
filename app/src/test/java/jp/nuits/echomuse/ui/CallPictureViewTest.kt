@@ -3,6 +3,7 @@ package jp.nuits.echomuse.ui
 import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -11,7 +12,11 @@ import android.view.View
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.NewsFlash
+import jp.nuits.echomuse.service.ScrolledPicture
+import jp.nuits.echomuse.service.ScrolledRows
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -58,5 +63,28 @@ class CallPictureViewTest {
         assertEquals(listOf("touched", "sound ${SoundEffectConstants.CLICK}", "weather"), tap(20f, 20f))
         // Nothing is there to press.
         assertEquals(listOf("touched"), tap(150f, 80f))
+    }
+
+    @Test fun aFingerThatMovesScrollsAndPressesNothing() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val rows = ScrolledRows(10, 80f, 6f, 60f, 290f, Color.BLACK) {}
+        val list = object : ScrolledPicture(activity.resources, Bitmap.createBitmap(200, 300, Bitmap.Config.ARGB_8888).apply { density = Bitmap.DENSITY_NONE }, listOf(RectF(0f, 0f, 200f, 200f) to "up"), rows) {
+            override fun facts(japanese: Boolean) = JSONObject()
+        }
+        val view = CallPictureView(activity).apply { open = { events += it }; setImageDrawable(list) }
+        activity.setContentView(view)
+        val room = 2 * CallPictureView.ROOM
+        view.measure(View.MeasureSpec.makeMeasureSpec(200 + room, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(300 + room, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, 200 + room, 300 + room)
+        view.listenToSounds()
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, y: Float, after: Long) = view.onTouchEvent(MotionEvent.obtain(start, start + after, action, CallPictureView.ROOM + 20f, CallPictureView.ROOM + y, 0))
+        // Slowly at the end, so that the list does not go on by itself.
+        assertTrue(touch(MotionEvent.ACTION_DOWN, 190f, 0))
+        touch(MotionEvent.ACTION_MOVE, 90f, 100)
+        touch(MotionEvent.ACTION_MOVE, 90f, 900)
+        touch(MotionEvent.ACTION_UP, 90f, 1_000)
+        assertEquals(100f, list.offset, 1f)
+        assertEquals("the part below the finger is not pressed", emptyList<String>(), events)
     }
 }

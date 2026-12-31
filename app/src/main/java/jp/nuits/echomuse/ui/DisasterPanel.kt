@@ -83,7 +83,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         // Larger than what is drawn, for a finger.
-        val arrow = listOf(RectF(0f, 0f, 88f, 72f) to "summary")
+        val arrow = listOf(RectF(0f, 0f, 88f, 72f) to "portal")
         return DisasterPicture(context.resources, bitmap, view, when (view) {
             is DisasterView.Summary -> listOf(
                 RectF(20f, 60f, 720f, 158f) to "warnings",
@@ -91,8 +91,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 field(0, 1) to if (view.tsunami?.coasts.isNullOrEmpty()) "earthquake" else "tsunami", field(1, 1) to "volcano",
                 // A little larger than what is drawn, because the marks are small.
             ) + marks(view).map { RectF(it.box.left - 3, 0f, it.box.right + 3, 58f) to it.view }
-            is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" }
-            is DisasterView.Warnings -> arrow + (RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()) to "outlook")
+            is DisasterView.Rainfall -> arrow + RainRadar.MAPS.mapIndexed { i, minutes -> rainButton(i).apply { inset(-3f, -8f) } to "${RainScreen.VIEW}$minutes" } +
+                // With the times above them, and without a gap between them.
+                view.rain?.frames.orEmpty().let { steps -> steps.mapIndexed { i, step -> rainCell(i, steps.size).apply { inset(-1.5f, 0f); top = 180f; bottom = 250f } to "${RainScreen.VIEW}${step.minutes}" } }
+            is DisasterView.Warnings -> if (view.outlook == null) arrow else arrow + (RectF(OUTLOOK).apply { inset(-6f, -10f) } to "outlook")
+            // It belongs to the warnings.
+            is DisasterView.Hours -> listOf(arrow.single().first to "warnings")
             is DisasterView.Earthquake -> arrow + turns(view.place, QUAKE_RIGHT, Disasters.QUAKE)
             // A card of its own, which does not belong to the summary.
             is DisasterView.News -> turns(view.place, WIDTH - EDGE, Disasters.NEWS_VIEW)
@@ -152,15 +156,16 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         canvas.text(s(R.string.early_reported, time), 28f, 366f, 20f, maxWidth = inner)
         if (!warning.cancelled) canvas.text(s(R.string.early_note), 28f, 446f, 17f, FAINT, maxWidth = inner)
         val latitude = warning.latitude ?: region.latitude
-        val longitude = warning.longitude ?: region.longitude
+        val longitude = MapFrame.shortWay(warning.longitude ?: region.longitude, region.longitude)
         val width = maxOf(3.6, abs(longitude - region.longitude) * 1.7, abs(latitude - region.latitude) * 1.9).coerceAtMost(16.0)
+        val frame = MapFrame.around(region.latitude, region.longitude, listOf(latitude to longitude), EARLY_WIDTH - EARLY_MAP, EARLY_HEIGHT.toFloat())
         val map = canvas.map(
-            EARLY_MAP, (latitude + region.latitude) / 2, (longitude + region.longitude) / 2, width,
+            EARLY_MAP, frame.latitude, frame.longitude, maxOf(width, frame.degrees),
             shapes = quakeAreas, right = EARLY_WIDTH, bottom = EARLY_HEIGHT,
         ) { code -> warning.areas[code]?.takeIf { !warning.cancelled }?.let { shakingColor(it.strongest) } ?: LAND }
         val known = warning.latitude != null && warning.longitude != null
         if (known) canvas.cross(map.x(longitude), map.y(latitude))
-        map.home(region.latitude, region.longitude, region.shortName(japanese))
+        map.homeInside(region.latitude, region.longitude, region.shortName(japanese))
         if (warning.sample) canvas.sampleMark(EARLY_WIDTH)
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
@@ -183,10 +188,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             drawRoundRect(mark.box, 9f, 9f, fill(levelColor(mark.level)))
             text(mark.label, mark.box.left + 12, 41f, 19f, levelInk(mark.level), bold = true, maxWidth = mark.box.width() - 24)
         }
-        // What is dangerous right now stands beside the warnings, in the color of a warning.
+        // What is dangerous right now stands beside the warnings, in the color of a warning. The sign has the color of the worst.
         val report = view.warnings?.let { report -> report.copy(warnings = view.bulletins.map { Warning(it.name, if (it.severe) 5 else 3) } + report.warnings) }
-        val level = report?.level ?: 0
-        tile(20f, 60f, 700f, 98f, R.drawable.ic_alert, if (level >= 2) levelColor(level) else 0)
+        tile(20f, 60f, 700f, 98f)
+        warningSign(34f, 91f, report?.level ?: 0)
         text(s(R.string.disaster_warnings), 82f, 84f, 17f, SOFT)
         when {
             report == null -> text(s(R.string.disaster_not_received), 82f, 122f, 22f, FAINT)
@@ -204,19 +209,18 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val count = view.volcanoes?.all?.count { it.numbered && it.level >= 3 } ?: 0
         small(
             0, 0, skyPicture(today?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_weather_today), today?.let(::weather),
-            heat?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: today?.let(::range), heat?.let(::heatColor) ?: 0,
+            heat?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: today?.let(::range),
         )
         rainField(view)
         small(
             0, 1, if (worst == null) R.drawable.ic_quake else R.drawable.ic_tsunami, s(R.string.disaster_quake_tsunami),
             worst?.level?.label(japanese) ?: quake?.let { s(R.string.disaster_quake_strongest, it.strongest.label(japanese)) },
-            worst?.name ?: quake?.let { day(it.occurred) }, worst?.let { tsunamiColor(it.level) } ?: 0,
+            worst?.name ?: quake?.let { day(it.occurred) },
         )
         small(
             1, 1, R.drawable.ic_volcano, s(R.string.disaster_volcano),
             view.volcanoes?.let { near?.let(::levelName) ?: s(R.string.disaster_volcano_no_change) },
             near?.let(::volcano) ?: view.volcanoes?.let { if (count == 0) s(R.string.disaster_volcano_high_none) else s(R.string.disaster_volcano_high, count) },
-            near?.takeIf { it.level >= 2 }?.let { volcanoColor(it.level) } ?: 0,
         )
     }
 
@@ -264,11 +268,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     }
 
     /** One of the four smaller fields of the summary. */
-    private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, edge: Int = 0, missing: Int = R.string.disaster_not_received) {
+    private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, missing: Int = R.string.disaster_not_received) {
         val x = field(column, row).left
         val y = field(column, row).top
         // The icon and the text stand where those of the warnings above do.
-        tile(x, y, 346f, 86f, icon, edge)
+        tile(x, y, 346f, 86f)
+        icon(icon, x + 14, y + 25, 36)
         text(title, x + 62, y + 24, 17f, SOFT, maxWidth = 270f)
         if (value == null) text(s(missing), x + 62, y + 56, 22f, FAINT, maxWidth = 270f) else text(value, x + 62, y + 51, 22f, bold = true, maxWidth = 270f)
         if (note != null) text(note, x + 62, y + 75, 16f, SOFT, maxWidth = 270f)
@@ -443,23 +448,30 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             text(name, 20f, y, 18f, FAINT, maxWidth = 66f)
             text(value, 92f, y, 19f, bold = true, maxWidth = 300f)
         }
-        // A volcano at the other end of the country would leave nothing to see of the place of the user.
-        val shown = main?.takeIf { MapAreas.distanceKm(region.latitude, region.longitude, it.latitude, it.longitude) < FAR_KM }
-        val latitude = ((shown?.latitude ?: region.latitude) + region.latitude) / 2
-        val longitude = ((shown?.longitude ?: region.longitude) + region.longitude) / 2
-        val width = maxOf(3.4, abs(longitude - region.longitude) * 3.4, abs(latitude - region.latitude) * 4.4)
-        val map = map(411f, latitude, longitude, width) { LAND }
+        // The map always shows both the user and the volcano that the text is about, also at the other end of the country.
+        // Others that can affect the user belong to it too. Without any, it shows what is around the user.
+        val seen = report.all.filter { it === main || it.near && it.level >= 2 }.map { it.latitude to it.longitude }
+        val frame = MapFrame.around(region.latitude, region.longitude, seen, WIDTH - 411f, HEIGHT.toFloat())
+        val map = map(411f, frame.latitude, frame.longitude, frame.degrees) { LAND }
+        val place = region.shortName(japanese)
         val home = map.x(region.longitude) to map.y(region.latitude)
-        val taken = mutableListOf(RectF(home.first - 12, home.second - 14, home.first + 90, home.second + 14))
-        for (volcano in report.all.filter { it.numbered || it.level >= 2 }.sortedWith(compareByDescending<Volcanoes.Volcano> { it.level }.thenByDescending { it.near })) {
+        val mark = main?.let { map.x(it.longitude) to map.y(it.latitude) }?.let { (x, y) -> RectF(x - 18, y - 18, x + 18, y + 16) }
+        fun placeBox(left: Boolean) = (18 + paint(19f, true).measureText(place)).let { RectF(home.first - if (left) it else 10f, home.second - 14, home.first + if (left) 10f else it, home.second + 14) }
+        // The name of the place gives way to the volcano, and to the edge of the map.
+        val homeLeft = listOf(false, true).firstOrNull { left -> placeBox(left).let { it.left >= 415 && it.right <= WIDTH - 4 && (mark == null || !RectF.intersects(it, mark)) } }
+            ?: (mark != null && mark.centerX() >= home.first)
+        val taken = mutableListOf(placeBox(homeLeft))
+        for (volcano in report.all.filter { it.numbered || it.level >= 2 }.sortedWith(compareByDescending<Volcanoes.Volcano> { it === main }.thenByDescending { it.level }.thenByDescending { it.near })) {
             val x = map.x(volcano.longitude)
             val y = map.y(volcano.latitude)
+            if (x !in 428f..WIDTH - 16f || y !in 18f..HEIGHT - 30f) continue
             val name = volcano(volcano).substringBefore('（').substringBefore(" (")
             val length = paint(16f, true).measureText(name)
-            val left = x + 20 + length > WIDTH - 4
-            val box = if (left) RectF(x - 20 - length, y - 16, x + 16, y + 16) else RectF(x - 16, y - 16, x + 20 + length, y + 16)
-            if (x !in 428f..WIDTH - 16f || y !in 18f..HEIGHT - 30f || taken.any { RectF.intersects(it, box) }) continue
-            taken += box
+            fun box(left: Boolean) = if (left) RectF(x - 20 - length, y - 16, x + 16, y + 16) else RectF(x - 16, y - 16, x + 20 + length, y + 16)
+            val left = listOf(false, true).firstOrNull { left -> box(left).let { box -> box.left >= 415 && box.right <= WIDTH - 4 && taken.none { RectF.intersects(it, box) } } }
+                // The one that the text is about is never left out.
+                ?: if (volcano === main) x < home.first else continue
+            taken += box(left)
             val shape = Path().apply { moveTo(x, y - 15); lineTo(x + 16, y + 12); lineTo(x - 16, y + 12); close() }
             drawPath(shape, line(OUTLINE, 5f))
             drawPath(shape, fill(volcanoColor(volcano.level)))
@@ -469,7 +481,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             outlined(name, if (left) x - 20 - length else x + 20, y + 7, size = 16f)
             restore()
         }
-        map.home(region.latitude, region.longitude, region.shortName(japanese))
+        map.home(region.latitude, region.longitude, place, homeLeft)
     }
 
     /** The lines of the sender are one text, so all of them look the same. */
@@ -495,7 +507,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     private fun Canvas.warnings(view: DisasterView.Warnings) {
         val report = view.report
-        heading(s(R.string.disaster_warnings), 320f)
+        heading(s(R.string.disaster_warnings), if (view.outlook == null) 320f else OUTLOOK.left - HEAD - 12)
+        if (view.outlook != null) {
+            drawRoundRect(OUTLOOK, 12f, 12f, fill(BUTTON))
+            text(s(R.string.disaster_outlook_button), OUTLOOK.left + 16, 40f, 18f, bold = true, maxWidth = 66f)
+            arrow(OUTLOOK.right - 17, OUTLOOK.centerY(), true, Color.WHITE)
+        }
         below(s(R.string.disaster_reported, view.region.fullName(japanese), clock(report.reported)), 375f)
         val main = report.warnings.maxByOrNull { it.level }
         if (main == null) {
@@ -577,9 +594,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         // Without an epicenter, the place that shook most stands for it.
         val strongest = quake.places.maxByOrNull { it.shaking }
         val latitude = quake.latitude ?: strongest?.latitude ?: region.latitude
-        val longitude = quake.longitude ?: strongest?.longitude ?: region.longitude
+        val longitude = MapFrame.shortWay(quake.longitude ?: strongest?.longitude ?: region.longitude, region.longitude)
         val width = maxOf(3.4, abs(longitude - region.longitude) * 1.7, abs(latitude - region.latitude) * 2.2).coerceAtMost(14.0)
-        val map = map(357f, (latitude + region.latitude) / 2, (longitude + region.longitude) / 2, width) { LAND }
+        // Far away the margins become smaller, but both places stay on the map.
+        val frame = MapFrame.around(region.latitude, region.longitude, listOf(latitude to longitude), WIDTH - 357f, HEIGHT.toFloat())
+        val map = map(357f, frame.latitude, frame.longitude, maxOf(width, frame.degrees)) { LAND }
         // The strongest come first, and weaker ones that would cover them are left out.
         val taken = mutableListOf<Pair<Float, Float>>()
         for (place in quake.places.sortedByDescending { it.shaking }) {
@@ -593,6 +612,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             // The mark is small, so it has "5-" and "5+" in every language.
             centered(place.shaking.english, x, y + 7, 20f, shakingInk(place.shaking))
         }
+        // The mark of a place that shook stands for the user too. Without one there, nothing else would show where the user is.
+        val home = map.x(region.longitude) to map.y(region.latitude)
+        if (taken.none { abs(it.first - home.first) < 30 && abs(it.second - home.second) < 30 }) map.homeInside(region.latitude, region.longitude, region.shortName(japanese))
         if (quake.early) return
         val x = map.x(longitude)
         val y = map.y(latitude)
@@ -808,6 +830,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
     private fun rainButton(i: Int) = RectF(20f + 107 * i, 262f, 119f + 107 * i, 302f)
 
+    /** The rain at the place of the user at one of [count] times. */
+    private fun rainCell(i: Int, count: Int) = (313f / count).let { RectF(20f + it * i + 1.5f, 208f, 20f + it * (i + 1) - 1.5f, 240f) }
+
     private fun Canvas.rain(view: DisasterView.Rainfall) {
         val region = view.region
         val rain = view.rain
@@ -839,23 +864,26 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
                 rain.begins != null -> s(R.string.rain_begins, clock(rain.begins.at))
                 rain.ends != null -> s(R.string.rain_ends, clock(rain.ends.at))
                 rain.home[0] != null -> s(if (rain.home.all { it != null }) R.string.rain_goes_on else R.string.rain_on_and_off)
-                RainRadar.MAPS.all { rain.nearest(it, RainLevel.TRACE) == null } -> s(R.string.rain_none_around)
+                RainRadar.MAPS.all(rain::clear) -> s(R.string.rain_none_around)
                 else -> s(R.string.rain_none)
             },
             36f, 158f, 17f, ink, maxWidth = 281f,
         )
-        val width = 313f / rain.frames.size
         rain.frames.forEachIndexed { i, step ->
-            val cell = RectF(20f + width * i + 1.5f, 208f, 20f + width * (i + 1) - 1.5f, 240f)
+            val cell = rainCell(i, rain.frames.size)
             if (i % 3 == 0) centered(clock(step.at), cell.centerX().coerceIn(40f, 313f), 201f, 15f, SOFT)
             drawRoundRect(cell, 6f, 6f, fill(TILE))
             rain.home[i]?.let { drawRoundRect(cell, 6f, 6f, fill(RainMap.color(it))) }
-            if (step === frame) drawRoundRect(cell, 6f, 6f, line(Color.WHITE, 2.5f))
+            if (step === frame) {
+                drawRoundRect(cell, 6f, 6f, line(MINT, 2.5f))
+                // The light blue of weak rain is close to the color of the frame.
+                drawRoundRect(RectF(cell).apply { inset(2.25f, 2.25f) }, 4f, 4f, line(BACKGROUND, 2f))
+            }
         }
         RainRadar.MAPS.forEachIndexed { i, minutes ->
             val button = rainButton(i)
             val chosen = frame === rain.map(minutes)
-            drawRoundRect(button, 12f, 12f, fill(if (chosen) Color.WHITE else BUTTON))
+            drawRoundRect(button, 12f, 12f, fill(if (chosen) MINT else BUTTON))
             centered(s(RAIN_BUTTONS[i]), button.centerX(), button.top + 26, 17f, if (chosen) OUTLINE else Color.WHITE, button.width() - 10)
         }
         val step = 262f / RainLevel.entries.size
@@ -930,11 +958,23 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         restore()
     }
 
-    private fun Canvas.tile(x: Float, y: Float, width: Float, height: Float, icon: Int, edge: Int = 0, size: Int = 36, inset: Float = 14f) {
-        val box = RectF(x, y, x + width, y + height)
-        drawRoundRect(box, 14f, 14f, fill(TILE))
-        if (edge != 0) drawRoundRect(box.apply { inset(1f, 1f) }, 13f, 13f, line(edge, 2f))
-        icon(icon, x + inset, y + (height - size) / 2, size)
+    private fun Canvas.tile(x: Float, y: Float, width: Float, height: Float) = drawRoundRect(RectF(x, y, x + width, y + height), 14f, 14f, fill(TILE))
+
+    /** The triangle with the shape of ic_alert, 36px large. It is filled with the color of [level], or only gray lines if there is no warning. */
+    private fun Canvas.warningSign(x: Float, y: Float, level: Int) {
+        val warned = level >= 2
+        val color = if (warned) levelColor(level) else NO_WARNING
+        val triangle = Path().apply { moveTo(12f, 3f); lineTo(1.8f, 20.5f); rLineTo(20.4f, 0f); close() }
+        val mark = line(if (warned) levelInk(level) else color, 2f)
+        save()
+        translate(x, y)
+        scale(1.5f, 1.5f)
+        if (warned) drawPath(triangle, fill(color))
+        // The color of the highest level is nearly black and needs a white edge on the dark field.
+        drawPath(triangle, if (level >= 5) line(Color.WHITE, 1.5f) else line(color, 2f))
+        drawLine(12f, 9.5f, 12f, 14.5f, mark)
+        drawLine(12f, 17.6f, 12f, 17.7f, mark)
+        restore()
     }
 
     /** Names of warnings in the color of their level. Those without room become a number. Returns the lower edge. */
@@ -1054,7 +1094,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val OUTLINE = 0xFF0C1735.toInt()
         const val SOFT = SECONDARY
         const val FAINT = 0xFFB4C1DF.toInt()
+        /** Of the warning sign while there is no warning. */
+        const val NO_WARNING = 0xFF9AA3B5.toInt()
         const val RED = 0xFFE5383B.toInt()
+        /** The button of the warnings that leads to their outlook. */
+        val OUTLOOK = RectF(279f, 13f, 391f, 53f)
         /** Lines in the list of coasts. */
         const val ROWS = 4
         const val NEAR_KM = 350.0
@@ -1089,7 +1133,6 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         /** Where the map of a typhoon begins, and how far from the user it follows the typhoon. */
         const val TRACK_MAP = 356f
         const val TRACK_KM = 2_600.0
-        const val FAR_KM = 600.0
         /** Where the map of the rain begins. */
         const val RAIN_MAP = 353f
         val RAIN_BUTTONS = listOf(R.string.rain_button_now, R.string.rain_button_30, R.string.rain_button_60)

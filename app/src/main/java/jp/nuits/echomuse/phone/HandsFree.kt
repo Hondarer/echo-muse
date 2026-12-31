@@ -10,13 +10,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.provider.ContactsContract
-import android.provider.ContactsContract.PhoneLookup
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
 
@@ -26,7 +22,7 @@ import java.lang.reflect.InvocationTargetException
  * Works on its own thread, as the Bluetooth service can take its time. [onChange] comes from there too.
  */
 @SuppressLint("MissingPermission")
-internal class HandsFree(private val context: Context, private val onChange: (PhoneCall?) -> Unit) {
+internal class HandsFree(private val context: Context, private val phoneBook: PhoneBook, private val onChange: (PhoneCall?) -> Unit) {
     private val worker by lazy { Handler(HandlerThread("hands-free").apply { start() }.looper) }
     private var client: BluetoothProfile? = null
     private var call: PhoneCall? = null
@@ -64,9 +60,19 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         }
     }
 
+    /** The phone makes the call. The number is not in the log. */
+    fun dial(number: String) = ask("dial") { hf, phone ->
+        hf.javaClass.getMethod("dial", BluetoothDevice::class.java, String::class.java).invoke(hf, phone, number) != null
+    }
+
     /** Moves the call's sound to the iPhone, or back here. */
     fun moveToPhone() = ask("move to the phone") { hf, phone -> hf.tell("disconnectAudio", phone) }
     fun moveHere() = ask("move here") { hf, phone -> hf.tell("connectAudio", phone) }
+
+    /** Sends the tone of one of 0 to 9, * and # to the other end. Which one is not in the log. */
+    fun press(key: Char) = ask("send a tone") { hf, phone ->
+        hf.javaClass.getMethod("sendDTMF", BluetoothDevice::class.java, Byte::class.javaPrimitiveType).invoke(hf, phone, key.code.toByte())
+    }
 
     private fun ask(what: String, step: (BluetoothProfile, BluetoothDevice) -> Any?) {
         worker.post {
@@ -101,24 +107,8 @@ internal class HandsFree(private val context: Context, private val onChange: (Ph
         val (index, stage) = PhoneCall.chosen(calls.map(::stateOf)) ?: return null
         val number = numberOf(calls[index])
         val known = call?.takeIf { it.number == number }?.name.orEmpty()
-        return PhoneCall(stage, number, known.ifEmpty { nameOf(number) }, soundHere = hf.tell("getAudioState", device) == AUDIO_CONNECTED)
+        return PhoneCall(stage, number, known.ifEmpty { phoneBook.name(number) }, soundHere = hf.tell("getAudioState", device) == AUDIO_CONNECTED)
     }
-
-    private fun mayReadContacts() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-
-    private fun nameOf(number: String): String {
-        if (number.isEmpty() || !mayReadContacts()) return ""
-        return first(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), PhoneLookup.DISPLAY_NAME).orEmpty().trim()
-    }
-
-    private fun first(uri: Uri, column: String): String? = runCatching {
-        context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-    }.onFailure { Log.w(TAG, "cannot look up a name: ${it.javaClass.simpleName}") }.getOrNull()
-
-    /** How many contacts have been copied, or null without the permission. */
-    fun contacts(): Int? = if (!mayReadContacts()) null else runCatching {
-        context.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID), null, null, null)?.use { it.count }
-    }.getOrNull()
 
     private fun BluetoothProfile.tell(method: String, phone: BluetoothDevice): Any? =
         javaClass.getMethod(method, BluetoothDevice::class.java).invoke(this, phone)

@@ -51,6 +51,9 @@ internal object CallVolume {
 
     @Volatile private var matchedGain = 1f
 
+    /** While a notification is read: its own volume, instead of the one that the user chose for everything. */
+    private var readingPercent: Int? = null
+
     /** Makes Muse quieter while an alarm sounds. */
     @Volatile var hushed = false
 
@@ -143,6 +146,11 @@ internal object CallVolume {
     @Synchronized
     fun level(audio: AudioManager): Int = ducked?.level ?: audio.getStreamVolume(MUSIC)
 
+    /** Whether the user has turned the sound off, and not only a call the music. */
+    @Synchronized
+    fun muted(audio: AudioManager): Boolean =
+        ducked?.let { it.level == 0 } ?: (audio.isStreamMute(MUSIC) || audio.getStreamVolume(MUSIC) == 0)
+
     /** Sets the volume that the user hears Muse at, and the music after the call. */
     @Synchronized
     fun setLevel(ctx: Context, audio: AudioManager, level: Int) {
@@ -160,24 +168,54 @@ internal object CallVolume {
         return (next * 100.0 / max).roundToInt()
     }
 
+    /** Gives the voice a volume of its own until [endReading]. Null leaves it alone. */
+    @Synchronized
+    fun beginReading(ctx: Context, percent: Int?) {
+        readingPercent = percent ?: return
+        matchVoice(ctx)
+    }
+
+    /** A call may have begun by now, so that Muse must be as loud as usual again. */
+    @Synchronized
+    fun endReading(ctx: Context) {
+        if (readingPercent == null) return
+        readingPercent = null
+        matchVoice(ctx)
+    }
+
+    /** The volume of the device in percent, even while a call lowers the music. */
+    fun percent(audio: AudioManager) = (level(audio) * 100.0 / audio.getStreamMaxVolume(MUSIC).coerceAtLeast(1)).roundToInt()
+
+    /** How loud the music would be at [percent] of its volume. Between two steps of the stream, it is in between. */
+    internal fun shareDb(percent: Int, max: Int, db: (Int) -> Float): Float {
+        val level = (percent * max / 100f).coerceIn(1f, max.toFloat())
+        val below = level.toInt()
+        val low = db(below)
+        return if (below == max) low else low + (db(below + 1) - low) * (level - below)
+    }
+
     /** Makes the voice stream as loud as the music is without a call, plus [voiceBoost]. */
     @Synchronized
     fun matchVoice(ctx: Context) {
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
         val level = level(audio)
-        if (level == 0 || ducked == null && audio.isStreamMute(MUSIC)) {
+        val percent = readingPercent
+        if (level == 0 || percent == 0 || ducked == null && audio.isStreamMute(MUSIC)) {
             matchedGain = 0f
             return
         }
         val indices = audio.getStreamMinVolume(VOICE)..audio.getStreamMaxVolume(VOICE)
         val (index, gain) = try {
             val speaker = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            voiceLevel(audio.getStreamVolumeDb(MUSIC, level, speaker) + voiceBoost, indices) {
+            val wanted = if (percent == null) audio.getStreamVolumeDb(MUSIC, level, speaker)
+                else shareDb(percent, audio.getStreamMaxVolume(MUSIC)) { audio.getStreamVolumeDb(MUSIC, it, speaker) }
+            voiceLevel(wanted + voiceBoost, indices) {
                 audio.getStreamVolumeDb(VOICE, it, speaker)
             }
         } catch (e: RuntimeException) {
             Log.w(TAG, "Volume curves unavailable, matching the voice by its share of the range", e)
-            (level * indices.last / audio.getStreamMaxVolume(MUSIC).coerceAtLeast(1)).coerceIn(indices) to 1f
+            val share = percent?.let { it / 100f } ?: (level / audio.getStreamMaxVolume(MUSIC).coerceAtLeast(1).toFloat())
+            (share * indices.last).toInt().coerceIn(indices) to 1f
         }
         set(audio, VOICE, index)
         matchedGain = gain

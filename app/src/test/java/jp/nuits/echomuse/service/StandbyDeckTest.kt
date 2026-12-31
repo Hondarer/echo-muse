@@ -3,11 +3,14 @@ package jp.nuits.echomuse.service
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneEnded
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,7 +18,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StandbyDeckTest {
-    private class Picture(val name: String) : Drawable() {
+    private class Card(name: String) : Picture(name), ExplainedPicture {
+        override fun facts(japanese: Boolean) = JSONObject()
+    }
+
+    private open class Picture(val name: String) : Drawable() {
         override fun draw(canvas: Canvas) = Unit
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(filter: ColorFilter?) = Unit
@@ -52,14 +59,42 @@ class StandbyDeckTest {
         assertEquals("summary", after(30_000))
         assertEquals("summary", after(9_000))
         assertEquals("weather", after(1_000))
-        // Hazards come between the others, and each has its own turn.
-        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.HAZARDS to "warnings", CardKind.HAZARDS to "earthquake")
-        assertEquals("hazardswarnings", after(10_000))
-        assertEquals("hazardsearthquake", after(10_000))
+        // Bulletins come between the others, and each has its own turn.
+        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.BULLETINS to "tornado", CardKind.BULLETINS to "rain")
+        assertEquals("bulletinstornado", after(10_000))
+        assertEquals("bulletinsrain", after(10_000))
         // When the last one is gone, it goes on behind it.
         there = listOf(CardKind.SUMMARY to "", CardKind.NEWS to "")
         assertEquals("news", after(10_000))
         assertEquals("summary", after(10_000))
+    }
+
+    @Test fun everyCardStandsBelowItsParent() {
+        assertEquals(CardKind.entries.size, CardKind.entries.map { it.key }.toSet().size)
+        for (kind in CardKind.entries) {
+            assertEquals(kind.name, kind.parent == null, kind.icon != 0)
+            // Those of a summary are in one piece, and the parent comes first.
+            if (kind.parent != null) assertTrue(kind.name, kind.parent!! < kind && CardKind.entries[kind.ordinal - 1].root == kind.root)
+        }
+    }
+
+    @Test fun theSameCardIsThereAfterACallOfTheIphone() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        // The call is still there after the turn of the card, and it ends while the deck waits.
+        state.update { it.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)) }
+        assertEquals("summary", after(60_000))
+        val running = launch { deck.run() }
+        delay(30)
+        now += 60_000
+        state.update { it.copy(phone = null, phoneEnded = PhoneEnded("", "", 1)) }
+        delay(30)
+        state.update { it.copy(phoneEnded = null) }
+        delay(30)
+        running.cancel()
+        assertEquals("summary", shown)
+        assertEquals("summary", after(9_000))
+        assertEquals("weather", after(1_000))
     }
 
     @Test fun leavesOutWhatIsOffOrFails() = runBlocking {
@@ -242,6 +277,41 @@ class StandbyDeckTest {
         deck.putAway()
         assertNull(after(0))
         assertFalse(state.value.cardArrived)
+    }
+
+    @Test fun theCardOfACallStays() = runBlocking {
+        val plain = state.value
+        val off = plain.copy(cards = CardSettings(enabled = false, seconds = 10))
+        for ((st, next) in listOf(plain to "summary", off to null, plain.copy(nightDimEnabled = true) to null)) {
+            // Muse explains a report.
+            state.value = st.copy(callPhase = CallPhase.SPEAKING, alertPanel = Card("quake"))
+            assertNull(after(0))
+            state.update { deck.keep(it.copy(callPhase = CallPhase.IDLE), Card("quake")) }
+            assertTrue(StandbyDeck.visible(state.value))
+            assertEquals("quake", after(0))
+            // The user goes on to another card.
+            deck.open(Card("summary of the call"))
+            assertEquals("summary of the call", after(29_000))
+            assertEquals(next, after(1_000))
+            assertFalse(state.value.cardArrived)
+        }
+    }
+
+    @Test fun whatWasPressedInTheCallFollows() = runBlocking {
+        val card = Card("rain now")
+        state.update { deck.keep(it, card) }
+        assertEquals("rain now", after(0))
+        assertTrue(deck.follow(card, Card("rain later")))
+        assertEquals("rain later", after(29_000))
+        // Another card has come, or none has stayed.
+        assertFalse(deck.follow(card, Card("too late")))
+        assertFalse(deck.follow(null, Card("too late")))
+        assertEquals("rain later", after(0))
+    }
+
+    @Test fun aPhotoOfACallDoesNotStay() {
+        assertEquals(state.value, deck.keep(state.value, Picture("photo")))
+        assertEquals(state.value, deck.keep(state.value, null))
     }
 
     @Test fun whatArrivesDoesNotCoverWhatIsMoreImportant() = runBlocking {

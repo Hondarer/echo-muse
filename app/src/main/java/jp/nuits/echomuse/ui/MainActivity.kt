@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.Manifest
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.phone.PhoneCall
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
@@ -18,7 +19,6 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
-import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -66,6 +66,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.service.AxisStatus
 import jp.nuits.echomuse.service.DisasterRules
 import jp.nuits.echomuse.service.EarlyWarnings
@@ -83,14 +84,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.BubbleColor
+import jp.nuits.echomuse.service.CallLimit
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
+import jp.nuits.echomuse.service.wakeTestPrepares
 import jp.nuits.echomuse.service.wakeThresholdNow
 import jp.nuits.echomuse.service.CallVolume
+import jp.nuits.echomuse.service.CameraAct
 import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
 import jp.nuits.echomuse.service.EchoMuseRuntime
@@ -113,6 +117,8 @@ import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.GadgetStateStore
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -242,7 +248,7 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionBubbles: CaptionBubbles
-    private lateinit var callPictureView: CallPictureView
+    private lateinit var callCards: CallCards
     private lateinit var callCameraView: CallCameraView
     private lateinit var cameraSwitch: android.widget.Switch
     private lateinit var remoteCameraSwitch: android.widget.Switch
@@ -266,6 +272,10 @@ class MainActivity : Activity() {
     /** Lies on callAvatarVideo, so two clips can be seen during a fade. */
     private lateinit var callAvatarVideoTop: TextureView
     private var clip: Clip? = null
+    /** The [CameraAct] whose clip did not play. */
+    private var failedAct: Long? = null
+    /** The clip for the phone that did not play. The next call tries it again. */
+    private var failedPhone: File? = null
     private var fadingClip: Clip? = null
     private var liveKeyer: KeyedVideo? = null
     private var liveKeyed = false
@@ -291,11 +301,15 @@ class MainActivity : Activity() {
     private lateinit var autoNightSwitch: android.widget.Switch
     private lateinit var talkButtonSwitch: android.widget.Switch
     private lateinit var autoCallsSwitch: android.widget.Switch
+    private lateinit var wakePausesSwitch: android.widget.Switch
+    private lateinit var holdsMicSwitch: android.widget.Switch
+    private lateinit var readsIphoneSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
     private var chatDialog: AlertDialog? = null
     private lateinit var modeButtons: List<TextView>
+    private lateinit var limitButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
     private lateinit var sensitivityNote: TextView
@@ -310,17 +324,28 @@ class MainActivity : Activity() {
     private lateinit var backgroundPicker: BackgroundPicker
     private lateinit var motionsSwitch: android.widget.Switch
     private lateinit var motionsValue: TextView
+    private lateinit var motionsNote: TextView
+    private class SpecialRow(val note: TextView, val make: TextView, val delete: TextView)
+    private val specialNames = mapOf(
+        Motion.Kind.PHOTO to R.string.settings_special_photo, Motion.Kind.VIDEO to R.string.settings_special_video,
+        Motion.Kind.RINGING to R.string.settings_special_ringing, Motion.Kind.ON_PHONE to R.string.settings_special_on_phone,
+    )
+    private lateinit var specialRows: Map<Motion.Kind, SpecialRow>
     private lateinit var avatarColorButtons: List<TextView>
     private lateinit var bubbleColorButtons: List<View>
     private lateinit var cardsSwitch: android.widget.Switch
     /** The rows that count only while the cards are on. */
     private lateinit var cardRows: List<View>
     private lateinit var cardSecondsButtons: List<TextView>
-    private lateinit var cardKindButtons: Map<CardKind, TextView>
+    private lateinit var cardKinds: TextView
+    private lateinit var cardPicker: CardPicker
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
-    private lateinit var phonePanel: PhonePanel
+    /** A call of the iPhone is on the screen, or its end is. */
+    private var phoneShown = false
+    /** [phoneShown] because of a call. */
+    private var phoneOn = false
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var quakeFromBar: SeekBar
@@ -331,7 +356,12 @@ class MainActivity : Activity() {
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
-    private lateinit var iphonePanel: IphonePanel
+    private lateinit var noticeAppsPanel: NoticeAppsPanel
+    private lateinit var noticeAppsButton: TextView
+    private lateinit var noticeVolumeRow: View
+    private lateinit var noticeVolumeNote: TextView
+    private lateinit var noticeVolumeBar: SeekBar
+    private lateinit var noticeVolumeValue: TextView
     private lateinit var iphoneGroup: View
     private lateinit var phoneReachSwitch: android.widget.Switch
     private var phoneMusicButton: TextView? = null
@@ -398,6 +428,8 @@ class MainActivity : Activity() {
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
         private const val FADE_MS = 300L
+        /** A clip for the camera that starts later than this skips ahead. */
+        private const val ACT_LATE_MS = 250L
         /** The start sound swells for half a second and rings out in one more. */
         private const val START_FADE_MS = 1_200L
         /** The empty share of ic_mic on its left. */
@@ -432,7 +464,7 @@ class MainActivity : Activity() {
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
                 if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
-                if (!standbyChange.running) walk.tick(standbyContainer.isShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
+                if (!standbyChange.running) walk.tick(standbyContainer.isShown && !phoneShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
             }
@@ -552,12 +584,13 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (phonePanel.visibility == View.VISIBLE) return phonePanel.hide()
+        if (::settingsOverlay.isInitialized && settingsOverlay.visibility != View.VISIBLE && (standbyDeck.phoneBack() || callCards.back())) return
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
-            else if (iphonePanel.visibility == View.VISIBLE) iphonePanel.visibility = View.GONE
+            else if (noticeAppsPanel.visibility == View.VISIBLE) noticeAppsPanel.visibility = View.GONE
+            else if (cardPicker.visibility == View.VISIBLE) cardPicker.visibility = View.GONE
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -653,7 +686,8 @@ class MainActivity : Activity() {
         tuning = WakeTuning()
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
-        iphonePanel = IphonePanel(this)
+        noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
+        cardPicker = CardPicker(this) { kind, on -> EchoMuseRuntime.setCards { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) } }
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -665,7 +699,8 @@ class MainActivity : Activity() {
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
-            addView(iphonePanel, MATCH_PARENT, MATCH_PARENT)
+            addView(noticeAppsPanel, MATCH_PARENT, MATCH_PARENT)
+            addView(cardPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
         dimScrimView = View(this).apply {
@@ -680,8 +715,6 @@ class MainActivity : Activity() {
         rootFrame.addView(suspendedPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(settingsOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         rootFrame.addView(dimScrimView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        phonePanel = PhonePanel(this) { EchoMuseRuntime.phone }
-        rootFrame.addView(phonePanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         earlyWarningView = EarlyWarningView(this).apply {
             visibility = View.GONE
             setOnClickListener { EchoMuseRuntime.dismissEarlyWarning() }
@@ -715,7 +748,8 @@ class MainActivity : Activity() {
     private val mint = 0xFF9AF4E3.toInt()
     private val ink = 0xFF072E36.toInt()
     // Dark enough for a white text or icon.
-    private val talkFill = 0xFF117A6B.toInt()
+    private val talkFill = PhoneCard.TALK
+    private val stopFill = 0xFFB98500.toInt()
     private val endFill = 0xFFC9414B.toInt()
 
     private fun noteLines(note: String): String {
@@ -816,7 +850,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial, EchoMuseRuntime.cardAbove).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -985,6 +1019,8 @@ class MainActivity : Activity() {
             if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
             // Beside a card, a touch leads to the screen without one.
             clock.setOnClickListener {
+                if (phoneOn) return@setOnClickListener
+                EchoMuseRuntime.closeDial()
                 clockTouched = true
                 EchoMuseRuntime.putCardAway()
             }
@@ -1131,13 +1167,9 @@ class MainActivity : Activity() {
         }
         // From the top edge of the screen. The last bubble ends 12 px above the buttons.
         place(captionScrollView, 302, 0, 642, 392)
-        callPictureView = CallPictureView(context).apply {
-            contentDescription = getString(R.string.cd_call_picture)
-            visibility = View.GONE
-            open = EchoMuseRuntime::openDashboard
-        }
+        callCards = CallCards(context, EchoMuseRuntime::openDashboard, EchoMuseRuntime.cardAbove, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
         val room = CallPictureView.ROOM
-        place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(callCards, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
         val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
         place(
@@ -1161,9 +1193,9 @@ class MainActivity : Activity() {
         }
         place(jumpLatestBtn, 739, 334, 176, 54)
         bargeInBtn = roundButton(R.drawable.ic_stop, getString(R.string.call_barge_in)) {
-            if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
+            if (EchoMuseRuntime.state.value.canInterrupt) EchoMuseRuntime.bargeInCall()
         }.apply {
-            background = roundedBg(talkFill, 32f)
+            background = roundedBg(stopFill, 32f)
             icon(R.drawable.ic_stop, 36)
         }
         place(bargeInBtn, 792, 400, 64, 64)
@@ -1270,6 +1302,16 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
+        /** A button that opens a screen of its own. It always has what is chosen there as its text. */
+        fun LinearLayout.opens(action: () -> Unit) = option("", action).apply {
+            minWidth = 128
+            maxWidth = 416
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(24, 0, 14, 0)
+            compoundDrawablePadding = 12
+            setCompoundDrawables(null, null, getDrawable(R.drawable.ic_next)!!.mutate().apply { setTint(mint); setBounds(0, 0, 26, 26) }, null)
+        }
         /** Puts a second, smaller line below the name of the row. */
         fun LinearLayout.explained(text: String): TextView {
             val name = getChildAt(0)
@@ -1309,7 +1351,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 9)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 11)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1322,12 +1364,16 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
-        conversation.row(R.string.settings_row_call_music, 2)
+        val limits = conversation.row(R.string.settings_row_call_limit, 2)
+        limitButtons = CallLimit.CHOICES.map { minutes ->
+            limits.option(getString(R.string.settings_minutes, minutes)) { EchoMuseRuntime.setCallLimit(minutes) }.apply { setPadding(14, 0, 14, 0) }
+        }
+        conversation.row(R.string.settings_row_call_music, 3)
             .slider(R.string.settings_row_call_music, 100, 5, action = EchoMuseRuntime::setCallMusicPercent).let { (bar, value) ->
                 callMusicBar = bar
                 callMusicValue = value
             }
-        conversation.row(R.string.settings_row_voice_boost, 3)
+        conversation.row(R.string.settings_row_voice_boost, 4)
             .slider(
                 R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
                 EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
@@ -1335,7 +1381,7 @@ class MainActivity : Activity() {
                 voiceBoostBar = bar
                 voiceBoostValue = value
             }
-        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave)
+        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, rows = 3)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
             thumbTintList = android.content.res.ColorStateList(
@@ -1372,6 +1418,16 @@ class MainActivity : Activity() {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
         }
+        wakePausesSwitch = settingSwitch(R.string.settings_row_wake_pauses, EchoMuseRuntime::setWakePausesForSounds)
+        wake.row(R.string.settings_row_wake_pauses, 2).apply {
+            explained(getString(R.string.settings_note_wake_pauses))
+            addView(wakePausesSwitch, 80, SETTINGS_ROW)
+        }
+        holdsMicSwitch = settingSwitch(R.string.settings_row_hold_mic, EchoMuseRuntime::setHoldsMicInReply)
+        conversation.row(R.string.settings_row_hold_mic, 10).apply {
+            explained(getString(R.string.settings_note_hold_mic))
+            addView(holdsMicSwitch, 80, SETTINGS_ROW)
+        }
         val connection = group(R.string.settings_group_link, R.drawable.ic_link)
         val pairing = connection.row(R.string.settings_row_pairing, 0)
         pairStatus = label("", 16).apply {
@@ -1399,12 +1455,12 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
             } else EchoMuseRuntime.setCameraEnabled(on)
         }
-        conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
+        conversation.row(R.string.settings_row_camera, 5).addView(cameraSwitch, 80, SETTINGS_ROW)
         autoCallsSwitch = settingSwitch(R.string.settings_row_auto_calls, EchoMuseRuntime::setAutoCalls)
         remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
-        remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
-        conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
-        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
+        remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 6).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
+        conversation.row(R.string.settings_row_auto_calls, 7).addView(autoCallsSwitch, 80, SETTINGS_ROW)
+        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 8).apply {
             // The sound of the room helps to find the level.
             roomSoundView = explained("")
             val least = RoomNoise.ONGOING_CHOICES.first
@@ -1416,7 +1472,7 @@ class MainActivity : Activity() {
                 ongoingSoundValue = value
             }
         }
-        quietTimeRow = conversation.row(R.string.settings_row_quiet_time, 8).apply {
+        quietTimeRow = conversation.row(R.string.settings_row_quiet_time, 9).apply {
             explained(getString(R.string.settings_quiet_time_help))
             val least = RoomNoise.QUIET_SECONDS.first
             slider(R.string.settings_row_quiet_time, RoomNoise.QUIET_SECONDS.last - least, RoomNoise.QUIET_STEP_SECONDS) {
@@ -1454,21 +1510,25 @@ class MainActivity : Activity() {
                 bubbleColors.addView(this, LinearLayout.LayoutParams(44, 44).apply { marginStart = 14 })
             }
         }
-        backgroundValue = display.row(R.string.settings_row_background, 3).option("") { backgroundPicker.open() }.apply {
-            minWidth = 128
-            maxWidth = 416
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-        }
+        backgroundValue = display.row(R.string.settings_row_background, 3).opens { backgroundPicker.open() }.apply { ellipsize = TextUtils.TruncateAt.MIDDLE }
         talkButtonSwitch = settingSwitch(R.string.settings_row_talk_button, EchoMuseRuntime::setTalkButton)
         display.row(R.string.settings_row_talk_button, 4).addView(talkButtonSwitch, 80, SETTINGS_ROW)
         val motions = display.row(R.string.settings_row_motions, 5)
+        motionsNote = motions.explained("")
         motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         motions.addView(motionsValue)
         motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
+        val specials = group(R.string.settings_group_special, R.drawable.ic_play, rows = specialNames.size)
+        specialRows = specialNames.entries.withIndex().associate { (index, entry) ->
+            val (kind, name) = entry
+            val row = specials.row(name, index)
+            kind to SpecialRow(row.explained(""),
+                row.option("") { confirmSpecial(kind, delete = false) }.apply { minWidth = 128 },
+                row.option(getString(R.string.settings_special_delete)) { confirmSpecial(kind, delete = true) }.apply { minWidth = 104 })
+        }
         val autoNight = display.row(R.string.settings_row_auto_night, 6)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
@@ -1476,27 +1536,40 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 3)
         cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
         cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
         val interval = cards.row(R.string.settings_row_card_seconds, 1)
         cardSecondsButtons = CardSettings.SECONDS.map { seconds ->
             interval.option(getString(R.string.settings_card_seconds, seconds)) { EchoMuseRuntime.setCards { it.copy(seconds = seconds) } }
         }
-        val always = cards.row(R.string.settings_row_cards_always, 2)
-        val sometimes = cards.row(R.string.settings_row_cards_sometimes, 3)
-        cardKindButtons = CardKind.entries.associateWith { kind ->
-            (if (kind.always) always else sometimes).option(getString(cardName(kind))) {
-                EchoMuseRuntime.setCards { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
+        val kinds = cards.row(R.string.settings_row_cards_kinds, 2)
+        cardKinds = kinds.opens { cardPicker.open() }
+        cardRows = listOf(interval, kinds)
+        // Without the part of the system for it, the rows for the connection are missing.
+        val reaches = EchoMuseRuntime.phoneReach != null
+        val notices = if (reaches) 2 else 0
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 3)
+        phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
+        if (reaches) iphone.row(R.string.settings_row_phone_reach, 0).addView(phoneReachSwitch, 80, SETTINGS_ROW)
+        phoneMusicButton = if (!reaches) null
+            else iphone.row(R.string.settings_row_phone_music, 1).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
+        readsIphoneSwitch = settingSwitch(R.string.settings_row_read_iphone, EchoMuseRuntime::setReadsIphone)
+        iphone.row(R.string.settings_row_read_iphone, notices).apply {
+            explained(getString(R.string.settings_read_iphone_help))
+            addView(readsIphoneSwitch, 80, SETTINGS_ROW)
+        }
+        noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
+            noticeVolumeNote = explained("")
+            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+                noticeVolumeBar = bar
+                noticeVolumeValue = value
             }
         }
-        cardRows = listOf(interval, always, sometimes)
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = if (EchoMuseRuntime.phoneReach == null) 1 else 3)
-        iphone.row(R.string.settings_row_iphone, 0).option(getString(R.string.settings_iphone_open)) { showIphone() }
-        phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
-        if (EchoMuseRuntime.phoneReach != null) iphone.row(R.string.settings_row_phone_reach, 1).addView(phoneReachSwitch, 80, SETTINGS_ROW)
-        phoneMusicButton = if (EchoMuseRuntime.phoneReach == null) null
-            else iphone.row(R.string.settings_row_phone_music, 2).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
+        noticeAppsButton = iphone.row(R.string.settings_row_notice_apps, notices + 2).opens {
+            noticeAppsPanel.open()
+            renderSettings(EchoMuseRuntime.state.value)
+        }.apply { maxWidth = 446 } // Room for two digits each.
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -1504,19 +1577,7 @@ class MainActivity : Activity() {
         val regionRow = weather.row(R.string.settings_row_region, 1)
         regionCode = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         regionRow.addView(regionCode)
-        regionValue = regionRow.option("") { regionPicker.open() }.apply {
-            minWidth = 128
-            maxWidth = 380
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(24, 0, 14, 0)
-            val chevron = getDrawable(R.drawable.ic_next)!!.mutate().apply {
-                setTint(mint)
-                setBounds(0, 0, 26, 26)
-            }
-            compoundDrawablePadding = 12
-            setCompoundDrawables(null, null, chevron, null)
-        }
+        regionValue = regionRow.opens { regionPicker.open() }.apply { maxWidth = 380 }
         axisValue = label("", 18).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         weather.row(R.string.settings_row_axis, 2).addView(axisValue)
         weather.row(R.string.settings_row_early_from, 3).slider(R.string.settings_row_early_from, EarlyWarnings.CHOICES.lastIndex, 1) {
@@ -1545,15 +1606,6 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
     }
 
-    private fun cardName(kind: CardKind) = when (kind) {
-        CardKind.SUMMARY -> R.string.disaster_summary
-        CardKind.WEATHER -> R.string.settings_group_weather
-        CardKind.ROOM -> R.string.card_room
-        CardKind.RAIN -> R.string.rain_field
-        CardKind.HAZARDS -> R.string.card_hazards
-        CardKind.NEWS -> R.string.disaster_news
-    }
-
     private fun showAxis(st: EchoMuseUiState) {
         val phase = st.axis.phase
         val stopped = phase == AxisStatus.Phase.EXPIRED || phase == AxisStatus.Phase.REJECTED
@@ -1566,14 +1618,6 @@ class MainActivity : Activity() {
             phase == AxisStatus.Phase.CONNECTED -> R.string.settings_axis_connected
             else -> R.string.settings_axis_connecting
         })
-    }
-
-    private fun showIphone() {
-        val data = EchoMuseRuntime.iphoneData ?: return
-        uiScope.launch {
-            val (contacts, calls) = withContext(Dispatchers.IO) { data.contacts() to data.calls() }
-            iphonePanel.show(contacts, calls, data.messages)
-        }
     }
 
     private fun showRoomSound() {
@@ -1593,8 +1637,13 @@ class MainActivity : Activity() {
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
-        iphonePanel.visibility = View.GONE
-        iphoneGroup.visibility = if (EchoMuseRuntime.iphoneData?.ready() == true) View.VISIBLE else View.GONE
+        noticeAppsPanel.visibility = View.GONE
+        // The notifications work without the part for the contacts and messages.
+        val ready = EchoMuseRuntime.iphoneData?.ready() == true
+        val notices = EchoMuseRuntime.iphoneNotices?.status.let { it != null && it != IphoneNotices.Phase.IDLE } ||
+            EchoMuseRuntime.state.value.noticeApps.size > 1
+        iphoneGroup.visibility = if (ready || notices) View.VISIBLE else View.GONE
+        cardPicker.visibility = View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()
@@ -1950,6 +1999,7 @@ class MainActivity : Activity() {
             val color = if (failed || result?.detected == false) amber else mint
             status.setTextColor(color)
             status.text = when {
+                st.wakeTestPrepares -> getString(R.string.tune_preparing)
                 running -> getString(R.string.tune_speak, word)
                 failed -> getString(R.string.tune_failed)
                 result == null -> getString(R.string.tune_ready)
@@ -1963,6 +2013,7 @@ class MainActivity : Activity() {
             }, 32, color)
             hint.setText(when {
                 failed -> R.string.tune_failed_hint
+                st.wakeTestPrepares -> R.string.tune_preparing_hint
                 changed -> R.string.tune_changed
                 else -> R.string.tune_hint
             })
@@ -2016,6 +2067,15 @@ class MainActivity : Activity() {
             .setTitle(getString(R.string.settings_row_avatar_color))
             .setMessage(getString(R.string.dialog_avatar_color_body, color, MotionSet.INITIAL))
             .setPositiveButton(getString(R.string.dialog_avatar_color_change)) { _, _ -> EchoMuseRuntime.setAvatarBlack(black) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun confirmClearNoticeApps() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.notice_apps_clear))
+            .setMessage(getString(R.string.dialog_notice_apps_body))
+            .setPositiveButton(getString(R.string.notice_apps_clear)) { _, _ -> EchoMuseRuntime.clearNoticeApps() }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
@@ -2189,7 +2249,8 @@ class MainActivity : Activity() {
     private fun renderState(st: EchoMuseUiState) {
         liftStartCover(st)
         val stage = st.effectiveStage
-        if (stage != ScreenStage.STANDBY || !st.isPaired) {
+        // A call that comes in is not hidden by the settings. The user can still open them during it.
+        if (stage != ScreenStage.STANDBY || !st.isPaired || st.phone != null && !phoneOn) {
             chatDialog?.dismiss()
             settingsOverlay.visibility = View.GONE
             if (st.wakeTuning) EchoMuseRuntime.endWakeTuning()
@@ -2204,11 +2265,10 @@ class MainActivity : Activity() {
             }
         }
         earlyWarningView.show(st.earlyWarning)
-        phonePanel.show(st.phone)
         // The volume keys change how loud the caller is.
         volumeControlStream = if (st.phone != null) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
         // Disaster information without a call must not light up a dark room. The camera has to be noticed.
-        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && st.phone == null && (st.iphoneNotice?.ringing != true || st.settingsOpen) && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
+        val applyLowBrightness = st.nightDimEnabled && !(st.cardArrived && st.cardAtNight) && st.earlyWarning == null && st.callCamera == null && !st.phoneCard && (st.iphoneNotice?.ringing != true || st.settingsOpen) && (stage != ScreenStage.CALL || st.callPhase == CallPhase.IDLE)
         dimScrimView.visibility = if (applyLowBrightness) View.VISIBLE else View.GONE
         if (lastAppliedDimBrightness != applyLowBrightness) {
             lastAppliedDimBrightness = applyLowBrightness
@@ -2217,7 +2277,7 @@ class MainActivity : Activity() {
             window.attributes = lp
         }
 
-        val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null
+        val showSuspended = stage == ScreenStage.STANDBY && st.suspendedVmId != null && !st.phoneCard
         // After a call, the standby screen is there at once. Only what the user can watch changes step by step.
         val watched = standbyContainer.isShown
         suspendedPanel.visibility = if (showSuspended) View.VISIBLE else View.GONE
@@ -2229,10 +2289,13 @@ class MainActivity : Activity() {
             walk.stop()
             standbyChange.settle()
         }
-        // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
-        if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
+        // Live H.264 and avatar clips share the hardware decoder, so release the clip first. Only the short clip for the camera runs beside it.
+        if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled && !actsIn(clip, st))) releaseClip()
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
+        // Only the one that can be seen counts how long it is left alone.
+        standbyDeck.showDial(st.dial.takeIf { stage == ScreenStage.STANDBY }, watched)
+        callCards.showDial(st.dial.takeIf { stage == ScreenStage.CALL })
         when (stage) {
             ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st, watched) else releaseClip()
             ScreenStage.CALL -> renderCall(st)
@@ -2240,6 +2303,8 @@ class MainActivity : Activity() {
         }
         musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
+        phoneShown = st.phoneCard
+        phoneOn = st.phoneOn
     }
 
     /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
@@ -2262,17 +2327,22 @@ class MainActivity : Activity() {
 
     private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {
         val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
-        val beside = card != null || st.openNotice != null
+        val beside = card != null || st.openNotice != null || st.phoneCard
         val turns = besideCard != beside
         val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         val muted = st.hardwareMicMuted
-        val blocked = muted && st.errorSeverity == ErrorSeverity.NONE
+        val silenced = muted && st.errorSeverity == ErrorSeverity.NONE
+        val onPhone = st.phone != null
+        val blocked = silenced || onPhone
         // Without the button, the same place still tells what the user has to do.
-        val hidden = !st.talkButton && !blocked && st.errorSeverity == ErrorSeverity.NONE
+        val hidden = !st.talkButton && !silenced && st.errorSeverity == ErrorSeverity.NONE
+        // A call has the card on the right, and one that stays after it must not jump.
+        if (card != null && !watched) walk.home()
         if (turns) {
             clockTouched = false
-            if (resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            // A call comes and goes at once.
+            if (st.phoneCard == phoneShown && resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
             talkHidden = hidden
@@ -2285,7 +2355,8 @@ class MainActivity : Activity() {
             talkHidden = hidden
             placePortrait(besideCard)
         }
-        standbyDeck.show(card)
+        standbyDeck.show(card, fade = watched)
+        standbyDeck.showPhone(st.phone, st.phoneEnded, st.caller)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)
@@ -2296,7 +2367,7 @@ class MainActivity : Activity() {
         talk.isEnabled = !blocked
         // It keeps its size for the change to a card.
         talk.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-        val action = when (st.errorSeverity) {
+        val action = if (onPhone) getString(R.string.standby_on_phone) else when (st.errorSeverity) {
             ErrorSeverity.AUTH_REQUIRED -> getString(R.string.standby_action_repair)
             ErrorSeverity.NETWORK_WARNING -> getString(R.string.standby_action_reconnect)
             else -> if (blocked) getString(R.string.standby_action_unmute_top) else getString(R.string.standby_action_talk, st.museName)
@@ -2373,7 +2444,7 @@ class MainActivity : Activity() {
         (standbyPrimaryCard.background as GradientDrawable).setColor(if (hasAvatar && st.avatarBlack) Color.BLACK else Color.WHITE)
         standbyPrimaryCard.background.alpha = (255 * opacity).roundToInt()
         if (hasAvatar) {
-            val shown = motion?.takeIf { it in st.standbyMotions && it.file.isFile }
+            val shown = phoneMotion(st) ?: motion?.takeIf { it in st.standbyMotions && it.file.isFile }
             val file = shown?.file ?: st.avatarAssets.idleClip
             showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
             // The official picture shows the avatar as in calls, so it does not stand in for another clip.
@@ -2411,6 +2482,19 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** The clip for a call of the iPhone. The user may also talk on the iPhone itself. */
+    private fun phoneMotion(st: EchoMuseUiState): Motion? {
+        val kind = when (st.phone?.stage) {
+            null -> {
+                failedPhone = null
+                return null
+            }
+            PhoneCall.Stage.RINGING -> Motion.Kind.RINGING
+            PhoneCall.Stage.DIALING, PhoneCall.Stage.ACTIVE -> Motion.Kind.ON_PHONE
+        }
+        return st.specialMotions.find { it.kind == kind && it.file != failedPhone && it.file.isFile }
     }
 
     /** A translucent card takes the place of the lower row, which would show through. */
@@ -2452,7 +2536,7 @@ class MainActivity : Activity() {
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
      * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
-     * a sound goes on in the room, or a card of news or a warning is on the screen, and the time starts again at the end of it.
+     * a sound goes on in the room, or a card of news, a warning or a notification of the iPhone is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
@@ -2463,7 +2547,7 @@ class MainActivity : Activity() {
             return
         }
         val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
-            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews)
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.iphoneStirs || st.phoneCard)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2528,7 +2612,7 @@ class MainActivity : Activity() {
             st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
-        callTimer.show(st.callTalkSince)
+        callTimer.show(st.callTalkSince, st.thisCallLimitMs)
         // Gray, as while a call is being connected.
         callRing.showCall(if (st.remoteCamera) CallPhase.CONNECTING else st.callPhase, st.hangupSeconds, st.listensMuted)
         // There is no call to end. A tap on the live picture stops the camera.
@@ -2558,7 +2642,8 @@ class MainActivity : Activity() {
         }
         callLiveVideoView.visibility = if (st.videoCallEnabled) View.VISIBLE else View.GONE
         // TextureView only creates its surface while VISIBLE, so alpha hides it, with any previous frame, until live video starts.
-        callLiveVideoView.alpha = if (live) 1f else 0f
+        val acting = actsIn(clip, st) && clip?.drawn == true
+        callLiveVideoView.alpha = if (live && !acting) 1f else 0f
         if (live && st.liveVideoWidth > 0 && st.liveVideoHeight > 0 &&
             (st.liveVideoWidth != lastLiveVideoW || st.liveVideoHeight != lastLiveVideoH)) {
             lastLiveVideoW = st.liveVideoWidth
@@ -2566,14 +2651,16 @@ class MainActivity : Activity() {
             applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
         }
         val assets = st.avatarAssets
-        val file = if (st.videoCallEnabled) null else when (st.callPhase) {
+        val act = st.cameraAct?.takeIf { it.id != failedAct && resumed }
+        val file = act?.clip?.file ?: if (st.videoCallEnabled) null else when (st.callPhase) {
             CallPhase.CONNECTING, CallPhase.WAKING_VM -> assets.wakingClip
             // The fade takes time, so it starts before the reply is heard.
             CallPhase.THINKING -> if (st.replyQueued) assets.idleClip else assets.workingClip
             else -> assets.idleClip
         }
-        val fadeable = listOf(assets.idleClip, assets.workingClip)
+        val fadeable = listOf(assets.idleClip, assets.workingClip) + st.specialMotions.map { it.file }
         showClip(callAvatarVideo, file, st, callAvatarVideoTop, fade = file in fadeable && clip?.file in fadeable)
+        if (act != null) clip?.takeIf { it.file == file }?.let { followAct(it, act) }
         val still = !live && loadedStillBitmap != null &&
             !covered(callAvatarVideo, file) && !covered(callAvatarVideoTop, file)
         if (still) callAvatarImage.setImageBitmap(loadedStillBitmap)
@@ -2599,19 +2686,15 @@ class MainActivity : Activity() {
             captionBubbles.show(messages, st.bubbleColor.argb, thinking)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
-        showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed })
-        bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
+        showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed }, st.dial != null)
+        bargeInBtn.visibility = if (st.canInterrupt) View.VISIBLE else View.GONE
     }
 
     /** The live picture of the camera takes the same place, and comes before any other picture. */
-    private fun showCallPicture(picture: Drawable?, shot: CameraShot?) {
+    private fun showCallPicture(picture: Drawable?, shot: CameraShot?, dials: Boolean) {
         callCameraView.show(shot)
-        callPictureView.visibility = if (picture != null && shot == null) View.VISIBLE else View.GONE
-        if (callPictureView.drawable !== picture) {
-            callPictureView.setImageDrawable(picture)
-            (picture as? Animatable)?.start()
-        }
-        val covered = picture != null || shot != null
+        callCards.show(picture, hidden = shot != null)
+        val covered = picture != null || shot != null || dials
         if (covered == (captionScrollView.visibility != View.VISIBLE)) return
         arrangeCall(covered)
         captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
@@ -2729,6 +2812,18 @@ class MainActivity : Activity() {
         quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
+        wakePausesSwitch.isChecked = st.wakePausesForSounds
+        holdsMicSwitch.isChecked = st.holdsMicInReply
+        readsIphoneSwitch.isChecked = st.readsIphone
+        noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
+        noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
+        noticeVolumeBar.isEnabled = st.readsIphone
+        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
+        // While the user drags it, the bar is ahead of this.
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
+        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
@@ -2744,13 +2839,22 @@ class MainActivity : Activity() {
         autoNightSwitch.isChecked = st.autoNightDim
         talkButtonSwitch.isChecked = st.talkButton
         motionsSwitch.isChecked = st.motionsEnabled
+        val pause = st.motionPause
+        motionsNote.visibility = if (pause == null) View.GONE else View.VISIBLE
+        if (pause != null) motionsNote.text = when {
+            pause.untilMs == MotionSet.STOPPED -> getString(R.string.settings_motions_stopped)
+            else -> getString(if (pause.limited) R.string.settings_motions_limited else R.string.settings_motions_paused,
+                SimpleDateFormat("M/d", Locale.getDefault()).format(Date(pause.untilMs)))
+        }
+        showSpecials(st)
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
         bubbleColorButtons.forEachIndexed { i, button -> button.isSelected = i == st.bubbleColor.ordinal }
         cardsSwitch.isChecked = st.cards.enabled
         cardRows.forEach { it.alpha = if (st.cards.enabled) 1f else 0.45f }
         cardSecondsButtons.forEachIndexed { i, button -> button.selectOption(CardSettings.SECONDS[i] == st.cards.seconds) }
-        cardKindButtons.forEach { (kind, button) -> button.selectOption(kind in st.cards.kinds) }
+        cardKinds.text = getString(R.string.settings_cards_count, st.cards.kinds.size, CardKind.entries.size)
+        cardPicker.show(st.cards.kinds)
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
@@ -2781,6 +2885,7 @@ class MainActivity : Activity() {
             background.endsWith("/") -> getString(R.string.background_rotating, backgroundName)
             else -> backgroundName
         } + "  ▾"
+        limitButtons.forEachIndexed { i, button -> button.selectOption(CallLimit.CHOICES[i] == st.callLimitMinutes) }
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
         tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)
         pairStatus.text = st.bleName + " • " + if (st.isPaired) st.linkStatusText else getString(R.string.settings_pair_disconnected)
@@ -2799,11 +2904,53 @@ class MainActivity : Activity() {
     }
 
     // With a transparent clip, the still picture behind it would show through as a second character.
-    private fun covered(video: TextureView, clip: File?) = clip != null && video.visibility == View.VISIBLE && video.tag == true
+    private fun covered(video: TextureView, clip: File?) = clip != null && video.visibility == View.VISIBLE && video.alpha > HIDDEN && video.tag == true
 
     /** Whether the standby screen has no picture of its clip yet. An old one is hidden, see [showClip]. */
     private fun standbyWaits() = fadingClip == null && clip?.drawn != true &&
         listOf(standbyAvatarVideo, standbyAvatarVideoTop).all { it.visibility != View.VISIBLE || it.alpha == HIDDEN }
+
+    private fun confirmSpecial(kind: Motion.Kind, delete: Boolean) {
+        val body = if (delete) R.string.dialog_special_delete else if (EchoMuseRuntime.state.value.specialMotions.any { it.kind == kind }) R.string.dialog_special_remake else R.string.dialog_special_make
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(specialNames.getValue(kind)))
+            .setMessage(getString(body) + if (!delete && EchoMuseRuntime.state.value.motionPause != null) "\n\n" + getString(R.string.dialog_special_paused) else "")
+            .setPositiveButton(getString(if (delete) R.string.settings_special_delete else R.string.dialog_special_start)) { _, _ ->
+                if (delete) EchoMuseRuntime.removeMotion(kind) else EchoMuseRuntime.remakeMotion(kind)
+            }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun showSpecials(st: EchoMuseUiState) {
+        for ((kind, row) in specialRows) {
+            val there = st.specialMotions.any { it.kind == kind }
+            val making = kind == st.specialMaking
+            val waiting = kind in st.specialWaiting
+            val off = when {
+                !st.motionsEnabled -> R.string.settings_special_off
+                kind.camera && !st.cameraEnabled -> R.string.settings_special_no_camera
+                kind.phone && st.phoneReach == null -> R.string.settings_special_no_phone
+                else -> null
+            }
+            row.note.text = getString(off ?: when {
+                making -> if (there) R.string.settings_special_remaking else R.string.settings_special_first
+                waiting -> R.string.settings_special_later
+                there -> R.string.settings_special_there
+                kind in st.specialRemoved -> R.string.settings_special_removed
+                else -> R.string.settings_special_missing
+            })
+            row.make.text = getString(when {
+                making -> R.string.settings_special_making
+                waiting -> R.string.settings_special_waiting
+                there -> R.string.settings_special_remake
+                else -> R.string.settings_special_make
+            })
+            row.make.isEnabled = off == null && !making && !waiting
+            row.delete.isEnabled = there
+            for (button in listOf(row.make, row.delete)) button.alpha = if (button.isEnabled) 1f else 0.45f
+        }
+    }
 
     private fun ensureStillBitmapLoaded(assets: AvatarAssets, keyed: Boolean) {
         val key = stillCacheKey(assets)?.let { "$it|$keyed" }
@@ -2886,6 +3033,9 @@ class MainActivity : Activity() {
         var keyer: KeyedVideo? = null
         var updates = 0
         val drawn get() = updates >= 2
+        /** Set for a clip that goes with the camera, which starts and ends at a certain time. */
+        var act: CameraAct? = null
+        var prepared = false
         fun shows(file: File?, assets: AvatarAssets, keyed: Boolean) =
             this.file == file && this.assets == assets && this.keyed == keyed
 
@@ -2921,26 +3071,28 @@ class MainActivity : Activity() {
                 // The first time, onSurfaceTextureAvailable renders again.
                 if (next.surfaceTexture == null) return
                 fadingClip = current
-                startClip(next, file, assets, keyed)
+                startClip(next, file, st, keyed)
                 return
             }
         }
         // Without a fade, the last frame stays until the new clip is drawn. On the standby screen,
         // a frame from before a call may show another clip, so it is hidden.
         val target = current?.view ?: view
-        val outdated = top === standbyAvatarVideoTop && current?.drawn != true
+        // Nor does it belong to the camera.
+        val outdated = (top === standbyAvatarVideoTop || file != null && file == st.cameraAct?.clip?.file) && current?.drawn != true
         releaseClip()
         if (outdated) target.alpha = HIDDEN
         view.visibility = if (file != null && target === view) View.VISIBLE else View.GONE
         top?.visibility = if (file != null && target === top) View.VISIBLE else View.GONE
         if (!resumed || file == null || target.surfaceTexture == null) return
-        startClip(target, file, assets, keyed)
+        startClip(target, file, st, keyed)
     }
 
-    private fun startClip(view: TextureView, file: File, assets: AvatarAssets, keyed: Boolean) {
+    private fun startClip(view: TextureView, file: File, st: EchoMuseUiState, keyed: Boolean) {
         val texture = view.surfaceTexture ?: return
-        val started = Clip(view, file, assets, keyed)
+        val started = Clip(view, file, st.avatarAssets, keyed)
         clip = started
+        started.act = st.cameraAct?.takeIf { it.clip.file == file }
         if (keyed) {
             started.keyer = KeyedVideo(texture, view.width, view.height, WhiteKey.MEDIA,
                 { if (started === clip || started === fadingClip) playClip(started, it) }, ::onKeyingFailed)
@@ -2961,23 +3113,71 @@ class MainActivity : Activity() {
             player.setAudioAttributes(
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build(),
             )
-            player.isLooping = true
+            player.isLooping = started.act == null
+            player.setOnCompletionListener { if (started.act?.clip?.kind == Motion.Kind.VIDEO) filmOn(it) }
             player.setOnVideoSizeChangedListener { mp, w, h ->
                 if (mp === clip?.player) applyAspectFitMatrix(started.view, w, h)
             }
-            player.setOnPreparedListener { if (it === clip?.player || it === fadingClip?.player) it.start() }
+            player.setOnPreparedListener {
+                started.prepared = true
+                if (it !== clip?.player && it !== fadingClip?.player) return@setOnPreparedListener
+                val act = started.act
+                if (act == null) it.start() else startAct(started, act)
+            }
             player.setOnErrorListener { mp, _, _ ->
                 if (mp === clip?.player || mp === fadingClip?.player) releaseClip()
+                giveUpAct(started)
                 true
             }
             player.prepareAsync()
         } catch (_: Exception) {
             releaseClip()
+            giveUpAct(started)
         }
+    }
+
+    /** Whether [clip] shows the avatar with its own camera. */
+    private fun actsIn(clip: Clip?, st: EchoMuseUiState) = clip?.act != null && clip.act?.id == st.cameraAct?.id
+
+    /** The avatar goes on as usual for the rest of this shot or phone call. */
+    private fun giveUpAct(failed: Clip) {
+        val act = failed.act
+        if (act != null) failedAct = act.id
+        else if (EchoMuseRuntime.state.value.specialMotions.any { it.kind.phone && it.file == failed.file }) failedPhone = failed.file
+        else return
+        callContainer.post { if (resumed) renderState(EchoMuseRuntime.state.value) }
+    }
+
+    /** The countdown begins, or the next shot does while the clip of the last one is still there. */
+    private fun followAct(shown: Clip, act: CameraAct) {
+        val before = shown.act
+        if (before == act) return
+        shown.act = act
+        if (!shown.prepared) return
+        // The first picture of the clip, until the countdown runs.
+        if (before?.startsAtMs != null && before.id != act.id && act.startsAtMs == null) {
+            shown.player.pause()
+            shown.player.seekTo(0)
+        }
+        startAct(shown, act)
+    }
+
+    /** Skips what is over, so that the avatar takes its picture together with the camera. */
+    private fun startAct(shown: Clip, act: CameraAct) {
+        val at = act.position(SystemClock.elapsedRealtime()) ?: return
+        if (at > ACT_LATE_MS) shown.player.seekTo(at, MediaPlayer.SEEK_CLOSEST)
+        shown.player.start()
+    }
+
+    private fun filmOn(player: MediaPlayer) {
+        player.seekTo(CameraAct.FILMING_MS, MediaPlayer.SEEK_CLOSEST)
+        player.start()
     }
 
     private fun onClipDrawn(drawn: Clip) {
         if (drawn !== clip) return
+        // The live video and the still picture make room.
+        if (drawn.act != null) callContainer.post { if (resumed) renderState(EchoMuseRuntime.state.value) }
         if (drawn.file == drawn.assets.workingClip) CallTimeline.record("working clip drawn")
         if (fadingClip != null) return crossfade()
         drawn.view.alpha = 1f

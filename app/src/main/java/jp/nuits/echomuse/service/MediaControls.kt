@@ -82,6 +82,10 @@ internal object MediaControls {
                 PlaybackState.STATE_ERROR -> "error"
                 else -> "unknown"
             }
+            if (isPhone && !BluetoothMusic.isLinked) {
+                return payload.put("state", status)
+                    .put("note", "The phone is not connected to this device for its music, so there is no current track here.")
+            }
             if (isPhone && !BluetoothMusic.isHere) {
                 if (!NowPlaying.isPlaying(state?.state)) {
                     return payload.put("state", status)

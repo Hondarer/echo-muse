@@ -1,6 +1,9 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.echomuse.phone.CallerCheck
+import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
@@ -65,6 +68,10 @@ data class EchoMuseUiState(
     val wakeThreshold: Int = WakeTest.DEFAULT,
     val wakeTuning: Boolean = false,
     val wakeTest: WakeTest? = null,
+    /** The test for which the user has been asked to talk. */
+    val wakeTestReady: WakeTest? = null,
+    /** The device leaves out its own sounds when it listens for the wake word. */
+    val wakePausesForSounds: Boolean = false,
     val wakeListeningActive: Boolean = false,
     val hardwareMicMuted: Boolean = false,
     val micRms: Int = 0,
@@ -76,6 +83,8 @@ data class EchoMuseUiState(
     val workText: String = "",
     /** Muse gets ready to speak first in a call. Then [workText] is not shown. */
     val callPreparing: Boolean = false,
+    /** Muse speaks first in a call, with the microphone closed, until the ready sound. */
+    val museOpens: Boolean = false,
     val transcriptText: String = "",
     /** Parts of the transcript that the user said. */
     val transcriptUserParts: List<IntRange> = emptyList(),
@@ -105,6 +114,12 @@ data class EchoMuseUiState(
     val hangupSeconds: Int = 0,
     /** Since when the user can talk in this call, as [System.nanoTime] in milliseconds, or null before that. */
     val callTalkSince: Long? = null,
+    /** The microphone stays closed between the sentences of a reply in a voice call. */
+    val holdsMicInReply: Boolean = false,
+    /** What the user chose in the settings, see [CallLimit]. */
+    val callLimitMinutes: Int = CallLimit.DEFAULT,
+    /** The limit with which the present call started. */
+    val thisCallLimitMs: Long = CallLimit.DEFAULT * 60_000L,
     val pinnedNotice: String = "",
     /** Muse wrote or cleared [pinnedNotice] during the current call, see [noteAfterCall]. */
     val noteWrittenInCall: Boolean = false,
@@ -149,15 +164,27 @@ data class EchoMuseUiState(
     val bubbleColor: BubbleColor = BubbleColor.BROWN,
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
+    /** The clips for the camera and the phone, at most one of each kind. Empty while clips of Muse are off. */
+    val specialMotions: List<Motion> = emptyList(),
+    /** The one that Muse is making. */
+    val specialMaking: Motion.Kind? = null,
+    /** Those that the user wants anew, and that are next. */
+    val specialWaiting: Set<Motion.Kind> = emptySet(),
+    /** Those that the user deleted. */
+    val specialRemoved: Set<Motion.Kind> = emptySet(),
+    /** The device asks for no clips by itself for now, because Muse did not deliver. */
+    val motionPause: MotionPause? = null,
+    /** The one that the avatar plays now. */
+    val cameraAct: CameraAct? = null,
     /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */
     val orderedMotion: Motion? = null,
     val weather: WeatherState = WeatherState(),
     val cards: CardSettings = CardSettings(),
     /** The card on the standby screen. Without one, the screen has the large clock. */
     val standbyCard: Drawable? = null,
-    /** [standbyCard] came because of news, so it also shows while the cards are off. */
+    /** [standbyCard] came because of news or stayed after a call, so it also shows while the cards are off. */
     val cardArrived: Boolean = false,
-    /** That card is important enough for night mode, where it has the usual brightness. */
+    /** That card also shows in night mode, with the usual brightness: it is important enough, or stayed after a call at night. */
     val cardAtNight: Boolean = false,
     /** The app is on the screen, and the settings are not over it. */
     val standbyInFront: Boolean = false,
@@ -169,8 +196,20 @@ data class EchoMuseUiState(
     val music: NowPlaying? = null,
     /** A call of the iPhone, which the user can take on this device. */
     val phone: PhoneCall? = null,
-    /** Just arrived on the iPhone. Only for the screen: Muse does not get it. */
+    /** What is known about its number. */
+    val caller: CallerCheck? = null,
+    /** The call that has just ended, for a moment. */
+    val phoneEnded: PhoneEnded? = null,
+    /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */
     val iphoneNotice: PhoneNotice? = null,
+    /** The user is about to call somebody with the iPhone. */
+    val dial: Dial? = null,
+    /** Whether Muse's voice reads the notifications of the iPhone aloud. */
+    val readsIphone: Boolean = true,
+    /** How loud that is, on the scale of the volume of the device. Null until the user chooses it: as loud as a conversation. */
+    val noticeVolume: Int? = null,
+    /** The apps of the iPhone that have sent notifications, the latest first. */
+    val noticeApps: List<NoticeApp> = emptyList(),
     /** Whether this device connects to the phone by itself. Null where it cannot. */
     val phoneReach: Boolean? = null,
     /** Whether the phone is connected for its music. Null without a phone. */
@@ -201,14 +240,28 @@ data class EchoMuseUiState(
     /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
     val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
 
+    /** A notification of the iPhone is on the screen and may wake the avatar. Those of ignored apps never get here. */
+    val iphoneStirs get() = iphoneNotice != null && !nightDimEnabled
+
     /** The camera takes a picture without a call, or shows for a moment what it took. */
     val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)
+
+    /** The user cannot talk before the ready sound, so there is no reason to interrupt Muse until then. */
+    val canInterrupt get() = callPhase == CallPhase.SPEAKING && !museOpens
 
     /** A call waits for the user, who has turned off the microphone. */
     val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING
 
+    /** A call of the iPhone, or one that has just ended. */
+    val phoneOn get() = phone != null || phoneEnded != null
+
+    /** That, or the card for calling somebody, takes the place of a card on the standby screen. */
+    val phoneCard get() = phoneOn || dial != null
+
     val effectiveStage: ScreenStage
         get() = when {
+            // Whatever was there comes back after the call.
+            phone != null -> ScreenStage.STANDBY
             callPhase != CallPhase.IDLE || alertPanel != null || callCamera?.remote == true -> ScreenStage.CALL
             setupOverrideStep != null -> ScreenStage.SETUP
             !hasSdkToken || !isPaired -> ScreenStage.SETUP

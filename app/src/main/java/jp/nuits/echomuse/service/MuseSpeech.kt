@@ -6,6 +6,9 @@ import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaPlayer
+import android.os.SystemClock
+import jp.nuits.echomuse.audio.ScreenSound
+import jp.nuits.echomuse.audio.StereoSound
 import jp.nuits.muse.protocol.LinkSession
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.streamTts
@@ -62,6 +65,12 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
             var gain = CallVolume.voiceGain
             player.setVolume(gain, gain)
             player.start()
+            val startMs = SystemClock.elapsedRealtime() + ScreenSound.latencyMs
+            ScreenSound.prepare {
+                decode(clip.mp3) { pcm, atMs, rate, channels ->
+                    ScreenSound.play(clip, StereoSound.convert(pcm, rate, channels), startMs + atMs)
+                }
+            }
             val ok = withTimeoutOrNull(MAX_SPEECH_MS) {
                 if (clip.audibleMs == null) return@withTimeoutOrNull ended.await()
                 while (!ended.isCompleted && player.currentPosition < clip.audibleMs) {
@@ -73,11 +82,23 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
             }
             record(if (ok == false) "failed" else "completed")
         } finally {
+            // After what is still being decoded.
+            val endMs = SystemClock.elapsedRealtime() + ScreenSound.latencyMs
+            ScreenSound.prepare { ScreenSound.cut(clip, endMs) }
             player.release()
         }
     }
 
     private fun audibleMs(mp3: ByteArray): Long? {
+        var last: Long? = null
+        val whole = decode(mp3) { pcm, atMs, rate, channels ->
+            if (RealtimeVoiceCall.pcmRms(pcm) >= AUDIBLE_RMS) last = atMs + pcm.size * 1_000L / (2L * rate * channels)
+        }
+        return last.takeIf { whole }
+    }
+
+    /** Passes on each block with its time in ms, its rate and its channels. Returns false if it took too long. */
+    private fun decode(mp3: ByteArray, block: (pcm: ByteArray, atMs: Long, rate: Int, channels: Int) -> Unit): Boolean {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -91,7 +112,6 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
             val info = MediaCodec.BufferInfo()
             val deadline = System.nanoTime() + DECODE_NS
             var fed = false
-            var last: Long? = null
             while (System.nanoTime() < deadline) {
                 if (!fed) decoder.dequeueInputBuffer(WAIT_US).takeIf { it >= 0 }?.let { index ->
                     val size = extractor.readSampleData(requireNotNull(decoder.getInputBuffer(index)), 0)
@@ -106,22 +126,19 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
                     val pcm = ByteArray(info.size)
                     requireNotNull(decoder.getOutputBuffer(index)).apply { position(info.offset) }.get(pcm)
                     val out = decoder.outputFormat
-                    val bytesPerSecond = 2L * out.getInteger(MediaFormat.KEY_SAMPLE_RATE) * out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    if (RealtimeVoiceCall.pcmRms(pcm) >= AUDIBLE_RMS) {
-                        last = info.presentationTimeUs / 1_000 + pcm.size * 1_000L / bytesPerSecond
-                    }
+                    block(pcm, info.presentationTimeUs / 1_000, out.getInteger(MediaFormat.KEY_SAMPLE_RATE), out.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                 }
                 decoder.releaseOutputBuffer(index, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return last
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return true
             }
-            return null
+            return false
         } finally {
             runCatching { codec?.release() }
             extractor.release()
         }
     }
 
-    private class Source(private val bytes: ByteArray) : MediaDataSource() {
+    internal class Source(private val bytes: ByteArray) : MediaDataSource() {
         override fun getSize() = bytes.size.toLong()
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
             if (position !in 0 until getSize()) return -1

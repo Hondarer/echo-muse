@@ -80,6 +80,8 @@ internal interface WakeEngine : Closeable {
 
     /** Goes on with what it has heard so far, if the engine can. The one for Hey Muse cannot. */
     fun changeThreshold(value: Float) = resetWithThreshold(value)
+    /** Forgets the scores, but not the room that it has heard. */
+    fun resetWindow(value: Float)
     fun reset()
 }
 
@@ -89,6 +91,7 @@ internal class HeyMuseEngine : WakeEngine {
     override fun takeScore() = detector.takePeakWindowMean()
     override fun takePeakScore() = detector.takePeakScore()
     override fun resetWithThreshold(value: Float) = detector.resetWithThreshold(value)
+    override fun resetWindow(value: Float) = detector.resetWindow(value)
     override fun reset() = detector.reset()
     override fun close() = detector.close()
 }

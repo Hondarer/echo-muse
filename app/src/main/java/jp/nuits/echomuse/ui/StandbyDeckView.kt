@@ -5,14 +5,23 @@ import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.phone.CallerCheck
+import jp.nuits.echomuse.phone.Dial
+import jp.nuits.echomuse.phone.DialActions
+import jp.nuits.echomuse.phone.PhoneActions
+import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
+import jp.nuits.echomuse.service.DisasterPicture
+import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.WeatherState
 
 /**
@@ -23,6 +32,7 @@ import jp.nuits.echomuse.service.WeatherState
 internal class StandbyDeckView(
     context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
     startTalk: () -> Unit = {}, closeTalk: () -> Unit = {}, closeIphone: () -> Unit = {},
+    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {}, above: CardAbove? = null,
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
@@ -50,6 +60,14 @@ internal class StandbyDeckView(
     private val notice = NoticeCard(context, openNotice, closeNotice, compact = true)
     private val talk = TalkCard(context, startTalk, closeTalk, compact = true)
     private val iphone = IphoneCard(context, closeIphone, compact = true)
+    private val dial = DialCard(context, dial, close = closeDial)
+    private val phone = PhoneCard(context, phone)
+    /** Between the cards of [pictures] and to [dial]. */
+    private val frame = CardFrame(context).apply { visibility = GONE }
+    private val slide = CardSlide { frame.visibility = if (it) VISIBLE else GONE }
+    private var dialed: Dial? = null
+    private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
+    private val swipe = Swipe(context, { x, y -> x >= 0 && x < WIDTH && y >= TOP && y < TOP + MusePictures.HEIGHT && back?.begin() == true }, { back?.move(it) }, { back?.end(it) })
     private var shown: Drawable? = null
     private var upper = false
     private var note = ""
@@ -63,7 +81,7 @@ internal class StandbyDeckView(
     init {
         clipChildren = false
         val room = CallPictureView.ROOM
-        for (picture in pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        for (picture in listOf(frame) + pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         place(detail, -NoticeDetail.ROOM, TOP - NoticeDetail.ROOM, WIDTH + 2 * NoticeDetail.ROOM, MusePictures.HEIGHT + 2 * NoticeDetail.ROOM)
         place(memo, 0, ROW, MEMO, ROW_HEIGHT)
         place(music, 0, ROW, WIDTH, ROW_HEIGHT)
@@ -71,6 +89,8 @@ internal class StandbyDeckView(
         place(notice, 0, ROW, WIDTH, ROW_HEIGHT)
         place(talk, 0, ROW, WIDTH, ROW_HEIGHT)
         place(iphone, 0, ROW, WIDTH, ROW_HEIGHT)
+        place(this.dial, -DialCard.ROOM, TOP - DialCard.ROOM, WIDTH + 2 * DialCard.ROOM, MusePictures.HEIGHT + 2 * DialCard.ROOM)
+        place(this.phone, -PhoneCard.ROOM, TOP - PhoneCard.ROOM, WIDTH + 2 * PhoneCard.ROOM, MusePictures.HEIGHT + 2 * PhoneCard.ROOM)
     }
 
     private fun place(view: View, x: Int, y: Int, w: Int, h: Int) = addView(view, LayoutParams(w, h).apply { leftMargin = x; topMargin = y })
@@ -78,8 +98,10 @@ internal class StandbyDeckView(
     fun show(card: Drawable?) {
         if (shown === card) return
         val before = shown
+        slide.settle()
         // Nothing is seen behind an open notice, so the next card is there when it goes.
-        val first = before == null || detail.isShown
+        // The times of the radar are pressed to compare them, so they change at once.
+        val atOnce = before == null || detail.isShown || before is DisasterPicture && card is DisasterPicture && card.isOtherTimeOf(before)
         shown = card
         val (lower, top) = pictures
         // With only one kind of card, the same one comes again and again. Nothing should move then.
@@ -88,11 +110,21 @@ internal class StandbyDeckView(
         if (card == null) return pictures.forEach { it.clear() }
         upper = !upper
         val next = if (upper) top else lower
+        val old = if (upper) lower else top
+        val way = (card as? PagePicture)?.way(before) ?: 0
         next.setImageDrawable(card)
         next.visibility = VISIBLE
-        if (first) {
+        if (atOnce) {
             next.alpha = 1f
-            (if (upper) lower else top).clear()
+            old.clear()
+        } else if ((card as? PagePicture)?.isChangeOf(before) == true) {
+            // The user compares what is there, so it changes at once.
+            next.alpha = 1f
+            old.clear()
+        } else if (way != 0 && !phone.isShown && !dial.isShown) {
+            next.alpha = 1f
+            old.alpha = 1f
+            slide.start(old, next, way > 0) { old.clear() }
         } else if (upper) {
             top.alpha = 0f
             top.animate().alpha(1f).setDuration(FADE_MS).withEndAction { lower.clear() }
@@ -102,10 +134,10 @@ internal class StandbyDeckView(
         }
     }
 
-    /** Also stops touches, and lets go of the large bitmap. */
-    private fun CallPictureView.clear() {
-        visibility = INVISIBLE
-        setImageDrawable(null)
+    /** Without [fade], the [card] is there at once: after a call, the user has not seen the one before it for a while, or saw this one in the call. */
+    fun show(card: Drawable?, fade: Boolean) {
+        if (!fade && card != null && shown !== card) shown = null
+        show(card)
     }
 
     /** The weather fills the place of an empty [note] or of the music. If there is none, the music has the whole width. */
@@ -156,6 +188,65 @@ internal class StandbyDeckView(
 
     /** The notice and the talk have to be hidden meanwhile. */
     fun showIphone(arrived: PhoneNotice?) = iphone.show(arrived)
+
+    /** It covers the card or the notice that is there. */
+    fun showPhone(call: PhoneCall?, ended: PhoneEnded?, caller: CallerCheck?) {
+        // A call comes at once.
+        if (call != null || ended != null) slide.settle()
+        phone.show(call, ended, caller)
+    }
+
+    /** The user goes back. Returns false if there is nothing to go back from. */
+    fun phoneBack() = phone.back() || dial.back()
+
+    /** It covers the card that led to it. It only moves if the user [watched] that card and went on from it or back to it. */
+    fun showDial(wanted: Dial?, watched: Boolean) {
+        if (wanted === dialed) return
+        val before = dialed
+        dialed = wanted
+        if (wanted == null && back?.dialLeaves == true) return
+        slide.settle()
+        val card = pictures[if (upper) 1 else 0]
+        val moves = watched && shown != null && !detail.isShown && !phone.isShown
+        if (before == null && wanted != null && moves) {
+            dial.show(wanted)
+            rest(card)
+            slide.start(card, dial, true) {}
+        } else if (wanted == null && moves && dial.left) {
+            rest(card)
+            // Until then, it still has its content.
+            slide.start(dial, card, false) { dial.show(null) }
+        } else dial.show(wanted)
+    }
+
+    /** The one with the card, and the other. */
+    private fun views(): Pair<CallPictureView, CallPictureView>? {
+        if (shown == null || detail.isShown || phone.isShown) return null
+        val (lower, top) = pictures
+        return (if (upper) top to lower else lower to top).also { (card, _) -> rest(card) }
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
+
+    /** The cards take the first touch themselves. */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) = event.actionMasked != MotionEvent.ACTION_DOWN && swipe.touch(event)
+
+    /** Ends the fade to this [card], which would go on while it moves. */
+    private fun rest(card: CallPictureView) {
+        pictures.forEach { it.animate().cancel() }
+        card.alpha = 1f
+        pictures.forEach { if (it !== card) it.clear() }
+    }
+
+    /** What the user touches is always at its place. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            slide.settle()
+            back?.forget()
+        }
+        return super.dispatchTouchEvent(event)
+    }
 
     /** Hides the memo, the weather and the music while a card such as a notice takes their place. */
     fun coverRow(covered: Boolean) {

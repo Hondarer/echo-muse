@@ -30,12 +30,13 @@ class RainRadarTest {
             if (url.encodedPath.endsWith(".json")) times.toByteArray() else url.encodedPath.toByteArray()
         },
         // The address stands for the picture.
-        pixels = { body ->
+        pixels = { body, into ->
             val parts = body.decodeToString().removeSuffix(".png").split('/')
             val valid = parts[7]
             val x = parts[parts.size - 2].toInt() * 256 - RainTiles.x(tokyo.longitude).toInt()
             val y = parts.last().toInt() * 256 - RainTiles.y(tokyo.latitude).toInt()
-            IntArray(256 * 256) { rain(valid, x + it % 256, y + it / 256)?.color ?: 0x00FFFFFF }
+            for (i in into.indices) into[i] = rain(valid, x + i % 256, y + i / 256)?.color ?: 0x00FFFFFF
+            true
         },
         clock = { now },
     )
@@ -125,6 +126,57 @@ class RainRadarTest {
         assertSame(whole, radar.load(tokyo, maps = false))
     }
 
+    @Test fun readsTheOtherMapsWhenAsked() = runBlocking {
+        // Far enough away to be on the map only.
+        rain = { valid, x, y -> RainLevel.HEAVY.takeIf { valid == "20261229042000" && x in 60..70 && y in -3..3 } }
+        val first = requireNotNull(load())
+        assertEquals(listOf(0, 30, 60), first.frames.filter { it.whole }.map { it.minutes })
+        val before = asked.size
+        val more = requireNotNull(radar.load(tokyo, 20))
+        assertEquals(20, more.map(20).minutes)
+        assertNotNull(more.nearest(20))
+        assertTrue(asked.drop(before).all { "/20261229040000/none/20261229042000/" in it.encodedPath })
+        assertTrue(asked.size - before <= 9)
+        // Once is enough, and the others are still there.
+        val after = asked.size
+        assertSame(more, radar.load(tokyo, 20))
+        assertSame(more, radar.load(tokyo, 60))
+        assertSame(more, load())
+        assertEquals(after, asked.size)
+        // Without it, the nearest map stays.
+        online = false
+        assertSame(more, radar.load(tokyo, 50))
+        assertEquals(60, more.map(50).minutes)
+    }
+
+    @Test fun whoWaitsGetsTheLastMaps() = runBlocking {
+        val first = requireNotNull(load())
+        now = now.plus(Duration.ofMinutes(9))
+        val requests = asked.size
+        assertSame(first, radar.load(tokyo, 30))
+        assertEquals(requests, asked.size)
+        // A map that is missing belongs to the same observation.
+        val more = requireNotNull(radar.load(tokyo, 10))
+        assertEquals(first.time, more.time)
+        assertTrue(asked.drop(requests).all { "/20261229040000/none/20261229041000/" in it.encodedPath })
+        radar.fill(tokyo)
+        assertTrue(requireNotNull(radar.load(tokyo, 0)).frames.all { it.whole })
+        // But not for too long.
+        now = now.plus(Duration.ofMinutes(30))
+        online = false
+        assertNull(radar.load(tokyo, 30))
+    }
+
+    @Test fun findsRainOnTheMap() {
+        val dry = requireNotNull(load())
+        assertTrue(RainRadar.MAPS.all(dry::clear))
+        now = now.plus(Duration.ofMinutes(6))
+        rain = { valid, x, y -> RainLevel.TRACE.takeIf { valid == "20261229043000" && x == -100 && y == 100 } }
+        val wet = requireNotNull(load())
+        assertTrue(wet.clear(0) && !wet.clear(30) && wet.clear(60))
+        assertEquals("southwest", wet.nearest(30, RainLevel.TRACE)?.second)
+    }
+
     @Test fun keepsTheDataForAWhile() {
         val first = requireNotNull(load())
         val requests = asked.size
@@ -143,7 +195,7 @@ class RainRadarTest {
     }
 
     @Test fun anAnswerThatIsNoTileIsNotADryDay() {
-        val broken = RainRadar(get = { if (it.encodedPath.endsWith(".json")) times.toByteArray() else ByteArray(0) }, pixels = { null }, clock = { now })
+        val broken = RainRadar(get = { if (it.encodedPath.endsWith(".json")) times.toByteArray() else ByteArray(0) }, pixels = { _, _ -> false }, clock = { now })
         assertNull(runBlocking { broken.load(tokyo) })
         times = "<html>"
         assertNull(load())
@@ -156,5 +208,9 @@ class RainRadarTest {
         assertNull(sample.home[0])
         assertTrue(sample.begins != null && sample.home.filterNotNull().max() >= RainLevel.HEAVY)
         assertTrue(sample.facts().has("sample"))
+        val more = sample.with(RainRadar.sample(tokyo, now, 20, whole = true))
+        assertEquals(sample.home, more.home)
+        assertEquals(sample.frames.map { it.at }, more.frames.map { it.at })
+        assertEquals(20, more.map(20).minutes)
     }
 }

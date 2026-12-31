@@ -16,7 +16,7 @@ class CallCoordinatorTest {
     private var farewells = 0
     private var reactions = 0
     private var now = 0L
-    private val events = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, farewell = { farewells++ },
+    private val events = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, farewell = { farewells++ },
         reactionShown = { reactions++ }) { chimes++ }
 
     private val speaker = object : VoicePcmSink {
@@ -51,6 +51,23 @@ class CallCoordinatorTest {
         assertFalse(state.value.callPreparing)
     }
 
+    @Test fun theFirstWordsOfMuseCannotBeInterrupted() {
+        events.opening(true)
+        events.preparing(true)
+        send(VoiceCallEvent.Ready)
+        assertFalse(state.value.canInterrupt)
+        events.announcing(true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        assertFalse(state.value.canInterrupt)
+        events.announcing(false)
+        events.preparing(false)
+        events.opening(false)
+        assertFalse(state.value.canInterrupt)
+        // A reply after the ready sound.
+        events.announcing(true)
+        assertTrue(state.value.canInterrupt)
+    }
+
     @Test fun callTimeStartsWhenTheUserCanTalk() {
         now = 5_000L
         val (call, cue) = connectWithoutCue()
@@ -67,7 +84,7 @@ class CallCoordinatorTest {
     /** Connects a call that does not ask the user to talk before the returned function is called. */
     private fun connectWithoutCue(video: Boolean = false): Pair<CallCoordinator, () -> Boolean> {
         var cue: (() -> Boolean)? = null
-        val call = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, awaitCue = { cue = it }) { chimes++ }
+        val call = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, awaitCue = { cue = it }) { chimes++ }
         if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
         return call to checkNotNull(cue)
     }
@@ -104,7 +121,7 @@ class CallCoordinatorTest {
     @Test fun explanationStartsWithoutAskingTheUserToTalk() {
         for (video in listOf(false, true)) {
             state.value = EchoMuseUiState(callPhase = CallPhase.CONNECTING)
-            val call = CallCoordinator(state, { active }, CallSilenceTimer {}, { now }, awaitCue = { fail("waits for the sound") }) { chimes++ }
+            val call = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, awaitCue = { fail("waits for the sound") }) { chimes++ }
             call.preparing(true)
             if (video) call.onVideo(VideoCallEvent.Connected("udp")) else call.onVoice(VoiceCallEvent.Ready)
             assertEquals(CallPhase.THINKING, phase)
@@ -539,103 +556,171 @@ class CallCoordinatorTest {
         assertEquals("question\n\nanswer", state.value.transcriptText)
     }
 
-    /** The microphone hears [rms] for [ms]. */
-    private fun mic(rms: Int, ms: Int) = repeat(ms / 40) {
-        now += 40
-        send(VoiceCallEvent.AudioLevel(rms, false))
-        if (it % 6 == 5) events.tickWork(false)
+    private fun hear(vararg speech: UserSpeech) = speech.forEach(events::onUserSpeech)
+    private fun starts(item: String) = hear(UserSpeech.Started(item))
+    private fun says(item: String, vararg pieces: String) = pieces.forEach { hear(UserSpeech.Words(item, it)) }
+    private fun ends(item: String, text: String) = hear(UserSpeech.Stopped(item), UserSpeech.Text(item, text))
+
+    /** [ms] pass in the call, without a sound. */
+    private fun pass(ms: Int) = repeat(ms / 200) {
+        now += 200
+        level(speaking = false)
+        events.tickWork(false)
     }
 
     private fun shown() = state.value.run {
         jp.nuits.echomuse.ui.captionMessages(transcriptText, transcriptUserParts, transcriptReactions, transcriptWaiting)
-            .map { if (it.waiting) "..." else it.text }
+            .map { if (it.waiting) "..." else if (it.user) "> ${it.text}" else it.text }
     }
 
-    @Test fun dotsStandForTheUserUntilTheTextArrives() {
+    /** The user does not talk at once. */
+    private fun connect() {
         send(VoiceCallEvent.Ready)
-        mic(40, 1_000)
+        now += 2_000
+    }
+
+    @Test fun theBubbleGrowsWithTheWordsOfTheUser() {
+        connect()
         assertEquals(emptyList<String>(), shown())
-        mic(200, 400)
+        starts("a")
         assertEquals(listOf("..."), shown())
         assertTrue("nothing is known to be said", state.value.transcriptUserParts.isEmpty())
-        mic(40, 1_000)
-        events.onUserLine(UserLine("1", "hi"))
-        assertEquals("the first line waits for its turn", listOf("..."), shown())
+        says("a", "good")
+        assertEquals(listOf("> good"), shown())
+        assertNull(state.value.transcriptWaiting)
+        says("a", " mor", "ning")
+        assertEquals(listOf("> good morning"), shown())
+        ends("a", "Good morning.")
+        assertEquals(listOf("> Good morning."), shown())
+        events.onUserLine(UserLine("1", "Good morning"))
+        assertEquals("the first line waits for its turn", listOf("> Good morning."), shown())
         send(VoiceCallEvent.WorkingChanged(true))
-        assertEquals(listOf("hi"), shown())
-        send(VoiceCallEvent.TranscriptDone("a", "hello"), VoiceCallEvent.WorkingChanged(false))
-        mic(200, 800)
-        assertEquals(listOf("hi", "hello", "..."), shown())
+        assertEquals(listOf("> Good morning"), shown())
+        send(VoiceCallEvent.TranscriptDone("r", "hello"), VoiceCallEvent.WorkingChanged(false))
+        assertEquals(listOf("> Good morning", "hello"), shown())
+        starts("b")
+        assertEquals(listOf("> Good morning", "hello", "..."), shown())
+        says("b", "more")
         events.onUserLine(UserLine("2", "more"))
-        assertEquals(listOf("hi", "hello", "more"), shown())
+        assertEquals(listOf("> Good morning", "hello", "> more"), shown())
+        says("b", " late")
+        ends("b", "more late")
+        assertEquals("the chat has the last word", listOf("> Good morning", "hello", "> more"), shown())
     }
 
-    @Test fun onlyTheDotsLeaveWithoutAText() {
-        send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("a", "hello"))
-        mic(200, 800)
-        assertEquals(listOf("hello", "..."), shown())
-        mic(40, 5_000)
-        assertEquals(listOf("hello"), shown())
-        assertNull(state.value.transcriptWaiting)
-        mic(200, 800)
-        assertEquals(listOf("hello", "..."), shown())
+    @Test fun theEndOfTheWakeWordLeavesTheHint() {
+        val (call, cue) = connectWithoutCue()
+        assertTrue(cue())
+        now += 800
+        call.onUserSpeech(UserSpeech.Started("a"))
+        assertEquals(CallPhase.LISTENING, phase)
+        assertEquals("", state.value.transcriptText)
+        call.onUserSpeech(UserSpeech.Words("a", "hi"))
+        assertEquals(listOf("> hi"), shown())
+        now += 1_000
+        call.onUserSpeech(UserSpeech.Started("b"))
+        assertEquals(listOf("> hi", "..."), shown())
+    }
+
+    @Test fun whatBringsNoLineLeavesAlone() {
+        connect()
+        send(VoiceCallEvent.TranscriptDone("r", "hello"))
+        starts("a")
+        ends("a", "")
+        assertEquals("not understood", listOf("hello"), shown())
+        starts("b")
+        says("b", "well")
         send(VoiceCallEvent.InputSuppressed)
+        assertEquals("not meant for Muse", listOf("hello"), shown())
+        starts("c")
+        pass(6_000)
+        assertEquals("the user may talk for long", listOf("hello", "..."), shown())
+        says("c", "so")
+        hear(UserSpeech.Stopped("c"))
+        pass(3_000)
+        assertEquals(listOf("hello", "> so"), shown())
+        pass(2_000)
         assertEquals(listOf("hello"), shown())
+        starts("d")
+        pass(31_000)
+        assertEquals("the end was never told", listOf("hello"), shown())
     }
 
     @Test fun theFirstDotsLeadBackToTheHint() {
-        send(VoiceCallEvent.Ready)
-        mic(200, 800)
-        mic(40, 5_000)
+        connect()
+        starts("a")
+        ends("a", "")
         assertEquals("", state.value.transcriptText)
     }
 
-    @Test fun aReplyBeforeTheTextStaysBelowIt() {
-        send(VoiceCallEvent.Ready)
-        mic(200, 800)
-        send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDone("a", "hello"))
-        assertEquals(listOf("...", "hello"), shown())
-        events.onUserLine(UserLine("1", "hi"))
-        assertEquals(listOf("hi", "hello"), shown())
+    @Test fun aReplyBeforeTheLineStaysBelowIt() {
+        connect()
+        starts("a")
+        says("a", "hi")
+        send(VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.TranscriptDone("r", "hello"))
+        assertEquals(listOf("> hi", "hello"), shown())
+        events.onUserLine(UserLine("1", "Hi"))
+        assertEquals(listOf("> Hi", "hello"), shown())
     }
 
-    @Test fun thereIsOneSetOfDotsForSeveralSentences() {
-        send(VoiceCallEvent.Ready, VoiceCallEvent.TranscriptDone("a", "hello"))
-        repeat(3) {
-            mic(200, 800)
-            mic(40, 600)
-        }
-        assertEquals(listOf("hello", "..."), shown())
-        events.onUserLine(UserLine("1", "one"))
-        events.onUserLine(UserLine("2", "two"))
-        assertEquals(listOf("hello", "one", "two"), shown())
+    @Test fun theNextSentenceGoesOnBelowTheLineOfTheFirst() {
+        connect()
+        send(VoiceCallEvent.TranscriptDone("r", "hello"))
+        starts("a")
+        says("a", "one")
+        ends("a", "one")
+        starts("b")
+        assertEquals(listOf("hello", "> one", "..."), shown())
+        says("b", "tw")
+        events.onUserLine(UserLine("1", "One"))
+        assertEquals(listOf("hello", "> One", "> tw"), shown())
+        says("b", "o")
+        ends("b", "two")
+        events.onUserLine(UserLine("2", "Two"))
+        assertEquals(listOf("hello", "> One", "> Two"), shown())
     }
 
-    @Test fun museAndAClosedMicrophoneBringNoDots() {
-        send(VoiceCallEvent.Ready)
-        repeat(20) {
-            now += 40
-            send(VoiceCallEvent.AudioLevel(500, true))
-        }
-        assertEquals(emptyList<String>(), shown())
+    @Test fun nothingIsShownWhileTheUserIsNotAsked() {
+        connect()
         events.preparing(true)
-        mic(500, 800)
+        starts("a")
         assertEquals(emptyList<String>(), shown())
         events.preparing(false)
-        mic(500, 800)
+        starts("b")
         assertEquals(listOf("..."), shown())
         events.announcing(true)
         assertEquals(emptyList<String>(), shown())
     }
 
-    @Test fun videoCallsShowTheDotsToo() {
-        events.onVideo(VideoCallEvent.Connected("udp"))
-        repeat(20) {
+    @Test fun aLoudRoomBringsNoDotsInAVoiceCall() {
+        connect()
+        repeat(50) {
             now += 40
-            events.onVideo(VideoCallEvent.AudioLevel(200, false))
+            send(VoiceCallEvent.AudioLevel(900, false))
         }
+        assertEquals(emptyList<String>(), shown())
+    }
+
+    /** The microphone of a video call hears [rms] for [ms]. */
+    private fun mic(rms: Int, ms: Int) = repeat(ms / 40) {
+        now += 40
+        events.onVideo(VideoCallEvent.AudioLevel(rms, false))
+        if (it % 6 == 5) events.tickWork(false)
+    }
+
+    @Test fun videoCallsShowDotsUntilTheTextArrives() {
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        mic(900, 600)
+        mic(40, 1_000)
+        assertEquals("the end of the wake word", emptyList<String>(), shown())
+        mic(200, 800)
         assertEquals(listOf("..."), shown())
         events.onVideoUserLine(UserLine("1", "hi"))
-        assertEquals(listOf("hi"), shown())
+        assertEquals(listOf("> hi"), shown())
+        mic(40, 1_000)
+        mic(200, 800)
+        assertEquals(listOf("> hi", "..."), shown())
+        mic(40, 5_000)
+        assertEquals(listOf("> hi"), shown())
     }
 }

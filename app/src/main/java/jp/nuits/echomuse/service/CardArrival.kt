@@ -120,8 +120,8 @@ internal class CardArrival(
         } finally {
             busy = false
         }
-        // Without the voice, the card has to do.
-        if (called && !briefing.heard) appear(kind) { items }
+        // Without the voice, the card has to do. After the button or a timeout, it is still there.
+        if (called && !briefing.heard && !state.value.cardArrived) appear(kind) { items }
     }
 
     private fun events(kind: Kind, take: Boolean): List<Item> = synchronized(waiting) { waiting.filter { it.kind === kind }.also { if (take) waiting.removeAll(it) } }

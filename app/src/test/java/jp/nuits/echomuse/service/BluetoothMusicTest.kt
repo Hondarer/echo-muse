@@ -78,6 +78,38 @@ class BluetoothMusicTest {
         assertEquals(SoundPlace.STEP_MS, place.nextMs(6_000))
     }
 
+    @Test fun aPhoneThatIsHereForItsCallsAloneHasNoMusic() {
+        val link = MusicLink()
+        // Before the connection is known, the player alone counts.
+        assertEquals(MusicLink.State.ON, link.state(player = true, now = 0))
+        link.follow(null)
+        assertEquals(MusicLink.State.ON, link.state(player = true, now = 100))
+        link.follow(true)
+        assertEquals(MusicLink.State.ON, link.state(player = true, now = 200))
+        // The music ends, but the phone still answers as a player.
+        link.follow(false)
+        assertEquals(MusicLink.State.BREAK, link.state(player = true, now = 1_000))
+        assertEquals(MusicLink.State.OFF, link.state(player = true, now = 3_000))
+        assertEquals(MusicLink.State.OFF, link.state(player = true, now = 90_000))
+        link.follow(true)
+        assertEquals(MusicLink.State.ON, link.state(player = true, now = 91_000))
+        // The phone goes away.
+        link.follow(null)
+        assertEquals(MusicLink.State.BREAK, link.state(player = true, now = 92_000))
+        assertEquals(MusicLink.State.OFF, link.state(player = true, now = 94_000))
+    }
+
+    @Test fun aShortBreakOfTheConnectionStartsOverEachTime() {
+        val link = MusicLink()
+        link.follow(true)
+        link.state(player = true, now = 0)
+        assertEquals(MusicLink.State.BREAK, link.state(player = false, now = 1_000))
+        assertEquals(MusicLink.State.BREAK, link.state(player = false, now = 2_900))
+        assertEquals(MusicLink.State.ON, link.state(player = true, now = 2_950))
+        assertEquals(MusicLink.State.BREAK, link.state(player = false, now = 3_500))
+        assertEquals(MusicLink.State.OFF, link.state(player = false, now = 5_500))
+    }
+
     @Test fun shortSoundsAndGapsDoNotMoveTheMusic() {
         val place = SoundPlace()
         assertFalse(place.update(playing = true, sound = true, now = 0))

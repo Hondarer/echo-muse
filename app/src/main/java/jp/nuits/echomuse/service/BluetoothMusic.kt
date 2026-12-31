@@ -171,10 +171,39 @@ internal class SoundPlace {
     }
 }
 
+/** Whether the phone is connected for its music. It can also be here for its calls alone, and still tell what it plays. */
+internal class MusicLink {
+    enum class State { ON, BREAK, OFF }
+
+    private var known: Boolean? = null
+    private var lostAt: Long? = null
+
+    /** [music] is null without a phone, and before that is known. */
+    fun follow(music: Boolean?) {
+        // Once it is known, null means that the phone has gone.
+        if (music != null || known != null) known = music ?: false
+    }
+
+    /** [player] is whether the phone answers as a player. A device that never tells more than that goes by it alone. */
+    fun state(player: Boolean, now: Long): State {
+        if (player && known != false) {
+            lostAt = null
+            return State.ON
+        }
+        val since = lostAt ?: now.also { lostAt = it }
+        return if (now - since < BREAK_MS) State.BREAK else State.OFF
+    }
+
+    companion object {
+        /** A connection that comes back this soon does not make the card flicker. */
+        const val BREAK_MS = 2_000L
+    }
+}
+
 /**
  * Music that a phone plays through this device over Bluetooth. The Bluetooth app of LineageOS publishes the
  * phone's player as a media browser service, so no notification access is needed to show and control it.
- * Everything here runs on the main thread, except [phone] and [isHere].
+ * Everything here runs on the main thread, except [phone], [isHere] and [isLinked].
  */
 @SuppressLint("StaticFieldLeak") // Holds the application context only.
 internal object BluetoothMusic {
@@ -198,6 +227,11 @@ internal object BluetoothMusic {
     private var pausedAt: Long? = null
 
     private val place = SoundPlace()
+    private val link = MusicLink()
+
+    /** Whether the phone is connected for its music. Safe on any thread. */
+    @Volatile var isLinked = false
+        private set
 
     private val coverLoader by lazy { Executors.newSingleThreadExecutor() }
     private val slot = CoverSlot<Bitmap>()
@@ -223,6 +257,14 @@ internal object BluetoothMusic {
      */
     @Volatile var isHere = false
         private set
+
+    /** Whether the phone is connected for its music, or null without a phone. */
+    fun follow(music: Boolean?) {
+        main.post {
+            link.follow(music)
+            publish()
+        }
+    }
 
     fun togglePlay() {
         val controls = controller?.transportControls ?: return
@@ -287,6 +329,16 @@ internal object BluetoothMusic {
     private fun publish() {
         val metadata = controller?.metadata
         val state = controller?.playbackState
+        main.removeCallbacks(listen)
+        val linked = link.state(isConnected(state?.state), SystemClock.elapsedRealtime())
+        if (linked == MusicLink.State.BREAK) {
+            main.postDelayed(listen, MusicLink.BREAK_MS)
+            return
+        }
+        if (isLinked != (linked == MusicLink.State.ON)) {
+            isLinked = !isLinked
+            Log.i(TAG, "the phone is ${if (isLinked) "connected" else "not connected"} for its music")
+        }
         findPlace(state?.state)
         val track = NowPlaying.of(
             metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
@@ -313,9 +365,8 @@ internal object BluetoothMusic {
     }
 
     private fun findPlace(state: Int?) {
-        main.removeCallbacks(listen)
-        if (!isConnected(state)) place.forget()
-        val playing = NowPlaying.isPlaying(state)
+        if (!isLinked) place.forget()
+        val playing = isLinked && NowPlaying.isPlaying(state)
         // The sound of the phone is music for Android. Muse's voice and the sounds of this app are not.
         val sound = playing && context?.getSystemService(AudioManager::class.java)?.isMusicActive == true
         val now = SystemClock.elapsedRealtime()

@@ -39,6 +39,13 @@ class MuseCameraTest {
         assertEquals(ShutterCue.MAX_MS, cueMs(0L..60_000L))
     }
 
+    @Test fun theClipOfTheAvatarReachesTheShotTogetherWithTheCamera() {
+        val waiting = CameraAct(1, Motion(java.io.File("a.mp4"), 0, Motion.Kind.PHOTO))
+        assertNull(waiting.position(20_000))
+        val act = waiting.copy(startsAtMs = 25_000)
+        assertEquals(listOf(0L, 0L, 1_200L, 5_000L), listOf(19_000L, 20_000L, 21_200L, 25_000L).map(act::position))
+    }
+
     @Test fun theCountdownEndsWithOne() {
         assertEquals(listOf(5, 5, 4, 1, 1), listOf(5_000L, 4_001L, 4_000L, 1_000L, 1L).map(MuseCamera::secondsLeft))
     }

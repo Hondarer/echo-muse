@@ -60,4 +60,10 @@ class CallVolumeTest {
         // A boost cannot go above the maximum.
         assertEquals(4 to 1f, match(3f))
     }
+
+    @Test fun aVolumeInPercentCanBeBetweenTwoSteps() {
+        val db = mapOf(1 to -40f, 2 to -20f, 3 to -10f, 4 to 0f)
+        fun share(percent: Int) = CallVolume.shareDb(percent, 4) { db.getValue(it) }
+        assertEquals(listOf(-40f, -40f, -20f, -15f, 0f), listOf(5, 25, 50, 63, 100).map { Math.round(share(it)).toFloat() })
+    }
 }

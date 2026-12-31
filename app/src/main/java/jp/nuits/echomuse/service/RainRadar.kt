@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.BitmapFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -22,7 +23,6 @@ import kotlin.math.PI
 import kotlin.math.asinh
 import kotlin.math.atan
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.sqrt
@@ -48,7 +48,6 @@ internal enum class RainLevel(val from: Int, val color: Int) {
         /** Null for a pixel without rain. */
         fun of(pixel: Int): RainLevel? {
             if (pixel ushr 24 < 128) return null
-            // The device is slow, and a wet day has more than a million pixels. All of them have one of these colors.
             for (level in entries) if (level.color == pixel) return level
             return entries.minBy { level -> far(pixel, level.color, 16) + far(pixel, level.color, 8) + far(pixel, level.color, 0) }
         }
@@ -61,7 +60,8 @@ internal enum class RainLevel(val from: Int, val color: Int) {
 internal object RainTiles {
     /** The agency has only 4, 6, 8 and 10. For others, the server answers with empty tiles, which look like a day without rain. */
     const val ZOOM = 8
-    const val SIZE = 256
+    const val BITS = 8
+    const val SIZE = 1 shl BITS
     private const val WORLD = SIZE shl ZOOM
 
     fun x(longitude: Double): Double = (longitude + 180) / 360 * WORLD
@@ -70,8 +70,11 @@ internal object RainTiles {
     fun latitude(y: Double): Double = Math.toDegrees(atan(sinh(PI * (1 - 2 * y / WORLD))))
 }
 
-/** The rain at one time. The tiles have one byte for each pixel: 0 without rain, otherwise the place in [RainLevel] plus 1. */
-internal class RainFrame(val minutes: Int, val at: Instant, tiles: Map<Pair<Int, Int>, ByteArray>) {
+/**
+ * The rain at one time. The tiles have one byte for each pixel: 0 without rain, otherwise the place in [RainLevel] plus 1.
+ * They cover the [whole] map or only the place of the user.
+ */
+internal class RainFrame(val minutes: Int, val at: Instant, tiles: Map<Pair<Int, Int>, ByteArray>, val whole: Boolean = true) {
     // The map asks for each of its points, so finding a tile must not create objects.
     private val left = tiles.keys.minOfOrNull { it.first } ?: 0
     private val top = tiles.keys.minOfOrNull { it.second } ?: 0
@@ -80,12 +83,29 @@ internal class RainFrame(val minutes: Int, val at: Instant, tiles: Map<Pair<Int,
     private val grid = Array(columns * rows) { tiles[left + it % columns to top + it / columns] }
 
     fun at(x: Int, y: Int): RainLevel? {
-        val column = Math.floorDiv(x, RainTiles.SIZE) - left
-        val row = Math.floorDiv(y, RainTiles.SIZE) - top
-        if (column !in 0 until columns || row !in 0 until rows) return null
-        val tile = grid[row * columns + column] ?: return null
-        val level = tile[Math.floorMod(y, RainTiles.SIZE) * RainTiles.SIZE + Math.floorMod(x, RainTiles.SIZE)].toInt()
-        return if (level > 0) RainLevel.entries[level - 1] else null
+        val one = ByteArray(1)
+        row(intArrayOf(x), y, one)
+        return if (one[0] > 0) RainLevel.entries[one[0] - 1] else null
+    }
+
+    /**
+     * Writes the values of the pixels at [xs], in rising order, of the row [y] into [into]. The app on the device is a debug build,
+     * where each call costs time, so whatever needs many pixels reads whole rows.
+     */
+    fun row(xs: IntArray, y: Int, into: ByteArray) {
+        val row = (y shr RainTiles.BITS) - top
+        if (row < 0 || row >= rows) return into.fill(0)
+        val start = (y and RainTiles.SIZE - 1) shl RainTiles.BITS
+        var i = 0
+        while (i < xs.size) {
+            val column = xs[i] shr RainTiles.BITS
+            val end = (column + 1) shl RainTiles.BITS
+            val tile = if (column < left || column >= left + columns) null else grid[row * columns + column - left]
+            while (i < xs.size && xs[i] < end) {
+                into[i] = if (tile == null) 0 else tile[start + (xs[i] and RainTiles.SIZE - 1)]
+                i++
+            }
+        }
     }
 
     /**
@@ -105,14 +125,21 @@ internal class RainFrame(val minutes: Int, val at: Instant, tiles: Map<Pair<Int,
 }
 
 /**
- * The rain around [region] now and in the next hour. Only the frames of [RainRadar.MAPS] cover the whole map.
+ * The rain around [region] now and in the next hour. At first only the frames of [RainRadar.MAPS] cover the whole map.
  * Without [maps] not even these do, so that only [home] can be used.
  */
 internal class Rain(val region: Region, val frames: List<RainFrame>, val sample: Boolean = false, val maps: Boolean = true) {
     val time: Instant get() = frames.first().at
     val home: List<RainLevel?> = frames.map { it.near(region.latitude, region.longitude) }
 
-    fun map(minutes: Int): RainFrame = frames.filter { it.minutes in RainRadar.MAPS }.minBy { kotlin.math.abs(it.minutes - minutes) }
+    /** The map of that time, or the nearest one that has been read. */
+    fun map(minutes: Int): RainFrame = frames.filter { it.whole }.ifEmpty { frames }.minBy { kotlin.math.abs(it.minutes - minutes) }
+
+    /** The time without a map that [minutes] stands for, or null if there is nothing left to read. */
+    fun lacks(minutes: Int): RainFrame? = frames.firstOrNull { it.minutes == minutes && !it.whole }
+
+    /** The same with [frame] in the place of the one of its time. */
+    fun with(frame: RainFrame) = Rain(region, frames.map { if (it.minutes == frame.minutes) frame else it }, sample, maps)
 
     /** When it begins to rain. Null if it rains already or stays dry. */
     val begins: RainFrame? = if (home[0] != null) null else frames.getOrNull(home.indexOfFirst { it != null })
@@ -122,22 +149,46 @@ internal class Rain(val region: Region, val frames: List<RainFrame>, val sample:
 
     /** The distance and direction of the nearest rain on the map that is at least as strong as [from]. Null if there is none. */
     fun nearest(minutes: Int, from: RainLevel = RainLevel.WEAK): Pair<Double, String>? {
-        val frame = map(minutes)
-        val left = RainTiles.x(region.longitude - RainRadar.WIDTH / 2).toInt()
-        val right = RainTiles.x(region.longitude + RainRadar.WIDTH / 2).toInt()
-        val top = RainTiles.y(region.latitude + RainRadar.HEIGHT / 2).toInt()
-        val bottom = RainTiles.y(region.latitude - RainRadar.HEIGHT / 2).toInt()
         val x = RainTiles.x(region.longitude)
         val y = RainTiles.y(region.latitude)
-        var found: Pair<Double, Double>? = null
-        for (py in top..bottom) for (px in left..right) {
-            if ((frame.at(px, py) ?: continue) < from) continue
-            val step = px + .5 - x to py + .5 - y
-            if (found == null || hypot(step.first, step.second) < hypot(found.first, found.second)) found = step
+        var nearest = Double.MAX_VALUE
+        var dx = 0.0
+        var dy = 0.0
+        val weakest = from.ordinal + 1
+        rows(minutes) { py, xs, levels ->
+            val down = py + .5 - y
+            for (i in xs.indices) if (levels[i] >= weakest) {
+                val along = xs[i] + .5 - x
+                val square = along * along + down * down
+                if (square < nearest) { nearest = square; dx = along; dy = down }
+            }
+            true
         }
-        val (dx, dy) = found ?: return null
+        if (nearest == Double.MAX_VALUE) return null
         val km = MapAreas.distanceKm(region.latitude, region.longitude, RainTiles.latitude(y + dy), RainTiles.longitude(x + dx))
         return km to DIRECTIONS[Math.floorMod(Math.round(Math.toDegrees(kotlin.math.atan2(dx, -dy)) / 45).toInt(), 8)]
+    }
+
+    /** Whether there is no rain anywhere on the map. */
+    fun clear(minutes: Int): Boolean {
+        var clear = true
+        rows(minutes) { _, _, levels ->
+            for (level in levels) if (level > 0) clear = false
+            clear
+        }
+        return clear
+    }
+
+    /** Hands over what the map shows, row by row, until [use] returns false. */
+    private inline fun rows(minutes: Int, use: (Int, IntArray, ByteArray) -> Boolean) {
+        val frame = map(minutes)
+        val left = RainTiles.x(region.longitude - RainRadar.WIDTH / 2).toInt()
+        val xs = IntArray(RainTiles.x(region.longitude + RainRadar.WIDTH / 2).toInt() - left + 1) { left + it }
+        val levels = ByteArray(xs.size)
+        for (y in RainTiles.y(region.latitude + RainRadar.HEIGHT / 2).toInt()..RainTiles.y(region.latitude - RainRadar.HEIGHT / 2).toInt()) {
+            frame.row(xs, y, levels)
+            if (!use(y, xs, levels)) return
+        }
     }
 
     /** Without the steps that are over at [now]. Null if nothing is left. The map of the observation goes with its step. */
@@ -167,6 +218,13 @@ internal interface RainSource {
     fun held(region: Region): Rain?
     /** Null if there is nothing that is new enough. Without [maps], only the rain at the place of the user is read. */
     suspend fun load(region: Region, maps: Boolean = true): Rain?
+    /**
+     * With the maps and that of [minutes], which can be missing if it could not be read. What has been read before serves for this
+     * even if [load] would read it again, because the user waits. So call that afterwards.
+     */
+    suspend fun load(region: Region, minutes: Int): Rain? = load(region)
+    /** Reads the maps of all times that are still missing, for the next touch. */
+    suspend fun fill(region: Region) {}
 }
 
 /**
@@ -175,19 +233,23 @@ internal interface RainSource {
  */
 internal class RainRadar(
     private val get: suspend (HttpUrl) -> ByteArray = WebText::bytes,
-    private val pixels: (ByteArray) -> IntArray? = ::decode,
+    /** Writes the pixels of a tile into an array of that size, or returns false. */
+    private val pixels: (ByteArray, IntArray) -> Boolean = ::decode,
     private val clock: () -> Instant = Instant::now,
 ) : RainSource {
     private class Loaded(val rain: Rain, val at: Instant)
 
     private val lock = Mutex()
     @Volatile private var last: Loaded? = null
+    /** For one tile after another, because a new one for each keeps the garbage collector busy. */
+    private val buffer = IntArray(RainTiles.SIZE * RainTiles.SIZE)
 
     override fun held(region: Region): Rain? = last?.takeIf { it.rain.region == region && Duration.between(it.at, clock()) < KEPT }?.rain
 
     /** The same data serve for a few minutes. */
     override suspend fun load(region: Region, maps: Boolean): Rain? = lock.withLock {
         held(region)?.takeIf { it.maps || !maps }?.let { return it }
+        val start = System.nanoTime()
         val fresh = try {
             withTimeoutOrNull(TIMEOUT_MS) { download(region, maps) }
         } catch (_: IOException) {
@@ -195,10 +257,46 @@ internal class RainRadar(
         } catch (_: JSONException) {
             null
         }
-        CallDiagnostics.record(OPERATION, if (fresh == null) "download_failed" else "received")
+        CallDiagnostics.took(OPERATION, if (fresh == null) "download_failed" else "received", start)
         if (fresh == null) return last?.rain?.takeIf { it.region == region && (it.maps || !maps) && Duration.between(it.time, clock()) < OLD }
         last = Loaded(fresh, clock())
         fresh
+    }
+
+    /** Most users never ask for the times between [MAPS], so these are read one by one. */
+    override suspend fun load(region: Region, minutes: Int): Rain? {
+        val old = last?.rain?.takeIf { it.region == region && it.maps && Duration.between(it.time, clock()) < OLD }
+        val rain = old ?: load(region) ?: return null
+        if (rain.lacks(minutes) == null) return rain
+        return lock.withLock {
+            val held = last?.takeIf { it.rain.region == region && it.rain.maps } ?: return rain
+            // Another touch can have read it meanwhile.
+            val frame = held.rain.lacks(minutes) ?: return held.rain
+            val start = System.nanoTime()
+            val tiles = try {
+                withTimeoutOrNull(TIMEOUT_MS) { coroutineScope { tiles(STAMP.format(held.rain.time.atOffset(ZoneOffset.UTC)), STAMP.format(frame.at.atOffset(ZoneOffset.UTC)), around(region)).awaitAll().toMap() } }
+            } catch (_: IOException) {
+                null
+            }
+            CallDiagnostics.took(OPERATION, if (tiles == null) "download_failed" else "map_received", start)
+            if (tiles == null) return held.rain
+            held.rain.with(RainFrame(minutes, frame.at, tiles)).also { last = Loaded(it, held.at) }
+        }
+    }
+
+    override suspend fun fill(region: Region) {
+        for (minutes in STEPS) if (load(region, minutes)?.let { it.maps && it.lacks(minutes) == null } != true) return
+    }
+
+    /** The tiles of the whole map. */
+    private fun around(region: Region): List<Pair<Int, Int>> {
+        val (left, top) = tile(region.latitude + HEIGHT / 2, region.longitude - WIDTH / 2)
+        val (right, bottom) = tile(region.latitude - HEIGHT / 2, region.longitude + WIDTH / 2)
+        return (left..right).flatMap { x -> (top..bottom).map { x to it } }
+    }
+
+    private fun CoroutineScope.tiles(base: String, valid: String, places: List<Pair<Int, Int>>) = places.map { (x, y) ->
+        async { (x to y) to levels(get("$PLACE/$base/none/$valid/surf/hrpns/${RainTiles.ZOOM}/$x/$y.png".toHttpUrl())) }
     }
 
     private suspend fun download(region: Region, maps: Boolean): Rain = coroutineScope {
@@ -209,20 +307,31 @@ internal class RainRadar(
         val start = LocalDateTime.parse(base, STAMP)
         val offered = times.filter { it.getString("basetime") == base }.map { it.getString("validtime") }.toSet() + base
         val home = tile(region.latitude, region.longitude)
-        val (left, top) = tile(region.latitude + HEIGHT / 2, region.longitude - WIDTH / 2)
-        val (right, bottom) = tile(region.latitude - HEIGHT / 2, region.longitude + WIDTH / 2)
-        val all = (left..right).flatMap { x -> (top..bottom).map { x to it } }
-        val frames = (0..60 step STEP).map { it to STAMP.format(start.plusMinutes(it.toLong())) }.filter { it.second in offered }.map { (minutes, valid) ->
-            minutes to (if (maps && minutes in MAPS) all else listOf(home)).map { (x, y) ->
-                async { (x to y) to levels(get("$PLACE/$base/none/$valid/surf/hrpns/${RainTiles.ZOOM}/$x/$y.png".toHttpUrl())) }
-            }
+        val all = around(region)
+        val frames = STEPS.map { it to STAMP.format(start.plusMinutes(it.toLong())) }.filter { it.second in offered }.map { (minutes, valid) ->
+            minutes to tiles(base, valid, if (maps && minutes in MAPS) all else listOf(home))
         }
-        Rain(region, frames.map { (minutes, tiles) -> RainFrame(minutes, start.plusMinutes(minutes.toLong()).toInstant(ZoneOffset.UTC), tiles.awaitAll().toMap()) }, maps = maps)
+        Rain(region, frames.map { (minutes, tiles) -> RainFrame(minutes, start.plusMinutes(minutes.toLong()).toInstant(ZoneOffset.UTC), tiles.awaitAll().toMap(), whole = maps && minutes in MAPS) }, maps = maps)
     }
 
     private fun levels(png: ByteArray): ByteArray {
-        val pixels = pixels(png)?.takeIf { it.size == RainTiles.SIZE * RainTiles.SIZE } ?: throw IOException("Not a tile")
-        return ByteArray(pixels.size) { i -> ((RainLevel.of(pixels[i])?.ordinal ?: -1) + 1).toByte() }
+        val levels = ByteArray(buffer.size)
+        var wet = false
+        synchronized(buffer) {
+            if (!pixels(png, buffer)) throw IOException("Not a tile")
+            // Neighbors mostly have the same color.
+            var pixel = 0
+            var level: Byte = 0
+            for (i in levels.indices) {
+                if (buffer[i] != pixel) {
+                    pixel = buffer[i]
+                    level = ((RainLevel.of(pixel)?.ordinal ?: -1) + 1).toByte()
+                    if (level > 0) wet = true
+                }
+                levels[i] = level
+            }
+        }
+        return if (wet) levels else DRY_TILE
     }
 
     companion object {
@@ -230,10 +339,14 @@ internal class RainRadar(
         /** What the map shows, in degrees around the user. */
         const val WIDTH = 2.0
         const val HEIGHT = 1.6
-        /** The minutes from now for which there is a map. */
+        /** The minutes from now with a button, for which the map is read at once. */
         val MAPS = listOf(0, 30, 60)
         const val STEP = 10
+        /** All minutes from now that the radar tells. */
+        val STEPS = (0..60 step STEP).toList()
         private const val TIMEOUT_MS = 12_000L
+        /** Many tiles have no rain, and one for all of them saves memory. */
+        private val DRY_TILE = ByteArray(RainTiles.SIZE * RainTiles.SIZE)
         /** A new observation comes every 5 minutes. */
         private val KEPT: Duration = Duration.ofMinutes(5)
         private val OLD: Duration = Duration.ofMinutes(30)
@@ -244,22 +357,25 @@ internal class RainRadar(
         private fun tile(latitude: Double, longitude: Double) =
             floor(RainTiles.x(longitude) / RainTiles.SIZE).toInt() to floor(RainTiles.y(latitude) / RainTiles.SIZE).toInt()
 
-        private fun decode(png: ByteArray): IntArray? {
-            val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size) ?: return null
-            return IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }.also { bitmap.recycle() }
+        private fun decode(png: ByteArray, into: IntArray): Boolean {
+            val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size) ?: return false
+            val fits = bitmap.width == RainTiles.SIZE && bitmap.height == RainTiles.SIZE
+            if (fits) bitmap.getPixels(into, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            bitmap.recycle()
+            return fits
         }
 
         /** Made-up rain that comes from the west and reaches the user in about 20 minutes. */
-        fun sample(region: Region, now: Instant): Rain {
+        fun sample(region: Region, now: Instant): Rain = Rain(region, STEPS.map { sample(region, now, it, whole = it in MAPS) }, sample = true)
+
+        /** One time of the sample that begins at [now]. */
+        fun sample(region: Region, now: Instant, minutes: Int, whole: Boolean): RainFrame {
             val home = tile(region.latitude, region.longitude)
             val (x, y) = home
-            val all = (x - 1..x + 1).flatMap { tx -> (y - 1..y + 1).map { tx to it } }
-            return Rain(region, (0..60 step STEP).map { minutes ->
-                val tiles = (if (minutes in MAPS) all else listOf(home)).associateWith { (tx, ty) ->
-                    cloudy(tx * RainTiles.SIZE - RainTiles.x(region.longitude) - minutes * 1.5, ty * RainTiles.SIZE - RainTiles.y(region.latitude) + minutes * .3)
-                }
-                RainFrame(minutes, now.plus(Duration.ofMinutes(minutes.toLong())), tiles)
-            }, sample = true)
+            val places = if (whole) (x - 1..x + 1).flatMap { tx -> (y - 1..y + 1).map { tx to it } } else listOf(home)
+            return RainFrame(minutes, now.plus(Duration.ofMinutes(minutes.toLong())), places.associateWith { (tx, ty) ->
+                cloudy(tx * RainTiles.SIZE - RainTiles.x(region.longitude) - minutes * 1.5, ty * RainTiles.SIZE - RainTiles.y(region.latitude) + minutes * .3)
+            }, whole)
         }
 
         /** Place and size in pixels, and how strong the middle is. */

@@ -41,10 +41,11 @@ internal class KeyedVideo(
     private var videoTexture = 0
     private var maskTexture = 0
     private var gridBuffer = 0
-    private var gridProgram = 0
-    private var keyProgram = 0
+    private lateinit var gridProgram: Program
+    private lateinit var keyProgram: Program
     private val matrix = FloatArray(16)
     private val readback = ByteBuffer.allocateDirect(WhiteKey.GRID * WhiteKey.GRID * 4)
+    private val colors = ByteArray(readback.capacity())
     private val cells = IntArray(WhiteKey.GRID * WhiteKey.GRID)
     private val fromBlack = IntArray(WhiteKey.GRID * WhiteKey.GRID)
     private var black = false
@@ -101,8 +102,8 @@ internal class KeyedVideo(
         check(EGL14.eglMakeCurrent(display, window, window, context)) { "eglMakeCurrent" }
         EGL14.eglSwapInterval(display, 0)
 
-        gridProgram = program(GRID_SHADER)
-        keyProgram = program(keyShader())
+        gridProgram = Program(program(GRID_SHADER))
+        keyProgram = Program(program(keyShader()))
         videoTexture = texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
         maskTexture = texture(GLES20.GL_TEXTURE_2D)
         val gridTexture = texture(GLES20.GL_TEXTURE_2D)
@@ -132,9 +133,11 @@ internal class KeyedVideo(
         render(gridProgram, WhiteKey.GRID, WhiteKey.GRID)
         readback.clear()
         GLES20.glReadPixels(0, 0, WhiteKey.GRID, WhiteKey.GRID, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, readback)
+        // One copy is much faster than a call for each byte.
+        readback.get(colors)
         for (i in cells.indices) {
-            cells[i] = readback.get(i * 4).toInt() and 255
-            fromBlack[i] = readback.get(i * 4 + 1).toInt() and 255
+            cells[i] = colors[i * 4].toInt() and 255
+            fromBlack[i] = colors[i * 4 + 1].toInt() and 255
         }
         val found = WhiteKey.isBlack(cells, fromBlack, range.limit)
         if (!seen) WhiteKey.report(found)
@@ -148,29 +151,41 @@ internal class KeyedVideo(
             GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, mask)
 
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        GLES20.glUseProgram(keyProgram)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "black"), if (black) 1f else 0f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "noise"), used.noise / 255f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "limit"), used.limit / 255f)
-        GLES20.glUniform1f(GLES20.glGetUniformLocation(keyProgram, "solidFrom"), used.solid / 255f)
+        GLES20.glUseProgram(keyProgram.id)
+        GLES20.glUniform1f(keyProgram.black, if (black) 1f else 0f)
+        GLES20.glUniform1f(keyProgram.noise, used.noise / 255f)
+        GLES20.glUniform1f(keyProgram.limit, used.limit / 255f)
+        GLES20.glUniform1f(keyProgram.solidFrom, used.solid / 255f)
         render(keyProgram, width, height)
         val error = GLES20.glGetError()
         check(error == GLES20.GL_NO_ERROR) { "OpenGL error $error" }
         check(EGL14.eglSwapBuffers(display, window)) { "eglSwapBuffers" }
     }
 
-    private fun render(program: Int, w: Int, h: Int) {
+    /** Looks up the inputs once instead of for every frame. An input that the shader does not have is -1, which OpenGL ignores. */
+    private class Program(val id: Int) {
+        val video = GLES20.glGetUniformLocation(id, "video")
+        val mask = GLES20.glGetUniformLocation(id, "mask")
+        val pixel = GLES20.glGetUniformLocation(id, "pixel")
+        val matrix = GLES20.glGetUniformLocation(id, "matrix")
+        val black = GLES20.glGetUniformLocation(id, "black")
+        val noise = GLES20.glGetUniformLocation(id, "noise")
+        val limit = GLES20.glGetUniformLocation(id, "limit")
+        val solidFrom = GLES20.glGetUniformLocation(id, "solidFrom")
+        val corner = GLES20.glGetAttribLocation(id, "corner")
+    }
+
+    private fun render(program: Program, w: Int, h: Int) {
         GLES20.glViewport(0, 0, w, h)
-        GLES20.glUseProgram(program)
+        GLES20.glUseProgram(program.id)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTexture)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "video"), 0)
-        GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "mask"), 1)
-        GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "pixel"), 1f / w, 1f / h)
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "matrix"), 1, false, matrix, 0)
-        val corner = GLES20.glGetAttribLocation(program, "corner")
-        GLES20.glEnableVertexAttribArray(corner)
-        GLES20.glVertexAttribPointer(corner, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glUniform1i(program.video, 0)
+        GLES20.glUniform1i(program.mask, 1)
+        GLES20.glUniform2f(program.pixel, 1f / w, 1f / h)
+        GLES20.glUniformMatrix4fv(program.matrix, 1, false, matrix, 0)
+        GLES20.glEnableVertexAttribArray(program.corner)
+        GLES20.glVertexAttribPointer(program.corner, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 

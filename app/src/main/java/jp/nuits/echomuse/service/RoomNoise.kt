@@ -32,8 +32,32 @@ internal class RoomNoise {
     @get:Synchronized @set:Synchronized
     var quietMs = WINDOW_MS
 
+    /** While the device itself speaks, time stands still here: that says nothing about the room, and what it was like before still counts. */
+    private var ownSounds = 0
+    private var skippedMs = 0L
+    private var heldMs = Long.MIN_VALUE
+    private var resumeMs = Long.MIN_VALUE
+
+    private fun time(nowMs: Long) = if (ownSounds > 0) heldMs else maxOf(heldMs, nowMs - skippedMs)
+
     @Synchronized
-    fun hear(rms: Int, durationMs: Int, nowMs: Long) {
+    fun beginOwnSound(nowMs: Long) {
+        heldMs = time(nowMs)
+        ownSounds++
+    }
+
+    @Synchronized
+    fun endOwnSound(nowMs: Long) {
+        if (--ownSounds > 0) return
+        // The last of it is still in the room and in the buffer of the microphone.
+        resumeMs = nowMs + OWN_TAIL_MS
+        skippedMs = resumeMs - heldMs
+    }
+
+    @Synchronized
+    fun hear(rms: Int, durationMs: Int, atMs: Long) {
+        if (ownSounds > 0 || atMs < resumeMs) return
+        val nowMs = time(atMs)
         if (frames.lastOrNull().let { it != null && nowMs - it.atMs > GAP_MS }) forget()
         if (sinceMs == null) sinceMs = nowMs
         frames.addLast(Frame(nowMs, durationMs, rms))
@@ -65,7 +89,7 @@ internal class RoomNoise {
 
     /** Whether the device has listened for all of the last [quietMs] and heard no more than a few short noises, and no sound that goes on. */
     @Synchronized
-    fun quiet(nowMs: Long): Boolean = quiet(nowMs, quietMs)
+    fun quiet(nowMs: Long): Boolean = quiet(time(nowMs), quietMs)
 
     private fun quiet(nowMs: Long, periodMs: Long) = heardFor(nowMs, periodMs) && !ongoing && nowMs - frames.last().atMs <= GAP_MS &&
         // The median falls only when half of its time is over.
@@ -112,7 +136,9 @@ internal class RoomNoise {
 
     /** Null while the device has not listened. */
     @Synchronized
-    fun read(nowMs: Long): Reading? {
+    fun read(nowMs: Long): Reading? = readAt(time(nowMs))
+
+    private fun readAt(nowMs: Long): Reading? {
         val since = sinceMs ?: return null
         val levels = levels()
         val noises = noises(nowMs, WINDOW_MS)
@@ -124,13 +150,14 @@ internal class RoomNoise {
 
     /** For dumpsys and the log. The time and the noises are those of [quietMs], if that is longer than 30 seconds. */
     @Synchronized
-    fun describe(nowMs: Long): String {
-        val now = read(nowMs) ?: return "room not_heard"
+    fun describe(atMs: Long): String {
+        val nowMs = time(atMs)
+        val now = readAt(nowMs) ?: return "room not_heard"
         val periodMs = maxOf(quietMs, WINDOW_MS)
         val noises = noises(nowMs, periodMs)
         val seconds = sinceMs?.let { minOf(nowMs - it, periodMs) / 1_000 }
         val ongoingAgo = ongoingMs?.let { ((nowMs - it) / 1_000).toString() } ?: "none"
-        return "room quiet=${quiet(nowMs)} seconds=$seconds median=${now.median} max=${now.max} " +
+        return "room quiet=${quiet(nowMs, quietMs)} seconds=$seconds median=${now.median} max=${now.max} " +
             "loud_ms=${noises.sumOf { it.loudMs }} noises_ms=${noises.map { it.lastedMs }.joinToString(",").ifEmpty { "none" }} limit=$LOUD_RMS low=${now.low} ongoing=${now.ongoing} ongoing_from=$ongoingFrom " +
             "ongoing_ago=$ongoingAgo quiet_for=${quietMs / 1_000}"
     }
@@ -159,5 +186,6 @@ internal class RoomNoise {
         /** Within a sentence, speech pauses for less than this. */
         private const val PAUSE_MS = 500L
         private const val GAP_MS = 1_000L
+        const val OWN_TAIL_MS = 500L
     }
 }

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 
 /** The connection of the phone over time. [due] says when to try next, in ms after now, or null while there is nothing to do. */
@@ -44,6 +45,33 @@ internal class ReachPlan {
 }
 
 /**
+ * Whether the connection for the contacts has got stuck while it ends. If it does not open within 10 seconds, Android 11 gives up, but
+ * can then wait forever for the attempt that still goes on. Until Bluetooth starts over, it refuses every other attempt.
+ */
+internal class StuckBook {
+    private var since: Long? = null
+    private var last: Long? = null
+
+    /** Whether to start over at [now], in ms. */
+    fun due(ending: Boolean, now: Long): Boolean {
+        if (!ending) since = null else if (since == null) since = now
+        return since?.let { now - it >= STUCK_MS } == true && last?.let { now - it < AGAIN_MS } != true
+    }
+
+    fun startedOver(now: Long) {
+        since = null
+        last = now
+    }
+
+    companion object {
+        /** Ending it takes 3 seconds at most when all is well. */
+        const val STUCK_MS = 60_000L
+        /** If it does not help, trying again and again would only disturb. */
+        const val AGAIN_MS = 1_800_000L
+    }
+}
+
+/**
  * Also starts Bluetooth over once each time the phone has gone. When the phone ends the connection, Android 11 can take a
  * device that does not exist for the one whose music it plays. It never lets go of that one, so the phone would stay silent here.
  *
@@ -53,10 +81,15 @@ internal class ReachPlan {
  * only to a system app, so the helper of phone-calls/contacts-helper does it. Everything runs on the main thread.
  */
 @SuppressLint("MissingPermission")
-internal class PhoneReach(private val context: Context, private val busy: () -> Boolean) {
+internal class PhoneReach(
+    private val context: Context, private val busy: () -> Boolean,
+    /** The phone is connected for its music, which would not come back by itself. */
+    private val music: () -> Boolean,
+) {
     private val main = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("phone_reach", Context.MODE_PRIVATE)
     private val plan = ReachPlan()
+    private val book = StuckBook()
     /** For dumpsys. */
     @Volatile private var asked = 0
     @Volatile private var restarts = 0
@@ -80,6 +113,8 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
         next()
         main.removeCallbacks(startOver)
         if (plan.stale) main.postDelayed(startOver, START_OVER_MS)
+        main.removeCallbacks(lookAtBook)
+        if (address != null) main.postDelayed(lookAtBook, BOOK_MS)
     }
 
     init {
@@ -96,13 +131,32 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
                 main.postDelayed(this, BUSY_MS)
                 return
             }
-            plan.startedOver()
-            prefs.edit().putBoolean(OFF, true).commit()
-            @Suppress("DEPRECATION")
-            val taken = adapter.disable()
-            Log.i(TAG, "the phone has gone: starting Bluetooth over, ${if (taken) "asked" else "refused"}")
-            restarts++
-            turnOn(TURN_ON_TRIES)
+            restart(adapter, "the phone has gone")
+        }
+    }
+
+    private fun restart(adapter: BluetoothAdapter, why: String) {
+        plan.startedOver()
+        prefs.edit().putBoolean(OFF, true).commit()
+        @Suppress("DEPRECATION")
+        val taken = adapter.disable()
+        Log.i(TAG, "$why: starting Bluetooth over, ${if (taken) "asked" else "refused"}")
+        restarts++
+        turnOn(TURN_ON_TRIES)
+    }
+
+    /** While the phone is here. It comes back only because this class asks it to, so not while that is off. */
+    private val lookAtBook: Runnable = object : Runnable {
+        override fun run() {
+            if (plan.connected != true) return
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+            val now = SystemClock.elapsedRealtime()
+            if (adapter != null && adapter.isEnabled && book.due(adapter.getProfileConnectionState(PBAP_CLIENT) == BluetoothAdapter.STATE_DISCONNECTING, now) &&
+                on && !busy() && !music() && !inUse(adapter)) {
+                book.startedOver(now)
+                return restart(adapter, "the contacts are stuck")
+            }
+            main.postDelayed(this, BOOK_MS)
         }
     }
 
@@ -159,10 +213,12 @@ internal class PhoneReach(private val context: Context, private val busy: () -> 
         /** Soon, because the phone may come back within seconds. */
         private const val START_OVER_MS = 1_000L
         private const val BUSY_MS = 5_000L
+        private const val BOOK_MS = 20_000L
         private const val TURN_ON_STEP_MS = 1_000L
         private const val TURN_ON_TRIES = 30
         /** Hidden in the public SDK. */
         private const val HID_HOST = 4
+        private const val PBAP_CLIENT = 17
         /** The first version of the helper that can do it. */
         private const val HELPER_VERSION = 4L
 

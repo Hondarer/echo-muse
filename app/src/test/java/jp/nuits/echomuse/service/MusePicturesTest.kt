@@ -28,7 +28,7 @@ class MusePicturesTest {
     private var removals = 0
     private var loading = false
     private val state = MutableStateFlow(EchoMuseUiState(callPhase = CallPhase.LISTENING))
-    private val events = CallCoordinator(state, { true }, CallSilenceTimer {}, { now }, { removals++ }, { loading }) {}
+    private val events = CallCoordinator(state, { true }, CallSilence(CallSilenceTimer {}), { now }, { removals++ }, { loading }) {}
 
     private fun show(next: Drawable = picture) {
         state.value = state.value.copy(callPicture = next)

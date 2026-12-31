@@ -1,7 +1,6 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
-import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.StateFlow
@@ -33,7 +32,7 @@ internal class DisasterBriefing(panel: Drawable, text: String) : CallBriefing(te
 internal class BriefingOpening(
     private val briefing: CallBriefing,
     private val state: StateFlow<EchoMuseUiState>,
-    silenceTimer: CallSilenceTimer,
+    silenceTimer: CallSilence,
     private val ask: suspend (String) -> ReplyLine?,
     load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,

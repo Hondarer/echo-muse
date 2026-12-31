@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.app.Application
 import jp.nuits.echomuse.service.DisasterPicture
+import jp.nuits.echomuse.service.DisasterSamples
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.MapAreas
@@ -45,11 +46,26 @@ class QuakeCardTest {
         val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
         fun card(place: CardPlace?) =
             DisasterPanel(RuntimeEnvironment.getApplication(), areas) { areas }.draw(DisasterView.Earthquake(region, quake("q", now), null, place)) as DisasterPicture
-        val latest = card(CardPlace(1, 3, null, "older")).apply { back = "summary" }
+        val latest = card(CardPlace(1, 3, null, "older"))
         assertEquals(Disasters.QUAKE + "older", latest.at(309f, 332f))
         assertNull("a button that leads nowhere does not lead back", latest.at(245f, 332f))
-        assertEquals("summary", latest.at(500f, 200f))
+        assertNull("only the arrow leads back", latest.at(500f, 200f))
+        assertEquals("portal", latest.at(30f, 30f))
         assertEquals(Disasters.QUAKE + "newer", card(CardPlace(2, 3, "newer", "older")).at(245f, 332f))
         assertNull("there is only one", card(CardPlace(1, 1, null, null)).at(309f, 332f))
+    }
+
+    @Test fun theOutlookStandsBehindTheWarnings() {
+        val areas = File("src/main/assets/${MapAreas.ASSET}").useLines { MapAreas(it) }
+        val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
+        val samples = DisasterSamples(region, areas, areas) { it.name }
+        val outlook = samples.outlook(now, areas.at(region.latitude, region.longitude).code)
+        val panel = DisasterPanel(RuntimeEnvironment.getApplication(), areas) { areas }
+        val warnings = panel.draw(DisasterView.Warnings(region, samples.warnings(now, false), outlook)) as DisasterPicture
+        assertEquals("outlook", warnings.at(335f, 33f))
+        assertEquals("portal", warnings.at(30f, 30f))
+        assertNull(warnings.at(500f, 200f))
+        assertNull("there is no outlook", (panel.draw(DisasterView.Warnings(region, samples.warnings(now, false))) as DisasterPicture).at(335f, 33f))
+        assertEquals("warnings", (panel.draw(DisasterView.Hours(region, outlook)) as DisasterPicture).at(30f, 30f))
     }
 }

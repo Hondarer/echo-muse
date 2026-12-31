@@ -8,7 +8,44 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.OUTLINE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.line
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.outlined
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
+import kotlin.math.IEEErem
 import kotlin.math.cos
+import kotlin.math.hypot
+
+/** What a map shows: this place in the middle, and [degrees] of longitude from its left to its right edge. */
+internal data class MapFrame(val latitude: Double, val longitude: Double, val degrees: Double) {
+    companion object {
+        /** Of a map without anything far away. */
+        private const val USUAL = 3.4
+        /** The outlines are too rough for more. */
+        private const val CLOSEST = 0.8
+        /** Between a place and the edge, so that its mark is not cut off and the credit stays free. */
+        private const val MARGIN_X = 40
+        private const val MARGIN_Y = 44
+        /** Between the user and the nearest place, so that one mark does not cover the other. */
+        private const val APART = 60
+
+        /** The same [longitude], but beyond 180 degrees if that is the shorter way from [home]. */
+        fun shortWay(longitude: Double, home: Double) = home + (longitude - home).IEEErem(360.0)
+
+        /** The frame with the user and all [places] (latitude and longitude) on a map of this size in pixels. */
+        fun around(latitude: Double, longitude: Double, places: List<Pair<Double, Double>>, width: Float, height: Float): MapFrame {
+            val seen = places + (latitude to longitude)
+            val middle = (seen.minOf { it.first } + seen.maxOf { it.first }) / 2
+            val stretch = 1 / cos(Math.toRadians(middle))
+            val nearest = places.minOfOrNull { hypot(it.second - longitude, (it.first - latitude) * stretch) }
+            return MapFrame(
+                middle, (seen.minOf { it.second } + seen.maxOf { it.second }) / 2,
+                maxOf(
+                    if (nearest == null) USUAL else (nearest * width / APART).coerceIn(CLOSEST, USUAL),
+                    (seen.maxOf { it.second } - seen.minOf { it.second }) * width / (width - 2 * MARGIN_X),
+                    (seen.maxOf { it.first } - seen.minOf { it.first }) * stretch * width / (height - 2 * MARGIN_Y),
+                ),
+            )
+        }
+    }
+}
 
 /** A map from [left] to [right] and from 0 to [bottom], [degrees] of longitude wide, with this place in the middle. */
 internal class MapView(
@@ -61,12 +98,17 @@ internal class MapView(
         return x(east.toDouble()) >= left - 2 && x(west.toDouble()) <= right + 2 && y(south.toDouble()) >= -2 && y(north.toDouble()) <= bottom + 2
     }
 
-    fun home(latitude: Double, longitude: Double, name: String) {
+    /** With the name to the left of the mark if it would go beyond the edge of the map. */
+    fun homeInside(latitude: Double, longitude: Double, name: String) =
+        home(latitude, longitude, name, toLeft = x(longitude) + 18 + paint(19f, true).measureText(name) > right)
+
+    /** The name stands to the right of the mark, or to its left with [toLeft]. */
+    fun home(latitude: Double, longitude: Double, name: String, toLeft: Boolean = false) {
         val x = x(longitude)
         val y = y(latitude)
         canvas.drawCircle(x, y, 9f, fill(OUTLINE))
         canvas.drawCircle(x, y, 7f, fill(Color.WHITE))
         canvas.drawCircle(x, y, 3.4f, fill(OUTLINE))
-        canvas.outlined(name, x + 14, y + 7)
+        canvas.outlined(name, if (toLeft) x - 14 - paint(19f, true).measureText(name) else x + 14, y + 7)
     }
 }
