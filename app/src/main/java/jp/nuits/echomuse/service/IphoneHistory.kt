@@ -8,6 +8,8 @@ import jp.nuits.muse.protocol.Command
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.Parameter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Duration
@@ -52,7 +54,8 @@ internal class IphoneHistory(
         ),
     ) { args ->
         allowed()
-        answerCommand(COMMAND) { answer(args, inCall(), show) }
+        // The contacts are not to be read on the main thread.
+        answerCommand(COMMAND) { withContext(Dispatchers.IO) { answer(args, inCall(), show) } }
     }
 
     fun answer(args: JSONObject, inCall: Boolean, show: (Drawable) -> Boolean): JSONObject {
