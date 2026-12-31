@@ -37,7 +37,11 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
 - Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is white. The arrow still leads up in one step.
 - Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.
-- A list that the user looks through quickly, such as the calls, scrolls up and down below its heading instead (`ScrolledPicture`). A bar at the right shows the place in the list, and the row at the lower edge is cut off, so that it is clear that there is more. A finger that moves scrolls, and only one that does not move presses a part. Such a card has no buttons to go through pages.
+- A list of the same kind of items, such as the notifications, calls and messages, scrolls up and down below its heading instead (`ScrolledPicture`), the newest first. It has no buttons to go through pages.
+  - The rows end 12 px above the lower edge of the card (y = 352), also in the middle of the list. Below that is only the background, so no row touches the edge.
+  - A row that is cut off at the end and a bar at the right show that there is more. If all rows fit, there is no bar.
+  - A finger that moves scrolls, and only one that does not move presses a part. The heading, with the arrow and any button for the whole list, stays.
+  - A row that opens looks like it, with an arrow to the right. The way back leads to the same place in the list.
 - A page behind a page needs a visible button or field on the page before it, and its `CardKind` has that page as the `parent`. Do not go deeper than this, except for the whole text of an item of a list.
 
 ## On the standby screen

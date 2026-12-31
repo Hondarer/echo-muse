@@ -67,7 +67,7 @@ class CallPictureViewTest {
 
     @Test fun aFingerThatMovesScrollsAndPressesNothing() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        val rows = ScrolledRows(10, 80f, 60f, Color.BLACK) {}
+        val rows = ScrolledRows(10, 80f, 6f, 60f, 290f, Color.BLACK) {}
         val list = object : ScrolledPicture(activity.resources, Bitmap.createBitmap(200, 300, Bitmap.Config.ARGB_8888).apply { density = Bitmap.DENSITY_NONE }, listOf(RectF(0f, 0f, 200f, 200f) to "up"), rows) {
             override fun facts(japanese: Boolean) = JSONObject()
         }
