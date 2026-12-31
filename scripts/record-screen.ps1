@@ -11,7 +11,12 @@
 # adb records the picture and Echo Muse the sound. Both say when they began on the clock of the device.
 #
 # Written for Windows PowerShell 5.1: ASCII only, and no double quotes in what is passed to adb.
-param([ValidateRange(1, 180)][int]$Seconds = 180, [string]$Out = '', [string]$AdbPath = '', [string]$FfmpegPath = '')
+#
+# -MicLate is how many ms the microphone is behind the app and the picture. 114 was measured on an Echo Show 5
+# (2nd generation), as the time between Muse's voice in the app and the same voice in the microphone.
+param([ValidateRange(1, 180)][int]$Seconds = 180, [string]$Out = '',
+    [ValidateRange(0, 1000)][int]$MicLate = 114,
+    [string]$AdbPath = '', [string]$FfmpegPath = '')
 
 $ErrorActionPreference = 'Stop'
 $DeviceVideo = '/sdcard/echo-muse-screen.mp4'
@@ -111,7 +116,9 @@ try {
     $fetched = $true
 
     # The sound begins first. What was before the first picture is left out.
-    $skip = (((Get-VideoStart $video) - $soundStart) / 1000).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
+    $before = (Get-VideoStart $video) - $soundStart
+    $skip = ($before / 1000).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
+    $skipMic = (($before + $MicLate) / 1000).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
     # The microphone is far quieter than what the app plays. It becomes as loud as that, but at most 30 dB louder.
     $left = Get-Loudness 0
     $right = Get-Loudness 1
@@ -119,7 +126,7 @@ try {
     $lift = $(if ($left -le -69) { 0.0 } else { [Math]::Max(0.0, [Math]::Min(30.0, $right - $left)) })
     $gain = [Math]::Pow(10, $lift / 20).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture)
     Write-Host ('The microphone was made {0:0} dB louder.' -f $lift)
-    & $ffmpeg -hide_banner -loglevel error -nostdin -i $video -ss $skip -i $sound -map 0:v:0 -map 1:a:0 -c:v copy -af "aformat=sample_fmts=fltp,pan=stereo|c0=$gain*c0|c1=c1" -c:a aac -b:a 192k -movflags +faststart $Out
+    & $ffmpeg -hide_banner -loglevel error -nostdin -i $video -ss $skipMic -i $sound -ss $skip -i $sound -filter_complex "[1:a]aformat=sample_fmts=fltp,pan=mono|c0=$gain*c0[l];[2:a]aformat=sample_fmts=fltp,pan=mono|c0=c1[r];[l][r]join=inputs=2:channel_layout=stereo[a]" -map 0:v:0 -map '[a]' -c:v copy -c:a aac -b:a 192k -movflags +faststart $Out
     if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not put the video together. The parts are in $tmp." }
     Remove-Item -LiteralPath $tmp -Recurse
     Write-Host "Saved: $Out"
