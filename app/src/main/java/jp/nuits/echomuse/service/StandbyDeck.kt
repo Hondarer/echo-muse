@@ -213,6 +213,16 @@ internal class StandbyDeck(
         return ended.copy(alertPanel = null, standbyCard = picture, openNotice = null, cardArrived = true, cardAtNight = ended.nightDimEnabled)
     }
 
+    /**
+     * The user pressed a part of [pressed] in a call, and the call ended before the [picture] for it was there.
+     * It follows if that card has stayed, see [keep]. Returns false if not.
+     */
+    fun follow(pressed: Drawable?, picture: Drawable): Boolean {
+        if (pressed == null || state.value.standbyCard !== pressed) return false
+        open(picture)
+        return true
+    }
+
     /** Shows the whole [notice] in the place of a card, also while the cards are off or at night. */
     fun read(notice: MuseNotice) {
         until = clock() + readingMs(notice, state.value.cards)
