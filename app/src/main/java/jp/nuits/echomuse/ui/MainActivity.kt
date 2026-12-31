@@ -2035,32 +2035,6 @@ class MainActivity : Activity() {
             .showChatDialog()
     }
 
-    private fun confirmRemake(kind: Motion.Kind) {
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.settings_row_remake))
-            .setMessage(getString(R.string.dialog_remake_body, getString(remakeNames.getValue(kind))))
-            .setPositiveButton(getString(R.string.dialog_remake_start)) { _, _ -> EchoMuseRuntime.remakeCameraMotion(kind) }
-            .setNegativeButton(getString(R.string.dialog_cancel), null)
-            .show()
-    }
-
-    private fun showRemakes(st: EchoMuseUiState) {
-        val usable = st.motionsEnabled && st.cameraEnabled
-        remakeRow.alpha = if (usable) 1f else 0.45f
-        remakeNote.text = when {
-            !usable -> getString(R.string.settings_remake_off)
-            st.cameraMaking != null -> getString(R.string.settings_remake_asked, getString(remakeNames.getValue(st.cameraMaking)))
-            st.cameraWaiting.isNotEmpty() -> getString(R.string.settings_remake_later)
-            else -> getString(R.string.settings_remake_help)
-        }
-        for ((kind, button) in remakeButtons) {
-            val busy = kind == st.cameraMaking || kind in st.cameraWaiting
-            button.text = getString(if (kind == st.cameraMaking) R.string.settings_remake_making else if (busy) R.string.settings_remake_waiting else remakeNames.getValue(kind))
-            button.isEnabled = usable && !busy
-            button.alpha = if (usable && busy) 0.45f else 1f
-        }
-    }
-
     private fun confirmMotions() {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.settings_row_motions))
@@ -2849,6 +2823,32 @@ class MainActivity : Activity() {
     /** Whether the standby screen has no picture of its clip yet. An old one is hidden, see [showClip]. */
     private fun standbyWaits() = fadingClip == null && clip?.drawn != true &&
         listOf(standbyAvatarVideo, standbyAvatarVideoTop).all { it.visibility != View.VISIBLE || it.alpha == HIDDEN }
+
+    private fun confirmRemake(kind: Motion.Kind) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.settings_row_remake))
+            .setMessage(getString(R.string.dialog_remake_body, getString(remakeNames.getValue(kind))))
+            .setPositiveButton(getString(R.string.dialog_remake_start)) { _, _ -> EchoMuseRuntime.remakeCameraMotion(kind) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .show()
+    }
+
+    private fun showRemakes(st: EchoMuseUiState) {
+        val usable = st.motionsEnabled && st.cameraEnabled
+        remakeRow.alpha = if (usable) 1f else 0.45f
+        remakeNote.text = when {
+            !usable -> getString(R.string.settings_remake_off)
+            st.cameraMaking != null -> getString(R.string.settings_remake_asked, getString(remakeNames.getValue(st.cameraMaking)))
+            st.cameraWaiting.isNotEmpty() -> getString(R.string.settings_remake_later)
+            else -> getString(R.string.settings_remake_help)
+        }
+        for ((kind, button) in remakeButtons) {
+            val busy = kind == st.cameraMaking || kind in st.cameraWaiting
+            button.text = getString(if (kind == st.cameraMaking) R.string.settings_remake_making else if (busy) R.string.settings_remake_waiting else remakeNames.getValue(kind))
+            button.isEnabled = usable && !busy
+            button.alpha = if (usable && busy) 0.45f else 1f
+        }
+    }
 
     private fun ensureStillBitmapLoaded(assets: AvatarAssets, keyed: Boolean) {
         val key = stillCacheKey(assets)?.let { "$it|$keyed" }
