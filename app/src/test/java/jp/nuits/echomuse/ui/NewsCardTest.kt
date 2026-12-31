@@ -8,6 +8,7 @@ import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.Disasters
 import jp.nuits.echomuse.service.MapAreas
 import jp.nuits.echomuse.service.NewsFlash
+import jp.nuits.echomuse.service.RainRadar
 import jp.nuits.echomuse.service.Region
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -54,5 +55,22 @@ class NewsCardTest {
     @Test fun theFieldsOfTheSummaryLeadToTheirViews() {
         val summary = card(DisasterView.Summary(region, null, null, null, null, emptyList(), null, null))
         assertEquals(listOf("weather", "rain_0", "earthquake", "volcano"), listOf(190f to 210f, 550f to 210f, 190f to 300f, 550f to 300f).map { (x, y) -> summary.at(x, y) })
+    }
+
+    @Test fun theTimesOfTheRadarCanBeTouched() {
+        val radar = card(DisasterView.Rainfall(region, RainRadar.sample(region, Instant.EPOCH), 0))
+        assertEquals(RainRadar.STEPS.map { "rain_$it" }, RainRadar.STEPS.indices.map { radar.at(20f + 313f / 7 * (it + .5f), 224f) })
+        // The buttons are still the same.
+        assertEquals(listOf("rain_0", "rain_30", "rain_60"), listOf(70f, 176f, 283f).map { radar.at(it, 282f) })
+        // A button is chosen only for its own time, whether that or the field of the time was touched.
+        var rain = RainRadar.sample(region, Instant.EPOCH)
+        fun chosen(minutes: Int): List<Int> {
+            if (rain.lacks(minutes) != null) rain = rain.with(RainRadar.sample(region, rain.time, minutes, whole = true))
+            val picture = card(DisasterView.Rainfall(region, rain, minutes))
+            val colors = listOf(25, 132, 239).map { picture.bitmap.getPixel(it, 282) }
+            return colors.indices.filter { colors[it] == MINT }.map { RainRadar.MAPS[it] }
+        }
+        for (minutes in RainRadar.STEPS) assertEquals(listOf(minutes).filter { it in RainRadar.MAPS }, chosen(minutes))
+        assertNull("without data there is nothing to choose", card(DisasterView.Rainfall(region, null, 0)).at(100f, 224f))
     }
 }

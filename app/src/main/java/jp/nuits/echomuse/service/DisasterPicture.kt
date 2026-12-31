@@ -11,6 +11,13 @@ internal class DisasterPicture(resources: Resources, bitmap: Bitmap, private var
     PagePicture(resources, bitmap, parts) {
     override fun facts(japanese: Boolean): JSONObject = CallCard.facts(view, japanese)
 
+    /** Whether both are the rain radar of one place, at different times. */
+    fun isOtherTimeOf(other: DisasterPicture): Boolean {
+        val mine = view as? DisasterView.Rainfall ?: return false
+        val others = other.view as? DisasterView.Rainfall ?: return false
+        return mine.region == others.region && mine.minutes != others.minutes
+    }
+
     /** Takes over what another panel of the same size shows, wherever this one is on the screen. Only on the main thread. */
     fun replace(other: DisasterPicture) {
         view = other.view

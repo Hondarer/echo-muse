@@ -1621,13 +1621,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         cardGroups.firstOrNull { it.has(view) }?.browse(view, show)
     }
 
+    /** Some views take a moment to load. Only the last touch counts then. Only on the main thread. */
+    private var browseJob: Job? = null
+
     /** The user pressed a part of a panel that is on the screen. */
     internal fun openDashboard(view: String) {
-        scope.launch {
+        browseJob?.cancel()
+        browseJob = scope.launch {
             try {
                 val show = { panel: Drawable ->
                     val callGen = activeCallGen
-                    callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
+                    !isActive || callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
                 }
                 browse(view, show)
             } catch (e: CommandFailure) {
@@ -1645,10 +1649,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     internal fun touchCard(view: String?) {
         val deck = standbyDeck ?: return
         deck.hold()
-        if (view != null) scope.launch {
+        if (view == null) return
+        browseJob?.cancel()
+        browseJob = scope.launch {
             try {
                 browse(view) { picture ->
-                    deck.open(picture)
+                    if (isActive) deck.open(picture)
                     true
                 }
             } catch (e: CommandFailure) {

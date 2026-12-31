@@ -191,7 +191,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
             page.spans.forEachIndexed { i, span ->
                 val box = span(i)
                 val chosen = span == hours
-                drawRoundRect(box, 12f, 12f, fill(if (chosen) Color.WHITE else BUTTON))
+                drawRoundRect(box, 12f, 12f, fill(if (chosen) MINT else BUTTON))
                 centered(if (span == DeviceScreen.DAY) w(R.string.resource_day) else w(R.string.resource_days, span / 24), box.centerX(), 340f, 18f, if (chosen) BACKGROUND else Color.WHITE, 78f)
             }
         }
