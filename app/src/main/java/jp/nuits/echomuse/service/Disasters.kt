@@ -298,7 +298,16 @@ internal class Disasters(
                 else -> report(name, rain.sample, open)
             }
         }
-        val shown = next ?: return
+        stay(next ?: return)
+    }
+
+    /** The user went back from the panel [from] to [to] outside of a call. Like any other, it closes by itself. */
+    suspend fun goUp(from: Drawable, to: Drawable) {
+        state.update { if (it.alertPanel === from) it.copy(alertPanel = to) else it }
+        stay(to)
+    }
+
+    private suspend fun stay(shown: Drawable) {
         withTimeoutOrNull(timing.shownMs) { state.first { it.alertPanel !== shown } }
         state.update { if (it.alertPanel === shown) it.copy(alertPanel = null) else it }
     }

@@ -23,8 +23,10 @@ import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.Outlook
 import jp.nuits.echomuse.service.PagePicture
+import jp.nuits.echomuse.service.Quake
 import jp.nuits.echomuse.service.Region
 import jp.nuits.echomuse.service.RegionWarnings
+import jp.nuits.echomuse.service.Shaking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,11 +56,18 @@ class CardSlideTest {
         override fun name(number: String, then: (String) -> Unit) = then("")
         override fun contacts(then: (List<PhoneContact>) -> Unit) = then(emptyList())
     }
+    private var loads = true
+    private var gone = false
+    private val went = mutableListOf<Drawable>()
+    private val above = object : CardAbove {
+        override fun load(view: String, show: (Drawable) -> Unit) { if (loads) show(summary) }
+        override fun go(from: Drawable, to: Drawable) = !gone.also { went += to }
+    }
     private val deck = StandbyDeckView(
-        activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ },
+        activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, above = above,
     )
-    private val summary = Card(Color.RED, 0)
-    private val page = Card(Color.BLUE, 1)
+    private val summary by lazy { Card(Color.RED, 0) }
+    private val page by lazy { Card(Color.BLUE, 1) }
 
     init {
         // Otherwise an animation is at its end at once.
@@ -76,7 +85,7 @@ class CardSlideTest {
         eraseColor(color)
         setHasAlpha(false)
         density = Bitmap.DENSITY_NONE
-    }, listOf(RectF(0f, 0f, 88f, 72f) to "up")) {
+    }, if (depth == 0) emptyList() else listOf(RectF(0f, 0f, 88f, 72f) to "up")) {
         override fun facts(japanese: Boolean) = JSONObject()
     }
 
@@ -210,6 +219,148 @@ class CardSlideTest {
         // After a call with Muse, the card is there at once.
         deck.showDial(Dial.Keypad, watched = false)
         assertEquals(0f, find<DialCard>().translationX, 0f)
+    }
+
+    /** Moves a finger over [view] by [right] and [down] in ten steps of [step] ms, and lifts it if it is [up]. */
+    private fun swipe(view: View, right: Float, down: Float = 0f, step: Long = 20, x: Float = 100f, y: Float = 200f, up: Boolean = true) {
+        val start = SystemClock.uptimeMillis()
+        val at = IntArray(2).also(view::getLocationInWindow)
+        fun send(action: Int, share: Float) = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, at[0] + x + right * share, at[1] + y + down * share, 0).let {
+            it.offsetLocation(-at[0].toFloat(), -at[1].toFloat())
+            view.dispatchTouchEvent(it)
+            it.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, 0f)
+        for (i in 1..10) { idle(step); send(MotionEvent.ACTION_MOVE, i / 10f) }
+        idle(200)
+        if (up) send(MotionEvent.ACTION_UP, 1f)
+    }
+
+    @Test fun aSwipeToTheRightLeadsBack() {
+        deck.show(page)
+        val still = screen()
+        swipe(deck, 300f, up = false)
+        assertEquals("both follow the finger", Color.RED to Color.BLUE, ends("swipe"))
+        assertTrue("nothing is decided yet", went.isEmpty())
+        MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0f, 0f, 0).let(deck::dispatchTouchEvent)
+        idle(400)
+        assertTrue(still.sameAs(screen()))
+        // Not far enough, or back again.
+        swipe(deck, 150f)
+        idle(400)
+        assertTrue(went.isEmpty())
+        assertTrue(still.sameAs(screen()))
+        assertTrue("a swipe presses nothing", touched.all { it == null })
+
+        swipe(deck, 400f)
+        assertEquals(listOf<Drawable>(summary), went)
+        // The state of the app follows.
+        deck.show(summary)
+        assertEquals("it goes on from the finger", Color.RED to Color.BLUE, ends())
+        idle(400)
+        assertEquals(Color.RED to Color.RED, ends())
+        swipe(deck, 400f)
+        idle(400)
+        assertEquals("nothing is above it", 1, went.size)
+    }
+
+    @Test fun otherMovementsAreNoSwipe() {
+        deck.show(page)
+        val still = screen()
+        for ((right, down) in listOf(-400f to 0f, 0f to 150f, 0f to -150f, 200f to 150f)) {
+            swipe(deck, right, down, up = false)
+            assertTrue("$right $down", still.sameAs(screen()))
+            swipe(deck, right, down)
+        }
+        // From the row below the card.
+        swipe(deck, 400f, y = 430f)
+        loads = false
+        swipe(deck, 400f)
+        idle(400)
+        assertTrue(went.isEmpty())
+        assertTrue(still.sameAs(screen()))
+        // Another card has come in the last moment.
+        loads = true
+        gone = true
+        swipe(deck, 400f)
+        idle(400)
+        assertTrue(still.sameAs(screen()))
+        // Or while the finger is there.
+        gone = false
+        went.clear()
+        swipe(deck, 400f, up = false)
+        deck.show(Card(Color.GREEN, 1))
+        MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 500f, 200f, 0).let(deck::dispatchTouchEvent)
+        idle(1_000)
+        assertTrue(went.isEmpty())
+        assertEquals(Color.GREEN to Color.GREEN, ends())
+    }
+
+    @Test fun aSwipeLeadsBackFromTheCardForCalling() {
+        deck.show(summary)
+        val still = screen()
+        deck.showDial(Dial.Keypad, watched = false)
+        arrange()
+        val dial = find<DialCard>()
+        dial.all().first { (it as? android.widget.TextView)?.text == "連絡先からさがす" }.performClick()
+        arrange()
+        idle(400)
+        // First to the page before it.
+        swipe(deck, 400f, y = 300f)
+        idle(400)
+        assertEquals(0, closed)
+        assertTrue(dial.first)
+        // Not from the button that calls.
+        idle(1_100)
+        swipe(deck, 400f, x = 100f, y = 16 + 300f)
+        assertEquals(0, closed)
+        swipe(deck, 400f, x = 100f, y = 60f)
+        assertEquals(1, closed)
+        deck.showDial(null, watched = true)
+        ends("swipe-dial").let { (left, right) -> assertEquals(Color.RED, left); assertFalse(right == Color.RED) }
+        idle(400)
+        assertEquals(View.GONE, dial.visibility)
+        assertTrue(still.sameAs(screen()))
+    }
+
+    @Test fun inACallOnlyTheSwipeMoves() {
+        val pressed = mutableListOf<String>()
+        val cards = CallCards(activity, { pressed += it }, above, { actions }) { closed++ }
+        val room = CallPictureView.ROOM
+        (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
+        cards.show(page, hidden = false)
+        val still = screen()
+        swipe(cards, 150f)
+        idle(400)
+        assertTrue(still.sameAs(screen()))
+        swipe(cards, 400f)
+        assertEquals(Color.RED to Color.BLUE, ends("swipe-call"))
+        cards.show(summary, hidden = false)
+        idle(400)
+        assertEquals(Color.RED to Color.RED, ends())
+        assertEquals(listOf<Drawable>(summary), went)
+        // Pressing changes it at once.
+        page.openedFrom(summary)
+        cards.show(page, hidden = false)
+        assertEquals(Color.BLUE to Color.BLUE, ends())
+        assertTrue(pressed.isEmpty())
+        cards.show(page, hidden = true)
+        assertEquals(Color.WHITE to Color.WHITE, ends())
+    }
+
+    @Test fun theNextEarthquakeIsThereAtOnce() {
+        val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
+        val quake = Quake("1", Instant.EPOCH, Instant.EPOCH, "見本", null, null, null, null, Shaking.ONE, null)
+        fun picture(color: Int) = DisasterPicture(activity.resources, Card(color, 0).bitmap, DisasterView.Earthquake(region, quake), listOf(RectF(0f, 0f, 88f, 72f) to "up"))
+        val first = picture(Color.GREEN)
+        val second = picture(Color.YELLOW)
+        deck.show(first)
+        open(second, first)
+        assertEquals(Color.YELLOW to Color.YELLOW, ends())
+        // One that comes by itself fades.
+        deck.show(picture(Color.BLUE))
+        idle(100)
+        assertFalse(ends().first == Color.BLUE)
     }
 
     private companion object {

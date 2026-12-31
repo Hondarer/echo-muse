@@ -53,10 +53,14 @@ internal class HoldButton(context: Context, private val label: String, private v
     @SuppressLint("ClickableViewAccessibility") // A click must not be enough.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (ready()) {
-                heldAt = SystemClock.uptimeMillis()
-                postDelayed(finish, HOLD_MS)
-                invalidate()
+            MotionEvent.ACTION_DOWN -> {
+                // A finger that rests here and slips does not go back to another card.
+                parent?.requestDisallowInterceptTouchEvent(true)
+                if (ready()) {
+                    heldAt = SystemClock.uptimeMillis()
+                    postDelayed(finish, HOLD_MS)
+                    invalidate()
+                }
             }
             MotionEvent.ACTION_MOVE -> if (event.x < 0 || event.y < 0 || event.x > width || event.y > height) cancel()
             // Also with a second finger.

@@ -188,6 +188,13 @@ internal class StandbyDeck(
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }
 
+    /** The user went back from the card [from] to [to]. Returns false if another card has come meanwhile. */
+    fun goUp(from: Drawable, to: Drawable): Boolean {
+        if (state.value.standbyCard !== from) return false
+        open(to, from)
+        return true
+    }
+
     /** The user wants the screen without a card. It stays as long as whenever they return to it, and then the next card follows. */
     fun putAway() {
         until = clock() + state.value.cards.restSeconds * 1_000L

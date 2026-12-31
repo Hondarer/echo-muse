@@ -32,7 +32,7 @@ import jp.nuits.echomuse.service.WeatherState
 internal class StandbyDeckView(
     context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
     startTalk: () -> Unit = {}, closeTalk: () -> Unit = {}, closeIphone: () -> Unit = {},
-    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {},
+    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {}, above: CardAbove? = null,
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
@@ -66,6 +66,8 @@ internal class StandbyDeckView(
     private val frame = CardFrame(context).apply { visibility = GONE }
     private val slide = CardSlide { frame.visibility = if (it) VISIBLE else GONE }
     private var dialed: Dial? = null
+    private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
+    private val swipe = Swipe(context, { x, y -> x >= 0 && x < WIDTH && y >= TOP && y < TOP + MusePictures.HEIGHT && back?.begin() == true }, { back?.move(it) }, { back?.end(it) })
     private var shown: Drawable? = null
     private var upper = false
     private var note = ""
@@ -115,6 +117,10 @@ internal class StandbyDeckView(
         if (atOnce) {
             next.alpha = 1f
             old.clear()
+        } else if ((card as? DisasterPicture)?.isNextQuakeAfter(before) == true) {
+            // The user compares them, so they change at once.
+            next.alpha = 1f
+            old.clear()
         } else if (way != 0 && !phone.isShown && !dial.isShown) {
             next.alpha = 1f
             old.alpha = 1f
@@ -132,12 +138,6 @@ internal class StandbyDeckView(
     fun show(card: Drawable?, fade: Boolean) {
         if (!fade && card != null && shown !== card) shown = null
         show(card)
-    }
-
-    /** Also stops touches, and lets go of the large bitmap. */
-    private fun CallPictureView.clear() {
-        visibility = INVISIBLE
-        setImageDrawable(null)
     }
 
     /** The weather fills the place of an empty [note] or of the music. If there is none, the music has the whole width. */
@@ -204,6 +204,7 @@ internal class StandbyDeckView(
         if (wanted === dialed) return
         val before = dialed
         dialed = wanted
+        if (wanted == null && back?.dialLeaves == true) return
         slide.settle()
         val card = pictures[if (upper) 1 else 0]
         val moves = watched && shown != null && !detail.isShown && !phone.isShown
@@ -217,6 +218,19 @@ internal class StandbyDeckView(
             slide.start(dial, card, false) { dial.show(null) }
         } else dial.show(wanted)
     }
+
+    /** The one with the card, and the other. */
+    private fun views(): Pair<CallPictureView, CallPictureView>? {
+        if (shown == null || detail.isShown || phone.isShown) return null
+        val (lower, top) = pictures
+        return (if (upper) top to lower else lower to top).also { (card, _) -> rest(card) }
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
+
+    /** The cards take the first touch themselves. */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) = event.actionMasked != MotionEvent.ACTION_DOWN && swipe.touch(event)
 
     /** Ends the fade to this [card], which would go on while it moves. */
     private fun rest(card: CallPictureView) {
