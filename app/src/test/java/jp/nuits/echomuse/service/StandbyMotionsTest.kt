@@ -116,7 +116,7 @@ class StandbyMotionsTest {
     }
 
     @Test fun theUserCanHaveOneClipForTheCameraMadeAnew() {
-        val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it, scene = MotionSet.version(PHOTO)) }
+        val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it, scene = MotionSet.version(it)) }
         val rest = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, shots = old)
         assertFalse(rest.due(noon, zone, useful = CAMERA))
         val set = rest.failed(noon).remake(VIDEO)
@@ -219,6 +219,30 @@ class StandbyMotionsTest {
         assertEquals("A wrong date", noon + 15 * day, asked.answered(noon + day, ready = false, untilMs = noon + 400 * day).pausedUntilMs)
         val stopped = empty.requested("a", noon).missed(noon).requested("b", noon).missed(noon)
         assertFalse(stopped.questionDue(noon + 30 * day))
+    }
+
+    /** As on the first device: a clip was refused by the old check, and Muse is at its limit. */
+    @Test fun aClipThatMuseHasMadeComesFirstAndTheLimitHolds() {
+        val all = CAMERA + RINGING + ON_PHONE
+        val shots = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it, scene = "2") }
+        empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, shots = shots, tries = mapOf(RINGING to 1), failures = 1, retryAtMs = noon + hour).save(folder.root)
+        val file = File(folder.root, "motions.json")
+        file.writeText(org.json.JSONObject(file.readText()).apply { remove("misses"); remove("flaws") }.toString())
+        val now = noon + 2 * hour
+        var set = MotionSet.load(folder.root, "owner", look, false)!!.resumed()
+        assertTrue(set.due(now, zone, all))
+        assertEquals(RINGING, set.nextKind(all))
+        val asked = set.requested("a", now, kind = RINGING, scene = "1")
+        assertFalse("Only once", asked.missed(now).due(now + 24 * hour, zone, all))
+        set = asked.accepted(clip(now).copy(kind = RINGING, scene = "1"), "a")
+        assertFalse("Muse is still at its limit", set.due(now, zone, all))
+        assertTrue("So a question comes before any other clip", set.questionDue(now))
+        assertEquals("The present clip plays on", shots[1], set.shots.single { it.kind == VIDEO })
+        set = set.asked("q", now).answered(now, ready = true)
+        assertEquals("What is not there comes before a new version", ON_PHONE, set.nextKind(all))
+        set = made(set, now, all)
+        assertEquals(VIDEO, set.nextKind(all))
+        assertFalse(made(set, now, all).due(now, zone, all))
     }
 
     @Test fun changingTheBackgroundDoesNotAskAtOnceAgain() {
