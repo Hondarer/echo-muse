@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.ui
 
+import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.EchoMuseUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +35,13 @@ class RestTimerTest {
         assertFalse(news.copy(nightDimEnabled = true).showsNews)
         assertTrue(news.copy(nightDimEnabled = true, cardAtNight = true).showsNews)
         assertFalse("One of the usual cards", EchoMuseUiState(cardAtNight = true).showsNews)
+    }
+
+    @Test fun aNotificationOfTheIphoneWakesOnlyByDay() {
+        val shown = EchoMuseUiState(iphoneNotice = PhoneNotice(1, "Chat", "Aoi", "Hi"))
+        assertTrue(shown.iphoneStirs)
+        assertFalse(shown.copy(nightDimEnabled = true).iphoneStirs)
+        assertFalse(EchoMuseUiState().iphoneStirs)
     }
 
     @Test fun aTouchStartsTheTimeAgain() {

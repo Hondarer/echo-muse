@@ -7,12 +7,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.CallCard
-import jp.nuits.echomuse.service.ExplainedPicture
+import jp.nuits.echomuse.service.DeviceScreen
+import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.RoomHistory
 import jp.nuits.echomuse.service.RoomSensors
 import java.time.Instant
@@ -22,17 +22,18 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.floor
 
-/** Draws the brightness and the noise around the device over time, one chart above the other, as a picture of the call screen. */
 /** The graph with the values that it shows. */
-internal class RoomPicture(resources: Resources, bitmap: Bitmap, private val trend: RoomHistory.Trend, private val zone: ZoneId) :
-    BitmapDrawable(resources, bitmap), ExplainedPicture {
+internal class RoomPicture(resources: Resources, bitmap: Bitmap, private val trend: RoomHistory.Trend, private val zone: ZoneId, parts: List<Pair<RectF, String>> = emptyList()) :
+    PagePicture(resources, bitmap, parts) {
     override fun facts(japanese: Boolean) = CallCard.facts(trend, zone)
 }
 
+/** Draws the brightness and the noise around the device over time, one chart above the other, as a page behind the summary of the device. */
 internal class RoomChart(private val context: Context, private val zone: ZoneId = ZoneId.systemDefault()) {
     private class Plot(val top: Float, val bottom: Float)
 
-    fun draw(trend: RoomHistory.Trend): Drawable {
+    /** [alone] for the chat, where nothing can be touched. */
+    fun draw(trend: RoomHistory.Trend, alone: Boolean = false): Drawable {
         val bitmap = Bitmap.createBitmap(MusePictures.WIDTH, MusePictures.HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(SURFACE)
@@ -41,24 +42,26 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
         val day = DateTimeFormatter.ofPattern("M/d HH:mm")
         with(DisasterPanel) {
             val title = context.getString(R.string.room_title)
-            canvas.text(title, EDGE, 44f, TITLE, bold = true)
-            val after = EDGE + DETAIL_GAP + paint(TITLE, true).measureText(title)
+            if (!alone) canvas.backButton(BACK_X, BACK_Y)
+            val left = if (alone) EDGE else HEAD
+            canvas.text(title, left, 44f, TITLE, bold = true)
+            val after = left + DETAIL_GAP + paint(TITLE, true).measureText(title)
             canvas.text("${day.format(from)} – ${day.format(until)}", after, 44f, DETAIL, SECONDARY, maxWidth = RIGHT - after)
         }
 
         val x = { at: Long -> LEFT + (RIGHT - LEFT) * (at - trend.from) / (trend.until - trend.from).coerceAtLeast(1L) }
         val end = { p: RoomHistory.Record -> minOf(p.at + trend.stepSeconds, trend.until) }
-        val light = Plot(84f, 184f)
+        val light = Plot(90f, 184f)
         val noise = Plot(228f, 328f)
 
-        canvas.write(context.getString(R.string.room_light), DisasterPanel.EDGE, 70f, 17f, SOFT)
+        canvas.write(context.getString(R.string.room_light), DisasterPanel.EDGE, 77f, 17f, SOFT)
         canvas.write(context.getString(R.string.room_noise), DisasterPanel.EDGE, 214f, 17f, SOFT)
         val gaps = canvas.gaps(trend, light, x) { it.lux != null } or canvas.gaps(trend, noise, x) { it.noisePercent != null }
         if (gaps) {
             val note = context.getString(R.string.room_no_record)
-            canvas.write(note, RIGHT, 70f, 15f, SOFT, Paint.Align.RIGHT)
+            canvas.write(note, RIGHT, 77f, 15f, SOFT, Paint.Align.RIGHT)
             val left = RIGHT - font(15f, SOFT).measureText(note) - 20
-            canvas.drawRect(left, 58f, left + 13, 71f, paint(GAP))
+            canvas.drawRect(left, 65f, left + 13, 78f, paint(GAP))
         }
 
         val lightY = { level: Double -> light.bottom - (light.bottom - light.top) * (level / 100).toFloat() }
@@ -88,7 +91,7 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
         // The shadow behind the picture needs to know that nothing shows through.
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
-        return RoomPicture(context.resources, bitmap, trend, zone)
+        return RoomPicture(context.resources, bitmap, trend, zone, if (alone) emptyList() else listOf(DevicePanel.ARROW to DeviceScreen.SUMMARY))
     }
 
     private fun Canvas.light(trend: RoomHistory.Trend, plot: Plot, place: (RoomHistory.Record) -> Pair<Float, Float?>) {
@@ -168,15 +171,15 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
     private fun font(size: Float, color: Int) = paint(color).apply { textSize = size }
     private fun paint(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
-    private companion object {
+    companion object {
         /** Leaves room for the numbers of the scale, which begin where the title does. */
-        const val LEFT = DisasterPanel.EDGE + 34
-        const val RIGHT = 716f
-        const val SURFACE = 0xFF121F45.toInt()
-        const val GAP = 0xFF23335F.toInt()
-        const val GRID = 0xFF33457A.toInt()
-        const val SOFT = 0xFFB4C1DF.toInt()
+        private const val LEFT = DisasterPanel.EDGE + 34
+        private const val RIGHT = 716f
+        private const val SURFACE = 0xFF121F45.toInt()
+        private const val GAP = 0xFF23335F.toInt()
+        private const val GRID = 0xFF33457A.toInt()
+        private const val SOFT = 0xFFB4C1DF.toInt()
         const val LIGHT = 0xFFC98500.toInt()
-        const val NOISE = 0xFF3987E5.toInt()
+        private const val NOISE = 0xFF3987E5.toInt()
     }
 }

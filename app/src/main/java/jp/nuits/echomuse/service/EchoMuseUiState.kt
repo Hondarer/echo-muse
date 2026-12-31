@@ -169,8 +169,14 @@ data class EchoMuseUiState(
     val music: NowPlaying? = null,
     /** A call of the iPhone, which the user can take on this device. */
     val phone: PhoneCall? = null,
-    /** Just arrived on the iPhone. Only for the screen: Muse does not get it. */
+    /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */
     val iphoneNotice: PhoneNotice? = null,
+    /** Whether Muse's voice reads the notifications of the iPhone aloud. */
+    val readsIphone: Boolean = true,
+    /** How loud that is, on the scale of the volume of the device. Null until the user chooses it: as loud as a conversation. */
+    val noticeVolume: Int? = null,
+    /** The apps of the iPhone that have sent notifications, the latest first. */
+    val noticeApps: List<NoticeApp> = emptyList(),
     /** Whether this device connects to the phone by itself. Null where it cannot. */
     val phoneReach: Boolean? = null,
     /** Whether the phone is connected for its music. Null without a phone. */
@@ -200,6 +206,9 @@ data class EchoMuseUiState(
 
     /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
     val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
+
+    /** A notification of the iPhone is on the screen and may wake the avatar. Those of ignored apps never get here. */
+    val iphoneStirs get() = iphoneNotice != null && !nightDimEnabled
 
     /** The camera takes a picture without a call, or shows for a moment what it took. */
     val remoteCamera get() = callPhase == CallPhase.IDLE && (callCamera?.remote == true || alertPanel != null && alertPanel === remotePicture)

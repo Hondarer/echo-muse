@@ -23,6 +23,29 @@ class RoomNoiseTest {
         assertEquals("room quiet=true seconds=30 median=10 max=10 loud_ms=0 noises_ms=none limit=120 low=10 ongoing=false ongoing_from=23 ongoing_ago=none quiet_for=30", room.describe(now))
     }
 
+    @Test fun theOwnVoiceDoesNotCount() {
+        fun speak(ms: Int) {
+            room.beginOwnSound(now)
+            hear(2_000, ms)
+            room.endOwnSound(now)
+            hear(2_000, 400)
+        }
+        hear(QUIET, 31_000)
+        speak(20_000)
+        assertTrue(room.quiet(now))
+        hear(QUIET, 1_000)
+        speak(5_000)
+        assertTrue("one after the other", room.quiet(now))
+        hear(300, 1_600)
+        assertFalse("others still count", room.quiet(now))
+        speak(40_000)
+        assertFalse("time stands still", room.quiet(now))
+        hear(QUIET, 29_000)
+        assertFalse(room.quiet(now))
+        hear(QUIET, 2_000)
+        assertTrue(room.quiet(now))
+    }
+
     @Test fun aVoiceCountsForHalfAMinute() {
         hear(QUIET, 40_000)
         hear(300, 1_200)

@@ -23,7 +23,7 @@ class NoticeRouterTest {
         says(1, message = "Hi\nthere")
         assertTrue(shown.isEmpty())
         router.onReply(Ancs.AppName("chat", "Chat"))
-        assertEquals(listOf(PhoneNotice(1, "Chat", "Aoi", "Hi there")), shown)
+        assertEquals(listOf(PhoneNotice(1, "Chat", "Aoi", "Hi there", app = "chat")), shown)
         arrives(2); says(2)
         assertEquals("the name is asked for once", 3, asked.size)
         assertEquals("Chat", shown[1].appName)

@@ -64,6 +64,15 @@ class AutoCallsTest {
         )) assertFalse(blocked.startsCallNow)
     }
 
+    @Test fun readsNotificationsWhereANoticeWouldStartACall() {
+        assertTrue(AutoCalls.mayRead(state, quiet = true))
+        assertTrue("That switch is for calls", AutoCalls.mayRead(state.copy(autoCalls = false), quiet = true))
+        assertFalse(AutoCalls.mayRead(state, quiet = false))
+        for (blocked in listOf(state.copy(music = NowPlaying("a", "b", playing = true)), state.copy(hardwareMicMuted = true), state.copy(nightDimEnabled = true))) {
+            assertFalse(AutoCalls.mayRead(blocked, quiet = true))
+        }
+    }
+
     @Test fun theButtonDoesNotFlicker() {
         val steady = AutoCalls.Steady()
         assertFalse(steady.update(true, 1_000))

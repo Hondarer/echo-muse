@@ -11,10 +11,11 @@ import jp.nuits.echomuse.service.CallVolume
 internal class EchoPhone private constructor(
     private val context: Context,
     mic: MicLoan,
+    private val phoneBook: PhoneBook,
     /** The call, or null after it. Comes from other threads. */
     private val onChange: (PhoneCall?) -> Unit,
 ) {
-    private val hands = HandsFree(context, ::follow)
+    private val hands = HandsFree(context, phoneBook, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
     private val level = Runnable { CallVolume.matchVoice(context) }
@@ -63,14 +64,14 @@ internal class EchoPhone private constructor(
     }
 
     /** For dumpsys. It holds no names or numbers. */
-    fun report(): String = "phone ${hands.problem.ifEmpty { "ready" }}; call=$call; contacts=${hands.contacts() ?: "not allowed"}; sound: $lastSound"
+    fun report(): String = "phone ${hands.problem.ifEmpty { "ready" }}; call=$call; contacts=${phoneBook.report()}; sound: $lastSound"
 
     companion object {
         private const val TAG = "EchoMusePhone"
         private const val AFTER_PHONE_MS = 1_000L
 
         /** Null on a device without callaudio, which scripts/setup-phone-calls.ps1 installs. */
-        fun install(context: Context, mic: MicLoan, onChange: (PhoneCall?) -> Unit): EchoPhone? =
-            if (CallAudioSocket.installed()) EchoPhone(context, mic, onChange).also { it.hands.start() } else null
+        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit): EchoPhone? =
+            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange).also { it.hands.start() } else null
     }
 }
