@@ -27,7 +27,7 @@ import java.util.UUID
 
 /**
  * Asks Muse for new standby clips of the avatar in the background, and keeps those that fit.
- * With the camera turned on, it also asks for the clips that go with a photo and a video, once for each look.
+ * It also asks for the clips that go with the camera and with calls of the iPhone, once for each look.
  * Muse delivers a clip with [COMMAND]. Everything is off until the user turns it on, since it uses Muse's allowance.
  */
 internal class StandbyMotions(
@@ -70,19 +70,24 @@ internal class StandbyMotions(
         scope.launch { check() }
     }
 
-    /** Asks for a new clip for the camera as soon as no other request is open. */
-    fun remake(kind: Motion.Kind) {
+    /** Asks for a new clip of a special kind as soon as no other request is open. */
+    fun remake(kind: Motion.Kind) = change { if (it.pending?.kind == kind) it else it.remake(kind) }
+
+    /** Deletes the clip of a special kind. */
+    fun remove(kind: Motion.Kind) = change { it.remove(kind) }
+
+    private fun change(edit: (MotionSet) -> MotionSet) {
         scope.launch {
             try {
                 mutex.withLock {
                     withContext(Dispatchers.IO) {
                         val dir = dir() ?: return@withContext
                         val current = open(state.value, dir) ?: return@withContext
-                        if (current.pending?.kind != kind) store(dir, current.remake(kind))
+                        store(dir, edit(current))
                     }
                 }
             } catch (e: IOException) {
-                Log.w(TAG, "The new clip was not noted: ${e.javaClass.simpleName}")
+                Log.w(TAG, "The change of the clips was not saved: ${e.javaClass.simpleName}")
             }
             check()
         }
@@ -118,20 +123,23 @@ internal class StandbyMotions(
             CallDiagnostics.record(COMMAND, "not_delivered")
             current = store(dir, current.missed(now()))
         }
-        if (!current.due(now(), ZoneId.systemDefault(), st.cameraEnabled)) return
+        if (!current.due(now(), ZoneId.systemDefault(), useful(st))) return
         if (dir.usableSpace < MIN_FREE_BYTES) {
             CallDiagnostics.record(COMMAND, "storage_low")
             return
         }
         val link = session(st.pairedOwnerKey) ?: return
-        val kind = current.nextKind(st.cameraEnabled)
+        val kind = current.nextKind(useful(st))
         val scene = scene(kind, current, null) ?: return
         if (!ask(link, dir, current, kind, scene, UUID.randomUUID().toString())) store(dir, current.failed(now()))
     }
 
-    /** The clips for the camera all show the same, so there is nothing to roll. Null while the app is not ready. */
+    private fun useful(st: EchoMuseUiState) =
+        Motion.Kind.entries.filter { it.camera && st.cameraEnabled || it.phone && st.phoneReach != null }.toSet()
+
+    /** The special clips of a kind all show the same, so there is nothing to roll. Null while the app is not ready. */
     private fun scene(kind: Motion.Kind, current: MotionSet, custom: MotionScenes.Scene?): MotionScenes.Scene? {
-        if (kind.camera) return MotionScenes.Scene(MotionSet.SHOT_VERSION, "")
+        if (kind.special) return MotionScenes.Scene(MotionSet.version(kind), "")
         val ideas = scenes() ?: return null
         return custom?.let { ideas.complete(kind, it) } ?: ideas.roll(kind, current.clips.map { it.scene }.toSet())
     }
@@ -143,7 +151,7 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         store(dir, current.requested(id, now(), scene.key, kind))
         return try {
-            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0, current.shots.any { it.kind == kind }), sessionId = current.thread)
+            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0, current.shots.any { it.kind == kind } || kind in current.remakes), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
             true
         } catch (e: CancellationException) {
@@ -193,7 +201,7 @@ internal class StandbyMotions(
         val look = MotionSet.Look(knownAvatar, st.avatarAssets.revision)
         set?.takeIf { it.owner == st.pairedOwnerKey && it.look == look && it.black == st.avatarBlack }?.let { return it }
         val opened = MotionSet.load(dir, st.pairedOwnerKey, look, st.avatarBlack)
-            ?: MotionSet(st.pairedOwnerKey, look, UUID.randomUUID().toString(), st.avatarBlack)
+            ?: MotionSet(st.pairedOwnerKey, look, UUID.randomUUID().toString(), st.avatarBlack, removed = MotionSet.removed(dir, st.pairedOwnerKey))
         return store(dir, opened)
     }
 
@@ -209,10 +217,11 @@ internal class StandbyMotions(
         val set = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey && set.black == it.avatarBlack }
         val clips = set?.clips.orEmpty()
         val shots = set?.shots.orEmpty()
-        val making = set?.pending?.kind?.takeIf { kind -> kind.camera }
+        val making = set?.pending?.kind?.takeIf { kind -> kind.special }
         val waiting = set?.remakes.orEmpty() - setOfNotNull(making)
-        if (it.standbyMotions == clips && it.cameraMotions == shots && it.cameraMaking == making && it.cameraWaiting == waiting) it
-        else it.copy(standbyMotions = clips, cameraMotions = shots, cameraMaking = making, cameraWaiting = waiting)
+        val removed = set?.removed.orEmpty()
+        if (it.standbyMotions == clips && it.specialMotions == shots && it.specialMaking == making && it.specialWaiting == waiting && it.specialRemoved == removed) it
+        else it.copy(standbyMotions = clips, specialMotions = shots, specialMaking = making, specialWaiting = waiting, specialRemoved = removed)
     }
 
     fun command(session: LinkSession, owner: String) = Command(
@@ -238,8 +247,8 @@ internal class StandbyMotions(
         val raw = MusePictures.rawPath(path) ?: throw CommandFailure("bad_params", "Invalid video path")
         expect(owner, id)
         val bytes = MusePictures.download(session, raw, MAX_BYTES, "video/mp4", "video")
-        // A call and the camera need the video decoder and the processor.
-        state.first { it.callPhase == CallPhase.IDLE && it.callCamera == null }
+        // Calls and the camera need the video decoder and the processor.
+        state.first { it.callPhase == CallPhase.IDLE && it.callCamera == null && it.phone == null }
         return mutex.withLock {
             withContext(Dispatchers.IO) {
                 expect(owner, id)
@@ -254,7 +263,7 @@ internal class StandbyMotions(
                     inspect(file, current.black, kind)
                     val clip = Motion(file, now(), kind, request.scene)
                     val next = store(dir, current.accepted(clip, id))
-                    if (id == orderedId && !kind.camera) state.update { it.copy(orderedMotion = clip) }
+                    if (id == orderedId && !kind.special) state.update { it.copy(orderedMotion = clip) }
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {
@@ -289,7 +298,7 @@ internal class StandbyMotions(
         }
         MotionCheck.videoProblem(info, kind)?.let { throw Rejected(it) }
         val frames = MotionVideo.frames(file) ?: throw Rejected("The device could not decode the video. Use H.264 with yuv420p.")
-        MotionCheck.frameProblem(frames, black, camera = kind.camera)?.let { throw Rejected(it) }
+        MotionCheck.frameProblem(frames, black, kind)?.let { throw Rejected(it) }
     }
 
     companion object {

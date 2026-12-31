@@ -3,7 +3,9 @@ package jp.nuits.echomuse.service
 import jp.nuits.echomuse.service.Motion.Kind.ASLEEP
 import jp.nuits.echomuse.service.Motion.Kind.AWAKE
 import jp.nuits.echomuse.service.Motion.Kind.MUSIC
+import jp.nuits.echomuse.service.Motion.Kind.ON_PHONE
 import jp.nuits.echomuse.service.Motion.Kind.PHOTO
+import jp.nuits.echomuse.service.Motion.Kind.RINGING
 import jp.nuits.echomuse.service.Motion.Kind.VIDEO
 import org.junit.Assert.*
 import org.junit.Rule
@@ -20,6 +22,7 @@ class StandbyMotionsTest {
     private val hour = 3_600_000L
     private val noon = ZonedDateTime.of(2026, 12, 28, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
     private val look = MotionSet.Look("clip", "7")
+    private val CAMERA = setOf(PHOTO, VIDEO)
     private val empty = MotionSet("owner", look, "thread")
 
     private fun clip(at: Long) = Motion(
@@ -53,8 +56,8 @@ class StandbyMotionsTest {
         assertEquals(MUSIC, old.accepted(clip(noon + 2).copy(kind = ASLEEP)).nextKind)
     }
 
-    private fun made(set: MotionSet, at: Long) = set.nextKind(camera = true).let { kind ->
-        set.requested("a", at, kind = kind).accepted(clip(at).copy(kind = kind, scene = MotionSet.SHOT_VERSION))
+    private fun made(set: MotionSet, at: Long, useful: Set<Motion.Kind> = CAMERA) = set.nextKind(useful).let { kind ->
+        set.requested("a", at, kind = kind).accepted(clip(at).copy(kind = kind, scene = MotionSet.version(kind)))
     }
 
     @Test fun theCameraGetsOneClipForPhotosAndOneForVideos() {
@@ -63,12 +66,12 @@ class StandbyMotionsTest {
         assertTrue(set.shots.isEmpty())
         assertFalse("Not while the camera is off", set.due(noon + hour, zone))
         for (kind in listOf(PHOTO, VIDEO)) {
-            assertTrue(set.due(noon + hour, zone, camera = true))
-            assertEquals(kind, set.nextKind(camera = true))
-            assertEquals(AWAKE, set.nextKind(camera = false))
+            assertTrue(set.due(noon + hour, zone, useful = CAMERA))
+            assertEquals(kind, set.nextKind(useful = CAMERA))
+            assertEquals(AWAKE, set.nextKind(useful = emptySet()))
             set = made(set, noon + hour)
         }
-        assertFalse(set.due(noon + hour, zone, camera = true))
+        assertFalse(set.due(noon + hour, zone, useful = CAMERA))
         val shots = set.shots
         // The daily clips replace each other, but never these.
         repeat(MotionSet.MAX + 5) { set = made(set, noon + 2 * hour + it) }
@@ -94,38 +97,38 @@ class StandbyMotionsTest {
         fun ask() = set.requested("a", noon, kind = PHOTO)
         // Without a connection, Muse has not tried.
         repeat(5) { set = ask().failed(noon) }
-        assertEquals(PHOTO, set.nextKind(camera = true))
+        assertEquals(PHOTO, set.nextKind(useful = CAMERA))
         repeat(MotionSet.MAX_TRIES) { set = ask().rejected(noon).rejected(noon) }
-        assertEquals(VIDEO, set.nextKind(camera = true))
+        assertEquals(VIDEO, set.nextKind(useful = CAMERA))
         assertTrue(set.accepted(clip(noon).copy(kind = PHOTO)).tries.isEmpty())
     }
 
     @Test fun newDirectionsReplaceTheClipsForTheCamera() {
         val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it) }
         val set = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, shots = old)
-        assertTrue(set.due(noon, zone, camera = true))
+        assertTrue(set.due(noon, zone, useful = CAMERA))
         val next = made(set, noon + 1)
-        assertEquals("The old one stays until the new one is there", VIDEO, next.nextKind(camera = true))
+        assertEquals("The old one stays until the new one is there", VIDEO, next.nextKind(useful = CAMERA))
         assertEquals(old[1], next.shots.single { it.kind == VIDEO })
         val done = made(next, noon + 2)
         assertTrue(done.shots.none { it in old })
-        assertFalse(done.due(noon + 2, zone, camera = true))
+        assertFalse(done.due(noon + 2, zone, useful = CAMERA))
     }
 
     @Test fun theUserCanHaveOneClipForTheCameraMadeAnew() {
-        val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it, scene = MotionSet.SHOT_VERSION) }
+        val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it, scene = MotionSet.version(PHOTO)) }
         val rest = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, shots = old)
-        assertFalse(rest.due(noon, zone, camera = true))
+        assertFalse(rest.due(noon, zone, useful = CAMERA))
         val set = rest.failed(noon).remake(VIDEO)
-        assertTrue("At once", set.due(noon, zone, camera = true))
-        assertEquals(VIDEO, set.nextKind(camera = true))
+        assertTrue("At once", set.due(noon, zone, useful = CAMERA))
+        assertEquals(VIDEO, set.nextKind(useful = CAMERA))
         assertEquals(old, set.shots)
         set.save(folder.root)
         assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
         val done = made(set, noon + 1)
         assertEquals(old[0], done.shots.single { it.kind == PHOTO })
         assertFalse(old[1] in done.shots)
-        assertFalse(done.due(noon + 1, zone, camera = true))
+        assertFalse(done.due(noon + 1, zone, useful = CAMERA))
         // After the last try, the button can be pressed again.
         var failing = set
         repeat(MotionSet.MAX_TRIES) {
@@ -133,7 +136,33 @@ class StandbyMotionsTest {
             failing = failing.requested("a", noon, kind = VIDEO).missed(noon)
         }
         assertTrue(failing.remakes.isEmpty())
-        assertEquals(VIDEO, failing.remake(VIDEO).nextKind(camera = true))
+        assertEquals(VIDEO, failing.remake(VIDEO).nextKind(useful = CAMERA))
+    }
+
+    @Test fun aDeletedClipIsMadeOnlyWhenTheUserAsks() {
+        val all = CAMERA + RINGING + ON_PHONE
+        var set = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) })
+        repeat(4) { set = made(set, noon, all) }
+        assertEquals(all, set.shots.map { it.kind }.toSet())
+        assertFalse(set.due(noon, zone, all))
+        val gone = set.remove(RINGING)
+        assertEquals(all - RINGING, gone.shots.map { it.kind }.toSet())
+        assertFalse(gone.due(noon, zone, all))
+        gone.save(folder.root)
+        assertEquals(gone, MotionSet.load(folder.root, "owner", look, false))
+        assertEquals("Also on another background", setOf(RINGING), MotionSet.load(folder.root, "owner", look, true)!!.removed)
+        assertEquals("And for another avatar", setOf(RINGING), MotionSet.removed(folder.root, "owner"))
+        assertTrue(MotionSet.removed(folder.root, "other").isEmpty())
+        val wanted = gone.remake(RINGING)
+        assertEquals(RINGING, wanted.nextKind(all))
+        val back = made(wanted, noon + 1, all)
+        assertTrue(back.removed.isEmpty())
+        assertFalse(back.due(noon + 1, zone, all))
+        // One that Muse is making comes, but one that took too long does not come back by itself.
+        val making = set.requested("b", noon + 1, kind = RINGING).remove(RINGING)
+        assertNotNull(making.request("b"))
+        assertTrue(making.accepted(clip(noon + 2).copy(kind = RINGING), "b").removed.isEmpty())
+        assertNull(set.requested("b", noon + 1, kind = RINGING).missed(noon + 2).remove(RINGING).request("b"))
     }
 
     @Test fun aClipThatTookTooLongIsStillTaken() {
@@ -363,11 +392,20 @@ class StandbyMotionsTest {
         assertNotNull(problem(VIDEO, 8_000))
         assertNotNull(problem(VIDEO, 20_000))
         val still = character()
-        assertTrue("A gap below", MotionCheck.frameProblem(listOf(still, still), camera = true)!!.contains("bottom edge"))
+        assertTrue("A gap below", MotionCheck.frameProblem(listOf(still, still), kind = PHOTO)!!.contains("bottom edge"))
         val closeUp = character(scale = 1.8f, dy = 60)
-        assertNull("They do not repeat", MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 80)), camera = true))
-        assertNotNull(MotionCheck.frameProblem(listOf(closeUp, still), camera = true))
-        assertNotNull(MotionCheck.frameProblem(listOf(character(dx = 100)), camera = true))
+        assertNull("They do not repeat", MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 80)), kind = PHOTO))
+        assertNotNull(MotionCheck.frameProblem(listOf(closeUp, still), kind = PHOTO))
+        assertNotNull(MotionCheck.frameProblem(listOf(character(dx = 100)), kind = PHOTO))
+    }
+
+    @Test fun clipsForThePhoneRepeatAndReachTheBottom() {
+        val closeUp = character(scale = 1.8f, dy = 60)
+        for (kind in listOf(RINGING, ON_PHONE)) {
+            assertNull(MotionCheck.frameProblem(listOf(closeUp, closeUp), kind = kind))
+            assertTrue(MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 80)), kind = kind)!!.contains("last frame"))
+            assertTrue(MotionCheck.frameProblem(listOf(character(), character()), kind = kind)!!.contains("bottom edge"))
+        }
     }
 
     @Test fun framesNeedAWhiteBackgroundAndALoop() {

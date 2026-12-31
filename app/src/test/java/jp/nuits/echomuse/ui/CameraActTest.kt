@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.TextureView
 import android.view.View
 import android.widget.TextView
+import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CameraAct
 import jp.nuits.echomuse.service.CameraShot
@@ -46,7 +47,7 @@ class CameraActTest {
         Motion(file, 0, kind)
     } }
     private val call by lazy { EchoMuseUiState(hasSdkToken = true, isPaired = true, avatarTransparency = 0,
-        callPhase = CallPhase.LISTENING, cameraMotions = clips.values.toList()) }
+        callPhase = CallPhase.LISTENING, specialMotions = clips.values.toList()) }
 
     private fun field(name: String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
     private fun view(name: String) = field(name).get(activity) as View
@@ -116,16 +117,40 @@ class CameraActTest {
         assertEquals(1f, view("callLiveVideoView").alpha)
     }
 
-    @Test fun theSettingsTellWhichClipIsBeingMade() {
+    private fun button(row: Any, name: String) = row.javaClass.getDeclaredMethod("get$name").invoke(row) as TextView
+
+    @Test fun theSettingsTellHowEachClipStands() {
         view("settingsOverlay").visibility = View.VISIBLE
-        fun buttons(st: EchoMuseUiState): List<Pair<String, Boolean>> {
+        fun rows(st: EchoMuseUiState): List<Any> {
             render.invoke(activity, st)
-            return (field("remakeButtons").get(activity) as Map<*, *>).values.map { (it as TextView).text.toString() to it.isEnabled }
+            return (field("specialRows").get(activity) as Map<*, *>).values.map { it!! }
         }
-        val on = call.copy(callPhase = CallPhase.IDLE, motionsEnabled = true, cameraEnabled = true)
-        assertEquals(listOf("写真用" to true, "動画用" to true), buttons(on))
-        assertEquals(listOf("作成中…" to false, "順番待ち" to false), buttons(on.copy(cameraMaking = Motion.Kind.PHOTO, cameraWaiting = setOf(Motion.Kind.VIDEO))))
-        assertEquals(listOf("写真用" to false, "動画用" to false), buttons(on.copy(cameraEnabled = false)))
+        fun texts(st: EchoMuseUiState) = rows(st).map { button(it, "Make").text.toString() to button(it, "Delete").isEnabled }
+        val on = call.copy(callPhase = CallPhase.IDLE, motionsEnabled = true, cameraEnabled = true, phoneReach = true)
+        assertEquals(listOf("作り直す" to true, "作り直す" to true, "作る" to false, "作る" to false), texts(on))
+        val busy = on.copy(specialMaking = Motion.Kind.PHOTO, specialWaiting = setOf(Motion.Kind.RINGING), specialRemoved = setOf(Motion.Kind.ON_PHONE))
+        assertEquals(listOf("作成中…" to true, "作り直す" to true, "順番待ち" to false, "作る" to false), texts(busy))
+        assertEquals(listOf(false, true, false, true), rows(busy).map { button(it, "Make").isEnabled })
+        assertEquals("削除しました。いつもの動きを使います", button(rows(busy)[3], "Note").text.toString())
+        val off = on.copy(cameraEnabled = false, phoneReach = null)
+        assertEquals(List(4) { false }, rows(off).map { button(it, "Make").isEnabled })
+        assertEquals("What is there can still be deleted", listOf(true, true, false, false), rows(off).map { button(it, "Delete").isEnabled })
+    }
+
+    @Test fun theAvatarFollowsACallOfTheIphone() {
+        val phone = listOf(Motion.Kind.RINGING, Motion.Kind.ON_PHONE).associateWith { Motion(folder.newFile("$it.mp4"), 0, it) }
+        val picked = MainActivity::class.java.getDeclaredMethod("phoneMotion", EchoMuseUiState::class.java).apply { isAccessible = true }
+        fun kind(st: EchoMuseUiState) = (picked.invoke(activity, st) as Motion?)?.kind
+        val idle = call.copy(callPhase = CallPhase.IDLE, specialMotions = phone.values.toList())
+        assertNull(kind(idle))
+        val ringing = idle.copy(phone = PhoneCall(PhoneCall.Stage.RINGING))
+        assertEquals(Motion.Kind.RINGING, kind(ringing))
+        for (stage in listOf(PhoneCall.Stage.DIALING, PhoneCall.Stage.ACTIVE)) assertEquals(Motion.Kind.ON_PHONE, kind(idle.copy(phone = PhoneCall(stage))))
+        assertNull("Deleted", kind(ringing.copy(specialMotions = emptyList())))
+        field("failedPhone").set(activity, phone.getValue(Motion.Kind.RINGING).file)
+        assertNull("It did not play", kind(ringing))
+        assertNull(kind(idle))
+        assertEquals("The next call tries again", Motion.Kind.RINGING, kind(ringing))
     }
 
     @Test fun withoutAWorkingClipTheAvatarGoesOnAsUsual() {
