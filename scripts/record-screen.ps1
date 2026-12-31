@@ -53,6 +53,15 @@ function Get-VideoStart([string]$path) {
     return [BitConverter]::ToInt64($bytes, $at + $mark.Length + 4) / 1000
 }
 
+# How loud one channel is, in LUFS. Pauses do not count. -70 is silence.
+function Get-Loudness([int]$channel) {
+    $ErrorActionPreference = 'Continue'
+    $said = (& $ffmpeg -hide_banner -nostdin -ss $skip -i $sound -af "pan=mono|c0=c$channel,ebur128" -f null - 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $found = [regex]::Matches($said, 'I:\s*(-?[\d.]+) LUFS')
+    if ($found.Count -eq 0) { return -70.0 }
+    return [double]::Parse($found[$found.Count - 1].Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+}
+
 $places = @('C:\echo-unlock\platform-tools\adb.exe')
 if ($env:LOCALAPPDATA) { $places += "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" }
 $script:AdbExe = Find-Program $(if ($AdbPath) { $AdbPath } else { $env:ADB }) 'adb' $places
@@ -103,7 +112,14 @@ try {
 
     # The sound begins first. What was before the first picture is left out.
     $skip = (((Get-VideoStart $video) - $soundStart) / 1000).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
-    & $ffmpeg -hide_banner -loglevel error -nostdin -i $video -ss $skip -i $sound -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart $Out
+    # The microphone is far quieter than what the app plays. It becomes as loud as that, but at most 30 dB louder.
+    $left = Get-Loudness 0
+    $right = Get-Loudness 1
+    if ($right -le -50) { $right = -23.0 }
+    $lift = $(if ($left -le -69) { 0.0 } else { [Math]::Max(0.0, [Math]::Min(30.0, $right - $left)) })
+    $gain = [Math]::Pow(10, $lift / 20).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture)
+    Write-Host ('The microphone was made {0:0} dB louder.' -f $lift)
+    & $ffmpeg -hide_banner -loglevel error -nostdin -i $video -ss $skip -i $sound -map 0:v:0 -map 1:a:0 -c:v copy -af "aformat=sample_fmts=fltp,pan=stereo|c0=$gain*c0|c1=c1" -c:a aac -b:a 192k -movflags +faststart $Out
     if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not put the video together. The parts are in $tmp." }
     Remove-Item -LiteralPath $tmp -Recurse
     Write-Host "Saved: $Out"
