@@ -3,6 +3,7 @@ package jp.nuits.echomuse.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
+import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.phone.PhoneMessage
@@ -65,6 +66,25 @@ class IphoneCardPanelTest {
         assertNull(summary.at(300f, 20f))
         for (name in listOf("iphone_notices_0", "iphone_calls_0", "iphone_messages_0")) assertEquals(IphoneCards.SUMMARY, cards.open(name)!!.at(30f, 30f))
         for (unknown in listOf("iphone_other_0", "iphone_calls", "iphone_calls_x")) assertNull(cards.open(unknown))
+    }
+
+    @Test fun onlyACallWithANumberLeadsToTheCardForCalling() {
+        val dials = mutableListOf<Dial>()
+        val known = PastCall("山田 花子", "090-0000-0000", PastCall.Kind.MISSED, ago(5), raw = "+819000000000")
+        fun cards(calling: Boolean) = IphoneCards(
+            { IphoneContent(true, notices, listOf(known, PastCall("", "", PastCall.Kind.MISSED, ago(9))), messages, now, calling) }, {}, { dials += it },
+        ) { view, shown -> IphoneCardPanel(RuntimeEnvironment.getApplication(), ZoneId.of("Asia/Tokyo")).draw(view, shown) }
+        val cards = cards(true)
+        val list = cards.open("iphone_calls_0")!!
+        assertNull("withheld", list.at(300f, 180f))
+        assertNull("the card stays behind", cards.open(list.at(300f, 100f)!!))
+        assertNull(cards.open(cards.open(IphoneCards.SUMMARY)!!.at(640f, 30f)!!))
+        assertEquals(listOf(Dial.To("山田 花子", "+819000000000", known), Dial.Keypad), dials)
+        assertNull(cards.open("iphone_call_1"))
+        assertEquals(2, dials.size)
+        val without = cards(false)
+        assertNull(without.open(IphoneCards.SUMMARY)!!.at(640f, 30f))
+        assertNull(without.open("iphone_calls_0")!!.at(300f, 100f))
     }
 
     @Test fun aLongTextOpensAndLeadsBackToItsPage() {

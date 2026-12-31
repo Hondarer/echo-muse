@@ -303,9 +303,10 @@ object EchoMuseRuntime {
             val data = iphoneData
             // The notifications are in memory, so they do not wait for the others.
             fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
-            IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() })
+            IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null)
         },
         clearNotices = pastNotices::clear,
+        dial = { dial -> _state.update { if (it.phoneOn) it else it.copy(dial = dial) } },
         draw = { view, content -> IphoneCardPanel(checkNotNull(appContext)).draw(view, content) },
     )
     /** All cards of the standby screen, and what they lead to. */
@@ -610,11 +611,13 @@ object EchoMuseRuntime {
         noticeTurns.close()
     }
 
+    internal fun closeDial() = _state.update { it.copy(dial = null) }
+
     private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null) } }
 
     private fun phoneChanged(call: PhoneCall?) {
         val before = _state.getAndUpdate {
-            it.copy(phone = call, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
+            it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
         }.phone
         mainHandler.removeCallbacks(phoneEndedOver)
         if (call == null) mainHandler.postDelayed(phoneEndedOver, PHONE_ENDED_MS)
@@ -1570,6 +1573,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         music = BluetoothMusic.state.value,
                         phone = null,
                         phoneEnded = null,
+                        dial = null,
                         iphoneNotice = null,
                     )
                 }

@@ -9,6 +9,8 @@ import android.view.View
 import android.widget.FrameLayout
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.CallerCheck
+import jp.nuits.echomuse.phone.Dial
+import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.phone.PhoneActions
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
@@ -27,7 +29,7 @@ import jp.nuits.echomuse.service.WeatherState
 internal class StandbyDeckView(
     context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
     startTalk: () -> Unit = {}, closeTalk: () -> Unit = {}, closeIphone: () -> Unit = {},
-    phone: () -> PhoneActions? = { null },
+    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {},
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
@@ -55,6 +57,7 @@ internal class StandbyDeckView(
     private val notice = NoticeCard(context, openNotice, closeNotice, compact = true)
     private val talk = TalkCard(context, startTalk, closeTalk, compact = true)
     private val iphone = IphoneCard(context, closeIphone, compact = true)
+    private val dial = DialCard(context, dial, closeDial)
     private val phone = PhoneCard(context, phone)
     private var shown: Drawable? = null
     private var upper = false
@@ -77,6 +80,7 @@ internal class StandbyDeckView(
         place(notice, 0, ROW, WIDTH, ROW_HEIGHT)
         place(talk, 0, ROW, WIDTH, ROW_HEIGHT)
         place(iphone, 0, ROW, WIDTH, ROW_HEIGHT)
+        place(this.dial, -DialCard.ROOM, TOP - DialCard.ROOM, WIDTH + 2 * DialCard.ROOM, MusePictures.HEIGHT + 2 * DialCard.ROOM)
         place(this.phone, -PhoneCard.ROOM, TOP - PhoneCard.ROOM, WIDTH + 2 * PhoneCard.ROOM, MusePictures.HEIGHT + 2 * PhoneCard.ROOM)
     }
 
@@ -168,7 +172,10 @@ internal class StandbyDeckView(
     fun showPhone(call: PhoneCall?, ended: PhoneEnded?, caller: CallerCheck?) = phone.show(call, ended, caller)
 
     /** The user goes back. Returns false if there is nothing to go back from. */
-    fun phoneBack() = phone.back()
+    fun phoneBack() = phone.back() || dial.back()
+
+    /** It covers the card that led to it. */
+    fun showDial(wanted: Dial?) = dial.show(wanted)
 
     /** Hides the memo, the weather and the music while a card such as a notice takes their place. */
     fun coverRow(covered: Boolean) {

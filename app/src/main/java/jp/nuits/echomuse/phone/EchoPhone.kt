@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import jp.nuits.echomuse.service.CallVolume
+import java.util.concurrent.Executors
 
 /** Phone calls on the Echo Show: the calls of the iPhone and their sound. See docs/phone-calls.md. */
 internal class EchoPhone private constructor(
@@ -14,7 +15,7 @@ internal class EchoPhone private constructor(
     private val phoneBook: PhoneBook,
     /** The call, or null after it. Comes from other threads. */
     private val onChange: (PhoneCall?) -> Unit,
-) : PhoneActions {
+) : PhoneActions, DialActions {
     private val hands = HandsFree(context, phoneBook, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
@@ -28,6 +29,23 @@ internal class EchoPhone private constructor(
     override fun moveToPhone() = hands.moveToPhone()
     override fun moveHere() = hands.moveHere()
     override fun press(key: Char) = hands.press(key)
+
+    /** Reading the contacts can take seconds. */
+    private val reader by lazy { Executors.newSingleThreadExecutor() }
+    override val ready get() = hands.problem.isEmpty()
+
+    @Synchronized
+    override fun dial(number: String): Boolean {
+        val wanted = DialNumber.of(number)
+        if (wanted.isEmpty() || DialNumber.emergency(wanted) || call != null || !ready) return false
+        hands.dial(wanted)
+        return true
+    }
+
+    override fun name(number: String, then: (String) -> Unit) = read(then) { phoneBook.name(number) }
+    override fun contacts(then: (List<PhoneContact>) -> Unit) = read(then) { phoneBook.entries() }
+
+    private fun <T> read(then: (T) -> Unit, look: () -> T) = reader.execute { look().let { main.post { then(it) } } }
 
     @Synchronized
     override fun mute(on: Boolean) {

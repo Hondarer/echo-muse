@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.phone.PhoneMessage
@@ -15,6 +16,8 @@ import java.time.Instant
 /** What the iPhone passed on, each newest first. Never log it or give it to Muse. */
 internal class IphoneContent(
     val connected: Boolean, val notices: List<PastNotice>, val calls: List<PastCall>, val messages: List<PhoneMessage>, val now: Instant = Instant.now(),
+    /** This device can make calls with the iPhone. */
+    val calling: Boolean = false,
 ) {
     /** The missed calls of the last day. */
     val missed get() = calls.filter { it.kind == PastCall.Kind.MISSED && it.time > now.minus(Duration.ofDays(1)) }
@@ -53,6 +56,8 @@ internal class IphoneCards(
     /** What one list needs, or everything for null. Not on the main thread. */
     private val content: (IphoneList?) -> IphoneContent,
     private val clearNotices: () -> Unit,
+    /** Opens the card for calling somebody. */
+    private val dial: (Dial) -> Unit = {},
     private val draw: (IphoneView, IphoneContent) -> Drawable,
 ) : CardGroup {
     override val kinds = setOf(CardKind.IPHONE) + IphoneList.entries.map { it.card }
@@ -67,6 +72,12 @@ internal class IphoneCards(
     override fun has(view: String) = view.startsWith(VIEW)
 
     override suspend fun browse(view: String, show: (Drawable) -> Boolean) {
+        if (view == DIAL) return dial(Dial.Keypad)
+        if (view.startsWith(CALL)) {
+            val at = view.removePrefix(CALL).toLongOrNull()
+            content(IphoneList.CALLS).calls.firstOrNull { it.time.toEpochMilli() == at }?.let { dial(Dial.To(it.name, it.raw, it)) }
+            return
+        }
         if (view == CLEAR) clearNotices()
         val wanted = if (view == CLEAR) IphoneView.Page(IphoneList.NOTICES, 0) else parse(view) ?: return
         show(draw(wanted, content(wanted.list)))
@@ -103,7 +114,10 @@ internal class IphoneCards(
         const val VIEW = "iphone_"
         const val SUMMARY = VIEW + "summary"
         const val CLEAR = VIEW + "clear"
+        const val DIAL = VIEW + "dial"
+        private const val CALL = VIEW + "call_"
 
+        fun name(call: PastCall) = "$CALL${call.time.toEpochMilli()}"
         fun name(list: IphoneList, offset: Int = 0) = "$VIEW${list.id}_$offset"
         fun name(list: IphoneList, offset: Int, at: Instant) = "${name(list, offset)}_${at.toEpochMilli()}"
     }

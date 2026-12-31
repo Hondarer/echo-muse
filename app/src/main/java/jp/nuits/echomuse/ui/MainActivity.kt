@@ -325,6 +325,10 @@ class MainActivity : Activity() {
     private lateinit var earlyWarningView: EarlyWarningView
     /** A call of the iPhone is on the screen, or its end is. */
     private var phoneShown = false
+    /** [phoneShown] because of a call. */
+    private var phoneOn = false
+    /** Over the picture of a call with Muse, which can lead to it too. */
+    private lateinit var callDial: DialCard
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var quakeFromBar: SeekBar
@@ -561,7 +565,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::settingsOverlay.isInitialized && settingsOverlay.visibility != View.VISIBLE && standbyDeck.phoneBack()) return
+        if (::settingsOverlay.isInitialized && settingsOverlay.visibility != View.VISIBLE && (standbyDeck.phoneBack() || callDial.back())) return
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
@@ -826,7 +830,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -995,7 +999,8 @@ class MainActivity : Activity() {
             if (card) clock.at(18, 86, 178, 102) else clock.at(35, 92, 460, 256)
             // Beside a card, a touch leads to the screen without one.
             clock.setOnClickListener {
-                if (phoneShown) return@setOnClickListener
+                if (phoneOn) return@setOnClickListener
+                EchoMuseRuntime.closeDial()
                 clockTouched = true
                 EchoMuseRuntime.putCardAway()
             }
@@ -1149,6 +1154,8 @@ class MainActivity : Activity() {
         }
         val room = CallPictureView.ROOM
         place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        callDial = DialCard(context, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
+        place(callDial, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
         val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
         place(
@@ -2204,7 +2211,7 @@ class MainActivity : Activity() {
         liftStartCover(st)
         val stage = st.effectiveStage
         // A call that comes in is not hidden by the settings. The user can still open them during it.
-        if (stage != ScreenStage.STANDBY || !st.isPaired || st.phone != null && !phoneShown) {
+        if (stage != ScreenStage.STANDBY || !st.isPaired || st.phone != null && !phoneOn) {
             chatDialog?.dismiss()
             settingsOverlay.visibility = View.GONE
             if (st.wakeTuning) EchoMuseRuntime.endWakeTuning()
@@ -2247,6 +2254,9 @@ class MainActivity : Activity() {
         if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
+        // Only the one that can be seen counts how long it is left alone.
+        standbyDeck.showDial(st.dial.takeIf { stage == ScreenStage.STANDBY })
+        callDial.show(st.dial.takeIf { stage == ScreenStage.CALL })
         when (stage) {
             ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st, watched) else releaseClip()
             ScreenStage.CALL -> renderCall(st)
@@ -2255,6 +2265,7 @@ class MainActivity : Activity() {
         musicLevel.listen(resumed && standbyContainer.visibility == View.VISIBLE && standbyRing.music)
         if (settingsOverlay.visibility == View.VISIBLE) renderSettings(st)
         phoneShown = st.phoneCard
+        phoneOn = st.phoneOn
     }
 
     /** One line, or two smaller ones for a long name. Only a name that needs more than those is cut. */
@@ -2618,19 +2629,19 @@ class MainActivity : Activity() {
             captionBubbles.show(messages, st.bubbleColor.argb, thinking)
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
-        showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed })
+        showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed }, st.dial != null)
         bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
     }
 
     /** The live picture of the camera takes the same place, and comes before any other picture. */
-    private fun showCallPicture(picture: Drawable?, shot: CameraShot?) {
+    private fun showCallPicture(picture: Drawable?, shot: CameraShot?, dials: Boolean) {
         callCameraView.show(shot)
         callPictureView.visibility = if (picture != null && shot == null) View.VISIBLE else View.GONE
         if (callPictureView.drawable !== picture) {
             callPictureView.setImageDrawable(picture)
             (picture as? Animatable)?.start()
         }
-        val covered = picture != null || shot != null
+        val covered = picture != null || shot != null || dials
         if (covered == (captionScrollView.visibility != View.VISIBLE)) return
         arrangeCall(covered)
         captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE

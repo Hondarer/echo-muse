@@ -60,6 +60,11 @@ internal class HandsFree(private val context: Context, private val phoneBook: Ph
         }
     }
 
+    /** The phone makes the call. The number is not in the log. */
+    fun dial(number: String) = ask("dial") { hf, phone ->
+        hf.javaClass.getMethod("dial", BluetoothDevice::class.java, String::class.java).invoke(hf, phone, number) != null
+    }
+
     /** Moves the call's sound to the iPhone, or back here. */
     fun moveToPhone() = ask("move to the phone") { hf, phone -> hf.tell("disconnectAudio", phone) }
     fun moveHere() = ask("move here") { hf, phone -> hf.tell("connectAudio", phone) }

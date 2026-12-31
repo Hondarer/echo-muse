@@ -36,7 +36,7 @@ abstract class Rows : ContentProvider() {
 class Contacts : Rows() {
     override fun rows(uri: Uri): List<Map<String, Any?>> {
         asked++
-        return people.map { (number, name) -> mapOf(Phone.NUMBER to number, Phone.DISPLAY_NAME to name) }
+        return people.map { (number, name) -> mapOf(Phone.NUMBER to number, Phone.DISPLAY_NAME to name, Phone.TYPE to Phone.TYPE_MOBILE) }
     }
 
     companion object {
