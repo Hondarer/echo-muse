@@ -12,3 +12,4 @@ local.properties
 /tools/interop/.venv/
 __pycache__/
 /phone-calls/backup/
+/.captures/
