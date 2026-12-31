@@ -292,7 +292,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\record-screen.ps1 -Out ta
 ```
 
 - Press Enter to stop. A recording ends after 3 minutes at the latest, the limit of `screenrecord` on Android 11. `-Seconds 30` sets a shorter time.
-- The left channel is the microphone as the app hears it, so it also has what comes out of the speaker. The right channel has Muse's voice and the sounds of the app, always at full level. Music from a phone, the sounds of disaster alerts other than the alarm of the app itself, and anything else that the app does not make itself are only on the left.
+- The left channel is the microphone as the app hears it. The script makes it as loud as the right channel, at most 30 dB louder, so noises of the room grow as well. On the Echo Show 5 (2nd generation) hardly anything of Muse's voice from the speaker is in it. The right channel has Muse's voice and the sounds of the app, always at full level. Music from a phone, the sounds of disaster alerts other than the alarm of the app itself, and anything else that the app does not make itself are only on the left.
 - The sound of a phone call is not recorded, but the picture shows the name or number of the caller.
 - Only adb can start it: the command needs `android.permission.DUMP`, which other apps do not get. The device does not show that it records.
 - The sound is kept on the device until the script has copied it. If that fails, it is deleted 10 minutes after the longest recording, or when the app starts again.
