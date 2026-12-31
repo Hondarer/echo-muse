@@ -35,15 +35,24 @@ internal object SlideColors {
         "tile" to TILE, "line" to BUTTON, "background" to BACKGROUND, "a" to SERIES[0], "b" to SERIES[1], "c" to SERIES[2],
     )
     val names get() = named.keys.joinToString(", ")
-    fun of(name: String, at: String) = named[name] ?: throw SlideProblem(at, "Unknown color \"$name\". Use one of: $names.")
+    fun of(name: String, at: String) = named[name] ?: throw SlideProblem(at, "Unknown color \"${name.take(40)}\". Use one of: $names.")
 }
 
 /** Checked for color blindness and contrast on [BACKGROUND]. */
 internal val SERIES = listOf(0xFF1FA898.toInt(), 0xFFD9822B.toInt(), 0xFF7F8CF0.toInt())
 
-/** PROTOTYPE for samples. Draws a slide that Muse describes with data. */
+/** Draws a slide that Muse describes with data. */
 internal class SlidePanel(private val resources: Resources, private val image: (String) -> Bitmap? = { null }) {
-    fun draw(slide: JSONObject): Bitmap {
+    fun draw(slide: JSONObject): Bitmap = try {
+        checkSlide(slide)
+        render(slide)
+    } catch (problem: SlideProblem) {
+        throw problem
+    } catch (_: Exception) {
+        throw SlideProblem("slide", "Check the fields and simplify the slide.")
+    }
+
+    private fun render(slide: JSONObject): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -62,6 +71,8 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         val parts = slide.optJSONArray("parts") ?: throw SlideProblem("parts", "Give one or two parts.")
         if (parts.length() !in 1..2) throw SlideProblem("parts", "Give one or two parts, not ${parts.length()}. Split the rest into another slide.")
         val share = slide.optInt("left_percent", 50).coerceIn(30, 70) / 100f
+        val lists = mutableListOf<() -> Unit>()
+        var common = SIZES.first()
         for (i in 0 until parts.length()) {
             val left = if (i == 0) EDGE else EDGE + (room - GAP) * share + GAP
             val right = if (parts.length() == 1 || i == 1) WIDTH - EDGE else EDGE + (room - GAP) * share
@@ -70,11 +81,17 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             if (part.has("title")) {
                 canvas.drawRoundRect(box, 14f, 14f, fill(TILE))
                 box.inset(16f, 14f)
-                canvas.text(part.getString("title"), box.left, box.top + 18, 20f, tone(part, "accent", "parts[$i]"), bold = true, maxWidth = box.width())
+                canvas.fit(part.getString("title"), box.left, box.top + 18, 20f, tone(part, "accent", "parts[$i]"), box.width(), "parts[$i].title", bold = true)
                 box.top += 34
             }
-            canvas.part(part, box, "parts[$i]")
+            val type = part.getString("type")
+            val at = "parts[$i]"
+            if (type == "list" || type == "steps") {
+                common = minOf(common, canvas.list(part, box, at, type == "steps", null))
+                lists += { canvas.list(part, box, at, type == "steps", common) }
+            } else canvas.part(part, box, at)
         }
+        lists.forEach { it() }
         bitmap.setHasAlpha(false)
         return bitmap
     }
@@ -83,14 +100,13 @@ internal class SlidePanel(private val resources: Resources, private val image: (
 
     private fun Canvas.part(part: JSONObject, box: RectF, at: String) = when (val kind = part.optString("type")) {
         "text" -> paragraph(part, box, at)
-        "list", "steps" -> list(part, box, at, kind == "steps")
         "numbers" -> numbers(part, box, at)
         "table" -> table(part, box, at)
         "bars" -> bars(part, box, at)
         "line" -> curve(part, box, at)
         "image" -> picture(part, box, at)
         "drawing" -> SlideDrawing.draw(this, part.optString("svg"), box, "$at.svg")
-        else -> throw SlideProblem("$at.type", "Unknown type \"$kind\". Use text, list, steps, numbers, table, bars, line, image or drawing.")
+        else -> throw SlideProblem("$at.type", "Unknown type \"${kind.take(40)}\". Use text, list, steps, numbers, table, bars, line, image or drawing.")
     }
 
     private fun JSONObject.items(key: String, most: Int, at: String): JSONArray {
@@ -134,7 +150,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         throw SlideProblem("$at.text", "Too long: ${have.size} lines, but $most fit. Keep about ${have.take(most).sumOf { it.length }} of the ${value.length} characters.")
     }
 
-    private fun Canvas.list(part: JSONObject, box: RectF, at: String, numbered: Boolean) {
+    private fun Canvas.list(part: JSONObject, box: RectF, at: String, numbered: Boolean, limit: Float?): Float {
         val items = part.items("items", 6, at)
         val rows = List(items.length()) { i -> items.optJSONObject(i)?.let { it.optString("text") to it.optString("note") } ?: (items.getString(i) to "") }
         fun lines(size: Float) = paint(size, numbered || rows.any { it.second.isNotEmpty() }).let { font ->
@@ -142,7 +158,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         }
         var needed = 0
         // Letters a little smaller read better than a word broken into two lines.
-        val largest = SIZES.filter { it >= 24f }.minWith(compareBy({ lines(it) }, { -it }))
+        val largest = limit ?: SIZES.filter { it >= 24f }.minWith(compareBy({ lines(it) }, { -it }))
         for (size in SIZES.filter { it <= largest }) {
             val small = maxOf(size - 6, 16f)
             val indent = if (numbered) size * 1.9f else size * .9f
@@ -156,6 +172,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
                 needed = heights.sum().toInt() + (least * (rows.size - 1)).toInt()
                 continue
             }
+            if (limit == null) return size
             val gap = if (rows.size > 1) minOf(spare / rows.size, size * 1.1f) else 0f
             var top = box.top + (spare - gap * (rows.size - 1)) / 2
             set.forEachIndexed { i, (a, b) ->
@@ -171,7 +188,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
                 for (row in b) { drawText(row, box.left + indent, y, note); y += small * LEAD }
                 top += heights[i] + gap
             }
-            return
+            return size
         }
         val longest = rows.indices.maxByOrNull { rows[it].first.length + rows[it].second.length } ?: 0
         throw SlideProblem("$at.items", "Too much text: it needs $needed px of height, but ${box.height().toInt()} fit. Shorten items[$longest] first, or make two slides.")
@@ -195,6 +212,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             if (wide * .55f > room) throw SlideProblem("$at.items[$i].value", "Too long for a large number. Keep about ${font.breakText(value, true, room / .55f, null)} characters.")
             if (wide > room) font.textSize = big * room / wide
             val height = 20 + big + if (note.isEmpty()) 0 else 26
+            if (height > tile.height()) throw SlideProblem("$at.items[$i]", "Leave out the note or use fewer figures.")
             val top = tile.centerY() - height / 2
             fit(item.optString("label"), tile.left + 16, top + 16, 19f, SOFT, room, "$at.items[$i].label")
             drawText(value, tile.left + 16, top + 18 + big, font)
@@ -258,7 +276,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         throw SlideProblem("$at.rows", "The table does not fit. Shorten the longest cells, or use fewer columns or rows.")
     }
 
-    private fun number(value: Double) = if (value % 1.0 == 0.0) "%,d".format(value.toLong()) else "%,.1f".format(value)
+    private fun number(value: Double) = if (value % 1.0 == 0.0) "%,d".format(value.toLong()) else value.toString()
 
     private fun Canvas.bars(part: JSONObject, box: RectF, at: String) {
         val items = part.items("items", 7, at)
@@ -274,6 +292,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         val figure = values.maxOf { paint(20f, true).measureText(number(it) + unit) }
         val left = box.left + name + 14
         val room = box.right - left - figure - 10
+        if (room < 12) throw SlideProblem("$at.items", "Shorten the names or unit to leave room for the bars.")
         val step = minOf(box.height() / values.size, 54f)
         val top = box.top + (box.height() - step * values.size) / 2
         val most = values.max().coerceAtLeast(1e-9)
@@ -297,15 +316,22 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             if (values?.length() != count) throw SlideProblem("$at.series[$s].values", "Give $count values, one for each label.")
             List(count) { values.optDouble(it) }
         }
-        val from = part.optDouble("from", 0.0)
-        val high = all.flatten().filter { it.isFinite() }.maxOrNull() ?: throw SlideProblem("$at.series", "There are no numbers.")
-        val unit = generateSequence(1e-3) { it * 10 }.flatMap { p -> sequenceOf(1.0, 2.0, 2.5, 5.0).map { it * p } }.first { it * 3 >= high - from }
-        val top = from + unit * ceil((high - from) / unit)
+        val data = all.flatten().filter { it.isFinite() }
+        val low = data.minOrNull() ?: throw SlideProblem("$at.series", "Give at least one number.")
+        val from = part.optDouble("from", minOf(0.0, low))
+        if (from > low) throw SlideProblem("$at.from", "Begin at $low or lower to include every point.")
+        // Count intervals instead of adding a step that may round back to the same number.
+        val span = (data.max() - from).coerceAtLeast(.001)
+        val power = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(span / 3)))
+        val unit = listOf(1.0, 2.0, 2.5, 5.0, 10.0).first { it * power * 3 >= span } * power
+        val intervals = ceil(span / unit).toInt().coerceIn(1, 4)
+        val top = from + unit * intervals
         var y0 = box.top + 6
         if (all.size > 1) {
             var x = box.left
             for (s in all.indices) {
                 val name = series.getJSONObject(s).optString("name")
+                if (x + 20 + paint(18f, false).measureText(name) > box.right) throw SlideProblem("$at.series[$s].name", "Shorten the series names.")
                 drawCircle(x + 7, box.top + 10, 6f, fill(SERIES[s]))
                 text(name, x + 20, box.top + 17, 18f)
                 x += 44 + paint(18f, false).measureText(name)
@@ -313,10 +339,15 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             y0 += 34
         }
         val small = paint(16f, false, SOFT)
-        val ticks = generateSequence(from) { it + unit }.takeWhile { it <= top + unit / 9 }.toList()
+        val ticks = (0..intervals).map { from + it * unit }
         val scale = ticks.maxOf { small.measureText(number(it)) } + 10
         val last = part.optString("unit")
-        val plot = RectF(box.left + scale, y0 + 12, box.right - 66, box.bottom - 28)
+        val endWidth = all.maxOf { row ->
+            row.lastOrNull { it.isFinite() }?.let { paint(19f, true).measureText(number(it) + last) + 11 } ?: 0f
+        }
+        val half = (0 until count).maxOf { small.measureText(names.getString(it)) } / 2
+        val plot = RectF(box.left + maxOf(scale, half), y0 + 12, box.right - maxOf(66f, endWidth, half), box.bottom - 28)
+        if (plot.width() < 40) throw SlideProblem("$at.labels", "Shorten the labels, unit or numbers to leave room for the chart.")
         val x = { i: Int -> if (count == 1) plot.centerX() else plot.left + plot.width() * i / (count - 1) }
         val y = { v: Double -> plot.bottom - plot.height() * ((v - from) / (top - from)).toFloat() }
         for (tick in ticks) {
@@ -335,7 +366,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             if (end < 0) return@forEachIndexed
             drawCircle(x(end), y(values[end]), 7f, fill(BACKGROUND))
             drawCircle(x(end), y(values[end]), 5f, fill(SERIES[s]))
-            if (ends.none { kotlin.math.abs(it - y(values[end])) < 20 }) text(number(values[end]) + last, x(end) + 11, y(values[end]) + 7, 19f, bold = true, maxWidth = 60f)
+            if (ends.none { kotlin.math.abs(it - y(values[end])) < 20 }) text(number(values[end]) + last, x(end) + 11, y(values[end]) + 7, 19f, bold = true)
             ends += y(values[end])
         }
     }

@@ -54,4 +54,58 @@ class SlidePanelTest {
         drawing("<svg viewBox='0 0 10 10'>" + "<rect width='1' height='1'/>".repeat(201) + "</svg>")
         drawing("<svg viewBox='0 0 10 10'><rect")
     }
+
+    @Test fun rejectsWrongTypesAndEmptyFieldsAtTheirPaths() {
+        val cases = mapOf(
+            "false" to "",
+            """{"type":"text","text":42}""" to ".text",
+            """{"type":"text","text":" "}""" to ".text",
+            """{"type":"list","title":"","items":["a"]}""" to ".title",
+            """{"type":"list","items":[null]}""" to ".items[0]",
+            """{"type":"steps","items":[{"text":""}]}""" to ".items[0].text",
+            """{"type":"list","items":[""]}""" to ".items[0]",
+            """{"type":"numbers","items":[3]}""" to ".items[0]",
+            """{"type":"numbers","items":[{"label":"a","value":[] }]}""" to ".items[0].value",
+            """{"type":"table","columns":["a"],"rows":[1]}""" to ".rows[0]",
+            """{"type":"bars","items":[{"name":"a","value":"2"}]}""" to ".items[0].value",
+            """{"type":"bars","items":[{"name":"a","value":-1}]}""" to ".items[0].value",
+            """{"type":"image","path":true}""" to ".path",
+            """{"type":"drawing","svg":{}}""" to ".svg",
+        )
+        for ((part, path) in cases) assertEquals("parts[0]$path", problem(part).at)
+        val long = "x".repeat(100)
+        assertTrue(long.take(41) !in problem("""{"type":"$long"}""").message!!)
+        assertEquals("parts[0].title", problem("""{"type":"text","title":"$long","text":"a"}""").at)
+    }
+
+    @Test fun scalesFlatOddAndNegativeLinesAndRefusesBadRanges() {
+        fun line(values: String, from: String) =
+            """{"type":"line","labels":["a","b"],"series":[{"name":"s","values":[$values]}],"from":$from}"""
+        for ((values, from) in listOf("0,0" to "0", "7,7" to "7", "-3.12,null" to "-4.1", "0.003,0.007" to "0", "1000000000000,1000000000000" to "1000000000000")) {
+            panel.draw(JSONObject("""{"title":"a","parts":[${line(values, from)}]}"""))
+        }
+        for (values in listOf("1e300,0", "null,null", "true,2", "0,\"NaN\"", "0,\"Infinity\"")) problem(line(values, "0"))
+        for (from in listOf("2", "1e300", "-1e300", "null", "\"1\"")) assertEquals("parts[0].from", problem(line("1,2", from)).at)
+    }
+
+    @Test fun boundsEverySvgNumberAndTransformedText() {
+        fun svg(inner: String) = "<svg viewBox='0 0 700 288'>$inner</svg>"
+        for (inner in listOf(
+            "<path d='M0 0 L1e100 1'/>", "<path d='M0 0 X1 1'/>", "<polyline points='0,0 -100000,2'/>",
+            "<circle r='100000'/>", "<g transform='translate(100000)'><rect/></g>",
+            "<rect transform='scale(500) scale(500)'/>", "<rect transform='skewX(1)'/>",
+            "<rect stroke-dasharray='1 1e9'/>", "<rect/>stray", "<svg/>", "<g fill='red'><line/></g>",
+            "<text x='50' y='5'>top</text>", "<text x='50' y='288'>bottom</text>",
+            "<text transform='scale(.5)' x='50' y='50'>small</text>",
+            "<text transform='rotate(90 695 60)' x='695' y='60'>side</text>",
+            "<text x='5' y='50'>&#65;</text>", "<rect xlink:href='a'/>", "<rect class='a'/>",
+            "<g>".repeat(7) + "<rect/>" + "</g>".repeat(7), "<rect/>".repeat(201),
+        )) assertEquals("parts[0].svg", drawing(svg(inner)).at)
+        drawing("<svg viewBox='0 0 100000 10'><rect/></svg>")
+        drawing("<svg viewBox='0 0 .001 .001'><rect/></svg>")
+        drawing("<?bad a?>" + svg("<rect/>"))
+        drawing(svg(" ".repeat(8000) + "<rect/>"))
+        val good = svg("<g transform='translate(10 50)'><text font-size='15'>&lt;&amp;&gt;&quot;&apos;</text></g><ellipse/><polyline points='0 0 1 1'/>")
+        panel.draw(JSONObject().put("title", "ok").put("parts", org.json.JSONArray().put(JSONObject().put("type", "drawing").put("svg", good))))
+    }
 }
