@@ -4,16 +4,11 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import org.json.JSONObject
 
 /** A panel of the dashboard. */
 internal class DisasterPicture(resources: Resources, bitmap: Bitmap, private var view: DisasterView, parts: List<Pair<RectF, String>>) :
     PagePicture(resources, bitmap, parts) {
-    /** The user went to it from [other] with the buttons that go through the earthquakes or the news flashes. */
-    fun isNextAfter(other: Drawable?) = pressedOn(other) && other is DisasterPicture &&
-        (view is DisasterView.Earthquake && other.view is DisasterView.Earthquake || view is DisasterView.News && other.view is DisasterView.News)
-
     /** The outlook belongs to the warnings. */
     override val depth get() = if (view is DisasterView.Hours) 2 else super.depth
 

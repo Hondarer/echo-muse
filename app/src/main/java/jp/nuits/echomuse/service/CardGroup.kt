@@ -40,6 +40,9 @@ internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, privat
     /** Whether this card opened because the user pressed a part of [card]. */
     fun pressedOn(card: Drawable?) = card != null && from?.get() === card
 
+    /** Whether the user pressed something on [card] that only changes what it shows, such as its hours, or goes to the next item of the same kind. */
+    fun isChangeOf(card: Drawable?) = pressedOn(card) && way(card) == 0
+
     /** Where this card lies as seen from [before]: 1 if the user went on to it, -1 if they went back up, 0 if it came by itself or is on the same level. */
     fun way(before: Drawable?): Int = if (before is PagePicture && pressedOn(before)) depth.compareTo(before.depth) else 0
 }

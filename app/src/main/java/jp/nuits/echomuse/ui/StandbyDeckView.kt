@@ -17,7 +17,6 @@ import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.ContinuedTalk
-import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
@@ -117,8 +116,8 @@ internal class StandbyDeckView(
         if (atOnce) {
             next.alpha = 1f
             old.clear()
-        } else if ((card as? DisasterPicture)?.isNextAfter(before) == true) {
-            // The user compares them, so they change at once.
+        } else if ((card as? PagePicture)?.isChangeOf(before) == true) {
+            // The user compares what is there, so it changes at once.
             next.alpha = 1f
             old.clear()
         } else if (way != 0 && !phone.isShown && !dial.isShown) {
