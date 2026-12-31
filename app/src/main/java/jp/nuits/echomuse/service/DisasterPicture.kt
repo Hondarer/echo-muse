@@ -10,8 +10,9 @@ import org.json.JSONObject
 /** A panel of the dashboard. */
 internal class DisasterPicture(resources: Resources, bitmap: Bitmap, private var view: DisasterView, parts: List<Pair<RectF, String>>) :
     PagePicture(resources, bitmap, parts) {
-    /** The user went to it from [other] with the buttons for the earthquakes. */
-    fun isNextQuakeAfter(other: Drawable?) = pressedOn(other) && view is DisasterView.Earthquake && other is DisasterPicture && other.view is DisasterView.Earthquake
+    /** The user went to it from [other] with the buttons that go through the earthquakes or the news flashes. */
+    fun isNextAfter(other: Drawable?) = pressedOn(other) && other is DisasterPicture &&
+        (view is DisasterView.Earthquake && other.view is DisasterView.Earthquake || view is DisasterView.News && other.view is DisasterView.News)
 
     /** The outlook belongs to the warnings. */
     override val depth get() = if (view is DisasterView.Hours) 2 else super.depth
