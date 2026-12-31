@@ -27,6 +27,7 @@ class CallNoteTest {
 
     @Test fun anOlderNoteGoesWhenThereIsNothingToNote() {
         assertEquals("", talked.noteAfterCall(CallEnd.TALK))
+        assertEquals("", talked.noteAfterCall(CallEnd.TIMEOUT))
     }
 
     @Test fun theButtonRemovesAnyNote() {
@@ -52,5 +53,8 @@ class CallNoteTest {
         assertEquals(CallEnd.BUTTON, CallEnd.of("back_button"))
         assertEquals(CallEnd.TALK, CallEnd.of("farewell"))
         assertEquals(CallEnd.BROKEN, CallEnd.of("input_overflow"))
+        for (reason in listOf("idle_timeout", "overall_timeout")) assertEquals(CallEnd.TIMEOUT, CallEnd.ofFinished(reason))
+        for (reason in listOf("remote_end", "remote_stop", "farewell")) assertEquals(CallEnd.TALK, CallEnd.ofFinished(reason))
+        assertEquals(listOf(CallEnd.BUTTON, CallEnd.TIMEOUT), CallEnd.entries.filter { it.keepsCard })
     }
 }

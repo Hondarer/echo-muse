@@ -2104,7 +2104,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         admissionSent = call.admissionSent
                     }
                     CallDiagnostics.record("call", reason)
-                    end = CallEnd.TALK
+                    end = CallEnd.ofFinished(reason)
                 }
 
                 val prewarmed = links.takePrewarmedVoiceLink(ownerKey, connectedVmId())
@@ -2296,8 +2296,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 videoTransport = "",
                 postHangupGuardUntilElapsedMs = guardUntil,
             )
-            // Whoever ends the call by talking has the bubbles on the screen by then, and not the card.
-            if (end == CallEnd.BUTTON) standbyDeck?.keep(ended, it.callPicture) ?: ended else ended
+            if (end.keepsCard) standbyDeck?.keep(ended, it.callPicture) ?: ended else ended
         }
     }
 

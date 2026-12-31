@@ -120,7 +120,7 @@ internal class CardArrival(
         } finally {
             busy = false
         }
-        // Without the voice, the card has to do. If the user ended the call with the button, it is still there.
+        // Without the voice, the card has to do. After the button or a timeout, it is still there.
         if (called && !briefing.heard && !state.value.cardArrived) appear(kind) { items }
     }
 

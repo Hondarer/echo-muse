@@ -258,11 +258,12 @@ class StandbyDeckTest {
         assertFalse(state.value.cardArrived)
     }
 
-    @Test fun theCardOfACallStaysAfterTheButton() = runBlocking {
+    @Test fun theCardOfACallStays() = runBlocking {
         val plain = state.value
         val off = plain.copy(cards = CardSettings(enabled = false, seconds = 10))
         for ((st, next) in listOf(plain to "summary", off to null, plain.copy(nightDimEnabled = true) to null)) {
-            state.value = st.copy(callPhase = CallPhase.SPEAKING)
+            // Muse explains a report.
+            state.value = st.copy(callPhase = CallPhase.SPEAKING, alertPanel = Card("quake"))
             assertNull(after(0))
             state.update { deck.keep(it.copy(callPhase = CallPhase.IDLE), Card("quake")) }
             assertTrue(StandbyDeck.visible(state.value))
