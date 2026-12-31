@@ -33,7 +33,7 @@ internal object AutoCalls {
             Command(
                 name = SET,
                 description = "Turn on or off that this Echo Show starts calls by itself (自動会話) for notices, news flashes and reports on disasters, like the speech bubble button on its standby screen. " +
-                    "Only when the user asks for it. When off, notices, news and reports still appear with their sound, " +
+                    "Only when the user asks for it. When off, notices, news and reports still appear with their sound, notifications of the iPhone are not read aloud, " +
                     "and earthquake early warnings (緊急地震速報) stay as they are. Returns the same as $STATUS.",
                 required = mapOf("enabled" to Parameter(JsonType.BOOLEAN, "true to let the device start calls by itself, false to stop that.")),
             ) { params ->
@@ -73,8 +73,8 @@ internal object AutoCalls {
     const val CHECK_MS = 1_000L
     const val HOLD_MS = 3_000L
 
-    /** Whether a notification of the iPhone may be read aloud: when a notice would start a call. [EchoMuseUiState.autoCalls] is only for calls. */
-    fun mayRead(st: EchoMuseUiState, quiet: Boolean) = noticeBlocks(st.copy(autoCalls = true), quiet).isEmpty()
+    /** Whether a notification of the iPhone may be read aloud: when a notice would start a call, so also only while the user lets the device start them. */
+    fun mayRead(st: EchoMuseUiState, quiet: Boolean) = noticeBlocks(st, quiet).isEmpty()
 
     /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(

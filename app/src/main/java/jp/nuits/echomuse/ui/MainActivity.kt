@@ -2778,7 +2778,7 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = st.cameraEnabled
         remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
         remoteCameraSwitch.isEnabled = st.cameraEnabled
-        ongoingSoundRow.alpha = if (st.autoCalls || st.readsIphone) 1f else 0.4f
+        ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
         ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
         ongoingSoundValue.text = "${st.ongoingSoundFrom}"
         quietTimeRow.alpha = ongoingSoundRow.alpha
