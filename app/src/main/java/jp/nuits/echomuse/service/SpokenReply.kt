@@ -1,6 +1,5 @@
 package jp.nuits.echomuse.service
 
-import jp.nuits.muse.protocol.CallSilenceTimer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -18,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class SpokenReply(
     private val operation: String,
     private val state: StateFlow<EchoMuseUiState>,
-    private val silenceTimer: CallSilenceTimer,
+    private val silenceTimer: CallSilence,
     private val load: suspend (ReplyLine) -> MuseSpeech.Clip?,
     /** Plays the reply with the microphone closed. */
     private val play: suspend (ReplyLine, MuseSpeech.Clip) -> Unit,

@@ -676,6 +676,8 @@
     <string name="settings_room_waiting">いまの音 %1$d: 静かな時間がまだ足りない</string>
     <string name="settings_row_quiet_time">会話の前の静かな時間</string>
     <string name="settings_quiet_time_help">お知らせの前にこれだけ静かなら始める</string>
+    <string name="settings_row_call_limit">通話時間の上限</string>
+    <string name="settings_minutes">%1$d 分</string>
     <string name="settings_seconds">%1$d 秒</string>
     <string name="settings_room_not_heard">いまは測っていません</string>
     <string name="cd_camera">カメラの映像。タップで中止します</string>
@@ -920,4 +922,10 @@
     <string name="iphone_missed">不在着信</string>
     <string name="iphone_no_calls">まだありません。iPhone の Bluetooth の設定で、この機器の「連絡先を同期」をオンにします。</string>
     <string name="iphone_no_messages">まだありません。iPhone の Bluetooth の設定で、この機器の「メッセージの通知を表示」をオンにします。</string>
+    <string name="settings_row_hold_mic">返事の合間もマイクを閉じておく</string>
+    <string name="settings_note_hold_mic">音声通話だけ。次の通話から変わります</string>
+    <string name="settings_row_wake_pauses">音が鳴る間は呼びかけを検出しない</string>
+    <string name="settings_note_wake_pauses">効果音と、通話の終わりの音が対象です</string>
+    <string name="tune_preparing">準備中…</string>
+    <string name="tune_preparing_hint">準備中は話さずにお待ちください。</string>
 </resources>

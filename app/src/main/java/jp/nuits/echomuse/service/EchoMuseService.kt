@@ -59,7 +59,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.voicecall.RealtimeVoiceCall
 import jp.nuits.echomuse.audio.DisasterSound
+import jp.nuits.echomuse.audio.CallSoundPlayer
 import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
 import jp.nuits.echomuse.audio.VoiceTrack
@@ -75,6 +77,7 @@ import jp.nuits.echomuse.phone.PhoneReach
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidSoundPlayer
+import jp.nuits.muse.audio.PlaybackEchoGuard
 import jp.nuits.muse.audio.SoundPlayer
 import jp.nuits.muse.audio.soundPlayCommand
 import jp.nuits.muse.ble.AndroidBlePairingServer
@@ -99,7 +102,6 @@ import jp.nuits.muse.protocol.MuseVmEntry
 import jp.nuits.muse.protocol.EndCallResult
 import jp.nuits.muse.protocol.RealtimeCall
 import jp.nuits.muse.protocol.Parameter
-import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
 import jp.nuits.muse.protocol.sendAndWait
@@ -155,6 +157,8 @@ object EchoMuseRuntime {
     private val commandSlots = CommandSlots()
     private var soundPlayer: SoundPlayer? = null
     internal var soundPlayerFactory: () -> SoundPlayer = ::AndroidSoundPlayer
+    /** For the sounds during a call. The start and the end of a call close the player, so none is left over. */
+    internal var callSoundPlayerFactory: () -> SoundPlayer = { CallSoundPlayer(scope) }
     private var bleServer: AndroidBlePairingServer? = null
     private var pairingCountdownJob: Job? = null
     private val nextControlSessionSeq = AtomicLong(0L)
@@ -172,7 +176,7 @@ object EchoMuseRuntime {
         if (current != null && current.state != SoundPlayer.State.CLOSED) {
             current
         } else {
-            soundPlayerFactory().also { soundPlayer = it }
+            (if (isCallActive) callSoundPlayerFactory() else soundPlayerFactory()).also { soundPlayer = it }
         }
     }
 
@@ -180,7 +184,7 @@ object EchoMuseRuntime {
         override val interruptions get() = soundInterruptions.get()
         override val state: SoundPlayer.State
             get() {
-                if (isCallActive || onPhone) return SoundPlayer.State.BUSY
+                if (onPhone) return SoundPlayer.State.BUSY
                 if (isMediaMuted()) return SoundPlayer.State.MUTED
                 return synchronized(soundPlayerLock) {
                     soundPlayer?.state?.takeIf { it != SoundPlayer.State.CLOSED } ?: SoundPlayer.State.IDLE
@@ -189,7 +193,8 @@ object EchoMuseRuntime {
 
         override suspend fun play(mp3: ByteArray, limitMs: Int, beforeStart: () -> Unit): Int =
             obtainSoundPlayer().play(mp3, limitMs) {
-                if (isCallActive || onPhone) throw CommandFailure("interrupted", "Call started")
+                // A call of Muse that starts or ends meanwhile counts as an interruption, see [closeSoundPlayer].
+                if (onPhone) throw CommandFailure("interrupted", "Call started")
                 if (isMediaMuted()) throw CommandFailure("muted", "Sound is muted")
                 beforeStart()
             }
@@ -197,13 +202,28 @@ object EchoMuseRuntime {
 
     private fun isMediaMuted(): Boolean {
         val audio = appContext?.getSystemService(AudioManager::class.java) ?: return false
-        return audio.isStreamMute(AudioManager.STREAM_MUSIC) || audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        return CallVolume.muted(audio)
     }
+
+    /** The sounds of `sound.play` and of the end of a call, and a moment after them. */
+    private val soundEcho = PlaybackEchoGuard()
+
+    /** Whether sound that was recorded from [recordedMs] on can be what the device itself plays, and the user wants it left out. */
+    internal fun wakePaused(recordedMs: Long, nowMs: Long): Boolean {
+        val player = synchronized(soundPlayerLock) { soundPlayer }
+        // Always asked, so that a sound that ends just before the setting is turned on counts, too.
+        return soundEcho.overlaps(player, recordedMs, nowMs) && _state.value.wakePausesForSounds
+    }
+
+    private fun playEndChime() = soundEcho.suppressFor(EarconPlayer.playEndChime() + soundEcho.echoTailMs)
 
     internal fun closeSoundPlayer() {
         val current = synchronized(soundPlayerLock) {
             soundInterruptions.incrementAndGet()
-            soundPlayer.also { soundPlayer = null }
+            soundPlayer.also {
+                if (it?.state == SoundPlayer.State.BUSY) soundEcho.isActive(busy = true)
+                soundPlayer = null
+            }
         }
         try {
             (current as? Closeable)?.close()
@@ -338,8 +358,8 @@ object EchoMuseRuntime {
     private const val MAX_LINGER_MS = 10_000L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val MUTED_TICK_MS = 250L
-    /** A call ends after this time even while someone talks. Silence ends it much earlier, see [CallSilenceTimer]. [CallTimer] turns red before. */
-    const val MAX_CALL_MS = 900_000L
+    /** Connecting comes before the time that [CallLimit] gives a call. */
+    private const val CONNECT_MS = 60_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
     const val MAX_VOICE_BOOST = 20
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
@@ -402,6 +422,7 @@ object EchoMuseRuntime {
         },
         { isCallActive },
         { closingCallJob?.isCompleted != false && !pendingEndCalls.paused && !onPhone },
+        ::wakePaused,
         { pcm -> camera.hear(pcm) },
         { generation -> startVoiceCall(wakeGeneration = generation) },
     ) {
@@ -637,7 +658,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
-- `sound.play` plays an MP3 on this VM.
+- `sound.play`: MP3 on this VM, also in calls.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
 - In a call, link cards and image links that you post in the chat appear on this screen. For a web picture, post a card of the full original image. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
 - Image file on this VM: `echo_muse.display.draw_file`.
@@ -665,6 +686,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 _state.update {
                     it.copy(
                         wakeWords = words, wakeWord = word, wakeThreshold = wakeThreshold(ctx, word),
+                        wakeWordEnabled = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getBoolean("enabled", true),
+                        wakePausesForSounds = ctx.getSharedPreferences("wake", Context.MODE_PRIVATE).getBoolean("pause_for_sounds", false),
+                        holdsMicInReply = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("hold_mic", false),
+                        callLimitMinutes = CallLimit.of(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("limit_minutes", CallLimit.DEFAULT)),
                         avatarTransparency = transparency, standbyBackground = background,
                         motionsEnabled = display.getBoolean("motions", false),
                         avatarBlack = display.getBoolean("avatar_black", false),
@@ -992,6 +1017,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
+        appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.edit()?.putBoolean("enabled", enabled)?.apply()
         if (enabled) pendingEndCalls.resumeListening()
         val stop = synchronized(callLock) {
             _state.update {
@@ -1028,21 +1054,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     }
 
     fun startWakeTest(threshold: Int) {
-        val request = WakeTest(threshold)
+        val request = WakeTest(threshold, startedAtMs = SystemClock.elapsedRealtime())
         synchronized(callLock) {
             if (!_state.value.wakeTuning || _state.value.wakeTest?.running == true) return
             _state.update { it.copy(wakeTest = request) }
         }
         // A stalled or unavailable microphone must not leave the screen waiting forever.
         scope.launch {
-            delay(5000L)
+            delay(6000L)
             _state.update { it.finishWakeTest(request, request.copy(running = false, failed = true)) }
         }
     }
 
-    fun endWakeTuning(threshold: Int? = null) {
+    fun endWakeTuning(chosen: Int? = null) {
         synchronized(callLock) {
             if (!_state.value.wakeTuning) return
+            val threshold = chosen?.let { _state.value.wakeWord.levels.run { it.coerceIn(min, max) } }
             if (threshold != null) {
                 appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)
                     ?.edit()?.putInt(wakeThresholdKey(_state.value.wakeWord), threshold)?.apply()
@@ -1184,6 +1211,25 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (_state.value.ongoingSoundFrom == value) return
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("ongoing_sound_from", value)?.apply()
         _state.update { it.copy(ongoingSoundFrom = value) }
+    }
+
+    /** Applies from the next call on. */
+    fun setHoldsMicInReply(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("hold_mic", enabled)?.apply()
+        _state.update { it.copy(holdsMicInReply = enabled) }
+    }
+
+    fun setWakePausesForSounds(enabled: Boolean) {
+        appContext?.getSharedPreferences("wake", Context.MODE_PRIVATE)?.edit()?.putBoolean("pause_for_sounds", enabled)?.apply()
+        _state.update { it.copy(wakePausesForSounds = enabled) }
+    }
+
+    /** Applies from the next call on. */
+    fun setCallLimit(minutes: Int) {
+        val value = CallLimit.of(minutes)
+        if (_state.value.callLimitMinutes == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("limit_minutes", value)?.apply()
+        _state.update { it.copy(callLimitMinutes = value) }
     }
 
     fun setQuietSeconds(seconds: Int) {
@@ -1713,12 +1759,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         // A report or a notice has had a chime of its own.
         if (briefing !is DisasterBriefing && !forNotices) EarconPlayer.playWakeChime()
 
+        val limitMs = _state.value.callLimitMinutes * 60_000L
         _state.update { s ->
             if (isCallGenActive(callGen)) {
                 s.copy(
                     callPhase = CallPhase.CONNECTING,
                     workText = "",
                     callPreparing = false,
+                    thisCallLimitMs = limitMs,
                     activeChatName = if (threadId != null) s(R.string.chat_temporary, "Temporary") else requireNotNull(chats).selected,
                     hangupSeconds = 0,
                     callTalkSince = null,
@@ -1746,7 +1794,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val launchedJob = scope.launch {
             val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall")?.apply {
-                acquire(310_000L)
+                acquire(limitMs + CONNECT_MS)
             }
             @Suppress("DEPRECATION")
             val screenWl = pm?.newWakeLock(
@@ -1755,7 +1803,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     PowerManager.ON_AFTER_RELEASE,
                 "echomuse:callscreen",
             )?.apply {
-                acquire(310_000L)
+                acquire(limitMs + CONNECT_MS)
             }
             var track: VoiceTrack? = null
             var voiceLinkStop: CompletableDeferred<Unit>? = null
@@ -1900,18 +1948,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val useVideoCall = _state.value.videoCallEnabled
                 val pcmSource = CallInput(preRollBuffer, silenceWhenMuted = useVideoCall, held = { camera.listening }) { isCallGenActive(callGen) }
 
-                val silenceTimer = CallSilenceTimer { seconds ->
+                val countdown = { seconds: Int ->
                     if (isCallGenActive(callGen)) {
                         _state.update { if (isCallGenActive(callGen)) it.copy(hangupSeconds = seconds) else it }
                         Log.i(TAG, "Silence countdown: $seconds")
                     }
                 }
+                val silence = CallSilence(CallSilenceTimer(CallSilence.CONFIG, countdown), FirstWait(countdown))
                 // Set for each connection of the call, before Muse can say anything.
                 var reading: NoticeReading? = null
                 val events = CallCoordinator(
                     _state,
                     { isCallGenActive(callGen) },
-                    silenceTimer,
+                    silence,
                     pictureRemoved = EarconPlayer::playPictureHidden,
                     pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
@@ -1934,7 +1983,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     },
                 ) {
                     // Keep the microphone open: people start talking on this chime, and muted frames are lost.
-                    EarconPlayer.playReadyChime()
+                    silence.asked(EarconPlayer.playReadyChime(), SpokenReply.now())
                 }
                 fun cleanupFailure(session: LinkSession): (String, ByteArray) -> Unit = { id, body ->
                     enqueuePendingEndCall(ownerKey, session.vmId, id, body)
@@ -1963,8 +2012,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                             videoSink = audioLog.watch(h264Decoder),
                             threadId = destination,
                             halfDuplex = true,
-                            silenceTimer = silenceTimer,
-                            overallTimeoutSec = MAX_CALL_MS / 1000.0,
+                            silenceTimer = silence.timer,
+                            overallTimeoutSec = limitMs / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
                             onEvent = events::onVideo,
                         ).also { videoCall = it }
@@ -1975,9 +2024,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                             threadId = destination,
                             screen = true,
                             halfDuplex = true,
-                            silenceTimer = silenceTimer,
-                            overallTimeoutSec = MAX_CALL_MS / 1000.0,
+                            holdMicDuringReplyTurn = _state.value.holdsMicInReply,
+                            silenceTimer = silence.timer,
+                            overallTimeoutSec = limitMs / 1000.0,
                             onRemoteCleanupFailed = cleanupFailure(session),
+                            onServerEvent = UserSpeechEvents(CallTimeline::record, events::onUserSpeech)::feed,
                             onEvent = events::onVoice,
                         )
                     }
@@ -1985,7 +2036,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         if (!isCallGenActive(callGen)) return
                         currentCall = call
                     }
-                    val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silenceTimer, events, callGen, video = useVideoCall)
+                    val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silence, events, callGen, video = useVideoCall)
                     callPictures = monitor.pictures
                     callReaction = events::onChosenReaction
                     unread.forgetTold(guide = forNotices)
@@ -2003,15 +2054,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         }
                     }
                     val mutedWait = launch {
-                        val wait = MutedWait(silenceTimer)
+                        val wait = MutedWait(silence)
                         while (isCallGenActive(callGen)) {
                             wait.tick(_state.value, SystemClock.elapsedRealtime())
+                            if (silence.tick(_state.value, SpokenReply.now())) call.requestHangup("idle_timeout")
                             delay(MUTED_TICK_MS)
                         }
                     }
                     val stopCall = { launch { runCatching { call.bargeIn() } }; Unit }
-                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, stopCall)
-                        else noticeOffer(ownerKey, session.vmId, destination, silenceTimer, events, pcmSource, forNotices, stopCall)
+                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silence, events, pcmSource, stopCall)
+                        else noticeOffer(ownerKey, session.vmId, destination, silence, events, pcmSource, forNotices, stopCall)
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
@@ -2111,7 +2163,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
                 if (endedAsActiveCall) {
                     resetCallState(SystemClock.elapsedRealtime() + POST_HANGUP_GUARD_MS, end)
-                    EarconPlayer.playEndChime()
+                    closeSoundPlayer()
+                    playEndChime()
                     resumeAfterCall(500L)
                 }
                 try {
@@ -2203,7 +2256,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             if (_state.value.callCamera?.remote == true) camera.stop()
         }
         resetCallState(guardUntil, CallEnd.of(reason))
-        if (wasActive) EarconPlayer.playEndChime()
+        if (wasActive) {
+            closeSoundPlayer()
+            playEndChime()
+        }
 
         // Leave the transport and playback owner alive until end-call completes.
         callToStop?.requestHangup(reason) ?: jobToCancel?.cancel()
@@ -2786,7 +2842,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (appContext == null) return
         if (linkLoopJob?.isActive == true) return
         linkLoopJob = scope.launch {
-            var backoffMs = 2000L
+            val backoff = ControlReconnectBackoff()
+            var backoffOwner = ""
+            // Beside the loop, because the answer can take long. It ends together with the loop.
+            var wakeJob: Job? = null
             val authGate = AuthRejectionGate()
             while (isActive) {
                 val st = store
@@ -2799,6 +2858,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
                 val ownerKey = pairing.pairingId
                 activeLinkOwnerKey = ownerKey
+                if (backoffOwner != ownerKey) {
+                    backoffOwner = ownerKey
+                    wakeJob?.cancel()
+                    backoff.reset()
+                }
                 if (!isNetworkOnline()) {
                     if (st.matchesPairing(ownerKey)) {
                         _state.update {
@@ -2810,6 +2874,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                             )
                         }
                     }
+                    // The waits so far were not the fault of the server.
+                    backoff.reset()
                     delay(4000L)
                     continue
                 }
@@ -2843,8 +2909,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     if (st.matchesPairing(ownerKey)) {
                         _state.update { it.copy(linkConnected = false, linkStatusText = s(R.string.status_waiting_vm, "Waiting for VM")) }
                     }
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+                    delay(backoff.take())
                     continue
                 }
 
@@ -2852,7 +2917,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val stopDef = CompletableDeferred<Unit>()
                 linkStopDeferred = stopDef
                 val noiseHost = ServerHosts.noiseHost(pairing.noiseHost)
-                val sessionStartMs = SystemClock.elapsedRealtime()
+                val registeredAtMs = AtomicLong(0L)
                 val sessionSeq = nextControlSessionSeq.incrementAndGet()
                 lateinit var session: LinkSession
                 val description = buildDeviceDescription(pairing.nodeId)
@@ -2867,6 +2932,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     onCommandEvent = CallDiagnostics::record,
                     ownerGuard = { st.matchesPairing(ownerKey) },
                     onRegistered = { resolvedMuseName ->
+                        registeredAtMs.compareAndSet(0L, SystemClock.elapsedRealtime())
                         CallDiagnostics.record("control", "registered")
                         handleControlRegistered(
                             ownerKey = ownerKey,
@@ -2898,15 +2964,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                             handleAuthUnpaired("remote_unpair", s(R.string.error_remote_unpaired, "Unpaired from Muse"))
                         }
                     }
-                    LinkOutcome.UNREACHABLE -> {
-                        st.wake(pairing, vmId)
-                        delay(5000L)
-                    }
-                    LinkOutcome.STOPPED -> delay(500L)
                     else -> {
-                        val livedMs = SystemClock.elapsedRealtime() - sessionStartMs
-                        backoffMs = if (livedMs >= 30_000L) 1500L else (backoffMs * 2).coerceAtMost(60_000L)
-                        delay(backoffMs)
+                        if (outcome == LinkOutcome.UNREACHABLE && wakeJob?.isActive != true) wakeJob = launch { st.wake(pairing, vmId) }
+                        val livedMs = registeredAtMs.get().let { if (it == 0L) 0L else SystemClock.elapsedRealtime() - it }
+                        delay(backoff.onSessionEnded(outcome, livedMs))
                     }
                 }
             }
@@ -3189,7 +3250,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         ownerKey: String,
         vmId: String,
         threadId: String?,
-        silenceTimer: CallSilenceTimer,
+        silenceTimer: CallSilence,
         events: CallCoordinator,
         callGen: Long,
         video: Boolean,
@@ -3237,7 +3298,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         },
         onReaction = events::onReaction,
         onEvent = { approvals.feed(threadId, it) },
-        deviceBusy = { camera.busy },
+        deviceBusy = { camera.busy || synchronized(soundPlayerLock) { soundPlayer }?.state == SoundPlayer.State.BUSY },
     )
 
     /**
@@ -3251,7 +3312,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         ownerKey: String,
         vmId: String,
         threadId: String?,
-        silenceTimer: CallSilenceTimer,
+        silenceTimer: CallSilence,
         events: CallCoordinator,
         input: CallInput,
         /** The device started the call for the notices. */
@@ -3338,7 +3399,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         ownerKey: String,
         vmId: String,
         threadId: String?,
-        silenceTimer: CallSilenceTimer,
+        silenceTimer: CallSilence,
         events: CallCoordinator,
         input: CallInput,
         /** Stops what the call says by itself. */

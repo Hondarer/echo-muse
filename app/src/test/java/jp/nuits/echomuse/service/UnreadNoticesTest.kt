@@ -196,7 +196,7 @@ class UnreadNoticesTest {
         val log = mutableListOf<String>()
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         NoticeOffer(
-            state, unread, CallSilenceTimer {},
+            state, unread, CallSilence(CallSilenceTimer {}),
             ask = { notices, open ->
                 log += "ask " + (notices.map { it.id } + listOfNotNull("approval".takeIf { open })).joinToString()
                 whileAsking()
@@ -221,7 +221,7 @@ class UnreadNoticesTest {
         state.update { it.copy(callPhase = CallPhase.LISTENING) }
         val began = SpokenReply.now()
         NoticeOffer(
-            state, unread, CallSilenceTimer {},
+            state, unread, CallSilence(CallSilenceTimer {}),
             ask = { _, _ -> reply.also { log += if (SpokenReply.now() - began < 1_000) "ask at once" else "ask late" } },
             load = { MuseSpeech.Clip(ByteArray(1), null) },
             play = { line, _ ->
@@ -250,7 +250,7 @@ class UnreadNoticesTest {
         val log = java.util.Collections.synchronizedList(mutableListOf<String>())
         state.update { it.copy(callPhase = CallPhase.THINKING) }
         NoticeOffer(
-            state, unread, CallSilenceTimer {},
+            state, unread, CallSilence(CallSilenceTimer {}),
             ask = { _, _ ->
                 delay(replyMs)
                 reply

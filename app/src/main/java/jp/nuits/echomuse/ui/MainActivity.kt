@@ -84,12 +84,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import jp.nuits.echomuse.service.BubbleColor
+import jp.nuits.echomuse.service.CallLimit
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.CardSettings
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
+import jp.nuits.echomuse.service.wakeTestPrepares
 import jp.nuits.echomuse.service.wakeThresholdNow
 import jp.nuits.echomuse.service.CallVolume
 import jp.nuits.echomuse.service.CameraShot
@@ -292,12 +294,15 @@ class MainActivity : Activity() {
     private lateinit var autoNightSwitch: android.widget.Switch
     private lateinit var talkButtonSwitch: android.widget.Switch
     private lateinit var autoCallsSwitch: android.widget.Switch
+    private lateinit var wakePausesSwitch: android.widget.Switch
+    private lateinit var holdsMicSwitch: android.widget.Switch
     private lateinit var readsIphoneSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
     private var chatDialog: AlertDialog? = null
     private lateinit var modeButtons: List<TextView>
+    private lateinit var limitButtons: List<TextView>
     private lateinit var sensitivityRow: LinearLayout
     private lateinit var sensitivityValue: TextView
     private lateinit var sensitivityNote: TextView
@@ -1330,7 +1335,7 @@ class MainActivity : Activity() {
             addView(value, 72, SETTINGS_ROW)
             return bar to value
         }
-        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 9)
+        val conversation = group(R.string.settings_group_chat, R.drawable.ic_chat, rows = 11)
         chatButton = conversation.row(R.string.settings_row_chat, 0).option("") { showChatPicker() }.apply {
             minWidth = 128
             maxWidth = 416
@@ -1343,12 +1348,16 @@ class MainActivity : Activity() {
                 if (EchoMuseRuntime.state.value.videoCallEnabled != (index == 1)) EchoMuseRuntime.toggleVideoCallMode()
             }
         }
-        conversation.row(R.string.settings_row_call_music, 2)
+        val limits = conversation.row(R.string.settings_row_call_limit, 2)
+        limitButtons = CallLimit.CHOICES.map { minutes ->
+            limits.option(getString(R.string.settings_minutes, minutes)) { EchoMuseRuntime.setCallLimit(minutes) }.apply { setPadding(14, 0, 14, 0) }
+        }
+        conversation.row(R.string.settings_row_call_music, 3)
             .slider(R.string.settings_row_call_music, 100, 5, action = EchoMuseRuntime::setCallMusicPercent).let { (bar, value) ->
                 callMusicBar = bar
                 callMusicValue = value
             }
-        conversation.row(R.string.settings_row_voice_boost, 3)
+        conversation.row(R.string.settings_row_voice_boost, 4)
             .slider(
                 R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
                 EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
@@ -1356,7 +1365,7 @@ class MainActivity : Activity() {
                 voiceBoostBar = bar
                 voiceBoostValue = value
             }
-        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave)
+        val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, rows = 3)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
             thumbTintList = android.content.res.ColorStateList(
@@ -1393,6 +1402,16 @@ class MainActivity : Activity() {
                 Toast.makeText(context, R.string.tune_unavailable, Toast.LENGTH_SHORT).show()
             }
         }
+        wakePausesSwitch = settingSwitch(R.string.settings_row_wake_pauses, EchoMuseRuntime::setWakePausesForSounds)
+        wake.row(R.string.settings_row_wake_pauses, 2).apply {
+            explained(getString(R.string.settings_note_wake_pauses))
+            addView(wakePausesSwitch, 80, SETTINGS_ROW)
+        }
+        holdsMicSwitch = settingSwitch(R.string.settings_row_hold_mic, EchoMuseRuntime::setHoldsMicInReply)
+        conversation.row(R.string.settings_row_hold_mic, 10).apply {
+            explained(getString(R.string.settings_note_hold_mic))
+            addView(holdsMicSwitch, 80, SETTINGS_ROW)
+        }
         val connection = group(R.string.settings_group_link, R.drawable.ic_link)
         val pairing = connection.row(R.string.settings_row_pairing, 0)
         pairStatus = label("", 16).apply {
@@ -1420,12 +1439,12 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
             } else EchoMuseRuntime.setCameraEnabled(on)
         }
-        conversation.row(R.string.settings_row_camera, 4).addView(cameraSwitch, 80, SETTINGS_ROW)
+        conversation.row(R.string.settings_row_camera, 5).addView(cameraSwitch, 80, SETTINGS_ROW)
         autoCallsSwitch = settingSwitch(R.string.settings_row_auto_calls, EchoMuseRuntime::setAutoCalls)
         remoteCameraSwitch = settingSwitch(R.string.settings_row_remote_camera, EchoMuseRuntime::setRemoteCameraEnabled)
-        remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 5).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
-        conversation.row(R.string.settings_row_auto_calls, 6).addView(autoCallsSwitch, 80, SETTINGS_ROW)
-        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 7).apply {
+        remoteCameraRow = conversation.row(R.string.settings_row_remote_camera, 6).apply { addView(remoteCameraSwitch, 80, SETTINGS_ROW) }
+        conversation.row(R.string.settings_row_auto_calls, 7).addView(autoCallsSwitch, 80, SETTINGS_ROW)
+        ongoingSoundRow = conversation.row(R.string.settings_row_ongoing_sound, 8).apply {
             // The sound of the room helps to find the level.
             roomSoundView = explained("")
             val least = RoomNoise.ONGOING_CHOICES.first
@@ -1437,7 +1456,7 @@ class MainActivity : Activity() {
                 ongoingSoundValue = value
             }
         }
-        quietTimeRow = conversation.row(R.string.settings_row_quiet_time, 8).apply {
+        quietTimeRow = conversation.row(R.string.settings_row_quiet_time, 9).apply {
             explained(getString(R.string.settings_quiet_time_help))
             val least = RoomNoise.QUIET_SECONDS.first
             slider(R.string.settings_row_quiet_time, RoomNoise.QUIET_SECONDS.last - least, RoomNoise.QUIET_STEP_SECONDS) {
@@ -1955,6 +1974,7 @@ class MainActivity : Activity() {
             val color = if (failed || result?.detected == false) amber else mint
             status.setTextColor(color)
             status.text = when {
+                st.wakeTestPrepares -> getString(R.string.tune_preparing)
                 running -> getString(R.string.tune_speak, word)
                 failed -> getString(R.string.tune_failed)
                 result == null -> getString(R.string.tune_ready)
@@ -1968,6 +1988,7 @@ class MainActivity : Activity() {
             }, 32, color)
             hint.setText(when {
                 failed -> R.string.tune_failed_hint
+                st.wakeTestPrepares -> R.string.tune_preparing_hint
                 changed -> R.string.tune_changed
                 else -> R.string.tune_hint
             })
@@ -2544,7 +2565,7 @@ class MainActivity : Activity() {
             st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
-        callTimer.show(st.callTalkSince)
+        callTimer.show(st.callTalkSince, st.thisCallLimitMs)
         // Gray, as while a call is being connected.
         callRing.showCall(if (st.remoteCamera) CallPhase.CONNECTING else st.callPhase, st.hangupSeconds, st.listensMuted)
         // There is no call to end. A tap on the live picture stops the camera.
@@ -2745,6 +2766,8 @@ class MainActivity : Activity() {
         quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
+        wakePausesSwitch.isChecked = st.wakePausesForSounds
+        holdsMicSwitch.isChecked = st.holdsMicInReply
         readsIphoneSwitch.isChecked = st.readsIphone
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
@@ -2808,6 +2831,7 @@ class MainActivity : Activity() {
             background.endsWith("/") -> getString(R.string.background_rotating, backgroundName)
             else -> backgroundName
         } + "  ▾"
+        limitButtons.forEachIndexed { i, button -> button.selectOption(CallLimit.CHOICES[i] == st.callLimitMinutes) }
         modeButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.videoCallEnabled) }
         tokenStatus.text = if (st.hasSdkToken) getString(R.string.settings_token_registered) else getString(R.string.settings_token_unregistered)
         pairStatus.text = st.bleName + " • " + if (st.isPaired) st.linkStatusText else getString(R.string.settings_pair_disconnected)

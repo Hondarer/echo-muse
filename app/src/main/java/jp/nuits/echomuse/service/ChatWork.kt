@@ -1,6 +1,5 @@
 package jp.nuits.echomuse.service
 
-import jp.nuits.muse.protocol.CallSilenceTimer
 import jp.nuits.muse.protocol.LinkSession
 import jp.nuits.muse.protocol.subscribeChat
 import kotlinx.coroutines.CancellationException
@@ -18,7 +17,7 @@ import org.json.JSONObject
 internal class ChatWorkMonitor(
     private val threadId: String?,
     private val session: () -> LinkSession?,
-    private val silenceTimer: CallSilenceTimer,
+    private val silenceTimer: CallSilence,
     private val quiet: () -> Boolean,
     val pictures: ChatPictures,
     private val onUserLine: (UserLine) -> Unit = {},
