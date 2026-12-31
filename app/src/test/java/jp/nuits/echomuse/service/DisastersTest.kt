@@ -341,11 +341,11 @@ class DisastersTest {
         assertEquals(emptyList<DisasterView>(), shown)
         store.save(warnings())
         assertEquals(0, show("warnings").getJSONObject("warnings").getJSONArray("in_force").length())
-        assertEquals(Disasters.NOT_RECEIVED, show("summary").getString("earthquake"))
+        assertEquals(Disasters.NOT_RECEIVED, show("portal").getString("earthquake"))
         assertTrue(shown[0] is DisasterView.Warnings && shown[1] is DisasterView.Summary)
         assertThrows(CommandFailure::class.java) { show("map") }
         state.update { it.copy(weather = WeatherState()) }
-        assertEquals("no_region", assertThrows(CommandFailure::class.java) { show("summary") }.code)
+        assertEquals("no_region", assertThrows(CommandFailure::class.java) { show("portal") }.code)
     }
 
     private fun volcanoes(level: Int, near: Boolean = true, at: Instant = now, urgent: Boolean? = null) = Volcanoes(
@@ -386,7 +386,7 @@ class DisastersTest {
         assertNull(shown)
         val events = listOf(samples.outlook(now, "1310100"), samples.forecast(now), samples.volcanoes(now), samples.tornado(now), samples.warnings(now, danger = false)) + samples.news(now)
         events.forEach(store::save)
-        val summary = center.show("summary", show = show)
+        val summary = center.show("portal", show = show)
         val view = shown as DisasterView.Summary
         assertEquals(listOf(1, 7), listOf(view.bulletins.size, view.week!!.days.size))
         assertTrue(view.outlook != null && view.volcanoes!!.main!!.level == 2)
@@ -454,14 +454,14 @@ class DisastersTest {
         assertEquals(3, (shown as DisasterView.Earthquake).long!!.strongest)
         assertEquals(1, center.weather(show).getJSONArray("heat_alerts").length())
         assertEquals(1, (shown as DisasterView.Week).heat.size)
-        val summary = center.show("summary", show = show)
+        val summary = center.show("portal", show = show)
         for (key in listOf("typhoons", "river_floods", "great_earthquake_information", "heat_alerts")) assertEquals(1, summary.getJSONArray(key).length())
         assertEquals(5, (shown as DisasterView.Summary).hazards.all.size)
         // What is over is not shown.
         store.save(samples.typhoon(now.plusSeconds(1)).copy(over = true))
         store.save(samples.river(now.plusSeconds(1)).copy(level = 0))
         store.save(samples.greatQuake(now.plusSeconds(1)).copy(stage = GreatQuake.Stage.OVER))
-        center.show("summary", show = show)
+        center.show("portal", show = show)
         assertEquals(DisasterView.Hazards(chances = listOf(samples.stormChance(now)), heat = listOf(samples.heat(now))), (shown as DisasterView.Summary).hazards)
         for (event in events) if (event != quake) assertEquals(DisasterFacts.SAMPLE, DisasterFacts.of(event, tokyo, japanese = true).getString("sample"))
     }
@@ -614,7 +614,7 @@ class DisastersTest {
         val radar = Radar { maps -> rain.also { asked += maps } }
         val center = center(radar = radar)
         val shown = mutableListOf<Drawable>()
-        center.show("summary") { shown.add(it) }
+        center.show("portal") { shown.add(it) }
         val first = (shown.single() as Picture).view as DisasterView.Summary
         assertTrue(first.rain == null && first.rainLoading)
         waiting.single()()
@@ -623,9 +623,9 @@ class DisastersTest {
         val second = redrawn.single().second as DisasterView.Summary
         assertTrue(second.rain === rain && !second.rainLoading)
         // Nothing is read for a screen that nobody sees, or twice.
-        center.show("summary") { false }
+        center.show("portal") { false }
         radar.held = rain
-        val facts = center.show("summary") { shown.add(it) }
+        val facts = center.show("portal") { shown.add(it) }
         assertEquals(1, waiting.size)
         assertSame(rain, ((shown.last() as Picture).view as DisasterView.Summary).rain)
         assertEquals(0, facts.getJSONObject("rain").get("mm_per_hour_now"))

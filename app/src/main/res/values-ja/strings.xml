@@ -663,7 +663,7 @@
     <string name="preview_notice">お茶の時間です。温かいうちにどうぞ。</string>
     <string name="settings_row_camera">カメラ（写真撮って・見て）</string>
     <string name="settings_row_remote_camera">遠隔撮影（通話していないとき）</string>
-    <string name="resource_title">Echo の状態まとめ</string>
+    <string name="resource_title">Echo の状態ポータル</string>
     <string name="resource_now">%1$s 現在</string>
     <string name="resource_growth">増え続けていないか</string>
     <string name="resource_none">増え続けていません</string>
@@ -730,7 +730,7 @@
     <string name="camera_permission_denied">Android の設定で、Echo Muse にカメラを許可してください</string>
 
     <!-- 災害情報 -->
-    <string name="disaster_summary">気象・災害情報まとめ</string>
+    <string name="disaster_summary">気象・災害情報ポータル</string>
     <string name="disaster_warnings">警報・注意報</string>
     <string name="disaster_quake">地震の情報</string>
     <string name="disaster_volcano">火山</string>
@@ -971,7 +971,7 @@
     <string name="cards_iphone_notices">24 時間以内の通知があるとき。本文も出る</string>
     <string name="cards_iphone_calls">履歴があるとき。相手の名前も出る</string>
     <string name="cards_iphone_messages">あるとき。本文も出る</string>
-    <string name="iphone_summary">iPhone まとめ</string>
+    <string name="iphone_summary">iPhone ポータル</string>
     <string name="iphone_connected">iPhone とつながっています</string>
     <string name="iphone_not_connected">iPhone とつながっていません</string>
     <string name="iphone_notices">通知</string>

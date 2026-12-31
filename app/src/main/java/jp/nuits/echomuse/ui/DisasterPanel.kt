@@ -83,7 +83,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         // Larger than what is drawn, for a finger.
-        val arrow = listOf(RectF(0f, 0f, 88f, 72f) to "summary")
+        val arrow = listOf(RectF(0f, 0f, 88f, 72f) to "portal")
         return DisasterPicture(context.resources, bitmap, view, when (view) {
             is DisasterView.Summary -> listOf(
                 RectF(20f, 60f, 720f, 158f) to "warnings",

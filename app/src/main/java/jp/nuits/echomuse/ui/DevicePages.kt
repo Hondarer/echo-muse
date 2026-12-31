@@ -20,7 +20,7 @@ internal object DevicePages {
     val ALL = listOf(MemoryPage, CpuPage, ThreadsPage, SpacePage, RoomPage)
 
     /** What the summary shows, for Muse. */
-    fun summary(data: DeviceData, pages: List<DevicePage>): JSONObject = data.growth().put("type", "device_status").put("view", "summary").put("meaning", DeviceScreen.MEANING)
+    fun summary(data: DeviceData, pages: List<DevicePage>): JSONObject = data.growth().put("type", "device_status").put("view", "portal").put("meaning", DeviceScreen.MEANING)
         .put("now", JSONObject().apply { for (page in pages) page.now(data).forEach { (name, value) -> put(name, value ?: JSONObject.NULL) } })
 }
 

@@ -50,7 +50,7 @@ class QuakeCardTest {
         assertEquals(Disasters.QUAKE + "older", latest.at(309f, 332f))
         assertNull("a button that leads nowhere does not lead back", latest.at(245f, 332f))
         assertNull("only the arrow leads back", latest.at(500f, 200f))
-        assertEquals("summary", latest.at(30f, 30f))
+        assertEquals("portal", latest.at(30f, 30f))
         assertEquals(Disasters.QUAKE + "newer", card(CardPlace(2, 3, "newer", "older")).at(245f, 332f))
         assertNull("there is only one", card(CardPlace(1, 1, null, null)).at(309f, 332f))
     }
@@ -63,7 +63,7 @@ class QuakeCardTest {
         val panel = DisasterPanel(RuntimeEnvironment.getApplication(), areas) { areas }
         val warnings = panel.draw(DisasterView.Warnings(region, samples.warnings(now, false), outlook)) as DisasterPicture
         assertEquals("outlook", warnings.at(335f, 33f))
-        assertEquals("summary", warnings.at(30f, 30f))
+        assertEquals("portal", warnings.at(30f, 30f))
         assertNull(warnings.at(500f, 200f))
         assertNull("there is no outlook", (panel.draw(DisasterView.Warnings(region, samples.warnings(now, false))) as DisasterPicture).at(335f, 33f))
         assertEquals("warnings", (panel.draw(DisasterView.Hours(region, outlook)) as DisasterPicture).at(30f, 30f))

@@ -95,15 +95,15 @@ internal class IphoneCards(
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
         COMMAND,
         "Only show on the screen of this device what the user's iPhone passed on: its notifications of the last 24 hours (通知の履歴), its recent calls (通話の履歴) and its messages (メッセージ). " +
-            "Call it when the user wants to look at them, for example \"iPhone まとめを出して\", \"通知の履歴を見せて\" or \"show my messages\". " +
+            "Call it when the user wants to look at them, for example \"iPhone ポータルを出して\", \"通知の履歴を見せて\" or \"show my messages\". The name need not match exactly: show it also for the まとめ or 一覧 of the iPhone. " +
             "It returns only whether the card is shown. To answer a question about them, such as \"さっきの通知は何?\" or \"不在着信はある?\", call ${IphoneHistory.COMMAND} instead, and never guess what they say.",
-        optional = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" (default), ${IphoneList.entries.joinToString { "\"${it.id}\"" }}")),
+        optional = mapOf("view" to Parameter(JsonType.STRING, "\"portal\" (default), ${IphoneList.entries.joinToString { "\"${it.id}\"" }}")),
     ) { args ->
         allowed()
         answerCommand(COMMAND) {
-            val name = args.optString("view").trim().lowercase().ifEmpty { "summary" }
-            val view = if (name == "summary") IphoneView.Summary else IphoneView.Page(
-                IphoneList.entries.firstOrNull { it.id == name } ?: throw CommandFailure("bad_params", "view must be one of summary, ${IphoneList.entries.joinToString { it.id }}"), 0)
+            val name = args.optString("view").trim().lowercase().ifEmpty { "portal" }
+            val view = if (name == "portal") IphoneView.Summary else IphoneView.Page(
+                IphoneList.entries.firstOrNull { it.id == name } ?: throw CommandFailure("bad_params", "view must be one of portal, ${IphoneList.entries.joinToString { it.id }}"), 0)
             JSONObject().put("shown", show(draw(view, content(view.list))))
         }
     }
@@ -112,7 +112,7 @@ internal class IphoneCards(
         const val COMMAND = "echo_muse.iphone.show"
         /** The start of the names of the views. */
         const val VIEW = "iphone_"
-        const val SUMMARY = VIEW + "summary"
+        const val SUMMARY = VIEW + "portal"
         const val CLEAR = VIEW + "clear"
         const val DIAL = VIEW + "dial"
         private const val CALL = VIEW + "call_"

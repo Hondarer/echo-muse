@@ -48,7 +48,7 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
             when (view) {
                 is DisasterView.Summary -> {
                     val region = view.region
-                    result.put("type", "summary")
+                    result.put("type", "portal")
                     put("warnings", region, view.warnings)
                     put("next_hours", region, view.outlook)
                     list("bulletins", region, view.bulletins)
