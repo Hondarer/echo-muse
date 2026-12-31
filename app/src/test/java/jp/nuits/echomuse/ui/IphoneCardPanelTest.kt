@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.ui
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
@@ -9,7 +10,9 @@ import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.IphoneCards
 import jp.nuits.echomuse.service.IphoneContent
+import jp.nuits.echomuse.service.IphoneList
 import jp.nuits.echomuse.service.PagePicture
+import jp.nuits.echomuse.service.ScrolledPicture
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,9 +44,10 @@ class IphoneCardPanelTest {
         PastCall("佐藤 一郎", "", PastCall.Kind.MISSED, ago(105)), PastCall("山田 花子", "", PastCall.Kind.OUTGOING, ago(600)),
         PastCall("", "03-0000-0000", PastCall.Kind.MISSED, ago(3_000)),
     )
+    private val asked = mutableListOf<IphoneList?>()
     private val messages = listOf(PhoneMessage("1", "鈴木 次郎", "明日の件、確認しました。", ago(178)))
     private fun cards(content: () -> IphoneContent = { IphoneContent(true, notices, calls, messages, now) }) =
-        IphoneCards(content, { notices = emptyList() }) { view, shown -> IphoneCardPanel(RuntimeEnvironment.getApplication(), ZoneId.of("Asia/Tokyo")).draw(view, shown) }
+        IphoneCards({ asked += it; content() }, { notices = emptyList() }) { view, shown -> IphoneCardPanel(RuntimeEnvironment.getApplication(), ZoneId.of("Asia/Tokyo")).draw(view, shown) }
 
     private fun IphoneCards.open(name: String): PagePicture? {
         var picture: PagePicture? = null
@@ -90,6 +94,42 @@ class IphoneCardPanelTest {
         assertEquals(IphoneCards.CLEAR, cards.open("iphone_notices_0")!!.at(90f, 330f))
         assertNull("nothing is left to clear", cards.open(IphoneCards.CLEAR)!!.at(90f, 330f))
         assertTrue(notices.isEmpty())
+    }
+
+    @Test fun aListOnlyReadsWhatItShows() {
+        val cards = cards()
+        cards.open("iphone_notices_0")
+        cards.open("iphone_calls_0")
+        cards.open(IphoneCards.SUMMARY)
+        assertEquals(listOf(IphoneList.NOTICES, IphoneList.CALLS, null), asked)
+    }
+
+    @Test fun allCallsAreInOneListThatScrolls() {
+        val names = listOf("佐藤 一郎", "山田 花子", "鈴木 次郎", "高橋 三郎", "田中 ゆい")
+        val many = List(40) { PastCall(names[it % 5], "", PastCall.Kind.entries[it % 3], ago(50L + 97 * it)) }
+        val list = cards { IphoneContent(true, notices, many, messages, now) }.open("iphone_calls_0") as ScrolledPicture
+        assertEquals("the last of 40 rows of 82 ends at the lower edge", 40 * 82f - (364 - 62), list.range)
+        fun shot(name: String) = Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).also { shot ->
+            list.setBounds(0, 0, 740, 364)
+            list.draw(Canvas(shot))
+            System.getenv("DEVICE_OUT")?.let { out -> File(out, "iphone_scroll_$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+        fun part(shot: Bitmap, y: Int, height: Int) = Bitmap.createBitmap(shot, 0, y, 700, height)
+        val start = shot("start")
+        list.scrollTo(82f * 2)
+        val moved = shot("moved")
+        assertTrue("the heading stays", part(start, 0, 62).sameAs(part(moved, 0, 62)))
+        assertTrue("the third call is now the first", part(start, 62 + 164, 82).sameAs(part(moved, 62, 82)))
+        list.scrollTo(120f)
+        shot("middle")
+        list.scrollTo(1e6f)
+        shot("end")
+        assertEquals(list.range, list.offset)
+        assertEquals("only the arrow can be pressed", IphoneCards.SUMMARY, list.at(30f, 30f))
+        assertNull(list.at(690f, 330f))
+        list.scrollTo(-5f)
+        assertEquals(0f, list.offset)
+        assertEquals("few calls fit", 0f, (cards().open("iphone_calls_0") as ScrolledPicture).range)
     }
 
     @Test fun museGetsNothingPrivate() {

@@ -16,7 +16,8 @@ import jp.nuits.echomuse.service.IphoneCards
 import jp.nuits.echomuse.service.IphoneContent
 import jp.nuits.echomuse.service.IphoneList
 import jp.nuits.echomuse.service.IphoneView
-import jp.nuits.echomuse.service.PagePicture
+import jp.nuits.echomuse.service.ScrolledPicture
+import jp.nuits.echomuse.service.ScrolledRows
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_X
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_Y
@@ -47,7 +48,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** A card about the iPhone. */
-internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>) : PagePicture(context.resources, bitmap, parts) {
+internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?) :
+    ScrolledPicture(context.resources, bitmap, parts, rows) {
     /** Muse only learns what kind of card it is. */
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "iphone")
         .put("note", "Notifications, calls and messages of the user's iPhone. They are private, so you do not get them. Tell the user to read them on the screen.")
@@ -62,13 +64,13 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
 
     fun draw(view: IphoneView, content: IphoneContent): Drawable = when (view) {
         IphoneView.Summary -> summary(content)
-        is IphoneView.Page -> page(view.list, view.index, content)
+        is IphoneView.Page -> if (view.list == IphoneList.CALLS && content.calls.isNotEmpty()) calls(content) else page(view.list, view.index, content)
         is IphoneView.Item -> rows(view.list, content).firstOrNull { it.time.toEpochMilli() == view.at }?.let { item(view, it, content) }
             // It has gone in the meantime.
             ?: page(view.list, view.index, content)
     }
 
-    private fun picture(parts: List<Pair<RectF, String>>, draw: Canvas.() -> Unit): Drawable {
+    private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, draw: Canvas.() -> Unit): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -76,7 +78,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         // The shadow behind the picture needs to know that nothing shows through.
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
-        return IphonePicture(context, bitmap, parts)
+        return IphonePicture(context, bitmap, parts, rows)
     }
 
     private fun summary(content: IphoneContent): Drawable {
@@ -129,6 +131,23 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         time?.let { text(time(it, content), left, box.top + 120, 17f, SOFT, maxWidth = room) }
     }
 
+    /** All calls in one list that scrolls, the newest first. */
+    private fun calls(content: IphoneContent): Drawable {
+        val rows = rows(IphoneList.CALLS, content)
+        // Drawn while the user scrolls, so the texts are ready.
+        val times = rows.map { time(it.time, content) }
+        val list = ScrolledRows(rows.size, ROW, FIRST_ROW, BACKGROUND) { row(box(0).apply { offsetTo(left, 0f) }, rows[it], times[it], opens = false) }
+        return picture(listOf(DevicePanel.ARROW to IphoneCards.SUMMARY), list) { heading(IphoneList.CALLS, "") }
+    }
+
+    private fun Canvas.row(box: RectF, row: Row, time: String, opens: Boolean) {
+        drawRoundRect(box, 12f, 12f, fill(TILE))
+        text(row.name, box.left + 18, box.top + 31, 21f, bold = true, maxWidth = box.width() - 52 - paint(17f, false).measureText(time))
+        right(time, box.right - 18, box.top + 31)
+        drawText(cut(row.text.replace('\n', ' '), paint(18f, false)), box.left + 18, box.top + 61, paint(18f, false, row.color))
+        if (opens) arrow(box.right - 25, box.top + 54, true, Color.WHITE)
+    }
+
     private fun page(list: IphoneList, wanted: Int, content: IphoneContent): Drawable {
         val rows = rows(list, content)
         val count = maxOf(1, (rows.size + ROWS - 1) / ROWS)
@@ -151,15 +170,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
                 IphoneList.CALLS -> R.string.iphone_no_calls
                 IphoneList.MESSAGES -> R.string.iphone_no_messages
             }), 72f, 4)
-            shown.forEachIndexed { i, row ->
-                val box = box(i)
-                drawRoundRect(box, 12f, 12f, fill(TILE))
-                val time = time(row.time, content)
-                text(row.name, box.left + 18, box.top + 31, 21f, bold = true, maxWidth = box.width() - 52 - paint(17f, false).measureText(time))
-                right(time, box.right - 18, box.top + 31)
-                drawText(cut(row.text.replace('\n', ' '), paint(18f, false)), box.left + 18, box.top + 61, paint(18f, false, row.color))
-                if (long[i]) arrow(box.right - 25, box.top + 54, true, Color.WHITE)
-            }
+            shown.forEachIndexed { i, row -> row(box(i), row, time(row.time, content), long[i]) }
             if (clears) {
                 drawRoundRect(CLEAR, 12f, 12f, fill(BUTTON))
                 centered(s(R.string.iphone_clear), CLEAR.centerX(), 339f, 18f, Color.WHITE, CLEAR.width() - 16)
@@ -246,10 +257,12 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         return (if (time.toLocalDate() == content.now.atZone(zone).toLocalDate()) CLOCK else DAY).format(time)
     }
 
-    private fun box(row: Int) = RectF(EDGE, 62f + 82 * row, WIDTH - EDGE, 138f + 82 * row)
+    private fun box(row: Int) = RectF(EDGE, FIRST_ROW + ROW * row, WIDTH - EDGE, FIRST_ROW + ROW * row + 76)
 
     private companion object {
         const val ROWS = 3
+        const val FIRST_ROW = 62f
+        const val ROW = 82f
         const val TEXT_WIDTH = 630f
         val CLEAR = RectF(EDGE, 312f, EDGE + 150, 352f)
         val NEWER = RectF(600f, 312f, 656f, 352f)

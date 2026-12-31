@@ -11,13 +11,13 @@ import android.util.Log
 
 /**
  * Finds the names of numbers in the copied contacts of the iPhone. One question to Android can take a second, so all numbers
- * are read at once and kept in memory until the contacts change.
+ * are read at once and kept in memory. After a change the old ones do until [refresh], so nobody waits for them.
  */
 internal class PhoneBook(private val context: Context) {
-    private class Kept(val names: Map<String, List<String>>, val contacts: Int, val tookMs: Long)
+    /** [change] counts those before it was read. */
+    private class Kept(val change: Int, val names: Map<String, List<String>>, val contacts: Int, val tookMs: Long)
 
     @Volatile private var kept: Kept? = null
-    @Volatile private var last: Kept? = null
     @Volatile private var changes = 0
     private var watching = false
 
@@ -27,7 +27,6 @@ internal class PhoneBook(private val context: Context) {
     private val watcher = object : ContentObserver(null) {
         override fun onChange(selfChange: Boolean) {
             changes++
-            kept = null
             this@PhoneBook.onChange()
         }
     }
@@ -39,10 +38,18 @@ internal class PhoneBook(private val context: Context) {
     }
 
     /** How many contacts have been copied, or null if they cannot be read. Not on the main thread. */
-    fun contacts(): Int? = read()?.contacts
+    fun contacts(): Int? {
+        refresh()
+        return read()?.contacts
+    }
+
+    /** Reads the contacts again if they have changed. Not on the main thread. */
+    fun refresh() {
+        if (allowed() && kept?.change != changes) synchronized(this) { load() }
+    }
 
     /** For dumpsys, from what was read before, as that runs on the main thread. It holds no names or numbers. */
-    fun report(): String = if (!allowed()) "not allowed" else last?.let { "${it.contacts} (${it.names.size} numbers, read in ${it.tookMs}[ms])" } ?: "not read yet"
+    fun report(): String = if (!allowed()) "not allowed" else kept?.let { "${it.contacts} (${it.names.size} numbers, read in ${it.tookMs}[ms])" } ?: "not read yet"
 
     private fun allowed() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
@@ -70,12 +77,8 @@ internal class PhoneBook(private val context: Context) {
             }
         }
         val contacts = checkNotNull(resolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts._ID), null, null, null)).use { it.count }
-        Kept(names, contacts, SystemClock.elapsedRealtime() - start).also {
-            last = it
-            kept = it
-            // A change while reading may be missing.
-            if (changes != before) kept = null
-        }
+        // A change while reading may be missing, so it counts as a later one.
+        Kept(before, names, contacts, SystemClock.elapsedRealtime() - start).also { kept = it }
     }.onFailure { Log.w("EchoMusePhone", "cannot read the contacts: ${it.javaClass.simpleName}") }.getOrNull()
 
     companion object {

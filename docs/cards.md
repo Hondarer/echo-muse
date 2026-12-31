@@ -37,6 +37,7 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
 - Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is white. The arrow still leads up in one step.
 - Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.
+- A list that the user looks through quickly, such as the calls, scrolls up and down below its heading instead (`ScrolledPicture`). A bar at the right shows the place in the list, and the row at the lower edge is cut off, so that it is clear that there is more. A finger that moves scrolls, and only one that does not move presses a part. Such a card has no buttons to go through pages.
 - A page behind a page needs a visible button or field on the page before it, and its `CardKind` has that page as the `parent`. Do not go deeper than this, except for the whole text of an item of a list.
 
 ## On the standby screen
@@ -52,6 +53,12 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 - In a call the same card opens in the call, with the same parts and the same way back.
 - `echo_muse.standby.explain_card` gives Muse the `facts` of the card that was there when the call began, so they have to match the picture.
 - What is private, such as the text of a message, stands on a page and not on the summary, and never in the `facts`. See `IphoneCards`.
+
+## Opening without a wait
+
+- A card that the user opens is drawn from what is already in memory. Read slow sources, such as the contacts of Android, ahead on a thread of their own and again when they change.
+- A page only asks for what it shows, not for all of its group.
+- Nothing of this runs on the main thread, and neither does what `dumpsys` prints.
 
 ## Adding a page about the device
 
@@ -74,7 +81,7 @@ These pages come from reports of many forms, so there is no single list.
 
 1. Add it below its `parent` and beside its siblings, because the order counts. It has a `key`, the `title` of the card, when it is `shown`, and `startsOn`. The settings and the count there follow from it. The `key` is what is saved, so never change it, not even if the card gets another name or place.
 2. A page about the device names it as its `card`. In other groups, add it to `kinds` and `cards`.
-3. A card without a `parent` needs an `icon` for the settings. If it is no summary, it has no arrow. If it has several items, use the buttons that go through them.
+3. A card without a `parent` needs an `icon` for the settings. If it is no summary, it has no arrow. If it has several items, use the buttons that go through them or a list that scrolls.
 4. A new group is a `CardGroup` in the list in `EchoMuseService.startCards`. The names of its views need a beginning of their own, and it has to stand before `DisasterCards`, which takes all other names.
 
 ## Rows in the settings

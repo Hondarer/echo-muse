@@ -298,9 +298,11 @@ object EchoMuseRuntime {
     /** Also has those that came while nothing could appear. */
     private val pastNotices = NoticeBox()
     private val iphoneCards = IphoneCards(
-        content = {
+        content = { list ->
             val data = iphoneData
-            IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages().orEmpty())
+            // The notifications are in memory, so they do not wait for the others.
+            fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
+            IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() })
         },
         clearNotices = pastNotices::clear,
         draw = { view, content -> IphoneCardPanel(checkNotNull(appContext)).draw(view, content) },

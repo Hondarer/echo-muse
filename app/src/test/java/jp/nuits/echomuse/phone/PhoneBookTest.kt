@@ -10,6 +10,7 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -101,6 +102,10 @@ class PhoneBookTest {
         Contacts.people += "09000000009" to "Yui"
         app.contentResolver.notifyChange(ContactsContract.AUTHORITY_URI, null)
         assertEquals(1, told)
+        assertEquals("nobody waits for the new ones", "", book.name("09000000009"))
+        assertEquals(2, Contacts.asked)
+        book.refresh()
+        book.refresh()
         assertEquals("Yui", book.name("+819000000009"))
         assertEquals(4, Contacts.asked)
     }
@@ -114,5 +119,8 @@ class PhoneBookTest {
         assertEquals("09000000009", calls[1].number.filter(Char::isDigit))
         assertEquals("", calls[2].number)
         assertTrue("calls=3 (1 with a name)" in data.report())
+        val asked = Contacts.asked
+        assertSame("a card opens from memory", calls, data.calls())
+        assertEquals(asked, Contacts.asked)
     }
 }
