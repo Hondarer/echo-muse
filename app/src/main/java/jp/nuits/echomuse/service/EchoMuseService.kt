@@ -73,6 +73,7 @@ import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
+import jp.nuits.echomuse.ui.CardAbove
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
 import jp.nuits.muse.audio.AndroidSoundPlayer
@@ -1597,6 +1598,29 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 browse(view, show)
             } catch (e: CommandFailure) {
                 CallDiagnostics.record("dashboard", e.code)
+            }
+        }
+    }
+
+    /** For a finger that moves a card away from the one above it. That one is there before the user has decided to go to it. */
+    internal val cardAbove = object : CardAbove {
+        override fun load(view: String, show: (Drawable) -> Unit) {
+            scope.launch {
+                try {
+                    browse(view) { show(it); true }
+                } catch (e: CommandFailure) {
+                    CallDiagnostics.record("dashboard", e.code)
+                }
+            }
+        }
+
+        override fun go(from: Drawable, to: Drawable): Boolean {
+            val st = _state.value
+            return when {
+                st.effectiveStage == ScreenStage.STANDBY -> standbyDeck?.goUp(from, to) == true
+                st.callPicture === from -> activeCallGen.let { it != 0L && showPicture(it, to, fromChat = false, sound = false) }
+                st.callPicture == null && st.alertPanel === from -> true.also { scope.launch { disasters?.goUp(from, to) } }
+                else -> false
             }
         }
     }

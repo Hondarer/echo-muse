@@ -18,7 +18,6 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
-import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -243,7 +242,7 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionBubbles: CaptionBubbles
-    private lateinit var callPictureView: CallPictureView
+    private lateinit var callCards: CallCards
     private lateinit var callCameraView: CallCameraView
     private lateinit var cameraSwitch: android.widget.Switch
     private lateinit var remoteCameraSwitch: android.widget.Switch
@@ -327,8 +326,6 @@ class MainActivity : Activity() {
     private var phoneShown = false
     /** [phoneShown] because of a call. */
     private var phoneOn = false
-    /** Over the picture of a call with Muse, which can lead to it too. */
-    private lateinit var callDial: DialCard
     private lateinit var earlyFromBar: SeekBar
     private lateinit var earlyFromValue: TextView
     private lateinit var quakeFromBar: SeekBar
@@ -565,7 +562,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (::settingsOverlay.isInitialized && settingsOverlay.visibility != View.VISIBLE && (standbyDeck.phoneBack() || callDial.back())) return
+        if (::settingsOverlay.isInitialized && settingsOverlay.visibility != View.VISIBLE && (standbyDeck.phoneBack() || callCards.back())) return
         if (::settingsOverlay.isInitialized && settingsOverlay.visibility == View.VISIBLE) {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
@@ -830,7 +827,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial, EchoMuseRuntime.cardAbove).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -1147,15 +1144,9 @@ class MainActivity : Activity() {
         }
         // From the top edge of the screen. The last bubble ends 12 px above the buttons.
         place(captionScrollView, 302, 0, 642, 392)
-        callPictureView = CallPictureView(context).apply {
-            contentDescription = getString(R.string.cd_call_picture)
-            visibility = View.GONE
-            open = EchoMuseRuntime::openDashboard
-        }
+        callCards = CallCards(context, EchoMuseRuntime::openDashboard, EchoMuseRuntime.cardAbove, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
         val room = CallPictureView.ROOM
-        place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
-        callDial = DialCard(context, { EchoMuseRuntime.phone }, slides = false, EchoMuseRuntime::closeDial)
-        place(callDial, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        place(callCards, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
         val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
         place(
@@ -2256,7 +2247,7 @@ class MainActivity : Activity() {
 
         // Only the one that can be seen counts how long it is left alone.
         standbyDeck.showDial(st.dial.takeIf { stage == ScreenStage.STANDBY }, watched)
-        callDial.show(st.dial.takeIf { stage == ScreenStage.CALL })
+        callCards.showDial(st.dial.takeIf { stage == ScreenStage.CALL })
         when (stage) {
             ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st, watched) else releaseClip()
             ScreenStage.CALL -> renderCall(st)
@@ -2636,11 +2627,7 @@ class MainActivity : Activity() {
     /** The live picture of the camera takes the same place, and comes before any other picture. */
     private fun showCallPicture(picture: Drawable?, shot: CameraShot?, dials: Boolean) {
         callCameraView.show(shot)
-        callPictureView.visibility = if (picture != null && shot == null) View.VISIBLE else View.GONE
-        if (callPictureView.drawable !== picture) {
-            callPictureView.setImageDrawable(picture)
-            (picture as? Animatable)?.start()
-        }
+        callCards.show(picture, hidden = shot != null)
         val covered = picture != null || shot != null || dials
         if (covered == (captionScrollView.visibility != View.VISIBLE)) return
         arrangeCall(covered)

@@ -69,6 +69,12 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
         postInvalidateOnAnimation()
     }
 
+    /** Also stops touches, and lets go of the large bitmap. */
+    fun clear() {
+        visibility = INVISIBLE
+        setImageDrawable(null)
+    }
+
     private fun scrolls() = (drawable as? ScrolledPicture)?.takeIf { it.range > 0 }
 
     /** How large a pixel of the picture is on the screen. */

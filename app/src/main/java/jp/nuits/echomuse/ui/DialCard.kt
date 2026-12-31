@@ -69,6 +69,8 @@ internal class DialCard(
     private var dial: Dial? = null
     private var page = Page.KEYPAD
     private val slide = CardSlide { invalidate() }
+    /** From one page back to the one before it. From the [first] one, the view around this card leads back. */
+    private val swipe = Swipe(context, { _, _ -> hold() }, slide::drag, slide::release)
     /** The user went back from it, so it did not close by itself. */
     var left = false
         private set
@@ -148,22 +150,46 @@ internal class DialCard(
     fun back(): Boolean {
         if (visibility != VISIBLE) return false
         failed = false
-        when {
-            page == Page.CONTACTS -> open(Page.KEYPAD)
-            page == Page.CONFIRM && dial == Dial.Keypad -> open(Page.CONTACTS)
-            else -> { left = true; close() }
-        }
+        before?.let { open(it) } ?: leave()
         return true
     }
 
     private fun open(next: Page, moves: Boolean = slides) {
         slide.settle()
         val before = page
-        page = next
-        keypadCall.arm()
-        confirmCall.arm()
+        turn(next)
         if (moves && next != before) slide.start(view(before), view(next), next > before, ::render)
         render()
+    }
+
+    private fun turn(next: Page) {
+        page = next
+        failed = false
+        keypadCall.arm()
+        confirmCall.arm()
+    }
+
+    /** The page that the arrow leads to, or null if it closes the card. */
+    private val before get() = when {
+        page == Page.CONTACTS -> Page.KEYPAD
+        page == Page.CONFIRM && dial == Dial.Keypad -> Page.CONTACTS
+        else -> null
+    }
+    val first get() = before == null
+
+    private fun hold(): Boolean {
+        val next = before ?: return false
+        slide.hold(view(page), view(next), forward = false) {
+            if (it) turn(next)
+            render()
+        }
+        return true
+    }
+
+    /** The user went back from the first page. */
+    fun leave() {
+        left = true
+        close()
     }
 
     private fun view(page: Page) = when (page) {
@@ -211,7 +237,7 @@ internal class DialCard(
 
     private fun render() {
         // The one before leaves for a moment.
-        for (one in Page.entries) view(one).let { it.visibility = if (one == page || it === slide.old) VISIBLE else GONE }
+        for (one in Page.entries) view(one).let { it.visibility = if (one == page || it === slide.old || it === slide.new) VISIBLE else GONE }
         invalidate()
         if (page == Page.KEYPAD) {
             typed.text = number
@@ -342,7 +368,12 @@ internal class DialCard(
 
     /** Nothing behind it should get a touch. */
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent) = true
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        swipe.touch(event)
+        return true
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
 
     companion object {
         /** Around the card, for its shadow. */
