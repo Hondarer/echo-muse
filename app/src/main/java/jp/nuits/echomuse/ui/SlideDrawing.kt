@@ -46,7 +46,7 @@ internal object SlideDrawing {
         if (svg.length > MAX_CHARS) no("Too long. At most $MAX_CHARS characters.")
         // Check before the parser can expand an entity, including in an attribute.
         if ("<!" in svg || "<?" in svg || Regex("&(?!(amp|lt|gt|quot|apos);)").containsMatchIn(svg))
-            no("Remove declarations, processing instructions and entities other than amp, lt, gt, quot and apos.")
+            no("Remove comments, declarations, processing instructions and entities other than amp, lt, gt, quot and apos.")
         val parser = Xml.newPullParser().apply {
             setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             setInput(StringReader(svg))
@@ -116,7 +116,11 @@ internal object SlideDrawing {
                                 val x = length("x"); val y = length("y")
                                 val vertical = floatArrayOf(0f, look.size).also(matrix::mapVectors)
                                 if (kotlin.math.hypot(vertical[0], vertical[1]) < MIN_TEXT) no("Increase font-size to reach 15 pixels on screen.")
-                                val words = parser.nextText()
+                                val words = try {
+                                    parser.nextText()
+                                } catch (_: XmlPullParserException) {
+                                    no("Give only words inside <text>, without other elements, and close it.")
+                                }
                                 if (words.isBlank()) no("Give words inside <text>.")
                                 if (look.fill == "none") no("Give text a fill color.")
                                 val font = DisasterPanel.paint(look.size, look.bold, SlideColors.of(look.fill, at)).apply { alpha = (look.opacity * 255).toInt() }

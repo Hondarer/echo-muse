@@ -51,8 +51,7 @@ private fun checkDepth(value: Any?, depth: Int) {
 /** Check types before org.json can turn a wrong value into a string or a default. */
 internal fun checkSlide(slide: JSONObject) {
     checkDepth(slide, 0)
-    val title = slide.opt("title").words("title")
-    if (title.codePointCount(0, title.length) > 24) problem("title", "Keep the title within 24 characters.")
+    slide.opt("title").words("title")
     if (slide.has("detail")) slide.opt("detail").words("detail")
     slide.index("left_percent", 30..70, "left_percent")
     slide.opt("parts").array("parts", 2).each("parts") { raw, at ->

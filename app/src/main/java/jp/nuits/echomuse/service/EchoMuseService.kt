@@ -650,7 +650,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play` plays an MP3 on this VM.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
-- Calls show chat cards and image links. Post web pictures as full original image cards. Use `echo_muse.display.draw_url` only if you cannot post a card. Never send twice.
+- Calls show chat cards and image links. Post web pictures as full original image cards. Use `echo_muse.display.draw_url` only if you cannot post a card. Never send a picture twice.
 - Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`.
 - For an image file on this VM, use `echo_muse.display.draw_file`.
 - Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
@@ -2255,7 +2255,6 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     }
 
     private fun resetCallState(guardUntil: Long, end: CallEnd) {
-        val slide = (_state.value.callPicture as? SlidePicture)?.takeIf { end == CallEnd.BUTTON }
         slides = null
         callCard = null
         preRollBuffer.reset()
@@ -2275,7 +2274,6 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 postHangupGuardUntilElapsedMs = guardUntil,
             )
         }
-        if (slide != null) standbyDeck?.arrive(slide)
     }
 
     private fun resumeAfterCall(delayMs: Long) {

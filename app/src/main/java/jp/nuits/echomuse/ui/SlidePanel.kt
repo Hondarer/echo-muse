@@ -22,6 +22,8 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.line
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
 import org.json.JSONObject
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -276,7 +278,8 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         throw SlideProblem("$at.rows", "The table does not fit. Shorten the longest cells, or use fewer columns or rows.")
     }
 
-    private fun number(value: Double) = if (value % 1.0 == 0.0) "%,d".format(Locale.US, value.toLong()) else value.toString()
+    /** With all digits that Muse gave, up to six behind the point, and never with an exponent. */
+    private fun number(value: Double): String = DecimalFormat("#,##0.######", DecimalFormatSymbols(Locale.US)).format(value)
 
     private fun Canvas.bars(part: JSONObject, box: RectF, at: String) {
         val items = part.getJSONArray("items")
