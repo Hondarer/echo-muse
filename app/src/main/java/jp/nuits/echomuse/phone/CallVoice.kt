@@ -12,7 +12,10 @@ internal class CallVoice(
     private val onLost: () -> Unit = {},
     private val log: (String) -> Unit = {},
 ) {
-    private class Line(val pipe: CallPipe, val speaker: CallSpeaker)
+    private class Line(val pipe: CallPipe, val speaker: CallSpeaker) {
+        /** The microphone has brought its first sound. */
+        @Volatile var micReady = false
+    }
 
     @Volatile private var line: Line? = null
     /** The caller does not hear the room. */
@@ -57,6 +60,7 @@ internal class CallVoice(
         opened.use { mic ->
             while (line === mine) {
                 val room = mic.read() ?: run { ended(mine, "the microphone stopped"); return }
+                mine.micReady = true
                 val samples = toPhone.convert(room)
                 howl.pass(samples)
                 if (!muted && line === mine) mine.pipe.write(samples)
@@ -68,12 +72,14 @@ internal class CallVoice(
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
         mine.speaker.use { speaker ->
             val howl = HowlStop { log("from the phone: $it") }
+            val soft = SoftStart()
             while (line === mine) {
                 val samples = mine.pipe.read() ?: break
                 howl.pass(samples)
+                soft.pass(samples, mine.micReady)
                 speaker.play(samples)
             }
-            log(speaker.report)
+            log("${speaker.report}; ${soft.report}")
         }
         ended(mine, "callaudio went away")
     }
