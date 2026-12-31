@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.Manifest
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.phone.PhoneCall
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
@@ -272,6 +273,8 @@ class MainActivity : Activity() {
     private var clip: Clip? = null
     /** The [CameraAct] whose clip did not play. */
     private var failedAct: Long? = null
+    /** The clip for the phone that did not play. The next call tries it again. */
+    private var failedPhone: File? = null
     private var fadingClip: Clip? = null
     private var liveKeyer: KeyedVideo? = null
     private var liveKeyed = false
@@ -320,10 +323,12 @@ class MainActivity : Activity() {
     private lateinit var backgroundPicker: BackgroundPicker
     private lateinit var motionsSwitch: android.widget.Switch
     private lateinit var motionsValue: TextView
-    private val remakeNames = mapOf(Motion.Kind.PHOTO to R.string.settings_remake_photo, Motion.Kind.VIDEO to R.string.settings_remake_video)
-    private lateinit var remakeRow: View
-    private lateinit var remakeNote: TextView
-    private lateinit var remakeButtons: Map<Motion.Kind, TextView>
+    private class SpecialRow(val note: TextView, val make: TextView, val delete: TextView)
+    private val specialNames = mapOf(
+        Motion.Kind.PHOTO to R.string.settings_special_photo, Motion.Kind.VIDEO to R.string.settings_special_video,
+        Motion.Kind.RINGING to R.string.settings_special_ringing, Motion.Kind.ON_PHONE to R.string.settings_special_on_phone,
+    )
+    private lateinit var specialRows: Map<Motion.Kind, SpecialRow>
     private lateinit var avatarColorButtons: List<TextView>
     private lateinit var bubbleColorButtons: List<View>
     private lateinit var cardsSwitch: android.widget.Switch
@@ -1477,7 +1482,7 @@ class MainActivity : Activity() {
                 quietTimeValue = value
             }
         }
-        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 8)
+        val display = group(R.string.settings_group_display, R.drawable.ic_sun, rows = 7)
         val transparency = display.row(R.string.settings_row_transparency, 0)
         transparency.slider(R.string.settings_row_transparency, 100, 10, action = EchoMuseRuntime::setAvatarTransparency).let { (bar, value) ->
             transparencyBar = bar
@@ -1514,13 +1519,15 @@ class MainActivity : Activity() {
             if (on) confirmMotions() else EchoMuseRuntime.setMotionsEnabled(false)
         }
         motions.addView(motionsSwitch, 80, SETTINGS_ROW)
-        remakeRow = display.row(R.string.settings_row_remake, 6).apply {
-            remakeNote = explained("")
-            remakeButtons = remakeNames.mapValues { (kind, name) ->
-                option(getString(name)) { confirmRemake(kind) }.apply { minWidth = 128 }
-            }
+        val specials = group(R.string.settings_group_special, R.drawable.ic_play, rows = specialNames.size)
+        specialRows = specialNames.entries.withIndex().associate { (index, entry) ->
+            val (kind, name) = entry
+            val row = specials.row(name, index)
+            kind to SpecialRow(row.explained(""),
+                row.option("") { confirmSpecial(kind, delete = false) }.apply { minWidth = 128 },
+                row.option(getString(R.string.settings_special_delete)) { confirmSpecial(kind, delete = true) }.apply { minWidth = 104 })
         }
-        val autoNight = display.row(R.string.settings_row_auto_night, 7)
+        val autoNight = display.row(R.string.settings_row_auto_night, 6)
         autoNightSwitch = settingSwitch(R.string.settings_row_auto_night, EchoMuseRuntime::setAutoNightDim)
         autoNight.addView(autoNightSwitch, 80, SETTINGS_ROW)
         if (lightSensor() == null) {
@@ -2431,7 +2438,7 @@ class MainActivity : Activity() {
         (standbyPrimaryCard.background as GradientDrawable).setColor(if (hasAvatar && st.avatarBlack) Color.BLACK else Color.WHITE)
         standbyPrimaryCard.background.alpha = (255 * opacity).roundToInt()
         if (hasAvatar) {
-            val shown = motion?.takeIf { it in st.standbyMotions && it.file.isFile }
+            val shown = phoneMotion(st) ?: motion?.takeIf { it in st.standbyMotions && it.file.isFile }
             val file = shown?.file ?: st.avatarAssets.idleClip
             showClip(standbyAvatarVideo, file, st, standbyAvatarVideoTop, fade = true)
             // The official picture shows the avatar as in calls, so it does not stand in for another clip.
@@ -2469,6 +2476,19 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** The clip for a call of the iPhone. The user may also talk on the iPhone itself. */
+    private fun phoneMotion(st: EchoMuseUiState): Motion? {
+        val kind = when (st.phone?.stage) {
+            null -> {
+                failedPhone = null
+                return null
+            }
+            PhoneCall.Stage.RINGING -> Motion.Kind.RINGING
+            PhoneCall.Stage.DIALING, PhoneCall.Stage.ACTIVE -> Motion.Kind.ON_PHONE
+        }
+        return st.specialMotions.find { it.kind == kind && it.file != failedPhone && it.file.isFile }
     }
 
     /** A translucent card takes the place of the lower row, which would show through. */
@@ -2632,7 +2652,7 @@ class MainActivity : Activity() {
             CallPhase.THINKING -> if (st.replyQueued) assets.idleClip else assets.workingClip
             else -> assets.idleClip
         }
-        val fadeable = listOf(assets.idleClip, assets.workingClip) + st.cameraMotions.map { it.file }
+        val fadeable = listOf(assets.idleClip, assets.workingClip) + st.specialMotions.map { it.file }
         showClip(callAvatarVideo, file, st, callAvatarVideoTop, fade = file in fadeable && clip?.file in fadeable)
         if (act != null) clip?.takeIf { it.file == file }?.let { followAct(it, act) }
         val still = !live && loadedStillBitmap != null &&
@@ -2817,7 +2837,7 @@ class MainActivity : Activity() {
         autoNightSwitch.isChecked = st.autoNightDim
         talkButtonSwitch.isChecked = st.talkButton
         motionsSwitch.isChecked = st.motionsEnabled
-        showRemakes(st)
+        showSpecials(st)
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
         bubbleColorButtons.forEachIndexed { i, button -> button.isSelected = i == st.bubbleColor.ordinal }
@@ -2881,29 +2901,45 @@ class MainActivity : Activity() {
     private fun standbyWaits() = fadingClip == null && clip?.drawn != true &&
         listOf(standbyAvatarVideo, standbyAvatarVideoTop).all { it.visibility != View.VISIBLE || it.alpha == HIDDEN }
 
-    private fun confirmRemake(kind: Motion.Kind) {
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.settings_row_remake))
-            .setMessage(getString(R.string.dialog_remake_body, getString(remakeNames.getValue(kind))))
-            .setPositiveButton(getString(R.string.dialog_remake_start)) { _, _ -> EchoMuseRuntime.remakeCameraMotion(kind) }
+    private fun confirmSpecial(kind: Motion.Kind, delete: Boolean) {
+        val body = if (delete) R.string.dialog_special_delete else if (EchoMuseRuntime.state.value.specialMotions.any { it.kind == kind }) R.string.dialog_special_remake else R.string.dialog_special_make
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(specialNames.getValue(kind)))
+            .setMessage(getString(body))
+            .setPositiveButton(getString(if (delete) R.string.settings_special_delete else R.string.dialog_special_start)) { _, _ ->
+                if (delete) EchoMuseRuntime.removeMotion(kind) else EchoMuseRuntime.remakeMotion(kind)
+            }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
-            .show()
+            .showChatDialog()
     }
 
-    private fun showRemakes(st: EchoMuseUiState) {
-        val usable = st.motionsEnabled && st.cameraEnabled
-        remakeRow.alpha = if (usable) 1f else 0.45f
-        remakeNote.text = when {
-            !usable -> getString(R.string.settings_remake_off)
-            st.cameraMaking != null -> getString(R.string.settings_remake_asked, getString(remakeNames.getValue(st.cameraMaking)))
-            st.cameraWaiting.isNotEmpty() -> getString(R.string.settings_remake_later)
-            else -> getString(R.string.settings_remake_help)
-        }
-        for ((kind, button) in remakeButtons) {
-            val busy = kind == st.cameraMaking || kind in st.cameraWaiting
-            button.text = getString(if (kind == st.cameraMaking) R.string.settings_remake_making else if (busy) R.string.settings_remake_waiting else remakeNames.getValue(kind))
-            button.isEnabled = usable && !busy
-            button.alpha = if (usable && busy) 0.45f else 1f
+    private fun showSpecials(st: EchoMuseUiState) {
+        for ((kind, row) in specialRows) {
+            val there = st.specialMotions.any { it.kind == kind }
+            val making = kind == st.specialMaking
+            val waiting = kind in st.specialWaiting
+            val off = when {
+                !st.motionsEnabled -> R.string.settings_special_off
+                kind.camera && !st.cameraEnabled -> R.string.settings_special_no_camera
+                kind.phone && st.phoneReach == null -> R.string.settings_special_no_phone
+                else -> null
+            }
+            row.note.text = getString(off ?: when {
+                making -> if (there) R.string.settings_special_remaking else R.string.settings_special_first
+                waiting -> R.string.settings_special_later
+                there -> R.string.settings_special_there
+                kind in st.specialRemoved -> R.string.settings_special_removed
+                else -> R.string.settings_special_missing
+            })
+            row.make.text = getString(when {
+                making -> R.string.settings_special_making
+                waiting -> R.string.settings_special_waiting
+                there -> R.string.settings_special_remake
+                else -> R.string.settings_special_make
+            })
+            row.make.isEnabled = off == null && !making && !waiting
+            row.delete.isEnabled = there
+            for (button in listOf(row.make, row.delete)) button.alpha = if (button.isEnabled) 1f else 0.45f
         }
     }
 
@@ -3094,9 +3130,12 @@ class MainActivity : Activity() {
     /** Whether [clip] shows the avatar with its own camera. */
     private fun actsIn(clip: Clip?, st: EchoMuseUiState) = clip?.act != null && clip.act?.id == st.cameraAct?.id
 
-    /** The avatar goes on as usual for the rest of this shot. */
+    /** The avatar goes on as usual for the rest of this shot or phone call. */
     private fun giveUpAct(failed: Clip) {
-        failedAct = failed.act?.id ?: return
+        val act = failed.act
+        if (act != null) failedAct = act.id
+        else if (EchoMuseRuntime.state.value.specialMotions.any { it.kind.phone && it.file == failed.file }) failedPhone = failed.file
+        else return
         callContainer.post { if (resumed) renderState(EchoMuseRuntime.state.value) }
     }
 

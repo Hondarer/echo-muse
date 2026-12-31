@@ -194,7 +194,7 @@ internal class MuseCamera(
     /** Without a clip for this kind of shot, the avatar goes on as usual. */
     private fun act(now: EchoMuseUiState, video: Boolean): CameraAct? {
         val kind = if (video) Motion.Kind.VIDEO else Motion.Kind.PHOTO
-        val clip = now.cameraMotions.find { it.kind == kind && it.file.isFile } ?: return null
+        val clip = now.specialMotions.find { it.kind == kind && it.file.isFile } ?: return null
         return CameraAct(SystemClock.elapsedRealtimeNanos(), clip)
     }
 

@@ -279,13 +279,21 @@ object EchoMuseRuntime {
         },
         message = { id, black, kind, idea, again, anew ->
             val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
-            if (kind.camera) {
+            if (kind.special) {
+                val start = if (anew) s(R.string.motion_request_anew, "Replace the earlier clip with a new one.") + "\n\n" else ""
+                val end = if (again) "\n\n" + s(R.string.motion_request_again, "If you have already made this clip or are still making it, deliver that one with this request_id.") else ""
+                if (kind.phone) {
+                    val scene = if (kind == Motion.Kind.RINGING) s(R.string.motion_request_ringing, "- 10 seconds. The avatar holds a ringing smartphone and beckons to the viewer")
+                        else s(R.string.motion_request_on_phone, "- 10 seconds. The avatar holds a smartphone to its ear and listens with its mouth closed")
+                    val time = if (kind == Motion.Kind.RINGING) s(R.string.motion_time_ringing, "while a phone call rings") else s(R.string.motion_time_on_phone, "while a phone call goes on")
+                    return@StandbyMotions start + sf(R.string.motion_request_phone, "Make a clip of your avatar to play %5\$s. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.",
+                        StandbyMotions.COMMAND, id, background, scene, time) + end
+                }
                 val scene = if (kind == Motion.Kind.PHOTO) s(R.string.motion_request_photo, "- 8 seconds. The avatar gets a camera ready and presses the shutter at exactly 5.0 seconds")
                     else sf(R.string.motion_request_video, "- 10 seconds. The avatar stands beside a film camera on a tripod (%1\$s) and films from exactly 5.0 seconds to the end",
                         if (black) s(R.string.motion_camera_on_black, "dark gray") else s(R.string.motion_camera_on_white, "black"))
-                return@StandbyMotions (if (anew) s(R.string.motion_request_anew, "Replace the earlier clip with a new one.") + "\n\n" else "") +
-                    sf(R.string.motion_request_camera, "Make a clip of your avatar with a camera. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene) +
-                    if (again) "\n\n" + s(R.string.motion_request_again, "If you have already made this clip or are still making it, deliver that one with this request_id.") else ""
+                return@StandbyMotions start +
+                    sf(R.string.motion_request_camera, "Make a clip of your avatar with a camera. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene) + end
             }
             val scene = listOfNotNull(
                 sf(R.string.motion_request_pose, "- Pose: %1\$s", idea.pose),
@@ -295,7 +303,7 @@ object EchoMuseRuntime {
                 if (kind == Motion.Kind.MUSIC) s(R.string.motion_request_music, "- The avatar is enjoying music") else null,
                 if (kind == Motion.Kind.ASLEEP) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the details yourself"),
                 when (kind) {
-                    Motion.Kind.AWAKE, Motion.Kind.PHOTO, Motion.Kind.VIDEO -> s(R.string.motion_request_no_marks, "- Nothing floats apart from the body")
+                    Motion.Kind.AWAKE, Motion.Kind.PHOTO, Motion.Kind.VIDEO, Motion.Kind.RINGING, Motion.Kind.ON_PHONE -> s(R.string.motion_request_no_marks, "- Nothing floats apart from the body")
                     Motion.Kind.MUSIC -> sf(R.string.motion_request_marks, "- Small marks such as %1\$s may float in the background", s(R.string.motion_marks_music, "\"♪\""))
                     Motion.Kind.ASLEEP -> sf(R.string.motion_request_marks, "- Small marks such as %1\$s may float in the background", s(R.string.motion_marks_asleep, "\"Zzz..\""))
                 },
@@ -1128,7 +1136,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         motions.setEnabled(enabled)
     }
 
-    fun remakeCameraMotion(kind: Motion.Kind) = motions.remake(kind)
+    fun remakeMotion(kind: Motion.Kind) = motions.remake(kind)
+
+    fun removeMotion(kind: Motion.Kind) = motions.remove(kind)
 
     /** For tests with adb. Returns null when the request was sent, or else the reason why not. */
     internal suspend fun orderMotion(kind: Motion.Kind, pose: String?, prop: String?, mood: String?, replace: Boolean): String? =
@@ -3888,7 +3898,7 @@ class AdminCommandReceiver : BroadcastReceiver() {
         val kind = Motion.Kind.entries.find { it.name.equals(name, ignoreCase = true) }
         if (kind == null) {
             resultCode = 1
-            resultData = "ERROR: kind must be awake, asleep, music, photo or video"
+            resultData = "ERROR: kind must be awake, asleep, music, photo, video, ringing or on_phone"
             return
         }
         val reply = goAsync()
