@@ -278,7 +278,7 @@ In a voice call, Muse sends a `session_control` stop when the user says goodbye,
 When Echo Muse is allowed under "Notification access" in LineageOS, it can control the active MediaSession that Android gives the highest priority. Notification content is not used.
 
 - `echo_muse.media.play`, `echo_muse.media.pause`, `echo_muse.media.next`, and `echo_muse.media.previous` ask the player to play, pause, skip to the next track, and return to the previous track. `sent` indicates that the action was sent.
-- `echo_muse.media.now_playing` returns the playback state and the track title and artist name provided by the player. A `note` says when a phone plays the track on its own speaker or elsewhere. A paused phone that has not played through the device gets a `note` instead of a title.
+- `echo_muse.media.now_playing` returns the playback state and the track title and artist name provided by the player. A `note` says when a phone plays the track on its own speaker or elsewhere. A paused phone that has not played through the device gets a `note` instead of a title, and so does a phone that is not connected for its music.
 
 None of these commands take arguments. If there is no active session, they return an error without launching an app.
 
