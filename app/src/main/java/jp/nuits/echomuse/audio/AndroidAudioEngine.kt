@@ -204,6 +204,8 @@ object EarconPlayer {
     internal fun playStart(begun: () -> Unit, wanted: () -> Boolean) = playPcm(startPcm, CallVolume.VOICE_USAGE, begun, wanted)
     /** Returns when it has ended. */
     internal fun playIphoneNotice(wanted: () -> Boolean) = playPcm(iphoneNoticePcm, CallVolume.VOICE_USAGE, wanted = wanted)
+    /** The sound of [playWakeChime]. Returns when it has ended. */
+    internal fun playSample(wanted: () -> Boolean) = playPcm(wakeChimePcm, CallVolume.VOICE_USAGE, wanted = wanted)
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)

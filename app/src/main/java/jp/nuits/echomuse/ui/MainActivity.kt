@@ -66,6 +66,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.service.AxisStatus
 import jp.nuits.echomuse.service.DisasterRules
 import jp.nuits.echomuse.service.EarlyWarnings
@@ -291,6 +292,7 @@ class MainActivity : Activity() {
     private lateinit var autoNightSwitch: android.widget.Switch
     private lateinit var talkButtonSwitch: android.widget.Switch
     private lateinit var autoCallsSwitch: android.widget.Switch
+    private lateinit var readsIphoneSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -316,7 +318,8 @@ class MainActivity : Activity() {
     /** The rows that count only while the cards are on. */
     private lateinit var cardRows: List<View>
     private lateinit var cardSecondsButtons: List<TextView>
-    private lateinit var cardKindButtons: Map<CardKind, TextView>
+    private lateinit var cardKinds: TextView
+    private lateinit var cardPicker: CardPicker
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
@@ -332,7 +335,12 @@ class MainActivity : Activity() {
     private lateinit var regionCode: TextView
     private lateinit var regionValue: TextView
     private lateinit var regionPicker: RegionPicker
-    private lateinit var iphonePanel: IphonePanel
+    private lateinit var noticeAppsPanel: NoticeAppsPanel
+    private lateinit var noticeAppsButton: TextView
+    private lateinit var noticeVolumeRow: View
+    private lateinit var noticeVolumeNote: TextView
+    private lateinit var noticeVolumeBar: SeekBar
+    private lateinit var noticeVolumeValue: TextView
     private lateinit var iphoneGroup: View
     private lateinit var phoneReachSwitch: android.widget.Switch
     private var phoneMusicButton: TextView? = null
@@ -558,7 +566,8 @@ class MainActivity : Activity() {
             if (tuning.visibility == View.VISIBLE) EchoMuseRuntime.endWakeTuning()
             else if (backgroundPicker.visibility == View.VISIBLE) backgroundPicker.back()
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
-            else if (iphonePanel.visibility == View.VISIBLE) iphonePanel.visibility = View.GONE
+            else if (noticeAppsPanel.visibility == View.VISIBLE) noticeAppsPanel.visibility = View.GONE
+            else if (cardPicker.visibility == View.VISIBLE) cardPicker.visibility = View.GONE
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -654,7 +663,8 @@ class MainActivity : Activity() {
         tuning = WakeTuning()
         backgroundPicker = BackgroundPicker()
         regionPicker = RegionPicker(this, uiScope)
-        iphonePanel = IphonePanel(this)
+        noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
+        cardPicker = CardPicker(this) { kind, on -> EchoMuseRuntime.setCards { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) } }
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -666,7 +676,8 @@ class MainActivity : Activity() {
             addView(tuning, MATCH_PARENT, MATCH_PARENT)
             addView(backgroundPicker, MATCH_PARENT, MATCH_PARENT)
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
-            addView(iphonePanel, MATCH_PARENT, MATCH_PARENT)
+            addView(noticeAppsPanel, MATCH_PARENT, MATCH_PARENT)
+            addView(cardPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
         dimScrimView = View(this).apply {
@@ -1270,6 +1281,16 @@ class MainActivity : Activity() {
             addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, 44).apply { marginStart = 14 })
             return button
         }
+        /** A button that opens a screen of its own. It always has what is chosen there as its text. */
+        fun LinearLayout.opens(action: () -> Unit) = option("", action).apply {
+            minWidth = 128
+            maxWidth = 416
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(24, 0, 14, 0)
+            compoundDrawablePadding = 12
+            setCompoundDrawables(null, null, getDrawable(R.drawable.ic_next)!!.mutate().apply { setTint(mint); setBounds(0, 0, 26, 26) }, null)
+        }
         /** Puts a second, smaller line below the name of the row. */
         fun LinearLayout.explained(text: String): TextView {
             val name = getChildAt(0)
@@ -1454,12 +1475,7 @@ class MainActivity : Activity() {
                 bubbleColors.addView(this, LinearLayout.LayoutParams(44, 44).apply { marginStart = 14 })
             }
         }
-        backgroundValue = display.row(R.string.settings_row_background, 3).option("") { backgroundPicker.open() }.apply {
-            minWidth = 128
-            maxWidth = 416
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-        }
+        backgroundValue = display.row(R.string.settings_row_background, 3).opens { backgroundPicker.open() }.apply { ellipsize = TextUtils.TruncateAt.MIDDLE }
         talkButtonSwitch = settingSwitch(R.string.settings_row_talk_button, EchoMuseRuntime::setTalkButton)
         display.row(R.string.settings_row_talk_button, 4).addView(talkButtonSwitch, 80, SETTINGS_ROW)
         val motions = display.row(R.string.settings_row_motions, 5)
@@ -1476,27 +1492,40 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 3)
         cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
         cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
         val interval = cards.row(R.string.settings_row_card_seconds, 1)
         cardSecondsButtons = CardSettings.SECONDS.map { seconds ->
             interval.option(getString(R.string.settings_card_seconds, seconds)) { EchoMuseRuntime.setCards { it.copy(seconds = seconds) } }
         }
-        val always = cards.row(R.string.settings_row_cards_always, 2)
-        val sometimes = cards.row(R.string.settings_row_cards_sometimes, 3)
-        cardKindButtons = CardKind.entries.associateWith { kind ->
-            (if (kind.always) always else sometimes).option(getString(cardName(kind))) {
-                EchoMuseRuntime.setCards { it.copy(kinds = if (kind in it.kinds) it.kinds - kind else it.kinds + kind) }
+        val kinds = cards.row(R.string.settings_row_cards_kinds, 2)
+        cardKinds = kinds.opens { cardPicker.open() }
+        cardRows = listOf(interval, kinds)
+        // Without the part of the system for it, the rows for the connection are missing.
+        val reaches = EchoMuseRuntime.phoneReach != null
+        val notices = if (reaches) 2 else 0
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 3)
+        phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
+        if (reaches) iphone.row(R.string.settings_row_phone_reach, 0).addView(phoneReachSwitch, 80, SETTINGS_ROW)
+        phoneMusicButton = if (!reaches) null
+            else iphone.row(R.string.settings_row_phone_music, 1).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
+        readsIphoneSwitch = settingSwitch(R.string.settings_row_read_iphone, EchoMuseRuntime::setReadsIphone)
+        iphone.row(R.string.settings_row_read_iphone, notices).apply {
+            explained(getString(R.string.settings_read_iphone_help))
+            addView(readsIphoneSwitch, 80, SETTINGS_ROW)
+        }
+        noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
+            noticeVolumeNote = explained("")
+            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+                noticeVolumeBar = bar
+                noticeVolumeValue = value
             }
         }
-        cardRows = listOf(interval, always, sometimes)
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = if (EchoMuseRuntime.phoneReach == null) 1 else 3)
-        iphone.row(R.string.settings_row_iphone, 0).option(getString(R.string.settings_iphone_open)) { showIphone() }
-        phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
-        if (EchoMuseRuntime.phoneReach != null) iphone.row(R.string.settings_row_phone_reach, 1).addView(phoneReachSwitch, 80, SETTINGS_ROW)
-        phoneMusicButton = if (EchoMuseRuntime.phoneReach == null) null
-            else iphone.row(R.string.settings_row_phone_music, 2).option("") { EchoMuseRuntime.askPhoneMusic(EchoMuseRuntime.state.value.phoneMusic != true) }
+        noticeAppsButton = iphone.row(R.string.settings_row_notice_apps, notices + 2).opens {
+            noticeAppsPanel.open()
+            renderSettings(EchoMuseRuntime.state.value)
+        }.apply { maxWidth = 446 } // Room for two digits each.
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -1504,19 +1533,7 @@ class MainActivity : Activity() {
         val regionRow = weather.row(R.string.settings_row_region, 1)
         regionCode = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         regionRow.addView(regionCode)
-        regionValue = regionRow.option("") { regionPicker.open() }.apply {
-            minWidth = 128
-            maxWidth = 380
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(24, 0, 14, 0)
-            val chevron = getDrawable(R.drawable.ic_next)!!.mutate().apply {
-                setTint(mint)
-                setBounds(0, 0, 26, 26)
-            }
-            compoundDrawablePadding = 12
-            setCompoundDrawables(null, null, chevron, null)
-        }
+        regionValue = regionRow.opens { regionPicker.open() }.apply { maxWidth = 380 }
         axisValue = label("", 18).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         weather.row(R.string.settings_row_axis, 2).addView(axisValue)
         weather.row(R.string.settings_row_early_from, 3).slider(R.string.settings_row_early_from, EarlyWarnings.CHOICES.lastIndex, 1) {
@@ -1545,15 +1562,6 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = 10; marginEnd = 20 })
     }
 
-    private fun cardName(kind: CardKind) = when (kind) {
-        CardKind.SUMMARY -> R.string.disaster_summary
-        CardKind.WEATHER -> R.string.settings_group_weather
-        CardKind.ROOM -> R.string.card_room
-        CardKind.RAIN -> R.string.rain_field
-        CardKind.HAZARDS -> R.string.card_hazards
-        CardKind.NEWS -> R.string.disaster_news
-    }
-
     private fun showAxis(st: EchoMuseUiState) {
         val phase = st.axis.phase
         val stopped = phase == AxisStatus.Phase.EXPIRED || phase == AxisStatus.Phase.REJECTED
@@ -1566,14 +1574,6 @@ class MainActivity : Activity() {
             phase == AxisStatus.Phase.CONNECTED -> R.string.settings_axis_connected
             else -> R.string.settings_axis_connecting
         })
-    }
-
-    private fun showIphone() {
-        val data = EchoMuseRuntime.iphoneData ?: return
-        uiScope.launch {
-            val (contacts, calls) = withContext(Dispatchers.IO) { data.contacts() to data.calls() }
-            iphonePanel.show(contacts, calls, data.messages)
-        }
     }
 
     private fun showRoomSound() {
@@ -1593,8 +1593,13 @@ class MainActivity : Activity() {
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
-        iphonePanel.visibility = View.GONE
-        iphoneGroup.visibility = if (EchoMuseRuntime.iphoneData?.ready() == true) View.VISIBLE else View.GONE
+        noticeAppsPanel.visibility = View.GONE
+        // The notifications work without the part for the contacts and messages.
+        val ready = EchoMuseRuntime.iphoneData?.ready() == true
+        val notices = EchoMuseRuntime.iphoneNotices?.status.let { it != null && it != IphoneNotices.Phase.IDLE } ||
+            EchoMuseRuntime.state.value.noticeApps.size > 1
+        iphoneGroup.visibility = if (ready || notices) View.VISIBLE else View.GONE
+        cardPicker.visibility = View.GONE
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()
@@ -2016,6 +2021,15 @@ class MainActivity : Activity() {
             .setTitle(getString(R.string.settings_row_avatar_color))
             .setMessage(getString(R.string.dialog_avatar_color_body, color, MotionSet.INITIAL))
             .setPositiveButton(getString(R.string.dialog_avatar_color_change)) { _, _ -> EchoMuseRuntime.setAvatarBlack(black) }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun confirmClearNoticeApps() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.notice_apps_clear))
+            .setMessage(getString(R.string.dialog_notice_apps_body))
+            .setPositiveButton(getString(R.string.notice_apps_clear)) { _, _ -> EchoMuseRuntime.clearNoticeApps() }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
@@ -2457,7 +2471,7 @@ class MainActivity : Activity() {
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
      * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
-     * a sound goes on in the room, or a card of news or a warning is on the screen, and the time starts again at the end of it.
+     * a sound goes on in the room, or a card of news, a warning or a notification of the iPhone is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
         val now = SystemClock.elapsedRealtime()
@@ -2468,7 +2482,7 @@ class MainActivity : Activity() {
             return
         }
         val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
-            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.phoneCard)
+            astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.iphoneStirs || st.phoneCard)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
             st.standbyMotions, playing = now - musicAt < MUSIC_GAP_MS, paused = st.music != null,
@@ -2726,7 +2740,7 @@ class MainActivity : Activity() {
         cameraSwitch.isChecked = st.cameraEnabled
         remoteCameraSwitch.isChecked = st.cameraEnabled && st.remoteCameraEnabled
         remoteCameraSwitch.isEnabled = st.cameraEnabled
-        ongoingSoundRow.alpha = if (st.autoCalls) 1f else 0.4f
+        ongoingSoundRow.alpha = if (st.autoCalls || st.readsIphone) 1f else 0.4f
         ongoingSoundBar.progress = st.ongoingSoundFrom - RoomNoise.ONGOING_CHOICES.first
         ongoingSoundValue.text = "${st.ongoingSoundFrom}"
         quietTimeRow.alpha = ongoingSoundRow.alpha
@@ -2734,6 +2748,16 @@ class MainActivity : Activity() {
         quietTimeValue.text = getString(R.string.settings_seconds, st.quietSeconds)
         remoteCameraRow.alpha = if (st.cameraEnabled) 1f else 0.4f
         autoCallsSwitch.isChecked = st.autoCalls
+        readsIphoneSwitch.isChecked = st.readsIphone
+        noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
+        noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
+        noticeVolumeBar.isEnabled = st.readsIphone
+        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
+        // While the user drags it, the bar is ahead of this.
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
+        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
@@ -2755,7 +2779,8 @@ class MainActivity : Activity() {
         cardsSwitch.isChecked = st.cards.enabled
         cardRows.forEach { it.alpha = if (st.cards.enabled) 1f else 0.45f }
         cardSecondsButtons.forEachIndexed { i, button -> button.selectOption(CardSettings.SECONDS[i] == st.cards.seconds) }
-        cardKindButtons.forEach { (kind, button) -> button.selectOption(kind in st.cards.kinds) }
+        cardKinds.text = getString(R.string.settings_cards_count, st.cards.kinds.size, CardKind.entries.size)
+        cardPicker.show(st.cards.kinds)
         weatherSwitch.isChecked = st.weather.enabled
         val region = st.weather.region
         regionCode.text = region?.let { "〒" + it.postalCode.take(3) + "-" + it.postalCode.drop(3) }.orEmpty()
