@@ -6,7 +6,7 @@ import java.time.Instant
 /** A notification of the iPhone and when it arrived. */
 internal data class PastNotice(val notice: PhoneNotice, val time: Instant)
 
-/** The notifications of the last day, newest first. Only in memory, so they are gone after a restart. They stay on this device: Muse does not get them. */
+/** The notifications of the last day, newest first. Only in memory, so they are gone after a restart. Muse gets them only when the user asks, see IphoneHistory. */
 internal class NoticeBox(private val clock: () -> Instant = Instant::now) {
     private var kept = emptyList<PastNotice>()
     val notices: List<PastNotice>

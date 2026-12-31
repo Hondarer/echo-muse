@@ -12,7 +12,7 @@ import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
 
-/** What the iPhone passed on, each newest first. Never log it or give it to Muse. */
+/** What the iPhone passed on, each newest first. Never log it. Muse gets it only through [IphoneHistory]. */
 internal class IphoneContent(
     val connected: Boolean, val notices: List<PastNotice>, val calls: List<PastCall>, val messages: List<PhoneMessage>, val now: Instant = Instant.now(),
 ) {
@@ -78,9 +78,9 @@ internal class IphoneCards(
 
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
         COMMAND,
-        "Show on the screen of this device what the user's iPhone passed on: its notifications of the last 24 hours (通知の履歴), its recent calls (通話の履歴, 不在着信) and its messages (メッセージ). " +
-            "Call it when the user asks for example \"iPhone まとめを出して\", \"通知の履歴を見せて\", \"不在着信はある?\" or \"show my messages\". " +
-            "It returns only whether the card is shown. The content is private and stays on the device: tell the user to look at the screen, and never guess what it says.",
+        "Only show on the screen of this device what the user's iPhone passed on: its notifications of the last 24 hours (通知の履歴), its recent calls (通話の履歴) and its messages (メッセージ). " +
+            "Call it when the user wants to look at them, for example \"iPhone まとめを出して\", \"通知の履歴を見せて\" or \"show my messages\". " +
+            "It returns only whether the card is shown. To answer a question about them, such as \"さっきの通知は何?\" or \"不在着信はある?\", call ${IphoneHistory.COMMAND} instead, and never guess what they say.",
         optional = mapOf("view" to Parameter(JsonType.STRING, "\"summary\" (default), ${IphoneList.entries.joinToString { "\"${it.id}\"" }}")),
     ) { args ->
         allowed()

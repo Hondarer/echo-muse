@@ -61,7 +61,7 @@ internal class MessageBox {
 
 /**
  * The contacts, the call history and the messages of the connected iPhone. Android's Bluetooth fetches them once
- * scripts/setup-phone-calls.ps1 has turned that on. They stay on this device: Muse does not get them. See docs/phone-calls.md.
+ * scripts/setup-phone-calls.ps1 has turned that on. Muse gets calls and messages only when the user asks, see IphoneHistory. See docs/phone-calls.md.
  */
 internal class IphoneData(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())

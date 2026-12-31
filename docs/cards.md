@@ -51,7 +51,7 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 - In night mode there are no cards, except for what is important enough to arrive at night.
 - In a call the same card opens in the call, with the same parts and the same way back.
 - `echo_muse.standby.explain_card` gives Muse the `facts` of the card that was there when the call began, so they have to match the picture.
-- What is private, such as the text of a message, stands on a page and not on the summary, and never in the `facts`. See `IphoneCards`.
+- What is private, such as the text of a message, stands on a page and not on the summary, and never in the `facts`. Muse gets it only with a command that the user asks for. See `IphoneCards` and `IphoneHistory`.
 
 ## Adding a page about the device
 

@@ -1,7 +1,7 @@
 // Based on https://github.com/muserooms/android (MIT License), see THIRD_PARTY_NOTICES.md.
 package jp.nuits.echomuse.phone
 
-/** A new notification of the iPhone, or a call that rings there. It stays on this device: never log it or tell Muse. */
+/** A new notification of the iPhone, or a call that rings there. Never log it. For what Muse gets, see NoticeVoice and IphoneHistory. */
 data class PhoneNotice(val uid: Int, val appName: String, val title: String, val message: String, val ringing: Boolean = false,
     /** The bundle ID of the app. Empty for a call. */
     val app: String = "",

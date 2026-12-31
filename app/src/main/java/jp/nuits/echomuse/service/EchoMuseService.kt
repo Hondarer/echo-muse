@@ -296,14 +296,16 @@ object EchoMuseRuntime {
     private val deviceScreen = DeviceScreen(resourceHistory, roomHistory, { page, data, hours -> DevicePanel(requireNotNull(appContext)).draw(page, data, hours) })
     /** Also has those that came while nothing could appear. */
     private val pastNotices = NoticeBox()
-    private val iphoneCards = IphoneCards(
-        content = {
-            val data = iphoneData
-            IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages().orEmpty())
-        },
-        clearNotices = pastNotices::clear,
-        draw = { view, content -> IphoneCardPanel(checkNotNull(appContext)).draw(view, content) },
-    )
+    private val iphoneCards = IphoneCards(::iphoneContent, clearNotices = pastNotices::clear, draw = ::drawIphone)
+    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
+
+    private fun iphoneContent(): IphoneContent {
+        val data = iphoneData
+        return IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages().orEmpty())
+    }
+
+    private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
+
     /** All cards of the standby screen, and what they lead to. */
     @Volatile private var cardGroups: List<CardGroup> = listOf(deviceScreen, iphoneCards)
     private var resourceJob: Job? = null
@@ -618,7 +620,7 @@ object EchoMuseRuntime {
 
     private fun deviceGuide(firstMsg: String): String = """# Amazon Echo Show 5 (2nd Gen)
 
-A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen and local wake-word ("${_state.value.wakeWord.name}") detection.
+A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen and the wake word "${_state.value.wakeWord.name}".
 
 - In calls on this device, and for anything on it (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over other tools for the same.
 - In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to, but not to a goodbye. Never use `${MuseReactions.CHAT_TOOL}` in a call: it fails.
@@ -631,16 +633,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
+- iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`.
 - `sound.play` plays an MP3 on this VM.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
 - In a call, link cards and image links that you post in the chat appear on this screen. For a web picture, post a card of the full original image. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
-- For an image file on this VM, use `echo_muse.display.draw_file`.
-- Use the camera only when the user asks: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
+- Image file on this VM: `echo_muse.display.draw_file`.
+- Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100 (percent).
 - For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
-- On permission_required, explain the requested access and ask the user to allow it and return to Echo Muse. On permission_pending, wait. Do not repeat the command or claim success. The device retries once on return and shows the result."""
+- On permission_required, ask the user to allow the access and return to Echo Muse. On permission_pending, wait. Do not repeat the command or claim success. The device then retries once and shows the result."""
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -3538,6 +3541,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + iphoneCards.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) { showPanel(ownerKey, it) } + iphoneHistory.command(
+            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            inCall = { activeCallGen != 0L && activeCallOwnerKey == ownerKey },
         ) { showPanel(ownerKey, it) } + deviceLog.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(

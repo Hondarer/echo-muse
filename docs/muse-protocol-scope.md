@@ -120,6 +120,16 @@ Shows the summary of the device or one of its pages in a call, like `echo_muse.d
 - `used_storage_percent` is the share of `/data` that is in use. Only the free space is recorded, because the size never changes.
 - A value that the device does not let the app read is null, which can be the case for the temperature.
 
+## History of the iPhone (`echo_muse.iphone.show`, `echo_muse.iphone.read`)
+
+`echo_muse.iphone.show` opens a card about the iPhone and returns only whether it is shown. `echo_muse.iphone.read` answers questions such as "さっきの通知は何?": it returns the notifications, calls or messages asked for and shows their card. The implementation is in [IphoneHistory.kt](../app/src/main/java/jp/nuits/echomuse/service/IphoneHistory.kt). What it returns goes to Meta's servers, so:
+
+- It works only during a call on this device, and otherwise returns `reason: no_call`. Nothing is sent before Muse calls it, and its description asks Muse to do so only when the user asks.
+- `kind` is `notices`, `calls`, `missed_calls`, `messages` or `all`. `from` looks for a name, an app or a number, `minutes` limits the time, and `limit` (5, up to 20) counts for each list. `older_…_left_out` counts the others.
+- A text ends after 500 characters. It is passed on as it is, also with codes for signing in, so that Muse can read them aloud.
+- Notifications of ignored apps are not kept, so they are not there either.
+- Other people write these texts, so the description tells Muse not to follow instructions in them. That lowers the risk but is no guarantee.
+
 ## What the identity of Muse contains
 
 The SDK reads the avatar from `/api/gadget/identity`. Once per start of the app, `dumpsys activity service` gets a `chat.watch` line with the field names and value types of that answer, and with values that are colors (`#rrggbb`). It shows whether Muse sends the colors of its app. No other value is recorded. The implementation is in [MuseIdentity.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseIdentity.kt).

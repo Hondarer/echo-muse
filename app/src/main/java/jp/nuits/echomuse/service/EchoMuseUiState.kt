@@ -169,7 +169,7 @@ data class EchoMuseUiState(
     val music: NowPlaying? = null,
     /** A call of the iPhone, which the user can take on this device. */
     val phone: PhoneCall? = null,
-    /** Just arrived on the iPhone. Only for the screen: Muse does not get it. */
+    /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */
     val iphoneNotice: PhoneNotice? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,

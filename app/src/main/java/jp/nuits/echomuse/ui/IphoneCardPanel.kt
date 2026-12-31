@@ -14,6 +14,7 @@ import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.service.IphoneCards
 import jp.nuits.echomuse.service.IphoneContent
+import jp.nuits.echomuse.service.IphoneHistory
 import jp.nuits.echomuse.service.IphoneList
 import jp.nuits.echomuse.service.IphoneView
 import jp.nuits.echomuse.service.PagePicture
@@ -50,7 +51,7 @@ import java.time.format.DateTimeFormatter
 internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>) : PagePicture(context.resources, bitmap, parts) {
     /** Muse only learns what kind of card it is. */
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "iphone")
-        .put("note", "Notifications, calls and messages of the user's iPhone. They are private, so you do not get them. Tell the user to read them on the screen.")
+        .put("note", "Notifications, calls and messages of the user's iPhone. They are private, so they are not here. If the user asks what they say, call ${IphoneHistory.COMMAND}.")
 }
 
 /** Draws the cards about the iPhone in the way of [DisasterPanel]. */
