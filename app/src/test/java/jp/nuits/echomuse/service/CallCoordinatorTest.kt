@@ -51,6 +51,23 @@ class CallCoordinatorTest {
         assertFalse(state.value.callPreparing)
     }
 
+    @Test fun theFirstWordsOfMuseCannotBeInterrupted() {
+        events.opening(true)
+        events.preparing(true)
+        send(VoiceCallEvent.Ready)
+        assertFalse(state.value.canInterrupt)
+        events.announcing(true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        assertFalse(state.value.canInterrupt)
+        events.announcing(false)
+        events.preparing(false)
+        events.opening(false)
+        assertFalse(state.value.canInterrupt)
+        // A reply after the ready sound.
+        events.announcing(true)
+        assertTrue(state.value.canInterrupt)
+    }
+
     @Test fun callTimeStartsWhenTheUserCanTalk() {
         now = 5_000L
         val (call, cue) = connectWithoutCue()

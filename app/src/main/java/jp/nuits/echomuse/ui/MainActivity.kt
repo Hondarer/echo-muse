@@ -732,6 +732,7 @@ class MainActivity : Activity() {
     private val ink = 0xFF072E36.toInt()
     // Dark enough for a white text or icon.
     private val talkFill = 0xFF117A6B.toInt()
+    private val stopFill = 0xFFB98500.toInt()
     private val endFill = 0xFFC9414B.toInt()
 
     private fun noteLines(note: String): String {
@@ -1177,9 +1178,9 @@ class MainActivity : Activity() {
         }
         place(jumpLatestBtn, 739, 334, 176, 54)
         bargeInBtn = roundButton(R.drawable.ic_stop, getString(R.string.call_barge_in)) {
-            if (EchoMuseRuntime.state.value.callPhase == CallPhase.SPEAKING) EchoMuseRuntime.bargeInCall()
+            if (EchoMuseRuntime.state.value.canInterrupt) EchoMuseRuntime.bargeInCall()
         }.apply {
-            background = roundedBg(talkFill, 32f)
+            background = roundedBg(stopFill, 32f)
             icon(R.drawable.ic_stop, 36)
         }
         place(bargeInBtn, 792, 400, 64, 64)
@@ -2637,7 +2638,7 @@ class MainActivity : Activity() {
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed })
-        bargeInBtn.visibility = if (st.callPhase == CallPhase.SPEAKING) View.VISIBLE else View.GONE
+        bargeInBtn.visibility = if (st.canInterrupt) View.VISIBLE else View.GONE
     }
 
     /** The live picture of the camera takes the same place, and comes before any other picture. */
