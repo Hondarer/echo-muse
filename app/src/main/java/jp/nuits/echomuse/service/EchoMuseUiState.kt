@@ -161,6 +161,10 @@ data class EchoMuseUiState(
     val bubbleColor: BubbleColor = BubbleColor.BROWN,
     /** Standby clips that Muse made, shown in turn with the official one. Empty while they are off. */
     val standbyMotions: List<Motion> = emptyList(),
+    /** The clips that go with the camera, at most one for photos and one for videos. Empty while clips of Muse are off. */
+    val cameraMotions: List<Motion> = emptyList(),
+    /** The one that the avatar plays now. */
+    val cameraAct: CameraAct? = null,
     /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */
     val orderedMotion: Motion? = null,
     val weather: WeatherState = WeatherState(),

@@ -277,6 +277,12 @@ object EchoMuseRuntime {
             }
         },
         message = { id, black, kind, idea ->
+            val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
+            if (kind.camera) {
+                val scene = if (kind == Motion.Kind.PHOTO) s(R.string.motion_request_photo, "- 8 seconds. The avatar gets a camera ready and presses the shutter at exactly 5.0 seconds")
+                    else s(R.string.motion_request_video, "- 10 seconds. The avatar gets a camcorder ready and films from exactly 5.0 seconds to the end")
+                return@StandbyMotions sf(R.string.motion_request_camera, "Make a clip of your avatar with a camera. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene)
+            }
             val scene = listOfNotNull(
                 sf(R.string.motion_request_pose, "- Pose: %1\$s", idea.pose),
                 idea.prop?.let { sf(R.string.motion_request_prop, "- Prop: %1\$s", it) },
@@ -285,12 +291,11 @@ object EchoMuseRuntime {
                 if (kind == Motion.Kind.MUSIC) s(R.string.motion_request_music, "- The avatar is enjoying music") else null,
                 if (kind == Motion.Kind.ASLEEP) s(R.string.motion_request_asleep, "- The avatar is fast asleep with its eyes closed") else s(R.string.motion_request_awake, "- Choose the details yourself"),
                 when (kind) {
-                    Motion.Kind.AWAKE -> s(R.string.motion_request_no_marks, "- Nothing floats apart from the body")
+                    Motion.Kind.AWAKE, Motion.Kind.PHOTO, Motion.Kind.VIDEO -> s(R.string.motion_request_no_marks, "- Nothing floats apart from the body")
                     Motion.Kind.MUSIC -> sf(R.string.motion_request_marks, "- Small marks such as %1\$s may float in the background", s(R.string.motion_marks_music, "\"♪\""))
                     Motion.Kind.ASLEEP -> sf(R.string.motion_request_marks, "- Small marks such as %1\$s may float in the background", s(R.string.motion_marks_asleep, "\"Zzz..\""))
                 },
             ).joinToString("\n")
-            val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
             sf(R.string.motion_request, "Make a standby clip. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene)
         },
     )
@@ -3202,6 +3207,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             else showPicture(callGen, picture, fromChat = false, sound = false)
         },
         wakeScreen = ::wakeDisplayAndBringToFront,
+        scope = scope,
     )
 
     /** Shows the people in the room for a moment what was taken without a call. */
@@ -3864,7 +3870,7 @@ class AdminCommandReceiver : BroadcastReceiver() {
         val kind = Motion.Kind.entries.find { it.name.equals(name, ignoreCase = true) }
         if (kind == null) {
             resultCode = 1
-            resultData = "ERROR: kind must be awake, asleep or music"
+            resultData = "ERROR: kind must be awake, asleep, music, photo or video"
             return
         }
         val reply = goAsync()

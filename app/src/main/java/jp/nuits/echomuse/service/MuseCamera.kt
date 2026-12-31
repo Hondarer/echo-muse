@@ -25,12 +25,14 @@ import jp.nuits.muse.protocol.Parameter
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -51,6 +53,24 @@ data class CameraShot(
     /** Asked for without a call, so the camera opens the call screen by itself. */
     val remote: Boolean = false,
 )
+
+/**
+ * The avatar takes the picture, too: [clip] goes with the countdown and the shot. [startsAtMs] is when the photo is taken
+ * or the video begins, in [SystemClock.elapsedRealtime]. It is null until the countdown runs, and the clip waits.
+ */
+data class CameraAct(val id: Long, val clip: Motion, val startsAtMs: Long? = null) {
+    /** Where the clip has to be at [nowMs], in ms. Null while it waits. */
+    fun position(nowMs: Long): Long? = startsAtMs?.let { (nowMs - it + LEAD_MS).coerceAtLeast(0L) }
+
+    companion object {
+        /** The clips show the shot after this time, which is the countdown. */
+        const val LEAD_MS = MuseCamera.COUNTDOWN_SECONDS * 1_000L
+        /** A longer video repeats the clip from here. The avatar only holds the camera by then. */
+        const val FILMING_MS = LEAD_MS + 1_000L
+        /** The rest of the clip for a photo: the avatar lowers its camera. */
+        const val AFTER_PHOTO_MS = 3_000L
+    }
+}
 
 /** The live picture on the call screen. The camera only runs while it is visible. */
 internal interface CameraScreen {
@@ -76,6 +96,7 @@ internal class MuseCamera(
     private val show: (Long, Drawable) -> Boolean,
     /** Lights the screen and brings the app to the front, for a request without a call. */
     private val wakeScreen: () -> Unit = {},
+    private val scope: CoroutineScope,
 ) {
     /** Set by the call screen while it shows the live picture. */
     @Volatile var screen: CameraScreen? = null
@@ -144,7 +165,8 @@ internal class MuseCamera(
                 wakeScreen()
                 EarconPlayer.playNoticeChime()
             }
-            state.update { it.copy(callCamera = CameraShot(video = seconds != null, remote = remote)) }
+            state.update { it.copy(callCamera = CameraShot(video = seconds != null, remote = remote), cameraAct = act(it, seconds != null)) }
+            var taken = false
             val files = try {
                 val screen = awaitScreen(call)
                 Lens.open(screen.texture).use { lens ->
@@ -154,9 +176,10 @@ internal class MuseCamera(
                     // The light of the screen itself must not make a dark room look lit, so the light from before counts, too.
                     if (cover == null && coverClosed(screen.frame(Lens.WIDTH, Lens.HEIGHT)?.let(::brightness), light, LastLux.value)) throw covered()
                     if (seconds == null) photo(call, screen, lens) else clip(ctx, call, screen, lens, seconds)
-                }
+                }.also { taken = true }
             } finally {
                 state.update { it.copy(callCamera = null) }
+                endAct(finish = taken && seconds == null)
             }
             check(call)
             val result = save(session, files)
@@ -165,6 +188,25 @@ internal class MuseCamera(
             return result
         } finally {
             using.unlock()
+        }
+    }
+
+    /** Without a clip for this kind of shot, the avatar goes on as usual. */
+    private fun act(now: EchoMuseUiState, video: Boolean): CameraAct? {
+        val kind = if (video) Motion.Kind.VIDEO else Motion.Kind.PHOTO
+        val clip = now.cameraMotions.find { it.kind == kind && it.file.isFile } ?: return null
+        return CameraAct(SystemClock.elapsedRealtimeNanos(), clip)
+    }
+
+    /** With [finish], the avatar still lowers its camera. That does not hold up the answer to Muse. */
+    private fun endAct(finish: Boolean) {
+        val act = state.value.cameraAct ?: return
+        val end = act.startsAtMs?.takeIf { finish }?.let { it + CameraAct.AFTER_PHOTO_MS }
+        fun clear() = state.update { if (it.cameraAct?.id == act.id) it.copy(cameraAct = null) else it }
+        if (end == null) return clear()
+        scope.launch {
+            delay((end - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            clear()
         }
     }
 
@@ -215,6 +257,7 @@ internal class MuseCamera(
     /** The user gets ready meanwhile. The exposure settles, too. */
     private suspend fun countDown(call: Long, video: Boolean) {
         val end = SystemClock.elapsedRealtime() + COUNTDOWN_SECONDS * 1_000L
+        state.update { it.copy(cameraAct = it.cameraAct?.copy(startsAtMs = end)) }
         while (true) {
             check(call)
             val left = end - SystemClock.elapsedRealtime()
