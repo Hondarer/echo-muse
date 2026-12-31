@@ -116,7 +116,7 @@ internal class StandbyDeckView(
         if (first) {
             next.alpha = 1f
             old.clear()
-        } else if ((card as? DisasterPicture)?.isNextQuakeAfter(before) == true) {
+        } else if ((card as? DisasterPicture)?.isNextAfter(before) == true) {
             // The user compares them, so they change at once.
             next.alpha = 1f
             old.clear()
