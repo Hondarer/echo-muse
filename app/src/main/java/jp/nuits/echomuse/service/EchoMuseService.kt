@@ -732,6 +732,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
                 }, onPhone = { address, music ->
                     _state.update { it.copy(phoneMusic = music.takeIf { address != null }) }
+                    BluetoothMusic.follow(music.takeIf { address != null })
                     data.follow(address != null)
                     phoneReach?.follow(address)
                 }).also { it.start() }
