@@ -148,7 +148,7 @@ Turn on **Settings → Display → Let Muse make new standby clips** to vary how
 - Every 2 minutes the standby screen changes to another clip at random. The official clip stays in the rotation. Apart from the camera, calls with Muse use the official clips only.
 - The requests go to a side chat of their own. Clips that do not have a plain background in the chosen color or do not repeat smoothly are not used.
 - Clips are up to 4 MB each. None are requested while less than 200 MB of storage is free.
-- If a clip does not arrive, for example because Muse has reached its weekly limit for videos, the app asks for nothing by itself for 7 days, and the settings say so. Then it tries once more, and after that only when you ask for a special clip or turn the setting off and on.
+- If a clip does not arrive, for example because Muse has reached its weekly limit for videos, the app asks for nothing by itself for 7 days, and the settings say so. Once a day it asks Muse in the chat whether clips are possible again. After the 7 days it tries once more, and after that only when you ask for a special clip or turn the setting off and on.
 - When you change the avatar or its background color, the clips are deleted and new ones are made. Turning the setting off keeps the clips but does not show them.
 
 To test an idea, ask for a clip at once with adb. The setting must be on. The clip is kept like the others, and the standby screen shows it for 2 minutes as soon as it arrives, whatever its kind:

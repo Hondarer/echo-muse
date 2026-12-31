@@ -23,7 +23,9 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /**
@@ -39,8 +41,10 @@ internal class StandbyMotions(
     private val parentDir: () -> File?,
     /** Null while the app is not ready. */
     private val scenes: () -> MotionScenes?,
-    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. [again]: it was asked for before in vain. [anew]: it replaces a clip. */
-    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene, again: Boolean, anew: Boolean) -> String,
+    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. [again]: it was asked for before in vain. [anew]: it replaces a clip. [flaw]: what was wrong with a clip that Muse should correct. */
+    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene, again: Boolean, anew: Boolean, flaw: String?) -> String,
+    /** Asks whether Muse can make clips again. */
+    private val question: (id: String) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -124,7 +128,7 @@ internal class StandbyMotions(
             CallDiagnostics.record(COMMAND, "not_delivered")
             current = store(dir, current.missed(now()))
         }
-        if (!current.due(now(), ZoneId.systemDefault(), useful(st))) return
+        if (!current.due(now(), ZoneId.systemDefault(), useful(st))) return askWhetherReady(st, dir, current)
         if (dir.usableSpace < MIN_FREE_BYTES) {
             CallDiagnostics.record(COMMAND, "storage_low")
             return
@@ -133,6 +137,24 @@ internal class StandbyMotions(
         val kind = current.nextKind(useful(st))
         val scene = scene(kind, current, null) ?: return
         if (!ask(link, dir, current, kind, scene, UUID.randomUUID().toString())) store(dir, current.failed(now()))
+    }
+
+    private suspend fun askWhetherReady(st: EchoMuseUiState, dir: File, current: MotionSet) {
+        if (!current.questionDue(now())) return
+        val link = session(st.pairedOwnerKey) ?: return
+        val id = UUID.randomUUID().toString()
+        // Saved first, so that nothing can ask twice on one day.
+        store(dir, current.asked(id, now()))
+        try {
+            link.sendChat(question(id), sessionId = current.thread)
+            CallDiagnostics.record(COMMAND, "limit_asked")
+        } catch (_: TimeoutCancellationException) {
+            CallDiagnostics.record(COMMAND, "not_sent")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CallDiagnostics.record(COMMAND, "not_sent")
+        }
     }
 
     private fun useful(st: EchoMuseUiState) =
@@ -152,7 +174,7 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         store(dir, current.requested(id, now(), scene.key, kind))
         return try {
-            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0 || kind.special && current.late.any { it.kind == kind }, current.shots.any { it.kind == kind } || kind in current.remakes), sessionId = current.thread)
+            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0 || kind.special && current.late.any { it.kind == kind }, current.shots.any { it.kind == kind } || kind in current.remakes, current.flaws[kind]?.takeIf { kind !in current.remakes }), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
             true
         } catch (_: TimeoutCancellationException) {
@@ -240,31 +262,51 @@ internal class StandbyMotions(
         ),
         optional = mapOf(
             "path" to Parameter(JsonType.STRING, "Path of the MP4 file on the VM, e.g. workspace/standby.mp4"),
-            "problem" to Parameter(JsonType.STRING, "Why there is no video: limit for a usage limit, or else failed. The device then stops asking for a while."),
+            "problem" to Parameter(JsonType.STRING, "Why there is no video: limit for a usage limit, or else failed. The device then stops asking for a while. If the request asks whether you can make videos and you can: none."),
+            "until" to Parameter(JsonType.STRING, "With limit, if you know it: when you can make videos again, e.g. 2027-01-07T18:30:00+09:00"),
         ),
         timeoutMs = 420_000,
     ) { args ->
         try {
             val id = args.getString("request_id")
             val problem = args.optString("problem")
-            if (problem.isNotEmpty() && args.optString("path").isEmpty()) giveUp(owner, id, limited = problem == "limit")
+            if (problem.isNotEmpty() && args.optString("path").isEmpty()) giveUp(owner, id, problem, args.optString("until"))
             else receive(session, owner, id, args.optString("path")).also { CallDiagnostics.record(COMMAND, "ok") }
         } catch (e: CommandFailure) {
             CallDiagnostics.record(COMMAND, e.code)
-            throw e
+            // Muse saw only "device_error: unknown" for a [CommandFailure], so a refusal is a normal result that says why.
+            JSONObject().put("accepted", false).put("reason", e.code).put("message", e.message)
         }
     }
 
     /** Muse cannot make the clip. */
-    private suspend fun giveUp(owner: String, id: String, limited: Boolean): JSONObject = mutex.withLock {
+    private suspend fun giveUp(owner: String, id: String, problem: String, until: String): JSONObject = mutex.withLock {
         withContext(Dispatchers.IO) {
-            expect(owner, id)
+            val limited = problem == "limit"
+            val untilMs = if (limited) time(until) else null
+            val asked = set?.takeIf { it.owner == owner && it.question.isNotEmpty() && it.question == id }
+            if (asked == null || !matchesOwner(owner)) expect(owner, id)
+            else {
+                val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
+                store(dir, asked.answered(now(), ready = problem == "none", untilMs))
+                CallDiagnostics.record(COMMAND, if (problem == "none") "limit_over" else "limit")
+                return@withContext JSONObject().put("noted", true)
+            }
             val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
             val current = checkNotNull(set)
-            if (current.pending?.id == id) store(dir, current.missed(now(), limited))
+            if (current.pending?.id == id) current.missed(now(), limited, untilMs).let { next ->
+                // One that cannot be corrected is made anew later.
+                store(dir, if (limited) next else next.copy(flaws = next.flaws - current.pending.kind))
+            }
             CallDiagnostics.record(COMMAND, if (limited) "limit" else "not_delivered")
             JSONObject().put("noted", true)
         }
+    }
+
+    private fun time(text: String): Long? = try {
+        OffsetDateTime.parse(text).toInstant().toEpochMilli()
+    } catch (_: DateTimeParseException) {
+        null
     }
 
     private suspend fun receive(session: LinkSession, owner: String, id: String, path: String): JSONObject {
@@ -291,12 +333,16 @@ internal class StandbyMotions(
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {
-                    val next = store(dir, checkNotNull(set).rejected(now(), id))
-                    throw if (next.request(id) == null) {
-                        CommandFailure("rejected", "${e.message} Do not try again. The device asks for another clip later.")
+                    CallDiagnostics.record(COMMAND, "rejected_${e.problem.code}")
+                    Log.i(TAG, "Clip refused: ${e.problem.code} ${e.problem.value ?: ""}")
+                    val before = checkNotNull(set)
+                    val next = store(dir, before.rejected(now(), id, e.message))
+                    throw CommandFailure("rejected", "${e.message} " + if (before.pending?.id == id && next.pending == null || next.request(id) == null) {
+                        "Do not try again now, but keep the file. The device asks for it later."
                     } else {
-                        CommandFailure("rejected", "${e.message} Correct the clip and call $COMMAND once more with the same request_id.")
-                    }
+                        "Correct this file, for example by cutting it or changing its speed, and call $COMMAND again with the same request_id. " +
+                            "Do not send it unchanged, and do not generate another video."
+                    })
                 } catch (_: IOException) {
                     throw CommandFailure("storage_error", "The device could not save the clip. Do not try again.")
                 } finally {
@@ -306,7 +352,9 @@ internal class StandbyMotions(
         }
     }
 
-    private class Rejected(override val message: String) : Exception(message)
+    private class Rejected(val problem: MotionCheck.Problem) : Exception(problem.text) {
+        override val message get() = problem.text
+    }
 
     private fun expect(owner: String, id: String) {
         if (!matchesOwner(owner) || state.value.pairedOwnerKey != owner) throw CommandFailure("unpaired", "unpaired")
@@ -318,10 +366,10 @@ internal class StandbyMotions(
         val info = try {
             MotionVideo.info(file)
         } catch (_: IOException) {
-            throw Rejected("The file must be an MP4 video.")
+            throw Rejected(MotionCheck.Problem("format", "The file must be an MP4 video."))
         }
         MotionCheck.videoProblem(info, kind)?.let { throw Rejected(it) }
-        val frames = MotionVideo.frames(file) ?: throw Rejected("The device could not decode the video. Use H.264 with yuv420p.")
+        val frames = MotionVideo.frames(file) ?: throw Rejected(MotionCheck.Problem("codec", "The device could not decode the video. Use H.264 with yuv420p."))
         MotionCheck.frameProblem(frames, black, kind)?.let { throw Rejected(it) }
     }
 

@@ -83,6 +83,12 @@ internal data class MotionSet(
     val pausedUntilMs: Long = 0L,
     /** Muse said that it has reached its limit. */
     val limited: Boolean = false,
+    /** During a pause: when the device last asked Muse whether it can make clips again, or when the pause began. */
+    val askedMs: Long = 0L,
+    /** The ID of that question, until Muse has answered it. */
+    val question: String = "",
+    /** What was wrong with the last clip of a special kind that was refused. Muse should correct it instead of making another. */
+    val flaws: Map<Motion.Kind, String> = emptyMap(),
 ) {
     /**
      * Identifies the look of the avatar. The [clip] hash alone changes with the background color,
@@ -147,15 +153,29 @@ internal data class MotionSet(
      * Gives up waiting for Muse, but still takes the clip if it comes. Muse may have reached its limit for the week,
      * which the device often cannot find out, so one miss is enough for a [paused] set.
      */
-    fun missed(nowMs: Long, limited: Boolean = false) = copy(
+    fun missed(nowMs: Long, limited: Boolean = false, untilMs: Long? = null) = copy(
         pending = null, late = (late + listOfNotNull(pending)).takeLast(MAX_LATE),
-    ).paused(nowMs, limited)
+    ).paused(nowMs, limited, untilMs)
 
-    /** Asks for nothing by itself for a week, and then once more. If that is in vain too, the user has to begin. */
-    private fun paused(nowMs: Long, limited: Boolean = false) = copy(
-        misses = misses + 1, limited = limited, remakes = emptySet(), failures = 0, retryAtMs = 0L,
-        pausedUntilMs = if (misses + 1 >= MAX_MISSES) STOPPED else nowMs + WEEK_MS,
+    /**
+     * Asks for nothing by itself until [untilMs] or for a week, and then once more. If that is in vain too, the user has
+     * to begin. When Muse itself says that it is at its limit, it has not tried in vain.
+     */
+    private fun paused(nowMs: Long, limited: Boolean = false, untilMs: Long? = null) = copy(
+        misses = if (limited) misses else misses + 1, limited = limited, askedMs = nowMs, question = "", remakes = emptySet(), failures = 0, retryAtMs = 0L,
+        pausedUntilMs = if (!limited && misses + 1 >= MAX_MISSES) STOPPED
+            else untilMs?.coerceIn(nowMs + HOUR_MS, nowMs + 2 * WEEK_MS) ?: (nowMs + WEEK_MS),
     )
+
+    /** Once a day during a pause, a question tells whether Muse can make clips again, for example after an upgrade. */
+    fun questionDue(nowMs: Long) = pending == null && nowMs < pausedUntilMs && pausedUntilMs != STOPPED && nowMs - askedMs >= DAY_MS
+
+    fun asked(id: String, nowMs: Long) = copy(question = id, askedMs = nowMs)
+
+    /** [ready]: Muse can make clips. Otherwise the pause goes on, until [untilMs] if Muse knows that. */
+    fun answered(nowMs: Long, ready: Boolean, untilMs: Long? = null) =
+        if (ready) copy(question = "", pausedUntilMs = 0L, limited = false)
+        else copy(question = "", limited = true, pausedUntilMs = untilMs?.coerceIn(nowMs + HOUR_MS, nowMs + 2 * WEEK_MS) ?: pausedUntilMs)
 
     /** The user turned the clips on. After the end of all requests, this allows one. */
     fun resumed() = if (pausedUntilMs == STOPPED) copy(misses = MAX_MISSES - 1, pausedUntilMs = 0L, limited = false) else this
@@ -164,7 +184,7 @@ internal data class MotionSet(
     fun restarted(look: Look, thread: String, black: Boolean) = MotionSet(
         owner, look, thread, black, removed = removed, failures = failures,
         retryAtMs = maxOf(retryAtMs, pending?.let { it.sentMs + HOUR_MS } ?: 0L),
-        misses = misses, pausedUntilMs = pausedUntilMs, limited = limited,
+        misses = misses, pausedUntilMs = pausedUntilMs, limited = limited, askedMs = askedMs, question = question,
     )
 
     /** After a failure, the device waits longer each time. After [MAX_FAILURES] in a row it takes a break. */
@@ -181,14 +201,18 @@ internal data class MotionSet(
         )
     }
 
-    /** Muse may correct a clip once. */
-    fun rejected(nowMs: Long, id: String? = pending?.id) = when {
-        id != pending?.id -> copy(late = late.mapNotNull {
-            if (it.id != id) it else if (it.rejections == 0) it.copy(rejections = 1) else null
-        })
-        pending == null -> this
-        pending.rejections == 0 -> copy(pending = pending.copy(rejections = 1))
-        else -> failed(nowMs, inVain = true)
+    /** Muse may correct a clip [MAX_CORRECTIONS] times. One that it corrects even later is still taken. */
+    fun rejected(nowMs: Long, id: String? = pending?.id, flaw: String = ""): MotionSet {
+        val kind = request(id.orEmpty())?.kind
+        val noted = if (kind?.special == true) copy(flaws = flaws + (kind to flaw)) else this
+        return when {
+            id != pending?.id -> noted.copy(late = late.mapNotNull {
+                if (it.id != id) it else if (it.rejections < MAX_CORRECTIONS) it.copy(rejections = it.rejections + 1) else null
+            })
+            pending == null -> this
+            pending.rejections < MAX_CORRECTIONS -> noted.copy(pending = pending.copy(rejections = pending.rejections + 1))
+            else -> noted.failed(nowMs, inVain = true).copy(late = (late + pending.copy(rejections = 0)).takeLast(MAX_LATE))
+        }
     }
 
     /** Clips on another background are made anew. The chat stays, so that Muse still knows what it made. */
@@ -201,10 +225,17 @@ internal data class MotionSet(
         tries = tries - motion.kind,
         remakes = remakes - motion.kind,
         removed = removed - motion.kind,
+        flaws = flaws - motion.kind,
         pending = pending?.takeIf { it.id != id && !(motion.kind.special && it.kind == motion.kind) },
         late = late.filter { it.id != id },
-        failures = 0, retryAtMs = 0L, misses = 0, pausedUntilMs = 0L, limited = false,
+        failures = 0, retryAtMs = 0L,
+        // Muse finishes a clip that it began before it reached its limit. The limit is still there after that.
+        misses = if (stillLimited(id)) misses else 0,
+        pausedUntilMs = if (stillLimited(id)) pausedUntilMs else 0L,
+        limited = stillLimited(id),
     )
+
+    private fun stillLimited(id: String?) = limited && pending?.id != id
 
     fun save(dir: File) {
         fun list(clips: List<Motion>) = JSONArray().apply {
@@ -218,6 +249,7 @@ internal data class MotionSet(
         pending?.let { data.put("pending", row(it)) }
         data.put("remakes", JSONArray(remakes.map { it.name })).put("removed", JSONArray(removed.map { it.name }))
             .put("misses", misses).put("paused_until", pausedUntilMs).put("limited", limited)
+            .put("asked", askedMs).put("question", question).put("flaws", JSONObject(flaws.mapKeys { it.key.name }))
         data.put("late", JSONArray().apply { late.forEach { put(row(it)) } })
         dir.mkdirs()
         val temp = File.createTempFile("motions-", ".tmp", dir)
@@ -239,6 +271,7 @@ internal data class MotionSet(
         const val MAX_TRIES = 3
         const val MAX_FAILURES = 3
         const val MAX_MISSES = 2
+        const val MAX_CORRECTIONS = 2
         const val STOPPED = Long.MAX_VALUE
         /** Saved with the special clips. Raise it with their directions, and they are made anew. The old ones play until then. */
         fun version(kind: Motion.Kind) = if (kind.camera) "2" else "1"
@@ -284,6 +317,9 @@ internal data class MotionSet(
                 val tries = data.optJSONObject("tries")?.let { all ->
                     Motion.Kind.entries.filter { all.has(it.name) }.associateWith { all.getInt(it.name) }
                 }.orEmpty()
+                val flaws = data.optJSONObject("flaws")?.let { all ->
+                    Motion.Kind.entries.filter { all.has(it.name) }.associateWith { all.getString(it.name) }
+                }.orEmpty()
                 fun request(it: JSONObject) = Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), kind(it), it.optString("scene"))
                 val pending = data.optJSONObject("pending")?.let(::request)
                 val late = data.optJSONArray("late")?.let { rows -> (0 until rows.length()).map { request(rows.getJSONObject(it)) } }.orEmpty()
@@ -292,11 +328,12 @@ internal data class MotionSet(
                 }.orEmpty()
                 MotionSet(owner, Look(data.getString("avatar"), data.optString("revision")), data.getString("thread"), black,
                     clips(data.getJSONArray("clips")), pending, data.getInt("failures"), data.getLong("retry_at"), clips(data.optJSONArray("shots")), tries, late, kinds("remakes"), kinds("removed"),
-                    data.optInt("misses"), data.optLong("paused_until"), data.optBoolean("limited"))
+                    data.optInt("misses"), data.optLong("paused_until"), data.optBoolean("limited"),
+                    data.optLong("asked"), data.optString("question"), flaws)
                     .let {
                         // Saved before there were pauses, while Muse did not deliver.
                         if (data.has("misses") || tries.isEmpty() || late.isEmpty()) it
-                        else it.copy(misses = 1, pausedUntilMs = late.maxOf { request -> request.sentMs } + WEEK_MS)
+                        else it.copy(misses = 1, pausedUntilMs = late.maxOf { request -> request.sentMs } + WEEK_MS, askedMs = late.maxOf { request -> request.sentMs })
                     }
             }
         } catch (_: Exception) {

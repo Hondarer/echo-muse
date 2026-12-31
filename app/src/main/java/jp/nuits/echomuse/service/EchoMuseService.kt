@@ -250,11 +250,13 @@ object EchoMuseRuntime {
                     list(R.array.motion_earwear), list(R.array.motion_earwear_colors))
             }
         },
-        message = { id, black, kind, idea, again, anew ->
+        question = { id -> sf(R.string.motion_question, "Can you make videos now? Do not make one. Answer with %1\$s, request_id %2\$s and problem none or limit.", StandbyMotions.COMMAND, id) },
+        message = { id, black, kind, idea, again, anew, flaw ->
             val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
             if (kind.special) {
                 val start = if (anew) s(R.string.motion_request_anew, "Replace the earlier clip with a new one.") + "\n\n" else ""
-                val end = if (again) "\n\n" + s(R.string.motion_request_again, "If you have already made this clip or are still making it, deliver that one with this request_id.") else ""
+                val end = if (flaw != null) "\n\n" + sf(R.string.motion_request_correct, "Your last clip did not fit: %1\$s Correct that file and deliver it with this request_id. Do not generate another one.", flaw)
+                    else if (again) "\n\n" + s(R.string.motion_request_again, "If you have already made this clip or are still making it, deliver that one with this request_id.") else ""
                 if (kind.phone) {
                     val scene = if (kind == Motion.Kind.RINGING) s(R.string.motion_request_ringing, "- 10 seconds. The avatar holds a ringing smartphone and beckons to the viewer")
                         else s(R.string.motion_request_on_phone, "- 10 seconds. The avatar holds a smartphone to its ear and listens with its mouth closed")

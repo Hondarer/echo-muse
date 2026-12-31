@@ -98,7 +98,7 @@ class StandbyMotionsTest {
         // Without a connection, Muse has not tried.
         repeat(5) { set = ask().failed(noon) }
         assertEquals(PHOTO, set.nextKind(useful = CAMERA))
-        repeat(MotionSet.MAX_TRIES) { set = ask().rejected(noon).rejected(noon) }
+        repeat(MotionSet.MAX_TRIES) { set = ask().let { asked -> (0..MotionSet.MAX_CORRECTIONS).fold(asked) { it, _ -> it.rejected(noon) } } }
         assertEquals(VIDEO, set.nextKind(useful = CAMERA))
         assertTrue(set.accepted(clip(noon).copy(kind = PHOTO)).tries.isEmpty())
     }
@@ -193,6 +193,34 @@ class StandbyMotionsTest {
         }
     }
 
+    @Test fun aClipFromBeforeTheLimitIsTakenAndTheBreakGoesOn() {
+        val told = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }).requested("a", noon, kind = RINGING).missed(noon + 1, limited = true)
+        assertNotNull(told.request("a"))
+        val taken = told.accepted(clip(noon + 2).copy(kind = RINGING), "a")
+        assertEquals(RINGING, taken.shots.single().kind)
+        assertFalse(taken.due(noon + 24 * hour, zone, setOf(RINGING, ON_PHONE)))
+        // One that was asked for after that shows that the limit is over.
+        assertEquals(0L, taken.requested("b", noon + hour, kind = PHOTO).accepted(clip(noon + 2 * hour).copy(kind = PHOTO), "b").pausedUntilMs)
+    }
+
+    @Test fun museIsAskedOnceADayWhetherTheLimitIsOver() {
+        val day = 24 * hour
+        val told = empty.requested("a", noon).missed(noon, limited = true)
+        assertFalse(told.questionDue(noon + day - 1))
+        assertTrue(told.questionDue(noon + day))
+        val asked = told.asked("q", noon + day)
+        asked.save(folder.root)
+        assertEquals(asked, MotionSet.load(folder.root, "owner", look, false))
+        assertFalse("No answer", asked.questionDue(noon + day + 23 * hour))
+        assertTrue("Paid for more", asked.answered(noon + day, ready = true).due(noon + day, zone))
+        val still = asked.answered(noon + day, ready = false, untilMs = noon + 3 * day)
+        assertFalse(still.due(noon + 3 * day - 1, zone))
+        assertTrue(still.due(noon + 3 * day, zone))
+        assertEquals("A wrong date", noon + 15 * day, asked.answered(noon + day, ready = false, untilMs = noon + 400 * day).pausedUntilMs)
+        val stopped = empty.requested("a", noon).missed(noon).requested("b", noon).missed(noon)
+        assertFalse(stopped.questionDue(noon + 30 * day))
+    }
+
     @Test fun changingTheBackgroundDoesNotAskAtOnceAgain() {
         val set = empty.requested("a", noon).withBackground(true).withBackground(false)
         assertFalse(set.due(noon + hour - 1, zone))
@@ -228,8 +256,8 @@ class StandbyMotionsTest {
         assertEquals("c", other.pending?.id)
         // The second request brought it first.
         assertNull(set.requested("b", noon + 4 * hour, kind = PHOTO).accepted(photo, "b").request("a"))
-        // Muse may correct this one once, too.
-        set = set.rejected(noon, "a")
+        // Muse may correct this one, too.
+        repeat(MotionSet.MAX_CORRECTIONS) { set = set.rejected(noon, "a") }
         assertNotNull(set.request("a"))
         assertNull(set.rejected(noon, "a").request("a"))
     }
@@ -363,17 +391,25 @@ class StandbyMotionsTest {
     }
 
     @Test fun resultsAreListedInTheDiagnostics() {
-        for (event in listOf("requested", "ok", "rejected", "not_sent", "not_delivered", "storage_low", "limit")) {
+        for (event in listOf("requested", "ok", "rejected", "not_sent", "not_delivered", "storage_low", "limit", "limit_asked", "limit_over", "rejected_loop")) {
             assertEquals("echo_muse.standby.add_motion $event", CallDiagnostics.message(StandbyMotions.COMMAND, event))
         }
     }
 
-    @Test fun museMayCorrectAClipOnce() {
-        val once = empty.requested("a", noon).rejected(noon)
-        assertEquals("a", once.pending?.id)
-        val twice = once.rejected(noon)
-        assertNull(twice.pending)
-        assertFalse(twice.due(noon, zone))
+    @Test fun museMayCorrectAClip() {
+        var set = empty.requested("a", noon, kind = RINGING)
+        repeat(MotionSet.MAX_CORRECTIONS) {
+            set = set.rejected(noon, flaw = "too long")
+            assertEquals("a", set.pending?.id)
+        }
+        set = set.rejected(noon, flaw = "too long")
+        assertNull(set.pending)
+        assertFalse(set.due(noon, zone))
+        assertEquals("too long", set.flaws[RINGING])
+        set.save(folder.root)
+        assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
+        assertNotNull("A corrected one may come later", set.request("a"))
+        assertTrue(set.accepted(clip(noon).copy(kind = RINGING), "a").flaws.isEmpty())
     }
 
     @Test fun savedSetIsReadOnlyForTheSameOwnerAndLook() {
@@ -438,7 +474,7 @@ class StandbyMotionsTest {
         assertNotNull(problem(VIDEO, 8_000))
         assertNotNull(problem(VIDEO, 20_000))
         val still = character()
-        assertTrue("A gap below", MotionCheck.frameProblem(listOf(still, still), kind = PHOTO)!!.contains("bottom edge"))
+        assertTrue("A gap below", MotionCheck.frameProblem(listOf(still, still), kind = PHOTO)!!.text.contains("bottom edge"))
         val closeUp = character(scale = 1.8f, dy = 60)
         assertNull("They do not repeat", MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 80)), kind = PHOTO))
         assertNotNull(MotionCheck.frameProblem(listOf(closeUp, still), kind = PHOTO))
@@ -449,26 +485,26 @@ class StandbyMotionsTest {
         val closeUp = character(scale = 1.8f, dy = 60)
         for (kind in listOf(RINGING, ON_PHONE)) {
             assertNull(MotionCheck.frameProblem(listOf(closeUp, closeUp), kind = kind))
-            assertTrue(MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 80)), kind = kind)!!.contains("last frame"))
-            assertTrue(MotionCheck.frameProblem(listOf(character(), character()), kind = kind)!!.contains("bottom edge"))
+            assertTrue(MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 130)), kind = kind)!!.text.contains("last frame"))
+            assertTrue(MotionCheck.frameProblem(listOf(character(), character()), kind = kind)!!.text.contains("bottom edge"))
         }
     }
 
     @Test fun framesNeedAWhiteBackgroundAndALoop() {
         val still = character()
         assertNull(MotionCheck.frameProblem(listOf(still, character(dy = 12), still)))
-        assertTrue(MotionCheck.frameProblem(listOf(still, character(background = 0xFFF4F4F4.toInt()), still))!!.contains("white"))
-        assertTrue("Cut off at the side", MotionCheck.frameProblem(listOf(still, character(dx = 100), still))!!.contains("sides"))
+        assertTrue(MotionCheck.frameProblem(listOf(still, character(background = 0xFFF4F4F4.toInt()), still))!!.text.contains("white"))
+        assertTrue("Cut off at the side", MotionCheck.frameProblem(listOf(still, character(dx = 100), still))!!.text.contains("sides"))
         val closeUp = character(scale = 1.8f, dy = 60)
         assertNull("Cut off at the bottom", MotionCheck.frameProblem(listOf(closeUp, closeUp)))
-        assertTrue(MotionCheck.frameProblem(listOf(still, still, character(dy = 30)))!!.contains("last frame"))
+        assertTrue(MotionCheck.frameProblem(listOf(still, still, character(dy = 30)))!!.text.contains("last frame"))
     }
 
     @Test fun aBlackBackgroundIsCheckedInsteadOfAWhiteOne() {
         val still = character(background = 0xFF020202.toInt())
         assertNull(MotionCheck.frameProblem(listOf(still, still), black = true))
-        assertTrue(MotionCheck.frameProblem(listOf(character(), character()), black = true)!!.contains("#000000"))
-        assertTrue(MotionCheck.frameProblem(listOf(still, still))!!.contains("#FFFFFF"))
-        assertTrue(MotionCheck.frameProblem(listOf(character(dx = 100, background = 0xFF000000.toInt())), black = true)!!.contains("sides"))
+        assertTrue(MotionCheck.frameProblem(listOf(character(), character()), black = true)!!.text.contains("#000000"))
+        assertTrue(MotionCheck.frameProblem(listOf(still, still))!!.text.contains("#FFFFFF"))
+        assertTrue(MotionCheck.frameProblem(listOf(character(dx = 100, background = 0xFF000000.toInt())), black = true)!!.text.contains("sides"))
     }
 }
