@@ -262,7 +262,7 @@ internal class StandbyMotions(
         ),
         optional = mapOf(
             "path" to Parameter(JsonType.STRING, "Path of the MP4 file on the VM, e.g. workspace/standby.mp4"),
-            "problem" to Parameter(JsonType.STRING, "Why there is no video: limit for a usage limit, or else failed. The device then stops asking for a while. If the request asks whether you can make videos and you can: none."),
+            "problem" to Parameter(JsonType.STRING, "Why there is no video: limit for a usage limit, or else failed. The device then stops asking for a while. If the request asks whether you can make videos: none if you can, unknown if you cannot make sure."),
             "until" to Parameter(JsonType.STRING, "With limit, if you know it: when you can make videos again, e.g. 2027-01-07T18:30:00+09:00"),
         ),
         timeoutMs = 420_000,
@@ -288,8 +288,8 @@ internal class StandbyMotions(
             if (asked == null || !matchesOwner(owner)) expect(owner, id)
             else {
                 val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
-                store(dir, asked.answered(now(), ready = problem == "none", untilMs))
-                CallDiagnostics.record(COMMAND, if (problem == "none") "limit_over" else "limit")
+                store(dir, if (limited || problem == "none") asked.answered(now(), ready = !limited, untilMs) else asked.copy(question = ""))
+                CallDiagnostics.record(COMMAND, if (limited) "limit" else if (problem == "none") "limit_over" else "limit_unknown")
                 return@withContext JSONObject().put("noted", true)
             }
             val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
