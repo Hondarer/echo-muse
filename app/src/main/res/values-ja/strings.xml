@@ -891,7 +891,14 @@
     <string name="phone_unmute">消音を解除</string>
     <string name="phone_to_iphone">iPhone で話す</string>
     <string name="phone_to_echo">Echo で話す</string>
-    <string name="phone_hide">閉じる</string>
+    <string name="phone_keypad">番号入力</string>
+    <string name="phone_volume">音量</string>
+    <string name="phone_quieter">音量を下げる</string>
+    <string name="phone_louder">音量を上げる</string>
+    <string name="phone_muted">消音中</string>
+    <string name="phone_ended">通話を終えました</string>
+    <string name="phone_length">通話時間 %1$s</string>
+    <string name="standby_on_phone">電話中</string>
     <string name="phone_sample_name">山田花子</string>
     <string name="iphone_notice">通知</string>
     <string name="iphone_sample_text">6 時ごろに着きます。</string>

@@ -14,7 +14,7 @@ internal class EchoPhone private constructor(
     private val phoneBook: PhoneBook,
     /** The call, or null after it. Comes from other threads. */
     private val onChange: (PhoneCall?) -> Unit,
-) {
+) : PhoneActions {
     private val hands = HandsFree(context, phoneBook, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
@@ -22,14 +22,15 @@ internal class EchoPhone private constructor(
     private var call: PhoneCall? = null
     @Volatile private var lastSound = "none"
 
-    fun answer() = hands.answer()
-    fun decline() = hands.decline()
-    fun hangUp() = hands.hangUp()
-    fun moveToPhone() = hands.moveToPhone()
-    fun moveHere() = hands.moveHere()
+    override fun answer() = hands.answer()
+    override fun decline() = hands.decline()
+    override fun hangUp() = hands.hangUp()
+    override fun moveToPhone() = hands.moveToPhone()
+    override fun moveHere() = hands.moveHere()
+    override fun press(key: Char) = hands.press(key)
 
     @Synchronized
-    fun mute(on: Boolean) {
+    override fun mute(on: Boolean) {
         val now = call ?: return
         voice.muted = on
         call = now.copy(muted = on)
@@ -40,7 +41,7 @@ internal class EchoPhone private constructor(
     private fun follow(next: PhoneCall?) {
         note("phone: $next")
         if (call == null) voice.muted = false
-        call = next?.copy(muted = voice.muted)
+        call = next?.copy(muted = voice.muted, since = PhoneCall.since(call, next, System.nanoTime() / 1_000_000))
         if (PhoneCall.talksHere(next)) {
             if (!voice.running) {
                 voice.start()

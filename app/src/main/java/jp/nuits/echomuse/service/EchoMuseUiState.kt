@@ -1,6 +1,8 @@
 package jp.nuits.echomuse.service
 
+import jp.nuits.echomuse.phone.CallerCheck
 import jp.nuits.echomuse.phone.PhoneCall
+import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
@@ -189,6 +191,10 @@ data class EchoMuseUiState(
     val music: NowPlaying? = null,
     /** A call of the iPhone, which the user can take on this device. */
     val phone: PhoneCall? = null,
+    /** What is known about its number. */
+    val caller: CallerCheck? = null,
+    /** The call that has just ended, for a moment. */
+    val phoneEnded: PhoneEnded? = null,
     /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */
     val iphoneNotice: PhoneNotice? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
@@ -239,8 +245,13 @@ data class EchoMuseUiState(
     /** A call waits for the user, who has turned off the microphone. */
     val listensMuted get() = hardwareMicMuted && callPhase == CallPhase.LISTENING
 
+    /** A call of the iPhone, or one that has just ended, takes the place of a card on the standby screen. */
+    val phoneCard get() = phone != null || phoneEnded != null
+
     val effectiveStage: ScreenStage
         get() = when {
+            // Whatever was there comes back after the call.
+            phone != null -> ScreenStage.STANDBY
             callPhase != CallPhase.IDLE || alertPanel != null || callCamera?.remote == true -> ScreenStage.CALL
             setupOverrideStep != null -> ScreenStage.SETUP
             !hasSdkToken || !isPaired -> ScreenStage.SETUP
