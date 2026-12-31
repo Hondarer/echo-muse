@@ -129,12 +129,8 @@ class StandbyMotionsTest {
         assertEquals(old[0], done.shots.single { it.kind == PHOTO })
         assertFalse(old[1] in done.shots)
         assertFalse(done.due(noon + 1, zone, useful = CAMERA))
-        // After the last try, the button can be pressed again.
-        var failing = set
-        repeat(MotionSet.MAX_TRIES) {
-            assertEquals(setOf(VIDEO), failing.remakes)
-            failing = failing.requested("a", noon, kind = VIDEO).missed(noon)
-        }
+        // One press is one request when Muse does not deliver, and then the button can be pressed again.
+        val failing = set.requested("a", noon, kind = VIDEO).missed(noon)
         assertTrue(failing.remakes.isEmpty())
         assertEquals(VIDEO, failing.remake(VIDEO).nextKind(useful = CAMERA))
     }
@@ -151,8 +147,8 @@ class StandbyMotionsTest {
         gone.save(folder.root)
         assertEquals(gone, MotionSet.load(folder.root, "owner", look, false))
         assertEquals("Also on another background", setOf(RINGING), MotionSet.load(folder.root, "owner", look, true)!!.removed)
-        assertEquals("And for another avatar", setOf(RINGING), MotionSet.removed(folder.root, "owner"))
-        assertTrue(MotionSet.removed(folder.root, "other").isEmpty())
+        assertEquals("And for another avatar", setOf(RINGING), MotionSet.restart(folder.root, "owner", MotionSet.Look("new", "8"), "new", false).removed)
+        assertTrue(MotionSet.restart(folder.root, "other", look, "new", false).removed.isEmpty())
         val wanted = gone.remake(RINGING)
         assertEquals(RINGING, wanted.nextKind(all))
         val back = made(wanted, noon + 1, all)
@@ -165,13 +161,59 @@ class StandbyMotionsTest {
         assertNull(set.requested("b", noon + 1, kind = RINGING).missed(noon + 2).remove(RINGING).request("b"))
     }
 
+    /** Counts what the device sends in a year in which Muse makes no clip. */
+    @Test fun aLimitOfMuseDoesNotLeadToManyRequests() {
+        val all = CAMERA + RINGING + ON_PHONE
+        val year = 365 * 24
+        for (first in listOf(empty, empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }))) {
+            var set = first
+            val sent = mutableListOf<Int>()
+            for (at in 0..year) {
+                val now = noon + at * hour
+                // The app restarts each hour, and the background changes now and then.
+                set.save(folder.root)
+                set = MotionSet.load(folder.root, "owner", look, black = at / 50 % 2 == 1)!!
+                if (set.overdue(now)) set = set.missed(now)
+                if (set.due(now, zone, all)) {
+                    sent += at
+                    set = set.requested("r$at", now, kind = set.nextKind(all))
+                }
+            }
+            assertEquals("$sent", 2, sent.size)
+            assertTrue(sent[1] - sent[0] >= 7 * 24)
+            assertEquals(MotionSet.STOPPED, set.pausedUntilMs)
+            val late = noon + year * hour
+            // The user can ask for one, and only that one is sent.
+            val asked = set.remake(PHOTO).remake(VIDEO)
+            assertTrue(asked.due(late, zone, all))
+            assertFalse(asked.requested("x", late, kind = asked.nextKind(all)).missed(late).due(late + 30 * 24 * hour, zone, all))
+            val back = asked.requested("x", late, kind = PHOTO).accepted(clip(late).copy(kind = PHOTO), "x")
+            assertEquals(0L, back.pausedUntilMs)
+            assertTrue(set.resumed().due(late, zone, all))
+        }
+    }
+
+    @Test fun changingTheBackgroundDoesNotAskAtOnceAgain() {
+        val set = empty.requested("a", noon).withBackground(true).withBackground(false)
+        assertFalse(set.due(noon + hour - 1, zone))
+        assertTrue(set.due(noon + hour, zone))
+    }
+
+    @Test fun anOlderRecordOfMissingClipsStartsABreak() {
+        val set = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, late = listOf(MotionSet.Request("a", noon, kind = RINGING)), tries = mapOf(RINGING to 1))
+        set.save(folder.root)
+        val file = File(folder.root, "motions.json")
+        file.writeText(org.json.JSONObject(file.readText()).apply { remove("misses") }.toString())
+        assertFalse(MotionSet.load(folder.root, "owner", look, false)!!.due(noon + 24 * hour, zone, setOf(RINGING)))
+    }
+
     @Test fun aClipThatTookTooLongIsStillTaken() {
         val sent = empty.requested("a", noon, kind = PHOTO)
         assertFalse(sent.overdue(noon + 2 * hour))
         assertTrue(sent.overdue(noon + 4 * hour))
         var set = sent.missed(noon + 4 * hour)
         assertNull(set.pending)
-        assertEquals(1, set.tries[PHOTO])
+        assertEquals(1, set.misses)
         set.save(folder.root)
         assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
         val photo = clip(noon + 5 * hour).copy(kind = PHOTO)
@@ -311,14 +353,17 @@ class StandbyMotionsTest {
         set = set.failed(noon)
         assertFalse(set.due(noon + hour - 1, zone))
         assertTrue(set.due(noon + hour, zone))
-        repeat(10) { set = set.requested("b", noon).failed(noon) }
-        assertFalse(set.due(noon + 23 * hour, zone))
-        assertTrue(set.due(noon + 24 * hour, zone))
+        set = set.requested("b", noon).failed(noon)
+        assertFalse(set.due(noon + 2 * hour - 1, zone))
+        assertTrue(set.due(noon + 2 * hour, zone))
+        set = set.requested("c", noon).failed(noon)
+        assertFalse("A break after the third one", set.due(noon + MotionSet.WEEK_MS - 1, zone))
+        assertTrue(set.due(noon + MotionSet.WEEK_MS, zone))
         assertEquals(0, set.accepted(clip(noon)).failures)
     }
 
     @Test fun resultsAreListedInTheDiagnostics() {
-        for (event in listOf("requested", "ok", "rejected", "not_sent", "not_delivered", "storage_low")) {
+        for (event in listOf("requested", "ok", "rejected", "not_sent", "not_delivered", "storage_low", "limit")) {
             assertEquals("echo_muse.standby.add_motion $event", CallDiagnostics.message(StandbyMotions.COMMAND, event))
         }
     }
@@ -352,9 +397,10 @@ class StandbyMotionsTest {
     @Test fun anotherBackgroundStartsAgainInTheSameChat() {
         val set = empty.accepted(clip(noon)).accepted(clip(noon + 1)).requested("a", noon).failed(noon)
         set.save(folder.root)
+        // The wait after the failure goes on.
         val black = MotionSet.load(folder.root, "owner", look, true)!!
-        assertEquals(MotionSet("owner", look, "thread", true), black)
-        assertTrue(black.due(noon + 2, zone))
+        assertEquals(MotionSet("owner", look, "thread", true, failures = 1, retryAtMs = noon + hour), black)
+        assertTrue(black.due(noon + hour, zone))
         MotionSet.clean(folder.root, black.clips)
         assertTrue(set.clips.none { it.file.exists() })
         val made = black.accepted(clip(noon))

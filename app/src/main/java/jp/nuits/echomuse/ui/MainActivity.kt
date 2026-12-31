@@ -37,6 +37,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -115,6 +116,8 @@ import jp.nuits.muse.protocol.AvatarAssets
 import jp.nuits.muse.protocol.GadgetStateStore
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -316,6 +319,7 @@ class MainActivity : Activity() {
     private lateinit var backgroundPicker: BackgroundPicker
     private lateinit var motionsSwitch: android.widget.Switch
     private lateinit var motionsValue: TextView
+    private lateinit var motionsNote: TextView
     private class SpecialRow(val note: TextView, val make: TextView, val delete: TextView)
     private val specialNames = mapOf(
         Motion.Kind.PHOTO to R.string.settings_special_photo, Motion.Kind.VIDEO to R.string.settings_special_video,
@@ -1477,6 +1481,7 @@ class MainActivity : Activity() {
         talkButtonSwitch = settingSwitch(R.string.settings_row_talk_button, EchoMuseRuntime::setTalkButton)
         display.row(R.string.settings_row_talk_button, 4).addView(talkButtonSwitch, 80, SETTINGS_ROW)
         val motions = display.row(R.string.settings_row_motions, 5)
+        motionsNote = motions.explained("")
         motionsValue = label("", 18).apply { setTextColor(0xFFDFE9FF.toInt()) }
         motions.addView(motionsValue)
         motionsSwitch = settingSwitch(R.string.settings_row_motions) { on ->
@@ -2782,6 +2787,13 @@ class MainActivity : Activity() {
         autoNightSwitch.isChecked = st.autoNightDim
         talkButtonSwitch.isChecked = st.talkButton
         motionsSwitch.isChecked = st.motionsEnabled
+        val pause = st.motionPause
+        motionsNote.visibility = if (pause == null) View.GONE else View.VISIBLE
+        if (pause != null) motionsNote.text = when {
+            pause.untilMs == MotionSet.STOPPED -> getString(R.string.settings_motions_stopped)
+            else -> getString(if (pause.limited) R.string.settings_motions_limited else R.string.settings_motions_paused,
+                resources.configuration.locales[0].let { SimpleDateFormat(DateFormat.getBestDateTimePattern(it, "MMMd"), it) }.format(Date(pause.untilMs)))
+        }
         showSpecials(st)
         motionsValue.text = if (st.motionsEnabled) getString(R.string.settings_motions_count, st.standbyMotions.size, MotionSet.MAX) else ""
         avatarColorButtons.forEachIndexed { i, button -> button.selectOption((i == 1) == st.avatarBlack) }
@@ -2848,7 +2860,7 @@ class MainActivity : Activity() {
         val body = if (delete) R.string.dialog_special_delete else if (EchoMuseRuntime.state.value.specialMotions.any { it.kind == kind }) R.string.dialog_special_remake else R.string.dialog_special_make
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(specialNames.getValue(kind)))
-            .setMessage(getString(body))
+            .setMessage(getString(body) + if (!delete && EchoMuseRuntime.state.value.motionPause != null) "\n\n" + getString(R.string.dialog_special_paused) else "")
             .setPositiveButton(getString(if (delete) R.string.settings_special_delete else R.string.dialog_special_start)) { _, _ ->
                 if (delete) EchoMuseRuntime.removeMotion(kind) else EchoMuseRuntime.remakeMotion(kind)
             }

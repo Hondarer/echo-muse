@@ -10,6 +10,7 @@ import jp.nuits.muse.protocol.sendChat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -62,7 +63,7 @@ internal class StandbyMotions(
 
     fun setEnabled(enabled: Boolean) {
         state.update { it.copy(motionsEnabled = enabled) }
-        scope.launch { check() }
+        if (enabled) change { it.resumed() } else refresh()
     }
 
     /** Applies a new background color at once. */
@@ -151,8 +152,12 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         store(dir, current.requested(id, now(), scene.key, kind))
         return try {
-            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0, current.shots.any { it.kind == kind } || kind in current.remakes), sessionId = current.thread)
+            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0 || kind.special && current.late.any { it.kind == kind }, current.shots.any { it.kind == kind } || kind in current.remakes), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
+            true
+        } catch (_: TimeoutCancellationException) {
+            // Muse may have it, so the request stays open.
+            CallDiagnostics.record(COMMAND, "not_sent")
             true
         } catch (e: CancellationException) {
             throw e
@@ -201,7 +206,7 @@ internal class StandbyMotions(
         val look = MotionSet.Look(knownAvatar, st.avatarAssets.revision)
         set?.takeIf { it.owner == st.pairedOwnerKey && it.look == look && it.black == st.avatarBlack }?.let { return it }
         val opened = MotionSet.load(dir, st.pairedOwnerKey, look, st.avatarBlack)
-            ?: MotionSet(st.pairedOwnerKey, look, UUID.randomUUID().toString(), st.avatarBlack, removed = MotionSet.removed(dir, st.pairedOwnerKey))
+            ?: MotionSet.restart(dir, st.pairedOwnerKey, look, UUID.randomUUID().toString(), st.avatarBlack)
         return store(dir, opened)
     }
 
@@ -220,26 +225,45 @@ internal class StandbyMotions(
         val making = set?.pending?.kind?.takeIf { kind -> kind.special }
         val waiting = set?.remakes.orEmpty() - setOfNotNull(making)
         val removed = set?.removed.orEmpty()
-        if (it.standbyMotions == clips && it.specialMotions == shots && it.specialMaking == making && it.specialWaiting == waiting && it.specialRemoved == removed) it
-        else it.copy(standbyMotions = clips, specialMotions = shots, specialMaking = making, specialWaiting = waiting, specialRemoved = removed)
+        val pause = set?.takeIf { set -> set.pausedUntilMs > now() }?.let { set -> MotionPause(set.pausedUntilMs, set.limited) }
+        if (it.standbyMotions == clips && it.specialMotions == shots && it.specialMaking == making && it.specialWaiting == waiting && it.specialRemoved == removed && it.motionPause == pause) it
+        else it.copy(standbyMotions = clips, specialMotions = shots, specialMaking = making, specialWaiting = waiting, specialRemoved = removed, motionPause = pause)
     }
 
     fun command(session: LinkSession, owner: String) = Command(
         name = COMMAND,
         description = "Deliver a standby clip that this device asked for in its side chat. Call it only for such a request, " +
-            "once the video is saved on this VM. The device checks the clip and reports what to correct.",
+            "once the video is saved on this VM. The device checks the clip and reports what to correct. " +
+            "If you cannot make the video, for example because of a usage limit, call it once with problem instead of path.",
         required = mapOf(
             "request_id" to Parameter(JsonType.STRING, "The ID from the request."),
+        ),
+        optional = mapOf(
             "path" to Parameter(JsonType.STRING, "Path of the MP4 file on the VM, e.g. workspace/standby.mp4"),
+            "problem" to Parameter(JsonType.STRING, "Why there is no video: limit for a usage limit, or else failed. The device then stops asking for a while."),
         ),
         timeoutMs = 420_000,
     ) { args ->
         try {
-            receive(session, owner, args.getString("request_id"), args.getString("path"))
-                .also { CallDiagnostics.record(COMMAND, "ok") }
+            val id = args.getString("request_id")
+            val problem = args.optString("problem")
+            if (problem.isNotEmpty() && args.optString("path").isEmpty()) giveUp(owner, id, limited = problem == "limit")
+            else receive(session, owner, id, args.optString("path")).also { CallDiagnostics.record(COMMAND, "ok") }
         } catch (e: CommandFailure) {
             CallDiagnostics.record(COMMAND, e.code)
             throw e
+        }
+    }
+
+    /** Muse cannot make the clip. */
+    private suspend fun giveUp(owner: String, id: String, limited: Boolean): JSONObject = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            expect(owner, id)
+            val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
+            val current = checkNotNull(set)
+            if (current.pending?.id == id) store(dir, current.missed(now(), limited))
+            CallDiagnostics.record(COMMAND, if (limited) "limit" else "not_delivered")
+            JSONObject().put("noted", true)
         }
     }
 
