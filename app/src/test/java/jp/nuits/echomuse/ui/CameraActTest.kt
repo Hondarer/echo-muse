@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.TextureView
 import android.view.View
+import android.widget.TextView
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CameraAct
 import jp.nuits.echomuse.service.CameraShot
@@ -113,6 +114,18 @@ class CameraActTest {
         render.invoke(activity, live)
         assertNull(clip())
         assertEquals(1f, view("callLiveVideoView").alpha)
+    }
+
+    @Test fun theSettingsTellWhichClipIsBeingMade() {
+        view("settingsOverlay").visibility = View.VISIBLE
+        fun buttons(st: EchoMuseUiState): List<Pair<String, Boolean>> {
+            render.invoke(activity, st)
+            return (field("remakeButtons").get(activity) as Map<*, *>).values.map { (it as TextView).text.toString() to it.isEnabled }
+        }
+        val on = call.copy(callPhase = CallPhase.IDLE, motionsEnabled = true, cameraEnabled = true)
+        assertEquals(listOf("写真用" to true, "動画用" to true), buttons(on))
+        assertEquals(listOf("作成中…" to false, "順番待ち" to false), buttons(on.copy(cameraMaking = Motion.Kind.PHOTO, cameraWaiting = setOf(Motion.Kind.VIDEO))))
+        assertEquals(listOf("写真用" to false, "動画用" to false), buttons(on.copy(cameraEnabled = false)))
     }
 
     @Test fun withoutAWorkingClipTheAvatarGoesOnAsUsual() {

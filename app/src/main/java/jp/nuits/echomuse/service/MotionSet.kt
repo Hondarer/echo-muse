@@ -65,6 +65,8 @@ internal data class MotionSet(
     val tries: Map<Motion.Kind, Int> = emptyMap(),
     /** Requests that took too long. Muse may still be at work on them, so their clips are welcome. */
     val late: List<Request> = emptyList(),
+    /** Clips for the camera that the user wants to have made anew. The present ones stay until then. */
+    val remakes: Set<Motion.Kind> = emptySet(),
 ) {
     /**
      * Identifies the look of the avatar. The [clip] hash alone changes with the background color,
@@ -89,11 +91,14 @@ internal data class MotionSet(
     }
 
     private val missingShot: Motion.Kind? get() = Motion.Kind.entries.firstOrNull { kind ->
-        kind.camera && shots.none { it.kind == kind && it.scene == SHOT_VERSION } && (tries[kind] ?: 0) < MAX_TRIES
+        kind.camera && (kind in remakes || shots.none { it.kind == kind && it.scene == SHOT_VERSION }) && (tries[kind] ?: 0) < MAX_TRIES
     }
 
     /** The clips for the camera come right after the first ones for the standby screen. */
-    fun nextKind(camera: Boolean): Motion.Kind = missingShot?.takeIf { camera && clips.size >= INITIAL } ?: nextKind
+    fun nextKind(camera: Boolean): Motion.Kind = missingShot?.takeIf { camera && (clips.size >= INITIAL || it in remakes) } ?: nextKind
+
+    /** The user asks, so earlier failures do not count. */
+    fun remake(kind: Motion.Kind) = copy(remakes = remakes + kind, tries = tries - kind, failures = 0, retryAtMs = 0L)
 
     /** The first [INITIAL] clips are one of each kind. */
     val nextKind: Motion.Kind get() {
@@ -117,13 +122,17 @@ internal data class MotionSet(
     fun missed(nowMs: Long) = failed(nowMs, inVain = true).copy(late = (late + listOfNotNull(pending)).takeLast(MAX_LATE))
 
     /** The usage limit of Muse may be reached, so each failure doubles the wait, up to a day. */
-    fun failed(nowMs: Long, inVain: Boolean = false) = copy(
-        pending = null,
+    fun failed(nowMs: Long, inVain: Boolean = false): MotionSet {
         // Without an end, a kind that Muse cannot make would use up the allowance and hold up the standby clips.
-        tries = pending?.kind?.takeIf { inVain && it.camera }?.let { tries + (it to (tries[it] ?: 0) + 1) } ?: tries,
-        failures = failures + 1,
-        retryAtMs = nowMs + (HOUR_MS shl failures.coerceIn(0, 5)).coerceAtMost(MAX_WAIT_MS),
-    )
+        val tries = pending?.kind?.takeIf { inVain && it.camera }?.let { tries + (it to (tries[it] ?: 0) + 1) } ?: tries
+        return copy(
+            pending = null,
+            tries = tries,
+            remakes = remakes.filter { (tries[it] ?: 0) < MAX_TRIES }.toSet(),
+            failures = failures + 1,
+            retryAtMs = nowMs + (HOUR_MS shl failures.coerceIn(0, 5)).coerceAtMost(MAX_WAIT_MS),
+        )
+    }
 
     /** Muse may correct a clip once. */
     fun rejected(nowMs: Long, id: String? = pending?.id) = when {
@@ -143,6 +152,7 @@ internal data class MotionSet(
         clips = if (motion.kind.camera) clips else (clips + motion).sortedBy { it.addedMs }.takeLast(MAX),
         shots = if (motion.kind.camera) shots.filter { it.kind != motion.kind } + motion else shots,
         tries = tries - motion.kind,
+        remakes = remakes - motion.kind,
         pending = pending?.takeIf { it.id != id && !(motion.kind.camera && it.kind == motion.kind) },
         late = late.filter { it.id != id },
         failures = 0, retryAtMs = 0L,
@@ -158,6 +168,7 @@ internal data class MotionSet(
         fun row(it: Request) = JSONObject().put("id", it.id).put("sent", it.sentMs)
             .put("rejections", it.rejections).put("kind", it.kind.name).put("scene", it.scene)
         pending?.let { data.put("pending", row(it)) }
+        data.put("remakes", JSONArray(remakes.map { it.name }))
         data.put("late", JSONArray().apply { late.forEach { put(row(it)) } })
         dir.mkdirs()
         val temp = File.createTempFile("motions-", ".tmp", dir)
@@ -217,8 +228,11 @@ internal data class MotionSet(
                 fun request(it: JSONObject) = Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), kind(it), it.optString("scene"))
                 val pending = data.optJSONObject("pending")?.let(::request)
                 val late = data.optJSONArray("late")?.let { rows -> (0 until rows.length()).map { request(rows.getJSONObject(it)) } }.orEmpty()
+                val remakes = data.optJSONArray("remakes")?.let { names ->
+                    Motion.Kind.entries.filter { kind -> kind.camera && (0 until names.length()).any { names.getString(it) == kind.name } }.toSet()
+                }.orEmpty()
                 MotionSet(owner, Look(data.getString("avatar"), data.optString("revision")), data.getString("thread"), black,
-                    clips(data.getJSONArray("clips")), pending, data.getInt("failures"), data.getLong("retry_at"), clips(data.optJSONArray("shots")), tries, late)
+                    clips(data.getJSONArray("clips")), pending, data.getInt("failures"), data.getLong("retry_at"), clips(data.optJSONArray("shots")), tries, late, remakes)
             }
         } catch (_: Exception) {
             null

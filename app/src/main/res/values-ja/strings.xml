@@ -128,6 +128,17 @@
     <string name="settings_row_motions">Muse に新しい動きを作ってもらう</string>
     <string name="settings_motions_count">%1$d / %2$d 本</string>
     <string name="dialog_motions_body">待機画面のキャラクターの動画を、最初に通常、眠る姿、音楽を楽しむ姿の %1$d 本、その後は毎日 1 本、Muse が裏で作ります。4 本に 1 本は眠っている姿で、音のしない待機画面が 20 分続くと表示します。別の 1 本は音楽を楽しむ姿で、Bluetooth で曲を再生している間に表示します。最大 %2$d 本を残し、古いものから入れ替えます。\n\nカメラをオンにしていると、写真と動画の撮影に合わせて流す動画も、アバターごとに 1 本ずつ作ります。\n\n作るたびに Muse の利用枠を使います。依頼は専用のサイドチャットに送ります。</string>
+    <string name="settings_row_remake">撮影用の動画を作り直す</string>
+    <string name="settings_remake_photo">写真用</string>
+    <string name="settings_remake_video">動画用</string>
+    <string name="settings_remake_making">作成中…</string>
+    <string name="settings_remake_waiting">順番待ち</string>
+    <string name="settings_remake_help">新しい動画が届くまで、今の動画を使います</string>
+    <string name="settings_remake_asked">%1$sを頼んでいます。届くまで今の動画を使います</string>
+    <string name="settings_remake_later">前の依頼が終わったら頼みます</string>
+    <string name="settings_remake_off">上の設定と「カメラ」をオンにすると使えます</string>
+    <string name="dialog_remake_body">%1$sの動画を、Muse に作り直してもらいます。Muse の利用枠を 1 本分使います。\n\n新しい動画が届くまで、今の動画を使います。</string>
+    <string name="dialog_remake_start">作り直す</string>
     <string name="dialog_motions_start">始める</string>
     <string name="settings_row_avatar_color">キャラクターの背景色</string>
     <string name="settings_avatar_white">白</string>
