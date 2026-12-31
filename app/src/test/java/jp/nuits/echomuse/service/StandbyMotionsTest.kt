@@ -100,6 +100,33 @@ class StandbyMotionsTest {
         assertTrue(set.accepted(clip(noon).copy(kind = PHOTO)).tries.isEmpty())
     }
 
+    @Test fun aClipThatTookTooLongIsStillTaken() {
+        val sent = empty.requested("a", noon, kind = PHOTO)
+        assertFalse(sent.overdue(noon + 2 * hour))
+        assertTrue(sent.overdue(noon + 4 * hour))
+        var set = sent.missed(noon + 4 * hour)
+        assertNull(set.pending)
+        assertEquals(1, set.tries[PHOTO])
+        set.save(folder.root)
+        assertEquals(set, MotionSet.load(folder.root, "owner", look, false))
+        val photo = clip(noon + 5 * hour).copy(kind = PHOTO)
+        // The next request for the same clip is done, too.
+        val both = set.requested("b", noon + 5 * hour - 1, kind = PHOTO).accepted(photo, "a")
+        assertEquals(listOf(photo), both.shots)
+        assertNull(both.pending)
+        assertNull(both.request("a"))
+        assertNull(both.request("b"))
+        // Another request goes on.
+        val other = set.requested("c", noon + 5 * hour, kind = AWAKE).accepted(photo, "a")
+        assertEquals("c", other.pending?.id)
+        // The second request brought it first.
+        assertNull(set.requested("b", noon + 4 * hour, kind = PHOTO).accepted(photo, "b").request("a"))
+        // Muse may correct this one once, too.
+        set = set.rejected(noon, "a")
+        assertNotNull(set.request("a"))
+        assertNull(set.rejected(noon, "a").request("a"))
+    }
+
     @Test fun musicComesBeforeSleep() {
         val awake = clip(noon)
         val sleeping = clip(noon + 1).copy(kind = ASLEEP)

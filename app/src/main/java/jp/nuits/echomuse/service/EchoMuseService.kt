@@ -250,12 +250,13 @@ object EchoMuseRuntime {
                     list(R.array.motion_earwear), list(R.array.motion_earwear_colors))
             }
         },
-        message = { id, black, kind, idea ->
+        message = { id, black, kind, idea, again ->
             val background = if (black) s(R.string.motion_request_black, "Plain black background (#000000)") else s(R.string.motion_request_white, "Plain white background (#FFFFFF)")
             if (kind.camera) {
                 val scene = if (kind == Motion.Kind.PHOTO) s(R.string.motion_request_photo, "- 8 seconds. The avatar gets a camera ready and presses the shutter at exactly 5.0 seconds")
                     else s(R.string.motion_request_video, "- 10 seconds. The avatar gets a camcorder ready and films from exactly 5.0 seconds to the end")
-                return@StandbyMotions sf(R.string.motion_request_camera, "Make a clip of your avatar with a camera. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene)
+                return@StandbyMotions sf(R.string.motion_request_camera, "Make a clip of your avatar with a camera. %3\$s. %4\$s. Call %1\$s with request_id %2\$s.", StandbyMotions.COMMAND, id, background, scene) +
+                    if (again) "\n\n" + s(R.string.motion_request_again, "If you have already made this clip or are still making it, deliver that one with this request_id.") else ""
             }
             val scene = listOfNotNull(
                 sf(R.string.motion_request_pose, "- Pose: %1\$s", idea.pose),
