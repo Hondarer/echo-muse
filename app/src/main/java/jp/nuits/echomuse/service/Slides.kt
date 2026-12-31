@@ -30,8 +30,9 @@ internal class Slides(private val resources: Resources, private val showPanel: (
         private set
     val last get() = recent.lastOrNull()
 
-    suspend fun show(slide: JSONObject?, load: suspend (String) -> Drawable): JSONObject = order.withLock {
+    suspend fun show(slide: JSONObject?, active: () -> Boolean = { true }, load: suspend (String) -> Drawable): JSONObject = order.withLock {
         try {
+            if (!active()) return@withLock refused("no_call")
             if (slide == null) throw SlideProblem("slide", "Give a slide object.")
             checkSlide(slide)
             val images = mutableMapOf<String, Bitmap>()
@@ -44,6 +45,7 @@ internal class Slides(private val resources: Resources, private val showPanel: (
                 val raw = MusePictures.rawPath(path) ?: throw SlideProblem(at, "Give a file path on this VM without ..")
                 try {
                     val picture = load(raw)
+                    if (!active()) return@withLock refused("no_call")
                     val (width, height) = MusePictures.fit(picture.intrinsicWidth, picture.intrinsicHeight)
                     images[path] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
                         picture.setBounds(0, 0, width, height)
@@ -109,7 +111,7 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
 
         suspend fun answer(current: () -> Slides?, slide: JSONObject?, load: suspend (String) -> Drawable): JSONObject {
             val call = current() ?: return refused("no_call")
-            val answer = withContext(Dispatchers.Default) { call.show(slide, load) }
+            val answer = withContext(Dispatchers.Default) { call.show(slide, { current() === call }, load) }
             return if (current() === call) answer else refused("no_call")
         }
 

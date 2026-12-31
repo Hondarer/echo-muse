@@ -69,7 +69,8 @@ internal object SlideDrawing {
                     XmlPullParser.START_TAG -> {
                         val name = parser.name
                         if (name != "svg" && name != "g" && name !in SHAPES) no("<${name.take(40)}> is not allowed. Use only g, ${SHAPES.joinToString(", ")}.")
-                        if (looks.size > MAX_DEPTH) no("Too many groups inside each other.")
+                        if (tags.isEmpty() && name != "svg") no("Begin with <svg> and put all shapes inside it.")
+                        if (looks.size > MAX_DEPTH) no("Use at most $MAX_DEPTH levels including svg.")
                         if (tags.lastOrNull() in SHAPES) no("Put <$name> in a group or svg.")
                         tags += name
                         val seen = mutableSetOf<String>()

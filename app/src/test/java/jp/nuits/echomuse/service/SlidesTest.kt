@@ -2,6 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,6 +42,35 @@ class SlidesTest {
             assertEquals(at, answer.getString("at"))
             assertTrue(answer.getString("message").isNotBlank())
         }
+        assertNull(slides.last)
+    }
+
+    @Test fun countsUtf8BytesAtTheBoundaryAndLeavesStandbyFactsIntact() = runBlocking {
+        val data = slide("見本").put("padding", "")
+        val spare = 16384 - data.toString().toByteArray().size
+        data.put("padding", "x".repeat(spare))
+        assertTrue(slides.show(data) { error("Unused") }.getBoolean("shown"))
+        val picture = slides.last!!
+        val larger = JSONObject(data.toString()).put("padding", "x".repeat(spare + 1))
+        assertEquals("invalid_slide", slides.show(larger) { error("Unused") }.getString("reason"))
+        assertSame(picture, slides.last)
+        val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true))
+        val deck = StandbyDeck(state, { emptyList() }, { 0L })
+        assertTrue(deck.arrive(picture))
+        assertSame(picture, CallCard.of(state.value)?.picture)
+    }
+
+    @Test fun doesNotShowAnImageInTheNextCall() = runBlocking {
+        var shown = false
+        val first = Slides(resources) { shown = true; true }
+        var current = first
+        val answer = Slides.answer({ current }, images("a")) {
+            current = slides
+            BitmapDrawable(resources, Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888))
+        }
+        assertEquals("no_call", answer.getString("reason"))
+        assertFalse(shown)
+        assertNull(first.last)
         assertNull(slides.last)
     }
 
