@@ -38,8 +38,8 @@ internal class StandbyMotions(
     private val parentDir: () -> File?,
     /** Null while the app is not ready. */
     private val scenes: () -> MotionScenes?,
-    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. */
-    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene) -> String,
+    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. [again]: one was asked for before in vain. */
+    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene, again: Boolean) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -98,7 +98,7 @@ internal class StandbyMotions(
         if (!st.linkConnected || st.callPhase != CallPhase.IDLE) return
         if (current.overdue(now())) {
             CallDiagnostics.record(COMMAND, "not_delivered")
-            current = store(dir, current.failed(now(), inVain = true))
+            current = store(dir, current.missed(now()))
         }
         if (!current.due(now(), ZoneId.systemDefault(), st.cameraEnabled)) return
         if (dir.usableSpace < MIN_FREE_BYTES) {
@@ -125,7 +125,7 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         store(dir, current.requested(id, now(), scene.key, kind))
         return try {
-            link.sendChat(message(id, current.black, kind, scene), sessionId = current.thread)
+            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
             true
         } catch (e: CancellationException) {
@@ -228,16 +228,17 @@ internal class StandbyMotions(
                 try {
                     file.writeBytes(bytes)
                     val current = checkNotNull(set)
-                    val kind = current.pending?.kind ?: Motion.Kind.AWAKE
+                    val request = checkNotNull(current.request(id))
+                    val kind = request.kind
                     inspect(file, current.black, kind)
-                    val clip = Motion(file, now(), kind, current.pending?.scene.orEmpty())
-                    val next = store(dir, current.accepted(clip))
+                    val clip = Motion(file, now(), kind, request.scene)
+                    val next = store(dir, current.accepted(clip, id))
                     if (id == orderedId && !kind.camera) state.update { it.copy(orderedMotion = clip) }
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {
-                    val next = store(dir, checkNotNull(set).rejected(now()))
-                    throw if (next.pending == null) {
+                    val next = store(dir, checkNotNull(set).rejected(now(), id))
+                    throw if (next.request(id) == null) {
                         CommandFailure("rejected", "${e.message} Do not try again. The device asks for another clip later.")
                     } else {
                         CommandFailure("rejected", "${e.message} Correct the clip and call $COMMAND once more with the same request_id.")
@@ -256,7 +257,7 @@ internal class StandbyMotions(
     private fun expect(owner: String, id: String) {
         if (!matchesOwner(owner) || state.value.pairedOwnerKey != owner) throw CommandFailure("unpaired", "unpaired")
         if (!state.value.motionsEnabled) throw CommandFailure("disabled", "The user has turned new standby clips off. Do not try again.")
-        if (set?.takeIf { it.owner == owner && it.black == state.value.avatarBlack }?.pending?.id != id) throw CommandFailure("not_requested", "The device is not waiting for this clip. Do not try again.")
+        if (set?.takeIf { it.owner == owner && it.black == state.value.avatarBlack }?.request(id) == null) throw CommandFailure("not_requested", "The device is not waiting for this clip. Do not try again.")
     }
 
     private fun inspect(file: File, black: Boolean, kind: Motion.Kind) {

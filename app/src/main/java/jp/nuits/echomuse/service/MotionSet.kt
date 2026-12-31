@@ -63,6 +63,8 @@ internal data class MotionSet(
     val shots: List<Motion> = emptyList(),
     /** How often Muse was asked for a kind for the camera in vain. */
     val tries: Map<Motion.Kind, Int> = emptyMap(),
+    /** Requests that took too long. Muse may still be at work on them, so their clips are welcome. */
+    val late: List<Request> = emptyList(),
 ) {
     /**
      * Identifies the look of the avatar. The [clip] hash alone changes with the background color,
@@ -75,7 +77,7 @@ internal data class MotionSet(
     data class Request(val id: String, val sentMs: Long, val rejections: Int = 0, val kind: Motion.Kind = Motion.Kind.AWAKE, val scene: String = "")
 
     /** Whether Muse has not delivered in time. A clock that was set back counts, too. */
-    fun overdue(nowMs: Long) = pending != null && nowMs !in pending.sentMs..pending.sentMs + LIMIT_MS
+    fun overdue(nowMs: Long) = pending != null && nowMs !in pending.sentMs..pending.sentMs + if (pending.kind.camera) CAMERA_LIMIT_MS else LIMIT_MS
 
     /** [camera]: whether the clips for the camera are of use. */
     fun due(nowMs: Long, zone: ZoneId, camera: Boolean = false): Boolean {
@@ -107,6 +109,13 @@ internal data class MotionSet(
     fun requested(id: String, nowMs: Long, scene: String = "", kind: Motion.Kind = nextKind) =
         copy(pending = Request(id, nowMs, kind = kind, scene = scene))
 
+    /** The request with this [id] whose clip is still of use. */
+    fun request(id: String): Request? = pending?.takeIf { it.id == id }
+        ?: late.find { it.id == id && shots.none { shot -> shot.kind == it.kind && shot.addedMs >= it.sentMs } }
+
+    /** Gives up waiting for Muse, but still takes the clip if it comes. */
+    fun missed(nowMs: Long) = failed(nowMs, inVain = true).copy(late = (late + listOfNotNull(pending)).takeLast(MAX_LATE))
+
     /** The usage limit of Muse may be reached, so each failure doubles the wait, up to a day. */
     fun failed(nowMs: Long, inVain: Boolean = false) = copy(
         pending = null,
@@ -117,7 +126,10 @@ internal data class MotionSet(
     )
 
     /** Muse may correct a clip once. */
-    fun rejected(nowMs: Long) = when {
+    fun rejected(nowMs: Long, id: String? = pending?.id) = when {
+        id != pending?.id -> copy(late = late.mapNotNull {
+            if (it.id != id) it else if (it.rejections == 0) it.copy(rejections = 1) else null
+        })
         pending == null -> this
         pending.rejections == 0 -> copy(pending = pending.copy(rejections = 1))
         else -> failed(nowMs, inVain = true)
@@ -126,11 +138,14 @@ internal data class MotionSet(
     /** Clips on another background are made anew. The chat stays, so that Muse still knows what it made. */
     fun withBackground(black: Boolean) = if (black == this.black) this else MotionSet(owner, look, thread, black)
 
-    fun accepted(motion: Motion) = copy(
+    /** A late clip leaves the open request alone, unless both are the same one for the camera. */
+    fun accepted(motion: Motion, id: String? = pending?.id) = copy(
         clips = if (motion.kind.camera) clips else (clips + motion).sortedBy { it.addedMs }.takeLast(MAX),
         shots = if (motion.kind.camera) shots.filter { it.kind != motion.kind } + motion else shots,
         tries = tries - motion.kind,
-        pending = null, failures = 0, retryAtMs = 0L,
+        pending = pending?.takeIf { it.id != id && !(motion.kind.camera && it.kind == motion.kind) },
+        late = late.filter { it.id != id },
+        failures = 0, retryAtMs = 0L,
     )
 
     fun save(dir: File) {
@@ -140,10 +155,10 @@ internal data class MotionSet(
         val data = JSONObject().put("owner", owner).put("avatar", look.clip).put("revision", look.revision).put("thread", thread).put("black", black).put("clips", list(clips))
             .put("shots", list(shots)).put("tries", JSONObject(tries.mapKeys { it.key.name }))
             .put("failures", failures).put("retry_at", retryAtMs)
-        pending?.let {
-            data.put("pending", JSONObject().put("id", it.id).put("sent", it.sentMs)
-                .put("rejections", it.rejections).put("kind", it.kind.name).put("scene", it.scene))
-        }
+        fun row(it: Request) = JSONObject().put("id", it.id).put("sent", it.sentMs)
+            .put("rejections", it.rejections).put("kind", it.kind.name).put("scene", it.scene)
+        pending?.let { data.put("pending", row(it)) }
+        data.put("late", JSONArray().apply { late.forEach { put(row(it)) } })
         dir.mkdirs()
         val temp = File.createTempFile("motions-", ".tmp", dir)
         try {
@@ -164,6 +179,9 @@ internal data class MotionSet(
         const val MAX_TRIES = 3
         private const val HOUR_MS = 3_600_000L
         private const val LIMIT_MS = 45 * 60_000L
+        /** On 31 December 2026, Muse was still at work on the first one after 10 minutes. These have no hurry. */
+        private const val CAMERA_LIMIT_MS = 3 * HOUR_MS
+        private const val MAX_LATE = 5
         private const val MAX_WAIT_MS = 24 * HOUR_MS
         private const val FILE = "motions.json"
         private val clipName = Regex("motion-[a-f0-9-]{36}\\.mp4")
@@ -194,11 +212,11 @@ internal data class MotionSet(
                 val tries = data.optJSONObject("tries")?.let { all ->
                     Motion.Kind.entries.filter { all.has(it.name) }.associateWith { all.getInt(it.name) }
                 }.orEmpty()
-                val pending = data.optJSONObject("pending")?.let {
-                    Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), kind(it), it.optString("scene"))
-                }
+                fun request(it: JSONObject) = Request(it.getString("id"), it.getLong("sent"), it.getInt("rejections"), kind(it), it.optString("scene"))
+                val pending = data.optJSONObject("pending")?.let(::request)
+                val late = data.optJSONArray("late")?.let { rows -> (0 until rows.length()).map { request(rows.getJSONObject(it)) } }.orEmpty()
                 MotionSet(owner, Look(data.getString("avatar"), data.optString("revision")), data.getString("thread"), black,
-                    clips(data.getJSONArray("clips")), pending, data.getInt("failures"), data.getLong("retry_at"), clips(data.optJSONArray("shots")), tries)
+                    clips(data.getJSONArray("clips")), pending, data.getInt("failures"), data.getLong("retry_at"), clips(data.optJSONArray("shots")), tries, late)
             }
         } catch (_: Exception) {
             null
