@@ -2,7 +2,9 @@ package jp.nuits.echomuse.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
+import android.os.SystemClock
 import jp.nuits.muse.protocol.RealtimeVoiceCall
 import jp.nuits.muse.protocol.VoicePcmSink
 import java.io.Closeable
@@ -66,6 +68,7 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
     @Synchronized
     override fun writePcm(pcm: ByteArray): Int {
         require(pcm.size in 2..RealtimeVoiceCall.FRAME_BYTES && pcm.size % 2 == 0)
+        if (ScreenSound.recording) record(pcm)
         if (queuedBytes + pcm.size > queueCapacityBytes) throw IOException("Audio playback queue full")
         val wanted = gain()
         if (wanted != volume) {
@@ -78,10 +81,29 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
         return queuedBytes
     }
 
+    private val stamp = AudioTimestamp()
+    private var measuredAtMs = 0L
+
+    /** For the recording of the screen: tells when [pcm] will be heard. */
+    private fun record(pcm: ByteArray) {
+        val now = SystemClock.elapsedRealtime()
+        val queued = queuedBytes
+        if (queued > 0 && now - measuredAtMs >= 1_000 && track.getTimestamp(stamp)) {
+            measuredAtMs = now
+            val ageNs = System.nanoTime() - stamp.nanoTime
+            val heard = stamp.framePosition + ageNs * RealtimeVoiceCall.SAMPLE_RATE / 1_000_000_000
+            val latency = (headWrap + lastHead - heard) * 1_000 / RealtimeVoiceCall.SAMPLE_RATE
+            // After a pause or a flush the timestamp can be an old one.
+            if (ageNs in 0..1_000_000_000 && latency in 0..400) ScreenSound.latencyMs = latency
+        }
+        ScreenSound.play(this, pcm, now + queued / 2 * 1_000L / RealtimeVoiceCall.SAMPLE_RATE + ScreenSound.latencyMs)
+    }
+
     @Synchronized
     override fun flushPcm(): Int {
         if (released) return 0
         val discarded = queuedBytes
+        ScreenSound.cut(this)
         track.pause()
         track.flush()
         writtenFrames = 0
@@ -95,6 +117,7 @@ internal class VoiceTrack(usage: Int, private val gain: () -> Float) : VoicePcmS
     override fun close() {
         if (released) return
         released = true
+        ScreenSound.cut(this)
         try {
             track.pause()
             track.flush()
