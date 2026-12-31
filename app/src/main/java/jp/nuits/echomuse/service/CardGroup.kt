@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import java.lang.ref.WeakReference
 
 /** Cards that belong together: a summary with its pages, and those of them that also take a turn on the standby screen. See docs/cards.md. */
 internal interface CardGroup {
@@ -26,6 +27,16 @@ internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, privat
     BitmapDrawable(resources, bitmap), ExplainedPicture {
     /** The view to open for a point of the picture. A touch beside all parts opens nothing, and only the arrow leads back. */
     open fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second?.ifEmpty { null }
+
+    /** How many cards are above it: none without an arrow. */
+    open val depth: Int get() = if (parts.any { it.first.contains(1f, 1f) }) 1 else 0
+    private var from: WeakReference<Drawable>? = null
+
+    /** The user pressed a part of [card], and this one opens for that. Not a strong reference, because a card is large. */
+    fun openedFrom(card: Drawable) { from = WeakReference(card) }
+
+    /** Where this card lies as seen from [before]: 1 if the user went on to it, -1 if they went back up, 0 if it came by itself or is on the same level. */
+    fun way(before: Drawable?): Int = if (before is PagePicture && from?.get() === before) depth.compareTo(before.depth) else 0
 }
 
 /** The disaster information, the weather and the news. */

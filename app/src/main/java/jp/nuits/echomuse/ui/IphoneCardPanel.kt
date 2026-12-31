@@ -45,8 +45,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** A card about the iPhone. */
-internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?, start: Int) :
+internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?, start: Int, private val item: Boolean) :
     ScrolledPicture(context.resources, bitmap, parts, rows, start.toFloat()) {
+    /** The text of one item is behind the list. */
+    override val depth get() = if (item) 2 else super.depth
+
     /** Muse only learns what kind of card it is. */
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "iphone")
         .put("note", "Notifications, calls and messages of the user's iPhone. They are private, so you do not get them. Tell the user to read them on the screen.")
@@ -67,7 +70,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
             ?: page(view.list, view.offset, content)
     }
 
-    private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, start: Int = 0, draw: Canvas.() -> Unit): Drawable {
+    private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, start: Int = 0, item: Boolean = false, draw: Canvas.() -> Unit): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
@@ -75,7 +78,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         // The shadow behind the picture needs to know that nothing shows through.
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
-        return IphonePicture(context, bitmap, parts, rows, start)
+        return IphonePicture(context, bitmap, parts, rows, start, item)
     }
 
     private fun summary(content: IphoneContent): Drawable {
@@ -169,7 +172,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
     }
 
     private fun item(view: IphoneView.Item, row: Row, content: IphoneContent): Drawable {
-        return picture(listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.offset))) {
+        return picture(listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.offset)), item = true) {
             heading(view.list, time(row.time, content))
             text(row.name, EDGE, 92f, 22f, bold = true, maxWidth = WIDTH - 2 * EDGE)
             paragraph(row.text, 108f, 8)

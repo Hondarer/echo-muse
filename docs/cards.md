@@ -34,6 +34,9 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - A field of a summary opens its page. The whole field takes the touch.
 - The round arrow **<** at the upper left always leads one step up: from a page to its summary, and from 警報・注意報の見通し to 警報・注意報. It does so also if the page took its turn on the standby screen or was opened by Muse. It takes the touch in the corner of 88 x 72 pixels.
 - Nothing else leads back. A touch beside all parts only holds the card. This is the same on every card.
+- On the standby screen, what is higher lies on the left. If the user goes on to a page, it comes from the right in 0.3 s, and what is above it comes back from the left (`CardSlide`). So it is with 警報・注意報の見通し, the whole text of an item of a list, and the card for calling somebody with its pages. A touch in the meantime ends the movement.
+  - `PagePicture.depth` tells which card is higher. It is 0 without an arrow and 1 with one. A card behind a page overrides it with 2.
+  - A card that comes by itself fades in, and so does one of the same level, such as the next earthquake. In a call with Muse, the cards change at once. So do the cards of a call of the iPhone.
 - What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
 - Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is white. The arrow still leads up in one step.
 - Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.

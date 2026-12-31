@@ -1154,7 +1154,7 @@ class MainActivity : Activity() {
         }
         val room = CallPictureView.ROOM
         place(callPictureView, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
-        callDial = DialCard(context, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
+        callDial = DialCard(context, { EchoMuseRuntime.phone }, slides = false, EchoMuseRuntime::closeDial)
         place(callDial, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
         val cameraWidth = CallCameraView.widthFor(MusePictures.HEIGHT)
@@ -2255,7 +2255,7 @@ class MainActivity : Activity() {
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
         // Only the one that can be seen counts how long it is left alone.
-        standbyDeck.showDial(st.dial.takeIf { stage == ScreenStage.STANDBY })
+        standbyDeck.showDial(st.dial.takeIf { stage == ScreenStage.STANDBY }, watched)
         callDial.show(st.dial.takeIf { stage == ScreenStage.CALL })
         when (stage) {
             ScreenStage.STANDBY -> if (!showSuspended) renderStandby(st, watched) else releaseClip()

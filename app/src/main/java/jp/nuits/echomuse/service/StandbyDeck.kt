@@ -181,9 +181,10 @@ internal class StandbyDeck(
         else if (st.standbyCard != null) until = clock() + st.cards.restSeconds * 1_000L
     }
 
-    /** Shows what the user opened from a card. The next card is still the one after the last that came by itself. */
-    fun open(picture: Drawable) {
+    /** Shows what the user opened by pressing a part of the card [from]. The next card is still the one after the last that came by itself. */
+    fun open(picture: Drawable, from: Drawable? = null) {
         hold()
+        if (from != null) (picture as? PagePicture)?.openedFrom(from)
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }
 

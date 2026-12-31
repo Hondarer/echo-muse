@@ -1610,10 +1610,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     internal fun touchCard(view: String?) {
         val deck = standbyDeck ?: return
         deck.hold()
+        // Some cards take a moment, and another one can come by itself meanwhile.
+        val pressed = _state.value.standbyCard
         if (view != null) scope.launch {
             try {
                 browse(view) { picture ->
-                    deck.open(picture)
+                    deck.open(picture, pressed)
                     true
                 }
             } catch (e: CommandFailure) {
