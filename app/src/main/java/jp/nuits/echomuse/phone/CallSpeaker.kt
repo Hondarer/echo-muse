@@ -11,6 +11,8 @@ import kotlin.math.roundToInt
 internal interface CallSpeaker : Closeable {
     /** Never waits: sound that finds no room is lost rather than played late. */
     fun play(samples: ShortArray)
+    /** Null where it is not known. */
+    val progress: Played? get() = null
     /** For the log. */
     val report: String get() = ""
 }
@@ -53,6 +55,9 @@ internal class EchoSpeaker : CallSpeaker {
         val taken = track.write(sound, 0, sound.size, AudioTrack.WRITE_NON_BLOCKING)
         lost += sound.size - taken.coerceAtLeast(0)
     }
+
+    override val progress get() = Played((track.playbackHeadPosition.toLong() * 1_000 / CallSound.SPEAKER_RATE).toInt(),
+        (lost.toLong() * 1_000 / CallSound.SPEAKER_RATE).toInt(), track.underrunCount)
 
     override val report get() = "speaker: ${room.frames * 1_000 / CallSound.SPEAKER_RATE} ms may wait, ${track.underrunCount} breaks, ${lost * 1_000 / CallSound.SPEAKER_RATE} ms lost, caller ${lift.speechDb?.roundToInt()} dB, up by ${lift.liftDb.roundToInt()} dB, trim ${0f.roundToInt()} dB"
 

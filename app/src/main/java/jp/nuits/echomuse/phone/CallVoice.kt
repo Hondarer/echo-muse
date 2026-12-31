@@ -13,8 +13,9 @@ internal class CallVoice(
     private val log: (String) -> Unit = {},
 ) {
     private class Line(val pipe: CallPipe, val speaker: CallSpeaker) {
-        /** The microphone has brought its first sound. */
-        @Volatile var micReady = false
+        private val openedAt = System.nanoTime()
+        val now get() = (System.nanoTime() - openedAt) / 1_000_000
+        val watch = StartWatch()
     }
 
     @Volatile private var line: Line? = null
@@ -60,7 +61,7 @@ internal class CallVoice(
         opened.use { mic ->
             while (line === mine) {
                 val room = mic.read() ?: run { ended(mine, "the microphone stopped"); return }
-                mine.micReady = true
+                mine.watch.mic(mine.now)
                 val samples = toPhone.convert(room)
                 howl.pass(samples)
                 if (!muted && line === mine) mine.pipe.write(samples)
@@ -75,11 +76,13 @@ internal class CallVoice(
             val soft = SoftStart()
             while (line === mine) {
                 val samples = mine.pipe.read() ?: break
+                val came = samples.copyOf()
                 howl.pass(samples)
-                soft.pass(samples, mine.micReady)
+                soft.pass(samples)
                 speaker.play(samples)
+                mine.watch.block(mine.now, came, speaker.progress)
             }
-            log("${speaker.report}; ${soft.report}")
+            log("${speaker.report}; ${mine.watch.report}")
         }
         ended(mine, "callaudio went away")
     }
