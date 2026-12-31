@@ -58,10 +58,11 @@ class CardSlideTest {
         override fun contacts(then: (List<PhoneContact>) -> Unit) = then(emptyList())
     }
     private var loads = true
+    private var late = {}
     private var gone = false
     private val went = mutableListOf<Drawable>()
     private val above = object : CardAbove {
-        override fun load(view: String, show: (Drawable) -> Unit) { if (loads) show(summary) }
+        override fun load(view: String, show: (Drawable) -> Unit) { if (loads) show(summary) else late = { show(summary) } }
         override fun go(from: Drawable, to: Drawable) = !gone.also { went += to }
     }
     private val deck = StandbyDeckView(
@@ -223,7 +224,7 @@ class CardSlideTest {
     }
 
     /** Moves a finger over [view] by [right] and [down] in ten steps of [step] ms, and lifts it if it is [up]. */
-    private fun swipe(view: View, right: Float, down: Float = 0f, step: Long = 20, x: Float = 100f, y: Float = 200f, up: Boolean = true) {
+    private fun swipe(view: View, right: Float, down: Float = 0f, step: Long = 20, x: Float = 100f, y: Float = 200f, up: Boolean = true, rest: Long = 200) {
         val start = SystemClock.uptimeMillis()
         val at = IntArray(2).also(view::getLocationInWindow)
         fun send(action: Int, share: Float) = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, at[0] + x + right * share, at[1] + y + down * share, 0).let {
@@ -233,7 +234,7 @@ class CardSlideTest {
         }
         send(MotionEvent.ACTION_DOWN, 0f)
         for (i in 1..10) { idle(step); send(MotionEvent.ACTION_MOVE, i / 10f) }
-        idle(200)
+        idle(rest)
         if (up) send(MotionEvent.ACTION_UP, 1f)
     }
 
@@ -247,7 +248,7 @@ class CardSlideTest {
         idle(400)
         assertTrue(still.sameAs(screen()))
         // Not far enough, or back again.
-        swipe(deck, 150f)
+        swipe(deck, 130f)
         idle(400)
         assertTrue(went.isEmpty())
         assertTrue(still.sameAs(screen()))
@@ -263,6 +264,97 @@ class CardSlideTest {
         swipe(deck, 400f)
         idle(400)
         assertEquals("nothing is above it", 1, went.size)
+    }
+
+    @Test fun aFifthOfTheWidthOrAFastSwipeIsEnough() {
+        fun leads(right: Float, down: Float = 0f, step: Long = 20, rest: Long = 200): Boolean {
+            deck.show(null)
+            deck.show(page)
+            went.clear()
+            swipe(deck, right, down, step, rest = rest)
+            idle(400)
+            return went.isNotEmpty()
+        }
+        assertTrue(leads(160f))
+        assertFalse(leads(140f))
+        // 800 and 200 pixels in a second.
+        assertTrue(leads(80f, step = 10, rest = 0))
+        assertFalse(leads(80f, step = 40, rest = 0))
+        assertTrue(leads(30f, step = 5, rest = 0))
+        // Fast, but the finger rests before it goes up.
+        assertFalse(leads(80f, step = 10))
+        // A touch that slips.
+        assertFalse(leads(20f, step = 1, rest = 0))
+        // A little aslant is fine, but what goes as much up or down is not, however fast.
+        assertTrue(leads(200f, 100f))
+        for (down in listOf(150f, 200f, 300f, -150f, -300f)) assertFalse("$down", leads(200f, down, step = 10, rest = 0))
+    }
+
+    @Test fun aFlickLeadsBackWithoutAnyMovementBeforeTheEnd() {
+        deck.show(page)
+        val start = SystemClock.uptimeMillis()
+        for ((action, x, ms) in listOf(Triple(MotionEvent.ACTION_DOWN, 100f, 0L), Triple(MotionEvent.ACTION_UP, 150f, 60L)))
+            MotionEvent.obtain(start, start + ms, action, x, 200f, 0).let { deck.dispatchTouchEvent(it); it.recycle() }
+        idle(400)
+        assertEquals(1, went.size)
+        assertTrue("it presses nothing", touched.all { it == null })
+        assertEquals(Color.RED to Color.RED, ends())
+    }
+
+    @Test fun aFlickWaitsForTheCardAbove() {
+        loads = false
+        deck.show(page)
+        val still = screen()
+        swipe(deck, 60f, step = 5, rest = 0)
+        idle(200)
+        assertTrue(still.sameAs(screen()))
+        late()
+        idle(100)
+        assertEquals("it still moves", Color.RED to Color.BLUE, ends())
+        idle(400)
+        assertEquals(1, went.size)
+        assertEquals(Color.RED to Color.RED, ends())
+        // Another touch, another card, or too long a time calls it off.
+        for (stop in listOf({ swipe(deck, 0f) }, { deck.show(Card(Color.GREEN, 1)) }, { idle(2_000) })) {
+            deck.show(null)
+            deck.show(page)
+            went.clear()
+            swipe(deck, 60f, step = 5, rest = 0)
+            stop()
+            late()
+            idle(1_000)
+            assertTrue(went.isEmpty())
+        }
+    }
+
+    @Test fun theFeelCanBeTriedOut() {
+        assertEquals(SwipeFeel(.1f, 300f, 12f, 1f), SwipeFeel.of("0.1, 300,12,1"))
+        for (wrong in listOf(null, "", "0.1", "a,b,c,d", "0,300,12,1", "0.1,300,12,1,5")) assertEquals(wrong, null, SwipeFeel.of(wrong))
+        android.provider.Settings.Global.putString(activity.contentResolver, SwipeFeel.SETTING, "0.5,5000,24,1.5")
+        deck.show(page)
+        swipe(deck, 300f)
+        assertTrue(went.isEmpty())
+        swipe(deck, 400f)
+        assertEquals(1, went.size)
+    }
+
+    @Test fun aListScrollsAsBefore() {
+        val rows = jp.nuits.echomuse.service.ScrolledRows(20, 82f, 6f, 62f, 352f, Color.BLACK, { _, _ -> null }) {}
+        val list = object : jp.nuits.echomuse.service.ScrolledPicture(activity.resources, Card(Color.BLUE, 1).bitmap, listOf(RectF(0f, 0f, 88f, 72f) to "up"), rows) {
+            override fun facts(japanese: Boolean) = JSONObject()
+        }
+        deck.show(list)
+        arrange()
+        for (right in listOf(0f, 40f, 80f)) {
+            list.scrollTo(0f)
+            swipe(deck, right, -120f, y = 300f)
+            assertTrue("$right ${list.offset}", list.offset > 80f)
+        }
+        assertTrue(went.isEmpty())
+        list.scrollTo(0f)
+        swipe(deck, 300f, -40f)
+        assertEquals("the list stays while the card moves", 0f, list.offset, 12f)
+        assertEquals(1, went.size)
     }
 
     @Test fun otherMovementsAreNoSwipe() {
@@ -331,7 +423,7 @@ class CardSlideTest {
         (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
         cards.show(page, hidden = false)
         val still = screen()
-        swipe(cards, 150f)
+        swipe(cards, 130f)
         idle(400)
         assertTrue(still.sameAs(screen()))
         swipe(cards, 400f)
