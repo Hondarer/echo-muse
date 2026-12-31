@@ -107,14 +107,22 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
         this.connected = connected
         if (!connected) box.clear()
         worker.post {
+            worker.removeCallbacks(open)
             worker.removeCallbacks(ask)
             worker.removeCallbacks(askOn)
             if (connected) {
+                worker.postDelayed(open, OPEN_AFTER_MS)
                 ASK_AFTER_MS.forEach { worker.postDelayed(ask, it) }
                 worker.postDelayed(askOn, ASK_ON_MS)
             }
         }
     }
+
+    /**
+     * Only opens what is closed. Android may already be copying the contacts, which can take longer than this. Closing their connection
+     * then left it stuck until Bluetooth was turned off and on.
+     */
+    private val open = Runnable { send(empty = false) }
 
     /** Without contacts, the helper only closes their connection, so it is asked once more to open it again. */
     private val ask = Runnable {
@@ -194,8 +202,9 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
         private const val MESSAGE = "android.bluetooth.mapmce.profile.action.MESSAGE_RECEIVED"
         private const val EXTRA = "android.bluetooth.mapmce.profile.extra"
         private const val FROM_BLUETOOTH = "android.permission.BLUETOOTH_PRIVILEGED"
-        /** The first once the connection for the sound has settled. */
-        private val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000)
+        /** Once the connection for the sound has settled. */
+        private const val OPEN_AFTER_MS = 5_000L
+        private val ASK_AFTER_MS = longArrayOf(60_000, 300_000)
         private const val ASK_ON_MS = 900_000L
         private const val REOPEN_MS = 5_000L
         private const val SETTLE_MS = 5_000L
