@@ -294,10 +294,7 @@ internal class StandbyMotions(
             }
             val dir = dir() ?: throw CommandFailure("unavailable", "device unavailable")
             val current = checkNotNull(set)
-            if (current.pending?.id == id) current.missed(now(), limited, untilMs).let { next ->
-                // One that cannot be corrected is made anew later.
-                store(dir, if (limited) next else next.copy(flaws = next.flaws - current.pending.kind))
-            }
+            if (current.pending?.id == id) store(dir, current.missed(now(), limited, untilMs))
             CallDiagnostics.record(COMMAND, if (limited) "limit" else "not_delivered")
             JSONObject().put("noted", true)
         }

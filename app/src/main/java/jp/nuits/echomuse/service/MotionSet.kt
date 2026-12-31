@@ -108,24 +108,30 @@ internal data class MotionSet(
         if (pending != null) return false
         // After a failure, wait. The upper bound keeps a clock that was wrong from blocking this for long.
         if (retryAtMs - nowMs in 1..MAX_WAIT_MS) return false
-        if (nowMs < pausedUntilMs) return wanted(useful) != null
+        // A clip that Muse has made already takes nothing from its limit.
+        if (nowMs < pausedUntilMs) return missingShot(useful)?.let { it in remakes || it in flaws } == true
         if (clips.size < INITIAL || missingShot(useful) != null) return true
         return day(clips.maxOf { it.addedMs }, zone) < day(nowMs, zone)
     }
 
-    private fun wanted(useful: Set<Motion.Kind>) = missingShot(useful)?.takeIf { it in remakes }
-
-    /** What the user asked for comes first. */
+    /** First what the user asked for, then what Muse only has to correct, then what is not there at all, and new versions last. */
     private fun missingShot(useful: Set<Motion.Kind>): Motion.Kind? = Motion.Kind.entries.filter { kind ->
         kind.special && kind in useful && (tries[kind] ?: 0) < MAX_TRIES &&
             (kind in remakes || kind !in removed && shots.none { it.kind == kind && it.scene == version(kind) })
-    }.let { missing -> missing.firstOrNull { it in remakes } ?: missing.firstOrNull() }
+    }.minByOrNull { kind ->
+        when {
+            kind in remakes -> 0
+            kind in flaws -> 1
+            shots.none { it.kind == kind } -> 2
+            else -> 3
+        }
+    }
 
     /** The special clips come right after the first ones for the standby screen. */
-    fun nextKind(useful: Set<Motion.Kind>): Motion.Kind = missingShot(useful)?.takeIf { clips.size >= INITIAL || it in remakes } ?: nextKind
+    fun nextKind(useful: Set<Motion.Kind>): Motion.Kind = missingShot(useful)?.takeIf { clips.size >= INITIAL || it in remakes || it in flaws } ?: nextKind
 
     /** The user asks, so earlier failures do not count. A pause goes on for all others. */
-    fun remake(kind: Motion.Kind) = copy(remakes = remakes + kind, removed = removed - kind, tries = tries - kind, failures = 0, retryAtMs = 0L)
+    fun remake(kind: Motion.Kind) = copy(remakes = remakes + kind, removed = removed - kind, tries = tries - kind, flaws = flaws - kind, failures = 0, retryAtMs = 0L)
 
     /** A clip that the user has asked for meanwhile still comes. */
     fun remove(kind: Motion.Kind) = copy(shots = shots.filter { it.kind != kind }, removed = removed + kind,
@@ -155,6 +161,8 @@ internal data class MotionSet(
      */
     fun missed(nowMs: Long, limited: Boolean = false, untilMs: Long? = null) = copy(
         pending = null, late = (late + listOfNotNull(pending)).takeLast(MAX_LATE),
+        // Not once more while the pause lasts.
+        flaws = pending?.let { flaws - it.kind } ?: flaws,
     ).paused(nowMs, limited, untilMs)
 
     /**
@@ -229,13 +237,13 @@ internal data class MotionSet(
         pending = pending?.takeIf { it.id != id && !(motion.kind.special && it.kind == motion.kind) },
         late = late.filter { it.id != id },
         failures = 0, retryAtMs = 0L,
-        // Muse finishes a clip that it began before it reached its limit. The limit is still there after that.
+        // Muse finishes a clip that it began before it reached its limit, and corrects one. The limit is still there after that.
         misses = if (stillLimited(id)) misses else 0,
         pausedUntilMs = if (stillLimited(id)) pausedUntilMs else 0L,
         limited = stillLimited(id),
     )
 
-    private fun stillLimited(id: String?) = limited && pending?.id != id
+    private fun stillLimited(id: String?) = limited && (pending?.id != id || pending?.kind in flaws)
 
     fun save(dir: File) {
         fun list(clips: List<Motion>) = JSONArray().apply {
@@ -274,7 +282,11 @@ internal data class MotionSet(
         const val MAX_CORRECTIONS = 2
         const val STOPPED = Long.MAX_VALUE
         /** Saved with the special clips. Raise it with their directions, and they are made anew. The old ones play until then. */
-        fun version(kind: Motion.Kind) = if (kind.camera) "2" else "1"
+        fun version(kind: Motion.Kind) = when (kind) {
+            Motion.Kind.VIDEO -> "3"
+            Motion.Kind.PHOTO -> "2"
+            else -> "1"
+        }
         private const val HOUR_MS = 3_600_000L
         private const val LIMIT_MS = 45 * 60_000L
         /** On 31 December 2026, Muse was still at work on the first one after 10 minutes. These have no hurry. */
@@ -285,6 +297,7 @@ internal data class MotionSet(
         /** The limit of Muse for clips is one for a week. */
         const val WEEK_MS = 7 * DAY_MS
         private const val FILE = "motions.json"
+        private const val OLD_CHECK = "The check was too strict and is fixed now. Deliver the file as it is, without changes."
         private val clipName = Regex("motion-[a-f0-9-]{36}\\.mp4")
 
         fun newFile(dir: File, id: String) = File(dir, "motion-$id.mp4")
@@ -332,7 +345,9 @@ internal data class MotionSet(
                     data.optLong("asked"), data.optString("question"), flaws)
                     .let {
                         // Saved before there were pauses, while Muse did not deliver.
-                        if (data.has("misses") || tries.isEmpty() || late.isEmpty()) it
+                        if (data.has("misses") || tries.isEmpty()) it
+                        // Refused by a check that was too strict, on the day when Muse reached its limit.
+                        else if (late.isEmpty()) it.copy(limited = true, pausedUntilMs = it.retryAtMs + WEEK_MS, flaws = tries.keys.associateWith { OLD_CHECK })
                         else it.copy(misses = 1, pausedUntilMs = late.maxOf { request -> request.sentMs } + WEEK_MS, askedMs = late.maxOf { request -> request.sentMs })
                     }
             }
