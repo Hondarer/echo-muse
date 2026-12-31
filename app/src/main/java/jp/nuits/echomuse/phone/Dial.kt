@@ -59,8 +59,8 @@ internal object KanaIndex {
         return if (first == 'ゔ') 0 else if (first in 'ぁ'..'ん') STARTS.indexOfLast { it <= first } else null
     }
 
-    /** The rows are only of use if most contacts are in one of them. */
-    fun useful(contacts: List<PhoneContact>) = contacts.size >= 8 && contacts.count { of(it) != null } * 2 > contacts.size
+    /** The rows are of use unless nearly all contacts are in none of them. An iPhone only has the reading of some. */
+    fun useful(contacts: List<PhoneContact>) = contacts.size >= 8 && contacts.count { of(it) != null } * 4 >= contacts.size
 
     /** By their reading, and those without one after them. */
     fun sorted(contacts: List<PhoneContact>): List<PhoneContact> {

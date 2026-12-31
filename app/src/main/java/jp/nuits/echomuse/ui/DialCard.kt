@@ -241,12 +241,12 @@ internal class DialCard(context: Context, private val actions: () -> DialActions
         canvas.backButton(BACK_X, BACK_Y)
         canvas.text(context.getString(R.string.dial_contacts), HEAD, 44f, TITLE, bold = true)
         val parts = mutableListOf(DevicePanel.ARROW to BACK)
-        if (all != null && KanaIndex.useful(all)) KanaIndex.ROWS.forEachIndexed { i, kana ->
-            val box = RectF(228f + i * 49.5f, 12f, 228f + i * 49.5f + 45, 54f)
+        if (all != null && KanaIndex.useful(all)) (KanaIndex.ROWS.map { it.toString() } + context.getString(R.string.dial_others)).forEachIndexed { i, kana ->
+            val box = RectF(180f + i * 49.5f, 12f, 180f + i * 49.5f + 45, 54f)
             // Without anybody there, it leads to the next one.
             val first = all.indexOfFirst { (KanaIndex.of(it) ?: KanaIndex.ROWS.size) >= i }.takeIf { it >= 0 } ?: all.lastIndex
             canvas.drawRoundRect(box, 10f, 10f, fill(BUTTON))
-            canvas.centered(kana.toString(), box.centerX(), 41f, 21f, Color.WHITE)
+            canvas.centered(kana, box.centerX(), 41f, 21f, Color.WHITE)
             parts += box to "r$first"
         }
         if (all.isNullOrEmpty()) canvas.text(context.getString(if (all == null) R.string.dial_reading else R.string.dial_no_contacts), EDGE, 100f, 21f, SOFT, maxWidth = WIDTH - 2 * EDGE)
