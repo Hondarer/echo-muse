@@ -126,14 +126,17 @@ internal class ChatPictures(
     }
 
     /** Takes a picture that Muse sent with a command. */
-    fun command(loaded: Loaded) = synchronized(slides) {
+    fun command(loaded: Loaded): Boolean = synchronized(slides) {
         val group = Group(Entry(loaded, null, PicturePlace.FIRST), turn(), clock(), command = true)
         val current = held ?: visible()
+        if (loaded.picture is SlidePicture && current === held && current?.turn?.number == group.turn.number &&
+            current.pictures.count { it.loaded.picture is SlidePicture } >= Slides.LIMIT) return@synchronized false
         when {
             current?.turn?.number != group.turn.number -> hold(group)
             current === held -> current.add(Entry(loaded, null, order.next()))
             loaded.content !in current.contents -> hold(group)
         }
+        true
     }
 
     /** Runs until cancelled. */

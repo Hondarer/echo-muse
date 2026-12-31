@@ -401,6 +401,7 @@ object EchoMuseRuntime {
     private var standbyDeck: StandbyDeck? = null
     /** What was on the screen when the present call started. */
     @Volatile private var callCard: CallCard? = null
+    @Volatile private var slides: Slides? = null
     private var disasterJob: Job? = null
     @Volatile private var cardArrival: CardArrival? = null
     private var axis: AxisLink? = null
@@ -693,7 +694,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play`: MP3 on this VM, also in calls.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
-- In a call, link cards and image links that you post in the chat appear on this screen. For a web picture, post a card of the full original image. Do not send the same picture again with a command. Use `echo_muse.display.draw_url` only if you cannot post a card.
+- Calls show chat cards and image links. Post web pictures as full original image cards. Use `echo_muse.display.draw_url` only if you cannot post a card. Never send a picture twice.
+- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`.
 - Image file on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
@@ -1822,6 +1824,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             activeCallOwnerKey = pairing.pairingId
             // The next card may come while the chime plays, but the user saw this one.
             callCard = CallCard.of(state, briefing?.panel)
+            slides = appContext?.let { context ->
+                Slides(context.resources) { panel ->
+                    synchronized(callLock) { isCallGenActive(callGen) && showPanel(pairing.pairingId, panel) }
+                }
+            }
         }
 
         closeSoundPlayer()
@@ -2342,6 +2349,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     }
 
     private fun resetCallState(guardUntil: Long, end: CallEnd) {
+        slides = null
         callCard = null
         preRollBuffer.reset()
         wakeCalls.reset()
@@ -3573,7 +3581,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         return { loaded ->
             val pictures = callPictures
             if (pictures == null) showPicture(callGen, loaded.picture, fromChat = false)
-            else isCallGenActive(callGen).also { if (it) pictures.command(loaded) }
+            else isCallGenActive(callGen) && pictures.command(loaded)
         }
     }
 
@@ -3613,6 +3621,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 CommandPermissions.result(e) ?: throw e
             }
         }
+        fun allowed() {
+            if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        }
+        fun currentSlides() = slides?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey }
         val percentParam = mapOf(
             "percent" to Parameter(JsonType.INTEGER, "Absolute percentage from 0 to 100 inclusive."),
         )
@@ -3620,6 +3632,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             session.soundPlayCommand(player),
             MusePictures.command(session) { beginPicture(ownerKey) },
             MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
+            Slides.command(session, ::allowed, ::currentSlides),
+            Slides.guide(::allowed),
             motions.command(session, ownerKey),
             MuseReactions.command { emoji ->
                 if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
@@ -3701,6 +3715,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + CallCard.command(
             allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            lastSlide = { currentSlides()?.last },
             card = { callCard?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } },
             japanese = { java.util.Locale.getDefault().language == "ja" },
             draw = { notice -> appContext?.let { withContext(Dispatchers.Main) { NoticeDetail.picture(it, _state.value.museName, notice) } } },

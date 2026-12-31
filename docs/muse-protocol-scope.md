@@ -182,7 +182,9 @@ The cards are a list of their own ([StandbyDeck.kt](../app/src/main/java/jp/nuit
 - Whenever the standby screen comes to the front (at the start, or after the settings, a call, a report that opened by itself, or night mode), it has the large clock for twice the time of one card, but at least 30 seconds (`restSeconds`). Then the cards begin with the first one. A touch on the time or the date beside a card leads there for the same time, but then the next card follows.
 - If there is no card at all, the screen has the large clock, as in night mode.
 
-### The card from before the call (`echo_muse.standby.explain_card`)
+### Cards and slides (`echo_muse.standby.explain_card`)
+
+After `echo_muse.slide.guide`, Muse can use `echo_muse.slide.show` for [slides](slides.md). With no `which`, the command below prefers `last_slide` in this call and falls back to `before_call`.
 
 When a call starts, the device keeps what was on the screen: the card or the view that the user opened from it, an open message, or a report that opened by itself. "さっきのカードを説明して" makes Muse call this command, which shows the same picture again in the place of a picture and returns what is on it as `card`. The implementation is in [CallCard.kt](../app/src/main/java/jp/nuits/echomuse/service/CallCard.kt).
 
