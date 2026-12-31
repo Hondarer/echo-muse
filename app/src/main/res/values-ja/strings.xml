@@ -151,8 +151,8 @@
     <string name="dialog_special_remake">Muse に動画を作り直してもらいます。Muse の利用枠を 1 本分使います。\n\n新しい動画が届くまで、今の動画を使います。</string>
     <string name="dialog_special_delete">この動画を削除します。元には戻せません。\n\n削除したあとは、いつもの動きを使います。「作る」を押すまで、新しい動画は頼みません。</string>
     <string name="dialog_special_start">頼む</string>
-    <string name="settings_motions_paused">動画が届かないため、%1$sまで自動では頼みません</string>
-    <string name="settings_motions_limited">動画生成の上限のため、%1$sまで自動では頼みません</string>
+    <string name="settings_motions_paused">動画が届かないため、%1$s まで自動では頼みません</string>
+    <string name="settings_motions_limited">動画生成の上限のため、%1$s まで自動では頼みません</string>
     <string name="settings_motions_stopped">動画が届かないため、自動で頼むのを止めています</string>
     <string name="dialog_special_paused">前に頼んだ動画が届いていません。Muse の動画生成が上限に達していると、今回も届きません。</string>
     <string name="dialog_motions_start">始める</string>

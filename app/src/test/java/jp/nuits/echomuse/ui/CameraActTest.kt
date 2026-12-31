@@ -14,6 +14,7 @@ import jp.nuits.echomuse.service.CameraAct
 import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.Motion
+import jp.nuits.echomuse.service.MotionPause
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -135,6 +136,18 @@ class CameraActTest {
         val off = on.copy(cameraEnabled = false, phoneReach = null)
         assertEquals(List(4) { false }, rows(off).map { button(it, "Make").isEnabled })
         assertEquals("What is there can still be deleted", listOf(true, true, false, false), rows(off).map { button(it, "Delete").isEnabled })
+    }
+
+    @Test fun theSettingsTellWhyNoClipsAreAskedFor() {
+        view("settingsOverlay").visibility = View.VISIBLE
+        val until = java.time.LocalDate.of(2027, 1, 7).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun note(pause: MotionPause?): String? {
+            render.invoke(activity, call.copy(callPhase = CallPhase.IDLE, motionsEnabled = true, motionPause = pause))
+            return (view("motionsNote") as TextView).takeIf { it.visibility == View.VISIBLE }?.text?.toString()
+        }
+        assertNull(note(null))
+        assertEquals("動画が届かないため、1/7 まで自動では頼みません", note(MotionPause(until, limited = false)))
+        assertEquals("動画生成の上限のため、1/7 まで自動では頼みません", note(MotionPause(until, limited = true)))
     }
 
     @Test fun theAvatarFollowsACallOfTheIphone() {
