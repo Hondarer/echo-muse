@@ -9,6 +9,7 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.line
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.outlined
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
+import kotlin.math.IEEErem
 import kotlin.math.cos
 import kotlin.math.hypot
 
@@ -24,6 +25,9 @@ internal data class MapFrame(val latitude: Double, val longitude: Double, val de
         private const val MARGIN_Y = 44
         /** Between the user and the nearest place, so that one mark does not cover the other. */
         private const val APART = 60
+
+        /** The same [longitude], but beyond 180 degrees if that is the shorter way from [home]. */
+        fun shortWay(longitude: Double, home: Double) = home + (longitude - home).IEEErem(360.0)
 
         /** The frame with the user and all [places] (latitude and longitude) on a map of this size in pixels. */
         fun around(latitude: Double, longitude: Double, places: List<Pair<Double, Double>>, width: Float, height: Float): MapFrame {
@@ -93,6 +97,10 @@ internal class MapView(
         }
         return x(east.toDouble()) >= left - 2 && x(west.toDouble()) <= right + 2 && y(south.toDouble()) >= -2 && y(north.toDouble()) <= bottom + 2
     }
+
+    /** With the name to the left of the mark if it would go beyond the edge of the map. */
+    fun homeInside(latitude: Double, longitude: Double, name: String) =
+        home(latitude, longitude, name, toLeft = x(longitude) + 18 + paint(19f, true).measureText(name) > right)
 
     /** The name stands to the right of the mark, or to its left with [toLeft]. */
     fun home(latitude: Double, longitude: Double, name: String, toLeft: Boolean = false) {

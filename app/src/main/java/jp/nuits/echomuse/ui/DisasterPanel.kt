@@ -152,15 +152,16 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         canvas.text(s(R.string.early_reported, time), 28f, 366f, 20f, maxWidth = inner)
         if (!warning.cancelled) canvas.text(s(R.string.early_note), 28f, 446f, 17f, FAINT, maxWidth = inner)
         val latitude = warning.latitude ?: region.latitude
-        val longitude = warning.longitude ?: region.longitude
+        val longitude = MapFrame.shortWay(warning.longitude ?: region.longitude, region.longitude)
         val width = maxOf(3.6, abs(longitude - region.longitude) * 1.7, abs(latitude - region.latitude) * 1.9).coerceAtMost(16.0)
+        val frame = MapFrame.around(region.latitude, region.longitude, listOf(latitude to longitude), EARLY_WIDTH - EARLY_MAP, EARLY_HEIGHT.toFloat())
         val map = canvas.map(
-            EARLY_MAP, (latitude + region.latitude) / 2, (longitude + region.longitude) / 2, width,
+            EARLY_MAP, frame.latitude, frame.longitude, maxOf(width, frame.degrees),
             shapes = quakeAreas, right = EARLY_WIDTH, bottom = EARLY_HEIGHT,
         ) { code -> warning.areas[code]?.takeIf { !warning.cancelled }?.let { shakingColor(it.strongest) } ?: LAND }
         val known = warning.latitude != null && warning.longitude != null
         if (known) canvas.cross(map.x(longitude), map.y(latitude))
-        map.home(region.latitude, region.longitude, region.shortName(japanese))
+        map.homeInside(region.latitude, region.longitude, region.shortName(japanese))
         if (warning.sample) canvas.sampleMark(EARLY_WIDTH)
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
@@ -584,9 +585,11 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         // Without an epicenter, the place that shook most stands for it.
         val strongest = quake.places.maxByOrNull { it.shaking }
         val latitude = quake.latitude ?: strongest?.latitude ?: region.latitude
-        val longitude = quake.longitude ?: strongest?.longitude ?: region.longitude
+        val longitude = MapFrame.shortWay(quake.longitude ?: strongest?.longitude ?: region.longitude, region.longitude)
         val width = maxOf(3.4, abs(longitude - region.longitude) * 1.7, abs(latitude - region.latitude) * 2.2).coerceAtMost(14.0)
-        val map = map(357f, (latitude + region.latitude) / 2, (longitude + region.longitude) / 2, width) { LAND }
+        // Far away the margins become smaller, but both places stay on the map.
+        val frame = MapFrame.around(region.latitude, region.longitude, listOf(latitude to longitude), WIDTH - 357f, HEIGHT.toFloat())
+        val map = map(357f, frame.latitude, frame.longitude, maxOf(width, frame.degrees)) { LAND }
         // The strongest come first, and weaker ones that would cover them are left out.
         val taken = mutableListOf<Pair<Float, Float>>()
         for (place in quake.places.sortedByDescending { it.shaking }) {
@@ -600,6 +603,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             // The mark is small, so it has "5-" and "5+" in every language.
             centered(place.shaking.english, x, y + 7, 20f, shakingInk(place.shaking))
         }
+        // The mark of a place that shook stands for the user too. Without one there, nothing else would show where the user is.
+        val home = map.x(region.longitude) to map.y(region.latitude)
+        if (taken.none { abs(it.first - home.first) < 30 && abs(it.second - home.second) < 30 }) map.homeInside(region.latitude, region.longitude, region.shortName(japanese))
         if (quake.early) return
         val x = map.x(longitude)
         val y = map.y(latitude)
