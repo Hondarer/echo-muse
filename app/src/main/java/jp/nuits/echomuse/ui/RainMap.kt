@@ -11,7 +11,6 @@ import jp.nuits.echomuse.service.RainRadar
 import jp.nuits.echomuse.service.RainTiles
 import jp.nuits.echomuse.service.Region
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.LAND
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.OUTLINE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.SEA
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.line
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.outlined
@@ -48,8 +47,8 @@ internal class RainMap(private val areas: MapAreas) {
         val radius = RING_KM * map.pixelsPerKm
         val x = map.x(region.longitude)
         val y = map.y(region.latitude)
-        // White is lost on yellow and light blue, and the dark line on blue and violet, so that one of them always shows.
-        canvas.drawCircle(x, y, radius, line(OUTLINE, 4f))
+        // White alone is lost on yellow and light blue. The black below it is half transparent, so that it hides little of the rain.
+        canvas.drawCircle(x, y, radius, line(0x80000000.toInt(), 4f))
         canvas.drawCircle(x, y, radius, line(Color.WHITE, 1.8f).apply { pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f) })
         canvas.outlined("$RING_KM km", x, y - radius + 5, center = true, size = 13f)
         map.home(region.latitude, region.longitude, name)
