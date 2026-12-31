@@ -864,7 +864,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             if (step === frame) {
                 drawRoundRect(cell, 6f, 6f, line(MINT, 2.5f))
                 // The light blue of weak rain is close to the color of the frame.
-                if (rain.home[i] != null) drawRoundRect(RectF(cell).apply { inset(2.25f, 2.25f) }, 4f, 4f, line(BACKGROUND, 2f))
+                drawRoundRect(RectF(cell).apply { inset(2.25f, 2.25f) }, 4f, 4f, line(BACKGROUND, 2f))
             }
         }
         RainRadar.MAPS.forEachIndexed { i, minutes ->
