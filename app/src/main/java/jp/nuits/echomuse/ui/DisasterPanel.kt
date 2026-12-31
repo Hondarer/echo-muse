@@ -443,23 +443,30 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             text(name, 20f, y, 18f, FAINT, maxWidth = 66f)
             text(value, 92f, y, 19f, bold = true, maxWidth = 300f)
         }
-        // A volcano at the other end of the country would leave nothing to see of the place of the user.
-        val shown = main?.takeIf { MapAreas.distanceKm(region.latitude, region.longitude, it.latitude, it.longitude) < FAR_KM }
-        val latitude = ((shown?.latitude ?: region.latitude) + region.latitude) / 2
-        val longitude = ((shown?.longitude ?: region.longitude) + region.longitude) / 2
-        val width = maxOf(3.4, abs(longitude - region.longitude) * 3.4, abs(latitude - region.latitude) * 4.4)
-        val map = map(411f, latitude, longitude, width) { LAND }
+        // The map always shows both the user and the volcano that the text is about, also at the other end of the country.
+        // Others that can affect the user belong to it too. Without any, it shows what is around the user.
+        val seen = report.all.filter { it === main || it.near && it.level >= 2 }.map { it.latitude to it.longitude }
+        val frame = MapFrame.around(region.latitude, region.longitude, seen, WIDTH - 411f, HEIGHT.toFloat())
+        val map = map(411f, frame.latitude, frame.longitude, frame.degrees) { LAND }
+        val place = region.shortName(japanese)
         val home = map.x(region.longitude) to map.y(region.latitude)
-        val taken = mutableListOf(RectF(home.first - 12, home.second - 14, home.first + 90, home.second + 14))
-        for (volcano in report.all.filter { it.numbered || it.level >= 2 }.sortedWith(compareByDescending<Volcanoes.Volcano> { it.level }.thenByDescending { it.near })) {
+        val mark = main?.let { map.x(it.longitude) to map.y(it.latitude) }?.let { (x, y) -> RectF(x - 18, y - 18, x + 18, y + 16) }
+        fun placeBox(left: Boolean) = (18 + paint(19f, true).measureText(place)).let { RectF(home.first - if (left) it else 10f, home.second - 14, home.first + if (left) 10f else it, home.second + 14) }
+        // The name of the place gives way to the volcano, and to the edge of the map.
+        val homeLeft = listOf(false, true).firstOrNull { left -> placeBox(left).let { it.left >= 415 && it.right <= WIDTH - 4 && (mark == null || !RectF.intersects(it, mark)) } }
+            ?: (mark != null && mark.centerX() >= home.first)
+        val taken = mutableListOf(placeBox(homeLeft))
+        for (volcano in report.all.filter { it.numbered || it.level >= 2 }.sortedWith(compareByDescending<Volcanoes.Volcano> { it === main }.thenByDescending { it.level }.thenByDescending { it.near })) {
             val x = map.x(volcano.longitude)
             val y = map.y(volcano.latitude)
+            if (x !in 428f..WIDTH - 16f || y !in 18f..HEIGHT - 30f) continue
             val name = volcano(volcano).substringBefore('（').substringBefore(" (")
             val length = paint(16f, true).measureText(name)
-            val left = x + 20 + length > WIDTH - 4
-            val box = if (left) RectF(x - 20 - length, y - 16, x + 16, y + 16) else RectF(x - 16, y - 16, x + 20 + length, y + 16)
-            if (x !in 428f..WIDTH - 16f || y !in 18f..HEIGHT - 30f || taken.any { RectF.intersects(it, box) }) continue
-            taken += box
+            fun box(left: Boolean) = if (left) RectF(x - 20 - length, y - 16, x + 16, y + 16) else RectF(x - 16, y - 16, x + 20 + length, y + 16)
+            val left = listOf(false, true).firstOrNull { left -> box(left).let { box -> box.left >= 415 && box.right <= WIDTH - 4 && taken.none { RectF.intersects(it, box) } } }
+                // The one that the text is about is never left out.
+                ?: if (volcano === main) x < home.first else continue
+            taken += box(left)
             val shape = Path().apply { moveTo(x, y - 15); lineTo(x + 16, y + 12); lineTo(x - 16, y + 12); close() }
             drawPath(shape, line(OUTLINE, 5f))
             drawPath(shape, fill(volcanoColor(volcano.level)))
@@ -469,7 +476,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             outlined(name, if (left) x - 20 - length else x + 20, y + 7, size = 16f)
             restore()
         }
-        map.home(region.latitude, region.longitude, region.shortName(japanese))
+        map.home(region.latitude, region.longitude, place, homeLeft)
     }
 
     /** The lines of the sender are one text, so all of them look the same. */
@@ -1089,7 +1096,6 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         /** Where the map of a typhoon begins, and how far from the user it follows the typhoon. */
         const val TRACK_MAP = 356f
         const val TRACK_KM = 2_600.0
-        const val FAR_KM = 600.0
         /** Where the map of the rain begins. */
         const val RAIN_MAP = 353f
         val RAIN_BUTTONS = listOf(R.string.rain_button_now, R.string.rain_button_30, R.string.rain_button_60)
