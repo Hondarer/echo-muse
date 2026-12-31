@@ -21,8 +21,8 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.line
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
-import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.ceil
 
 /** Why a slide cannot be drawn, in words that let Muse correct it. */
@@ -56,7 +56,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(BACKGROUND)
-        val title = slide.optString("title").ifBlank { throw SlideProblem("title", "Give a title.") }
+        val title = slide.getString("title")
         val detail = slide.optString("detail")
         val font = paint(TITLE, true)
         val room = WIDTH - 2 * EDGE
@@ -68,9 +68,9 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             if (paint(DETAIL, false).measureText(detail) > WIDTH - EDGE - left) throw SlideProblem("detail", "The title and the detail do not fit into one line. Shorten one of them.")
             canvas.text(detail, left, 44f, DETAIL, SOFT)
         }
-        val parts = slide.optJSONArray("parts") ?: throw SlideProblem("parts", "Give one or two parts.")
-        if (parts.length() !in 1..2) throw SlideProblem("parts", "Give one or two parts, not ${parts.length()}. Split the rest into another slide.")
-        val share = slide.optInt("left_percent", 50).coerceIn(30, 70) / 100f
+        val parts = slide.getJSONArray("parts")
+        val share = slide.optInt("left_percent", 50) / 100f
+        // Measure both lists before drawing either, so their text has the same size.
         val lists = mutableListOf<() -> Unit>()
         var common = SIZES.first()
         for (i in 0 until parts.length()) {
@@ -109,24 +109,24 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         else -> throw SlideProblem("$at.type", "Unknown type \"${kind.take(40)}\". Use text, list, steps, numbers, table, bars, line, image or drawing.")
     }
 
-    private fun JSONObject.items(key: String, most: Int, at: String): JSONArray {
-        val items = optJSONArray(key) ?: throw SlideProblem("$at.$key", "This list is missing.")
-        if (items.length() !in 1..most) throw SlideProblem("$at.$key", "Give 1 to $most, not ${items.length()}. Leave out the less important ones or make another slide.")
-        return items
-    }
-
     /** Breaks as Japanese does, and Latin words as a whole. */
     private fun wrap(value: String, font: Paint, width: Float): List<String> = buildList {
         for (paragraph in value.split('\n')) {
-            var rest = paragraph.trim()
-            while (rest.isNotEmpty()) {
-                var end = font.breakText(rest, true, width, null).coerceAtLeast(1)
+            var start = 0
+            while (start < paragraph.length) {
+                if (paragraph[start].isWhitespace()) {
+                    start++
+                    continue
+                }
+                // Only shape a short run ahead, even for a very long refusal.
+                val rest = paragraph.substring(start, minOf(start + 256, paragraph.length))
+                var end = font.breakText(rest, true, width, null).coerceAtLeast(Character.charCount(rest.codePointAt(0)))
                 if (end < rest.length) {
                     if (word(rest[end]) && word(rest[end - 1])) end = (end downTo 1).firstOrNull { !word(rest[it - 1]) } ?: end
                     while (end > 1 && rest[end] in NOT_FIRST) end--
                 }
                 add(rest.substring(0, end).trimEnd())
-                rest = rest.substring(end).trimStart()
+                start += end
             }
         }
     }
@@ -151,7 +151,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
     }
 
     private fun Canvas.list(part: JSONObject, box: RectF, at: String, numbered: Boolean, limit: Float?): Float {
-        val items = part.items("items", 6, at)
+        val items = part.getJSONArray("items")
         val rows = List(items.length()) { i -> items.optJSONObject(i)?.let { it.optString("text") to it.optString("note") } ?: (items.getString(i) to "") }
         fun lines(size: Float) = paint(size, numbered || rows.any { it.second.isNotEmpty() }).let { font ->
             rows.sumOf { wrap(it.first, font, box.width() - size * if (numbered) 1.9f else .9f).size }
@@ -195,7 +195,7 @@ internal class SlidePanel(private val resources: Resources, private val image: (
     }
 
     private fun Canvas.numbers(part: JSONObject, box: RectF, at: String) {
-        val items = part.items("items", 3, at)
+        val items = part.getJSONArray("items")
         val across = box.width() > 400
         val count = items.length()
         for (i in 0 until count) {
@@ -230,18 +230,17 @@ internal class SlidePanel(private val resources: Resources, private val image: (
     }
 
     private fun Canvas.table(part: JSONObject, box: RectF, at: String) {
-        val columns = part.items("columns", 5, at)
-        val rows = part.items("rows", 6, at)
+        val columns = part.getJSONArray("columns")
+        val rows = part.getJSONArray("rows")
         val cells = List(rows.length()) { r ->
             val row = rows.getJSONArray(r)
-            if (row.length() != columns.length()) throw SlideProblem("$at.rows[$r]", "This row has ${row.length()} cells, but there are ${columns.length()} columns.")
             List(row.length()) { row.get(it).toString() }
         }
         val mark = part.optInt("mark", 0) - 1
-        for (size in listOf(26f, 23f, 20f, 18f)) {
-            val font = paint(size, false)
+        for (size in listOf(26f, 23f, 20f)) {
+            val fonts = List(columns.length()) { paint(size, it == mark) }
             val head = paint(18f, true, SOFT)
-            val want = List(columns.length()) { c -> maxOf(head.measureText(columns.getString(c)), cells.maxOf { font.measureText(it[c]) }) + 24 }
+            val want = List(columns.length()) { c -> maxOf(head.measureText(columns.getString(c)), cells.maxOf { fonts[c].measureText(it[c]) }) + 24 }
             val scale = box.width() / want.sum()
             // Two lines in a cell are possible, but only if it is not much too wide.
             val widths = if (scale >= 1) want.map { it * scale } else {
@@ -250,7 +249,8 @@ internal class SlidePanel(private val resources: Resources, private val image: (
                 val left = box.width() - want.sumOf { minOf(it, fair).toDouble() }.toFloat()
                 want.map { minOf(it, fair) + if (it > fair) left * (it - fair) / over else 0f }
             }
-            val set = cells.map { row -> row.mapIndexed { c, cell -> wrap(cell, font, widths[c] - 22) } }
+            val set = cells.map { row -> row.mapIndexed { c, cell -> wrap(cell, fonts[c], widths[c] - 22) } }
+            if (set.any { row -> widths.indices.any { c -> row[c].any { fonts[c].measureText(it) > widths[c] - 12 } } }) continue
             val lines = set.map { row -> row.maxOf { it.size } }
             val least = lines.sumOf { (it * size * 1.25f + 12).toDouble() }.toFloat()
             if (lines.any { it > 2 } || 34 + least > box.height() || (0 until columns.length()).any { head.measureText(columns.getString(it)) > widths[it] - 20 }) continue
@@ -276,10 +276,10 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         throw SlideProblem("$at.rows", "The table does not fit. Shorten the longest cells, or use fewer columns or rows.")
     }
 
-    private fun number(value: Double) = if (value % 1.0 == 0.0) "%,d".format(value.toLong()) else value.toString()
+    private fun number(value: Double) = if (value % 1.0 == 0.0) "%,d".format(Locale.US, value.toLong()) else value.toString()
 
     private fun Canvas.bars(part: JSONObject, box: RectF, at: String) {
-        val items = part.items("items", 7, at)
+        val items = part.getJSONArray("items")
         val unit = part.optString("unit")
         val values = List(items.length()) { i ->
             val value = items.getJSONObject(i).optDouble("value")
@@ -295,11 +295,11 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         if (room < 12) throw SlideProblem("$at.items", "Shorten the names or unit to leave room for the bars.")
         val step = minOf(box.height() / values.size, 54f)
         val top = box.top + (box.height() - step * values.size) / 2
-        val most = values.max().coerceAtLeast(1e-9)
+        val most = values.max().takeIf { it > 0 } ?: 1.0
         values.forEachIndexed { i, value ->
             val y = top + step * (i + .5f)
             fit(items.getJSONObject(i).optString("name"), box.left, y + 7, 20f, if (i == mark) Color.WHITE else SOFT, name, "$at.items[$i].name")
-            val end = left + (room * value / most).toFloat()
+            val end = left + room * (value / most).toFloat()
             val thick = minOf(step * .5f, 24f)
             // Round at the end of the value, straight at the beginning.
             drawPath(Path().apply { addRoundRect(RectF(left, y - thick / 2, maxOf(end, left + 2), y + thick / 2), floatArrayOf(0f, 0f, 4f, 4f, 4f, 4f, 0f, 0f), Path.Direction.CW) }, fill(if (mark < 0 || i == mark) SERIES[0] else 0xFF56648F.toInt()))
@@ -308,8 +308,8 @@ internal class SlidePanel(private val resources: Resources, private val image: (
     }
 
     private fun Canvas.curve(part: JSONObject, box: RectF, at: String) {
-        val names = part.items("labels", 31, at)
-        val series = part.items("series", 3, at)
+        val names = part.getJSONArray("labels")
+        val series = part.getJSONArray("series")
         val count = names.length()
         val all = List(series.length()) { s ->
             val values = series.getJSONObject(s).optJSONArray("values")
@@ -339,7 +339,8 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             y0 += 34
         }
         val small = paint(16f, false, SOFT)
-        val ticks = (0..intervals).map { from + it * unit }
+        // Decimal labels should not expose the rounding of repeated binary fractions.
+        val ticks = (0..intervals).map { (from.toBigDecimal() + unit.toBigDecimal() * it.toBigDecimal()).toDouble() }
         val scale = ticks.maxOf { small.measureText(number(it)) } + 10
         val last = part.optString("unit")
         val endWidth = all.maxOf { row ->
@@ -360,7 +361,15 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         all.forEachIndexed { s, values ->
             val path = Path()
             var open = false
-            values.forEachIndexed { i, v -> if (!v.isFinite()) open = false else { if (open) path.lineTo(x(i), y(v)) else path.moveTo(x(i), y(v)); open = true } }
+            values.forEachIndexed { i, v ->
+                if (!v.isFinite()) {
+                    open = false
+                } else {
+                    if (open) path.lineTo(x(i), y(v)) else path.moveTo(x(i), y(v))
+                    if (!open && values.getOrNull(i + 1)?.isFinite() != true) drawCircle(x(i), y(v), 4f, fill(SERIES[s]))
+                    open = true
+                }
+            }
             drawPath(path, line(SERIES[s], 2.5f))
             val end = values.indexOfLast { it.isFinite() }
             if (end < 0) return@forEachIndexed

@@ -108,4 +108,49 @@ class SlidePanelTest {
         val good = svg("<g transform='translate(10 50)'><text font-size='15'>&lt;&amp;&gt;&quot;&apos;</text></g><ellipse/><polyline points='0 0 1 1'/>")
         panel.draw(JSONObject().put("title", "ok").put("parts", org.json.JSONArray().put(JSONObject().put("type", "drawing").put("svg", good))))
     }
+
+    @Test fun usesTheSameBulletSizeForUnequalLists() {
+        val picture = panel.draw(JSONObject("""{"title":"A","parts":[
+            {"type":"list","items":["A"]},
+            {"type":"list","items":["B","C","D","E","F","ABCDEFGHIJKLMNO"]}
+        ]}"""))
+        fun bulletHeight(start: Int): Int {
+            val rows = (62 until 350).filter { y ->
+                (start until start + 18).any { x -> picture.getPixel(x, y) != DisasterPanel.BACKGROUND }
+            }
+            return rows.takeWhile { it - rows.first() < 20 }.size
+        }
+        val left = bulletHeight(20)
+        assertTrue(left > 0)
+        assertTrue(kotlin.math.abs(left - bulletHeight(378)) <= 1)
+    }
+
+    @Test fun refusesOversizedCollectionsAndTextThatWouldBeClipped() {
+        val many = "W".repeat(200)
+        fun repeat(item: String, count: Int) = List(count) { item }.joinToString()
+        for (part in listOf(
+            """{"type":"numbers","items":[${repeat("""{"label":"a","value":"b"}""", 4)}]}""",
+            """{"type":"bars","items":[${repeat("""{"name":"a","value":1}""", 8)}]}""",
+            """{"type":"table","columns":["a","b","c","d","e","f"],"rows":[]}""",
+            """{"type":"table","columns":["a"],"rows":[${repeat("""["b"]""", 7)}]}""",
+            """{"type":"line","labels":[${repeat("1", 32)}],"series":[]}""",
+            """{"type":"line","labels":["x"],"series":[${repeat("""{"name":"a","values":[1]}""", 4)}]}""",
+            """{"type":"line","labels":["$many"],"series":[{"name":"a","values":[1]}]}""",
+            """{"type":"bars","items":[{"name":"A","value":1}],"unit":"$many"}""",
+            """{"type":"bars","items":[{"name":"a","value":1}],"mark":2}""",
+            """{"type":"numbers","items":[{"label":"a","value":"$many"}]}""",
+            """{"type":"list","items":["${many.repeat(60)}"]}""",
+            """{"type":"table","columns":["a"],"rows":[["$many"]]}""",
+        )) assertTrue(problem(part).message!!.isNotBlank())
+    }
+
+    @Test fun acceptsExactSvgLimitsAndRefusesExcessiveDashes() {
+        val head = "<svg viewBox='0 0 700 288'>" + "<g>".repeat(6)
+        val tail = "</g>".repeat(6) + "</svg>"
+        val shapes = "<rect width='1' height='2'/>".repeat(200)
+        val svg = (head + shapes).padEnd(8000 - tail.length) + tail
+        panel.draw(JSONObject("""{"title":"A","parts":[{"type":"drawing","svg":"$svg"}]}"""))
+        drawing(svg + " ")
+        drawing("<svg viewBox='0 0 700 288'><line x2='99999' stroke='ink' stroke-dasharray='0.1 0.1'/></svg>")
+    }
 }

@@ -5,6 +5,8 @@ import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
@@ -52,6 +54,7 @@ internal object SlideDrawing {
         val looks = ArrayDeque(listOf(Look()))
         val matrices = ArrayDeque(listOf(Matrix()))
         val tags = ArrayDeque<String>()
+        var dashes = 0
         var shapes = 0
         var scale = 0f
         canvas.save()
@@ -118,7 +121,7 @@ internal object SlideDrawing {
                                 val font = DisasterPanel.paint(look.size, look.bold, SlideColors.of(look.fill, at)).apply { alpha = (look.opacity * 255).toInt() }
                                 val wide = font.measureText(words)
                                 val left = when (look.anchor) { "middle" -> x - wide / 2; "end" -> x - wide; else -> x }
-                                val bounds = android.graphics.Rect()
+                                val bounds = Rect()
                                 font.getTextBounds(words, 0, words.length, bounds)
                                 val l = left + minOf(0, bounds.left)
                                 val r = left + maxOf(wide, bounds.right.toFloat())
@@ -136,21 +139,34 @@ internal object SlideDrawing {
                                 tags.removeLast()
                                 looks.removeLast()
                                 canvas.restore()
-                            } else canvas.shape(look, at, Path().apply {
-                                when (name) {
-                                    "rect" -> length("x").let { x -> length("y").let { y -> addRoundRect(x, y, x + length("width"), y + length("height"), length("rx"), length("ry", length("rx")), Path.Direction.CW) } }
-                                    "circle" -> addCircle(length("cx"), length("cy"), length("r"), Path.Direction.CW)
-                                    "ellipse" -> addOval(length("cx") - length("rx"), length("cy") - length("ry"), length("cx") + length("rx"), length("cy") + length("ry"), Path.Direction.CW)
-                                    "line" -> { moveTo(length("x1"), length("y1")); lineTo(length("x2"), length("y2")) }
-                                    "path" -> addPath(path(value("d").orEmpty(), ::no))
-                                    else -> {
-                                        val p = numbers(value("points").orEmpty(), ::no)
-                                        if (p.size < 4 || p.size % 2 != 0) no("Give points as pairs of coordinates.")
-                                        for (i in 0 until p.size / 2) if (i == 0) moveTo(p[0], p[1]) else lineTo(p[2 * i], p[2 * i + 1])
-                                        if (name == "polygon") close()
+                            } else {
+                                val path = Path().apply {
+                                    when (name) {
+                                        "rect" -> length("x").let { x -> length("y").let { y -> addRoundRect(x, y, x + length("width"), y + length("height"), length("rx"), length("ry", length("rx")), Path.Direction.CW) } }
+                                        "circle" -> addCircle(length("cx"), length("cy"), length("r"), Path.Direction.CW)
+                                        "ellipse" -> addOval(length("cx") - length("rx"), length("cy") - length("ry"), length("cx") + length("rx"), length("cy") + length("ry"), Path.Direction.CW)
+                                        "line" -> { moveTo(length("x1"), length("y1")); lineTo(length("x2"), length("y2")) }
+                                        "path" -> addPath(path(value("d").orEmpty(), ::no))
+                                        else -> {
+                                            val p = numbers(value("points").orEmpty(), ::no)
+                                            if (p.size < 4 || p.size % 2 != 0) no("Give points as pairs of coordinates.")
+                                            for (i in 0 until p.size / 2) if (i == 0) moveTo(p[0], p[1]) else lineTo(p[2 * i], p[2 * i + 1])
+                                            if (name == "polygon") close()
+                                        }
                                     }
                                 }
-                            }, filled = name != "line")
+                                // A short path description can still produce millions of dashes.
+                                if (look.stroke != "none" && look.dash.isNotEmpty()) {
+                                    val measure = PathMeasure(path, false)
+                                    val shortest = look.dash.min()
+                                    do {
+                                        val count = measure.length / shortest
+                                        if (count > 20000 - dashes) no("Use longer dashes or shorter paths.")
+                                        dashes += count.toInt()
+                                    } while (measure.nextContour())
+                                }
+                                canvas.shape(look, at, path, filled = name != "line")
+                            }
                         }
                     }
                     XmlPullParser.END_TAG -> {
@@ -194,6 +210,8 @@ internal object SlideDrawing {
         var at = 0
         for (match in NUMBER.findAll(raw)) {
             val gap = raw.substring(at, match.range.first).trim()
+            if (at > 0 && gap.isEmpty() && match.range.first == at && match.value.first() !in "+-")
+                no("Separate numbers with a space or comma.")
             if (gap.isNotEmpty() && (gap != "," || isEmpty())) no("Check the numbers near ${gap.take(40)}.")
             add(number(match.value, no))
             at = match.range.last + 1
