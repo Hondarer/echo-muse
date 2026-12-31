@@ -187,10 +187,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             drawRoundRect(mark.box, 9f, 9f, fill(levelColor(mark.level)))
             text(mark.label, mark.box.left + 12, 41f, 19f, levelInk(mark.level), bold = true, maxWidth = mark.box.width() - 24)
         }
-        // What is dangerous right now stands beside the warnings, in the color of a warning.
+        // What is dangerous right now stands beside the warnings, in the color of a warning. The sign has the color of the worst.
         val report = view.warnings?.let { report -> report.copy(warnings = view.bulletins.map { Warning(it.name, if (it.severe) 5 else 3) } + report.warnings) }
-        val level = report?.level ?: 0
-        tile(20f, 60f, 700f, 98f, R.drawable.ic_alert, if (level >= 2) levelColor(level) else 0)
+        tile(20f, 60f, 700f, 98f)
+        warningSign(34f, 91f, report?.level ?: 0)
         text(s(R.string.disaster_warnings), 82f, 84f, 17f, SOFT)
         when {
             report == null -> text(s(R.string.disaster_not_received), 82f, 122f, 22f, FAINT)
@@ -208,19 +208,18 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val count = view.volcanoes?.all?.count { it.numbered && it.level >= 3 } ?: 0
         small(
             0, 0, skyPicture(today?.sky ?: Sky.CLOUDY).first, s(R.string.disaster_weather_today), today?.let(::weather),
-            heat?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: today?.let(::range), heat?.let(::heatColor) ?: 0,
+            heat?.let { s(R.string.disaster_heat_line, it.title(japanese), weekday(it.date)) } ?: today?.let(::range),
         )
         rainField(view)
         small(
             0, 1, if (worst == null) R.drawable.ic_quake else R.drawable.ic_tsunami, s(R.string.disaster_quake_tsunami),
             worst?.level?.label(japanese) ?: quake?.let { s(R.string.disaster_quake_strongest, it.strongest.label(japanese)) },
-            worst?.name ?: quake?.let { day(it.occurred) }, worst?.let { tsunamiColor(it.level) } ?: 0,
+            worst?.name ?: quake?.let { day(it.occurred) },
         )
         small(
             1, 1, R.drawable.ic_volcano, s(R.string.disaster_volcano),
             view.volcanoes?.let { near?.let(::levelName) ?: s(R.string.disaster_volcano_no_change) },
             near?.let(::volcano) ?: view.volcanoes?.let { if (count == 0) s(R.string.disaster_volcano_high_none) else s(R.string.disaster_volcano_high, count) },
-            near?.takeIf { it.level >= 2 }?.let { volcanoColor(it.level) } ?: 0,
         )
     }
 
@@ -268,11 +267,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     }
 
     /** One of the four smaller fields of the summary. */
-    private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, edge: Int = 0, missing: Int = R.string.disaster_not_received) {
+    private fun Canvas.small(column: Int, row: Int, icon: Int, title: String, value: String?, note: String?, missing: Int = R.string.disaster_not_received) {
         val x = field(column, row).left
         val y = field(column, row).top
         // The icon and the text stand where those of the warnings above do.
-        tile(x, y, 346f, 86f, icon, edge)
+        tile(x, y, 346f, 86f)
+        icon(icon, x + 14, y + 25, 36)
         text(title, x + 62, y + 24, 17f, SOFT, maxWidth = 270f)
         if (value == null) text(s(missing), x + 62, y + 56, 22f, FAINT, maxWidth = 270f) else text(value, x + 62, y + 51, 22f, bold = true, maxWidth = 270f)
         if (note != null) text(note, x + 62, y + 75, 16f, SOFT, maxWidth = 270f)
@@ -945,11 +945,23 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         restore()
     }
 
-    private fun Canvas.tile(x: Float, y: Float, width: Float, height: Float, icon: Int, edge: Int = 0, size: Int = 36, inset: Float = 14f) {
-        val box = RectF(x, y, x + width, y + height)
-        drawRoundRect(box, 14f, 14f, fill(TILE))
-        if (edge != 0) drawRoundRect(box.apply { inset(1f, 1f) }, 13f, 13f, line(edge, 2f))
-        icon(icon, x + inset, y + (height - size) / 2, size)
+    private fun Canvas.tile(x: Float, y: Float, width: Float, height: Float) = drawRoundRect(RectF(x, y, x + width, y + height), 14f, 14f, fill(TILE))
+
+    /** The triangle with the shape of ic_alert, 36px large. It is filled with the color of [level], or only gray lines if there is no warning. */
+    private fun Canvas.warningSign(x: Float, y: Float, level: Int) {
+        val warned = level >= 2
+        val color = if (warned) levelColor(level) else NO_WARNING
+        val triangle = Path().apply { moveTo(12f, 3f); lineTo(1.8f, 20.5f); rLineTo(20.4f, 0f); close() }
+        val mark = line(if (warned) levelInk(level) else color, 2f)
+        save()
+        translate(x, y)
+        scale(1.5f, 1.5f)
+        if (warned) drawPath(triangle, fill(color))
+        // The color of the highest level is nearly black and needs a white edge on the dark field.
+        drawPath(triangle, if (level >= 5) line(Color.WHITE, 1.5f) else line(color, 2f))
+        drawLine(12f, 9.5f, 12f, 14.5f, mark)
+        drawLine(12f, 17.6f, 12f, 17.7f, mark)
+        restore()
     }
 
     /** Names of warnings in the color of their level. Those without room become a number. Returns the lower edge. */
@@ -1069,6 +1081,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val OUTLINE = 0xFF0C1735.toInt()
         const val SOFT = SECONDARY
         const val FAINT = 0xFFB4C1DF.toInt()
+        /** Of the warning sign while there is no warning. */
+        const val NO_WARNING = 0xFF9AA3B5.toInt()
         const val RED = 0xFFE5383B.toInt()
         /** The button of the warnings that leads to their outlook. */
         val OUTLOOK = RectF(279f, 13f, 391f, 53f)
