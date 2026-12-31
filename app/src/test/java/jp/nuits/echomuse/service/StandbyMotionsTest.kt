@@ -54,7 +54,7 @@ class StandbyMotionsTest {
     }
 
     private fun made(set: MotionSet, at: Long) = set.nextKind(camera = true).let { kind ->
-        set.requested("a", at, kind = kind).accepted(clip(at).copy(kind = kind))
+        set.requested("a", at, kind = kind).accepted(clip(at).copy(kind = kind, scene = MotionSet.SHOT_VERSION))
     }
 
     @Test fun theCameraGetsOneClipForPhotosAndOneForVideos() {
@@ -98,6 +98,18 @@ class StandbyMotionsTest {
         repeat(MotionSet.MAX_TRIES) { set = ask().rejected(noon).rejected(noon) }
         assertEquals(VIDEO, set.nextKind(camera = true))
         assertTrue(set.accepted(clip(noon).copy(kind = PHOTO)).tries.isEmpty())
+    }
+
+    @Test fun newDirectionsReplaceTheClipsForTheCamera() {
+        val old = listOf(PHOTO, VIDEO).map { clip(noon).copy(kind = it) }
+        val set = empty.copy(clips = List(MotionSet.INITIAL) { clip(noon) }, shots = old)
+        assertTrue(set.due(noon, zone, camera = true))
+        val next = made(set, noon + 1)
+        assertEquals("The old one stays until the new one is there", VIDEO, next.nextKind(camera = true))
+        assertEquals(old[1], next.shots.single { it.kind == VIDEO })
+        val done = made(next, noon + 2)
+        assertTrue(done.shots.none { it in old })
+        assertFalse(done.due(noon + 2, zone, camera = true))
     }
 
     @Test fun aClipThatTookTooLongIsStillTaken() {
@@ -327,8 +339,11 @@ class StandbyMotionsTest {
         assertNotNull(problem(VIDEO, 8_000))
         assertNotNull(problem(VIDEO, 20_000))
         val still = character()
-        assertNull("They do not repeat", MotionCheck.frameProblem(listOf(still, character(dy = 30)), loop = false))
-        assertNotNull(MotionCheck.frameProblem(listOf(still, character(dx = 100)), loop = false))
+        assertTrue("A gap below", MotionCheck.frameProblem(listOf(still, still), camera = true)!!.contains("bottom edge"))
+        val closeUp = character(scale = 1.8f, dy = 60)
+        assertNull("They do not repeat", MotionCheck.frameProblem(listOf(closeUp, character(scale = 1.8f, dy = 80)), camera = true))
+        assertNotNull(MotionCheck.frameProblem(listOf(closeUp, still), camera = true))
+        assertNotNull(MotionCheck.frameProblem(listOf(character(dx = 100)), camera = true))
     }
 
     @Test fun framesNeedAWhiteBackgroundAndALoop() {

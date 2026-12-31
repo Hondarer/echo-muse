@@ -38,8 +38,8 @@ internal class StandbyMotions(
     private val parentDir: () -> File?,
     /** Null while the app is not ready. */
     private val scenes: () -> MotionScenes?,
-    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. [again]: one was asked for before in vain. */
-    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene, again: Boolean) -> String,
+    /** The text for Muse with the request ID, for a black or a white background, and for one kind of clip. [again]: it was asked for before in vain. [anew]: it replaces a clip. */
+    private val message: (id: String, black: Boolean, kind: Motion.Kind, scene: MotionScenes.Scene, again: Boolean, anew: Boolean) -> String,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
@@ -113,7 +113,7 @@ internal class StandbyMotions(
 
     /** The clips for the camera all show the same, so there is nothing to roll. Null while the app is not ready. */
     private fun scene(kind: Motion.Kind, current: MotionSet, custom: MotionScenes.Scene?): MotionScenes.Scene? {
-        if (kind.camera) return MotionScenes.Scene("", "")
+        if (kind.camera) return MotionScenes.Scene(MotionSet.SHOT_VERSION, "")
         val ideas = scenes() ?: return null
         return custom?.let { ideas.complete(kind, it) } ?: ideas.roll(kind, current.clips.map { it.scene }.toSet())
     }
@@ -125,7 +125,7 @@ internal class StandbyMotions(
         // Saved first, so that a restart cannot ask twice.
         store(dir, current.requested(id, now(), scene.key, kind))
         return try {
-            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0), sessionId = current.thread)
+            link.sendChat(message(id, current.black, kind, scene, (current.tries[kind] ?: 0) > 0, current.shots.any { it.kind == kind }), sessionId = current.thread)
             CallDiagnostics.record(COMMAND, "requested")
             true
         } catch (e: CancellationException) {
@@ -268,7 +268,7 @@ internal class StandbyMotions(
         }
         MotionCheck.videoProblem(info, kind)?.let { throw Rejected(it) }
         val frames = MotionVideo.frames(file) ?: throw Rejected("The device could not decode the video. Use H.264 with yuv420p.")
-        MotionCheck.frameProblem(frames, black, loop = !kind.camera)?.let { throw Rejected(it) }
+        MotionCheck.frameProblem(frames, black, camera = kind.camera)?.let { throw Rejected(it) }
     }
 
     companion object {

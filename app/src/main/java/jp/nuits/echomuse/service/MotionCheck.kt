@@ -19,6 +19,7 @@ internal object MotionCheck {
     private const val LOOP_LIMIT = 3.0
     private const val WHITE_SHARE = 0.995
     private const val SIDE = 0.7
+    private const val BOTTOM_SHARE = 0.15
 
     /** What Muse should correct, or null. */
     fun videoProblem(video: Video, kind: Motion.Kind = Motion.Kind.AWAKE): String? = when {
@@ -36,19 +37,22 @@ internal object MotionCheck {
     private fun negative(frame: Frame) = Frame(IntArray(frame.pixels.size) { frame.pixels[it] xor 0xFFFFFF }, frame.size)
 
     /** [frames] are in order, from the first to the last one of the clip. */
-    fun frameProblem(frames: List<Frame>, black: Boolean = false, loop: Boolean = true): String? =
-        if (black) problem(frames.map(::negative), WhiteKey.BLACK.limit, "plain black (#000000)", loop)
-        else problem(frames, WhiteKey.MEDIA.limit, "plain white (#FFFFFF)", loop)
+    fun frameProblem(frames: List<Frame>, black: Boolean = false, camera: Boolean = false): String? =
+        if (black) problem(frames.map(::negative), WhiteKey.BLACK.limit, "plain black (#000000)", camera)
+        else problem(frames, WhiteKey.MEDIA.limit, "plain white (#FFFFFF)", camera)
 
-    private fun problem(frames: List<Frame>, limit: Int, background: String, loop: Boolean): String? {
+    private fun problem(frames: List<Frame>, limit: Int, background: String, camera: Boolean): String? {
         for (frame in frames) {
             if (whiteEdge(frame, limit) < WHITE_SHARE) {
                 return "The background must be $background in every frame, " +
                     "and the character and props may be cut off only at the bottom, not at the top or the sides."
             }
             if (characterShare(frame, limit) !in 0.05..0.95) return "The character must be clearly visible in every frame."
+            if (camera && bottomShare(frame, limit) < BOTTOM_SHARE) {
+                return "The body must go on to the bottom edge of the picture in every frame, and be cut off by that edge, without a gap below it."
+            }
         }
-        if (loop && difference(small(frames.first()), small(frames.last())) > LOOP_LIMIT) {
+        if (!camera && difference(small(frames.first()), small(frames.last())) > LOOP_LIMIT) {
             return "The last frame must match the first one, so that the clip repeats without a jump."
         }
         return null
@@ -69,6 +73,13 @@ internal object MotionCheck {
             if (WhiteKey.distance(frame.pixels[y * size + x]) <= limit) white++
         }
         return white.toDouble() / all
+    }
+
+    /** How much of the bottom edge the character covers. */
+    private fun bottomShare(frame: Frame, limit: Int): Double {
+        val size = frame.size
+        val from = size - maxOf(1, size / 100)
+        return (from * size until size * size).count { WhiteKey.distance(frame.pixels[it]) > limit }.toDouble() / ((size - from) * size)
     }
 
     private fun characterShare(frame: Frame, limit: Int) =

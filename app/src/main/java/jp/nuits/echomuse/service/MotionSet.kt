@@ -89,7 +89,7 @@ internal data class MotionSet(
     }
 
     private val missingShot: Motion.Kind? get() = Motion.Kind.entries.firstOrNull { kind ->
-        kind.camera && shots.none { it.kind == kind } && (tries[kind] ?: 0) < MAX_TRIES
+        kind.camera && shots.none { it.kind == kind && it.scene == SHOT_VERSION } && (tries[kind] ?: 0) < MAX_TRIES
     }
 
     /** The clips for the camera come right after the first ones for the standby screen. */
@@ -177,6 +177,8 @@ internal data class MotionSet(
         const val MAX = 40
         const val CYCLE = 4
         const val MAX_TRIES = 3
+        /** Saved with the clips for the camera. Raise it with their directions, and they are made anew. The old ones play until then. */
+        const val SHOT_VERSION = "2"
         private const val HOUR_MS = 3_600_000L
         private const val LIMIT_MS = 45 * 60_000L
         /** On 31 December 2026, Muse was still at work on the first one after 10 minutes. These have no hurry. */
