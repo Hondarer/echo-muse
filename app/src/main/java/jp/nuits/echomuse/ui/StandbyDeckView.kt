@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.ContinuedTalk
+import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
@@ -79,7 +80,8 @@ internal class StandbyDeckView(
         if (shown === card) return
         val before = shown
         // Nothing is seen behind an open notice, so the next card is there when it goes.
-        val first = before == null || detail.isShown
+        // The times of the radar are pressed to compare them, so they change at once.
+        val atOnce = before == null || detail.isShown || before is DisasterPicture && card is DisasterPicture && card.isOtherTimeOf(before)
         shown = card
         val (lower, top) = pictures
         // With only one kind of card, the same one comes again and again. Nothing should move then.
@@ -90,7 +92,7 @@ internal class StandbyDeckView(
         val next = if (upper) top else lower
         next.setImageDrawable(card)
         next.visibility = VISIBLE
-        if (first) {
+        if (atOnce) {
             next.alpha = 1f
             (if (upper) lower else top).clear()
         } else if (upper) {
