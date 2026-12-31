@@ -28,7 +28,8 @@ internal class PhonePanel(context: Context, private val phone: () -> EchoPhone?)
     private var hidden = false
 
     init {
-        setBackgroundColor(0xF211172E.toInt())
+        // The blue of the cards, in every state of a call. A darker one looked black on the device.
+        setBackgroundColor(DisasterPanel.BACKGROUND)
         isClickable = true // Nothing below gets the touch.
         visibility = GONE
         place(state, 80, 50, 800, 40)
