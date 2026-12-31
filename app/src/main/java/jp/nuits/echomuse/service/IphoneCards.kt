@@ -29,13 +29,18 @@ internal class IphoneContent(
 
 /** What a card about the iPhone shows. */
 internal sealed interface IphoneView {
-    data object Summary : IphoneView
+    /** The only list that it needs, or null for all. */
+    val list: IphoneList?
 
-    /** [index] counts from 0. */
-    data class Page(val list: IphoneList, val index: Int) : IphoneView
+    data object Summary : IphoneView {
+        override val list = null
+    }
 
-    /** The whole text of the item [at] the time in milliseconds, opened from page [index]. */
-    data class Item(val list: IphoneList, val index: Int, val at: Long) : IphoneView
+    /** The list, scrolled down by [offset] pixels. */
+    data class Page(override val list: IphoneList, val offset: Int) : IphoneView
+
+    /** The whole text of the item [at] the time in milliseconds, opened from the list at [offset]. */
+    data class Item(override val list: IphoneList, val offset: Int, val at: Long) : IphoneView
 }
 
 /** The pages. The [id] is part of the names of the views, so it has no underscore. */
@@ -45,8 +50,8 @@ internal enum class IphoneList(val id: String, val card: CardKind) {
 
 /** The iPhone: a summary without any text of a message, and pages for the notifications, the calls and the messages. */
 internal class IphoneCards(
-    /** Takes a moment. */
-    private val content: () -> IphoneContent,
+    /** What one list needs, or everything for null. Not on the main thread. */
+    private val content: (IphoneList?) -> IphoneContent,
     private val clearNotices: () -> Unit,
     private val draw: (IphoneView, IphoneContent) -> Drawable,
 ) : CardGroup {
@@ -54,7 +59,7 @@ internal class IphoneCards(
 
     override fun cards(wanted: Set<CardKind>): List<StandbyCard> {
         if (kinds.none { it in wanted }) return emptyList()
-        val content = content()
+        val content = content(null)
         val summary = if (CardKind.IPHONE in wanted && !content.empty) listOf(StandbyCard(CardKind.IPHONE) { draw(IphoneView.Summary, content) }) else emptyList()
         return summary + IphoneList.entries.filter { it.card in wanted && content.items(it).isNotEmpty() }.map { StandbyCard(it.card) { draw(IphoneView.Page(it, 0), content) } }
     }
@@ -64,16 +69,16 @@ internal class IphoneCards(
     override suspend fun browse(view: String, show: (Drawable) -> Boolean) {
         if (view == CLEAR) clearNotices()
         val wanted = if (view == CLEAR) IphoneView.Page(IphoneList.NOTICES, 0) else parse(view) ?: return
-        show(draw(wanted, content()))
+        show(draw(wanted, content(wanted.list)))
     }
 
     private fun parse(view: String): IphoneView? {
         if (view == SUMMARY) return IphoneView.Summary
         val parts = view.removePrefix(VIEW).split('_')
         val list = IphoneList.entries.firstOrNull { it.id == parts[0] } ?: return null
-        val index = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
-        val at = parts.getOrNull(2) ?: return IphoneView.Page(list, index)
-        return IphoneView.Item(list, index, at.toLongOrNull() ?: return null)
+        val offset = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        val at = parts.getOrNull(2) ?: return IphoneView.Page(list, offset)
+        return IphoneView.Item(list, offset, at.toLongOrNull() ?: return null)
     }
 
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
@@ -88,7 +93,7 @@ internal class IphoneCards(
             val name = args.optString("view").trim().lowercase().ifEmpty { "summary" }
             val view = if (name == "summary") IphoneView.Summary else IphoneView.Page(
                 IphoneList.entries.firstOrNull { it.id == name } ?: throw CommandFailure("bad_params", "view must be one of summary, ${IphoneList.entries.joinToString { it.id }}"), 0)
-            JSONObject().put("shown", show(draw(view, content())))
+            JSONObject().put("shown", show(draw(view, content(view.list))))
         }
     }
 
@@ -99,7 +104,7 @@ internal class IphoneCards(
         const val SUMMARY = VIEW + "summary"
         const val CLEAR = VIEW + "clear"
 
-        fun name(list: IphoneList, index: Int = 0) = "$VIEW${list.id}_$index"
-        fun name(list: IphoneList, index: Int, at: Instant) = "${name(list, index)}_${at.toEpochMilli()}"
+        fun name(list: IphoneList, offset: Int = 0) = "$VIEW${list.id}_$offset"
+        fun name(list: IphoneList, offset: Int, at: Instant) = "${name(list, offset)}_${at.toEpochMilli()}"
     }
 }

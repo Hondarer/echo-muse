@@ -8,7 +8,10 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,9 +34,15 @@ abstract class Rows : ContentProvider() {
 }
 
 class Contacts : Rows() {
-    override fun rows(uri: Uri) = mapOf(
-        "09000000001" to listOf("Aoi"), "+81900000002" to listOf("Ren"), "0300000003" to listOf("Aoi", "Aoi", "Ren", "Yui"),
-    )[uri.lastPathSegment].orEmpty().map { mapOf(ContactsContract.PhoneLookup.DISPLAY_NAME to it) }
+    override fun rows(uri: Uri): List<Map<String, Any?>> {
+        asked++
+        return people.map { (number, name) -> mapOf(Phone.NUMBER to number, Phone.DISPLAY_NAME to name) }
+    }
+
+    companion object {
+        var asked = 0
+        var people = emptyList<Pair<String, String>>()
+    }
 }
 
 class Calls : Rows() {
@@ -48,6 +57,10 @@ class PhoneBookTest {
     private val app = RuntimeEnvironment.getApplication()
 
     @Before fun fill() {
+        Contacts.asked = 0
+        Contacts.people = listOf(
+            "090-0000-0001" to "Aoi", "+81 90 0000 002" to "Ren", "0300000003" to "Aoi", "0300000003" to "Aoi", "+81300000003" to "Ren", "0300000003" to "Yui",
+        )
         Robolectric.setupContentProvider(Contacts::class.java, ContactsContract.AUTHORITY)
         Robolectric.setupContentProvider(Calls::class.java, CallLog.AUTHORITY)
     }
@@ -61,8 +74,9 @@ class PhoneBookTest {
         assertEquals("Aoi", book.name("+819000000001"))
         assertEquals("Ren", book.name("0900000002"))
         assertEquals("", book.name("09000000009"))
-        assertEquals(listOf("110"), PhoneBook.forms("110"))
-        assertEquals(listOf("+1 212 555 0100"), PhoneBook.forms("+1 212 555 0100"))
+        assertEquals("", book.name(""))
+        assertEquals("110", PhoneBook.key("110"))
+        assertEquals("+12125550100", PhoneBook.key("+1 212 555 0100"))
     }
 
     @Test fun namesBothPeopleWithTheSameNumber() {
@@ -70,13 +84,43 @@ class PhoneBookTest {
         assertEquals("Aoi / Ren", PhoneBook(app).name("0300000003"))
     }
 
-    @Test fun needsThePermission() = assertEquals("", PhoneBook(app).name("09000000001"))
+    @Test fun needsThePermission() {
+        assertEquals("", PhoneBook(app).name("09000000001"))
+        assertEquals("not allowed", PhoneBook(app).report())
+    }
+
+    @Test fun readsTheContactsOnceUntilTheyChange() {
+        allow()
+        val book = PhoneBook(app)
+        assertEquals("not read yet", book.report())
+        assertEquals(0, Contacts.asked)
+        repeat(40) { book.name("0900000%04d".format(it)) }
+        assertEquals("the numbers and the count", 2, Contacts.asked)
+        assertTrue(book.report().startsWith("${Contacts.people.size} (3 numbers"))
+        var told = 0
+        book.onChange = { told++ }
+        Contacts.people += "09000000009" to "Yui"
+        app.contentResolver.notifyChange(ContactsContract.AUTHORITY_URI, null)
+        assertEquals(1, told)
+        assertEquals("nobody waits for the new ones", "", book.name("09000000009"))
+        assertEquals(2, Contacts.asked)
+        book.refresh()
+        book.refresh()
+        assertEquals("Yui", book.name("+819000000009"))
+        assertEquals(4, Contacts.asked)
+    }
 
     @Test fun callsGetTheirNamesFromTheContacts() {
         allow()
-        val calls = IphoneData(app).calls()
+        val data = IphoneData(app, PhoneBook(app))
+        assertTrue("dumpsys runs on the main thread", "calls=not read yet" in data.report() && Contacts.asked == 0)
+        val calls = data.calls()
         assertEquals(listOf("Aoi", "", ""), calls.map { it.name })
         assertEquals("09000000009", calls[1].number.filter(Char::isDigit))
         assertEquals("", calls[2].number)
+        assertTrue("calls=3 (1 with a name)" in data.report())
+        val asked = Contacts.asked
+        assertSame("a card opens from memory", calls, data.calls())
+        assertEquals(asked, Contacts.asked)
     }
 }

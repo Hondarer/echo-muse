@@ -68,6 +68,7 @@ import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.NoticeBox
 import jp.nuits.echomuse.phone.MicLoan
+import jp.nuits.echomuse.phone.PhoneBook
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
@@ -297,9 +298,11 @@ object EchoMuseRuntime {
     /** Also has those that came while nothing could appear. */
     private val pastNotices = NoticeBox()
     private val iphoneCards = IphoneCards(
-        content = {
+        content = { list ->
             val data = iphoneData
-            IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages().orEmpty())
+            // The notifications are in memory, so they do not wait for the others.
+            fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
+            IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() })
         },
         clearNotices = pastNotices::clear,
         draw = { view, content -> IphoneCardPanel(checkNotNull(appContext)).draw(view, content) },
@@ -682,8 +685,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
-                phone = EchoPhone.install(ctx, micLoan, ::phoneChanged)
-                val data = IphoneData(ctx).also { it.start() }
+                val phoneBook = PhoneBook(ctx)
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged)
+                val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx) { isCallActive || onPhone || !_state.value.isPaired }
                 _state.update { it.copy(phoneReach = phoneReach?.on) }
