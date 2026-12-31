@@ -27,6 +27,7 @@ import java.util.UUID
 
 /**
  * Asks Muse for new standby clips of the avatar in the background, and keeps those that fit.
+ * With the camera turned on, it also asks for the clips that go with a photo and a video, once for each look.
  * Muse delivers a clip with [COMMAND]. Everything is off until the user turns it on, since it uses Muse's allowance.
  */
 internal class StandbyMotions(
@@ -97,17 +98,24 @@ internal class StandbyMotions(
         if (!st.linkConnected || st.callPhase != CallPhase.IDLE) return
         if (current.overdue(now())) {
             CallDiagnostics.record(COMMAND, "not_delivered")
-            current = store(dir, current.failed(now()))
+            current = store(dir, current.failed(now(), inVain = true))
         }
-        if (!current.due(now(), ZoneId.systemDefault())) return
+        if (!current.due(now(), ZoneId.systemDefault(), st.cameraEnabled)) return
         if (dir.usableSpace < MIN_FREE_BYTES) {
             CallDiagnostics.record(COMMAND, "storage_low")
             return
         }
         val link = session(st.pairedOwnerKey) ?: return
-        val kind = current.nextKind
-        val scene = scenes()?.roll(kind, current.clips.map { it.scene }.toSet()) ?: return
+        val kind = current.nextKind(st.cameraEnabled)
+        val scene = scene(kind, current, null) ?: return
         if (!ask(link, dir, current, kind, scene, UUID.randomUUID().toString())) store(dir, current.failed(now()))
+    }
+
+    /** The clips for the camera all show the same, so there is nothing to roll. Null while the app is not ready. */
+    private fun scene(kind: Motion.Kind, current: MotionSet, custom: MotionScenes.Scene?): MotionScenes.Scene? {
+        if (kind.camera) return MotionScenes.Scene("", "")
+        val ideas = scenes() ?: return null
+        return custom?.let { ideas.complete(kind, it) } ?: ideas.roll(kind, current.clips.map { it.scene }.toSet())
     }
 
     /** Returns false if the request could not be sent. */
@@ -145,8 +153,7 @@ internal class StandbyMotions(
             }
             if (dir.usableSpace < MIN_FREE_BYTES) return@withContext "storage is low"
             val link = session(st.pairedOwnerKey) ?: return@withContext "Muse is not connected"
-            val ideas = scenes() ?: return@withContext "the app is not ready"
-            val rolled = scene?.let { ideas.complete(kind, it) } ?: ideas.roll(kind, current.clips.map { it.scene }.toSet())
+            val rolled = scene(kind, current, scene) ?: return@withContext "the app is not ready"
             val id = UUID.randomUUID().toString()
             orderedId = id
             if (ask(link, dir, current, kind, rolled, id)) null
@@ -176,13 +183,15 @@ internal class StandbyMotions(
         next.save(dir)
         set = next
         publish()
-        MotionSet.clean(dir, next.clips)
+        MotionSet.clean(dir, next.clips + next.shots)
         return next
     }
 
     private fun publish() = state.update {
-        val clips = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey && set.black == it.avatarBlack }?.clips.orEmpty()
-        if (it.standbyMotions == clips) it else it.copy(standbyMotions = clips)
+        val set = set?.takeIf { set -> it.motionsEnabled && set.owner == it.pairedOwnerKey && set.black == it.avatarBlack }
+        val clips = set?.clips.orEmpty()
+        val shots = set?.shots.orEmpty()
+        if (it.standbyMotions == clips && it.cameraMotions == shots) it else it.copy(standbyMotions = clips, cameraMotions = shots)
     }
 
     fun command(session: LinkSession, owner: String) = Command(
@@ -208,8 +217,8 @@ internal class StandbyMotions(
         val raw = MusePictures.rawPath(path) ?: throw CommandFailure("bad_params", "Invalid video path")
         expect(owner, id)
         val bytes = MusePictures.download(session, raw, MAX_BYTES, "video/mp4", "video")
-        // A call needs the video decoder and the processor.
-        state.first { it.callPhase == CallPhase.IDLE }
+        // A call and the camera need the video decoder and the processor.
+        state.first { it.callPhase == CallPhase.IDLE && it.callCamera == null }
         return mutex.withLock {
             withContext(Dispatchers.IO) {
                 expect(owner, id)
@@ -219,10 +228,11 @@ internal class StandbyMotions(
                 try {
                     file.writeBytes(bytes)
                     val current = checkNotNull(set)
-                    inspect(file, current.black)
-                    val clip = Motion(file, now(), current.pending?.kind ?: Motion.Kind.AWAKE, current.pending?.scene.orEmpty())
+                    val kind = current.pending?.kind ?: Motion.Kind.AWAKE
+                    inspect(file, current.black, kind)
+                    val clip = Motion(file, now(), kind, current.pending?.scene.orEmpty())
                     val next = store(dir, current.accepted(clip))
-                    if (id == orderedId) state.update { it.copy(orderedMotion = clip) }
+                    if (id == orderedId && !kind.camera) state.update { it.copy(orderedMotion = clip) }
                     kept = true
                     JSONObject().put("accepted", true).put("clips", next.clips.size)
                 } catch (e: Rejected) {
@@ -249,15 +259,15 @@ internal class StandbyMotions(
         if (set?.takeIf { it.owner == owner && it.black == state.value.avatarBlack }?.pending?.id != id) throw CommandFailure("not_requested", "The device is not waiting for this clip. Do not try again.")
     }
 
-    private fun inspect(file: File, black: Boolean) {
+    private fun inspect(file: File, black: Boolean, kind: Motion.Kind) {
         val info = try {
             MotionVideo.info(file)
         } catch (_: IOException) {
             throw Rejected("The file must be an MP4 video.")
         }
-        MotionCheck.videoProblem(info)?.let { throw Rejected(it) }
+        MotionCheck.videoProblem(info, kind)?.let { throw Rejected(it) }
         val frames = MotionVideo.frames(file) ?: throw Rejected("The device could not decode the video. Use H.264 with yuv420p.")
-        MotionCheck.frameProblem(frames, black)?.let { throw Rejected(it) }
+        MotionCheck.frameProblem(frames, black, loop = !kind.camera)?.let { throw Rejected(it) }
     }
 
     companion object {

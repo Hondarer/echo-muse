@@ -21,10 +21,14 @@ internal object MotionCheck {
     private const val SIDE = 0.7
 
     /** What Muse should correct, or null. */
-    fun videoProblem(video: Video): String? = when {
+    fun videoProblem(video: Video, kind: Motion.Kind = Motion.Kind.AWAKE): String? = when {
         video.mime != "video/avc" -> "The video codec must be H.264."
         abs(video.width - video.height) > 2 -> "The video must be square (1:1)."
         video.width !in 360..1080 -> "The video must be 360 to 1080 pixels wide."
+        kind == Motion.Kind.PHOTO && video.durationMs !in 7_000..12_500 ->
+            "The video must be 8 seconds long, with the shutter pressed at exactly 5.0 seconds."
+        kind == Motion.Kind.VIDEO && video.durationMs !in 9_500..12_500 ->
+            "The video must be 10 seconds long, with the filming starting at exactly 5.0 seconds."
         video.durationMs !in 3_500..30_500 -> "The video must be 4 to 30 seconds long."
         else -> null
     }
@@ -32,11 +36,11 @@ internal object MotionCheck {
     private fun negative(frame: Frame) = Frame(IntArray(frame.pixels.size) { frame.pixels[it] xor 0xFFFFFF }, frame.size)
 
     /** [frames] are in order, from the first to the last one of the clip. */
-    fun frameProblem(frames: List<Frame>, black: Boolean = false): String? =
-        if (black) problem(frames.map(::negative), WhiteKey.BLACK.limit, "plain black (#000000)")
-        else problem(frames, WhiteKey.MEDIA.limit, "plain white (#FFFFFF)")
+    fun frameProblem(frames: List<Frame>, black: Boolean = false, loop: Boolean = true): String? =
+        if (black) problem(frames.map(::negative), WhiteKey.BLACK.limit, "plain black (#000000)", loop)
+        else problem(frames, WhiteKey.MEDIA.limit, "plain white (#FFFFFF)", loop)
 
-    private fun problem(frames: List<Frame>, limit: Int, background: String): String? {
+    private fun problem(frames: List<Frame>, limit: Int, background: String, loop: Boolean): String? {
         for (frame in frames) {
             if (whiteEdge(frame, limit) < WHITE_SHARE) {
                 return "The background must be $background in every frame, " +
@@ -44,7 +48,7 @@ internal object MotionCheck {
             }
             if (characterShare(frame, limit) !in 0.05..0.95) return "The character must be clearly visible in every frame."
         }
-        if (difference(small(frames.first()), small(frames.last())) > LOOP_LIMIT) {
+        if (loop && difference(small(frames.first()), small(frames.last())) > LOOP_LIMIT) {
             return "The last frame must match the first one, so that the clip repeats without a jump."
         }
         return null

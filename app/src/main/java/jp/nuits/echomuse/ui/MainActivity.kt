@@ -91,6 +91,7 @@ import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
 import jp.nuits.echomuse.service.wakeThresholdNow
 import jp.nuits.echomuse.service.CallVolume
+import jp.nuits.echomuse.service.CameraAct
 import jp.nuits.echomuse.service.CameraShot
 import jp.nuits.echomuse.service.CommandPermissions
 import jp.nuits.echomuse.service.EchoMuseRuntime
@@ -266,6 +267,8 @@ class MainActivity : Activity() {
     /** Lies on callAvatarVideo, so two clips can be seen during a fade. */
     private lateinit var callAvatarVideoTop: TextureView
     private var clip: Clip? = null
+    /** The [CameraAct] whose clip did not play. */
+    private var failedAct: Long? = null
     private var fadingClip: Clip? = null
     private var liveKeyer: KeyedVideo? = null
     private var liveKeyed = false
@@ -398,6 +401,8 @@ class MainActivity : Activity() {
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
         private const val FADE_MS = 300L
+        /** A clip for the camera that starts later than this skips ahead. */
+        private const val ACT_LATE_MS = 250L
         /** The start sound swells for half a second and rings out in one more. */
         private const val START_FADE_MS = 1_200L
         /** The empty share of ic_mic on its left. */
@@ -2229,8 +2234,8 @@ class MainActivity : Activity() {
             walk.stop()
             standbyChange.settle()
         }
-        // Live H.264 and avatar clips share the hardware decoder, so release the clip first.
-        if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled)) releaseClip()
+        // Live H.264 and avatar clips share the hardware decoder, so release the clip first. Only the short clip for the camera runs beside it.
+        if (stage == ScreenStage.SETUP || (stage == ScreenStage.CALL && st.videoCallEnabled && !actsIn(clip, st))) releaseClip()
         ensureStillBitmapLoaded(st.avatarAssets, avatarTransparency(st) > 0)
 
         when (stage) {
@@ -2558,7 +2563,8 @@ class MainActivity : Activity() {
         }
         callLiveVideoView.visibility = if (st.videoCallEnabled) View.VISIBLE else View.GONE
         // TextureView only creates its surface while VISIBLE, so alpha hides it, with any previous frame, until live video starts.
-        callLiveVideoView.alpha = if (live) 1f else 0f
+        val acting = actsIn(clip, st) && clip?.drawn == true
+        callLiveVideoView.alpha = if (live && !acting) 1f else 0f
         if (live && st.liveVideoWidth > 0 && st.liveVideoHeight > 0 &&
             (st.liveVideoWidth != lastLiveVideoW || st.liveVideoHeight != lastLiveVideoH)) {
             lastLiveVideoW = st.liveVideoWidth
@@ -2566,14 +2572,16 @@ class MainActivity : Activity() {
             applyAspectFitMatrix(callLiveVideoView, lastLiveVideoW, lastLiveVideoH)
         }
         val assets = st.avatarAssets
-        val file = if (st.videoCallEnabled) null else when (st.callPhase) {
+        val act = st.cameraAct?.takeIf { it.id != failedAct && resumed }
+        val file = act?.clip?.file ?: if (st.videoCallEnabled) null else when (st.callPhase) {
             CallPhase.CONNECTING, CallPhase.WAKING_VM -> assets.wakingClip
             // The fade takes time, so it starts before the reply is heard.
             CallPhase.THINKING -> if (st.replyQueued) assets.idleClip else assets.workingClip
             else -> assets.idleClip
         }
-        val fadeable = listOf(assets.idleClip, assets.workingClip)
+        val fadeable = listOf(assets.idleClip, assets.workingClip) + st.cameraMotions.map { it.file }
         showClip(callAvatarVideo, file, st, callAvatarVideoTop, fade = file in fadeable && clip?.file in fadeable)
+        if (act != null) clip?.takeIf { it.file == file }?.let { followAct(it, act) }
         val still = !live && loadedStillBitmap != null &&
             !covered(callAvatarVideo, file) && !covered(callAvatarVideoTop, file)
         if (still) callAvatarImage.setImageBitmap(loadedStillBitmap)
@@ -2799,7 +2807,7 @@ class MainActivity : Activity() {
     }
 
     // With a transparent clip, the still picture behind it would show through as a second character.
-    private fun covered(video: TextureView, clip: File?) = clip != null && video.visibility == View.VISIBLE && video.tag == true
+    private fun covered(video: TextureView, clip: File?) = clip != null && video.visibility == View.VISIBLE && video.alpha > HIDDEN && video.tag == true
 
     /** Whether the standby screen has no picture of its clip yet. An old one is hidden, see [showClip]. */
     private fun standbyWaits() = fadingClip == null && clip?.drawn != true &&
@@ -2886,6 +2894,9 @@ class MainActivity : Activity() {
         var keyer: KeyedVideo? = null
         var updates = 0
         val drawn get() = updates >= 2
+        /** Set for a clip that goes with the camera, which starts and ends at a certain time. */
+        var act: CameraAct? = null
+        var prepared = false
         fun shows(file: File?, assets: AvatarAssets, keyed: Boolean) =
             this.file == file && this.assets == assets && this.keyed == keyed
 
@@ -2928,7 +2939,8 @@ class MainActivity : Activity() {
         // Without a fade, the last frame stays until the new clip is drawn. On the standby screen,
         // a frame from before a call may show another clip, so it is hidden.
         val target = current?.view ?: view
-        val outdated = top === standbyAvatarVideoTop && current?.drawn != true
+        // Nor does it belong to the camera.
+        val outdated = (top === standbyAvatarVideoTop || file != null && file == st.cameraAct?.clip?.file) && current?.drawn != true
         releaseClip()
         if (outdated) target.alpha = HIDDEN
         view.visibility = if (file != null && target === view) View.VISIBLE else View.GONE
@@ -2941,6 +2953,7 @@ class MainActivity : Activity() {
         val texture = view.surfaceTexture ?: return
         val started = Clip(view, file, assets, keyed)
         clip = started
+        started.act = EchoMuseRuntime.state.value.cameraAct?.takeIf { it.clip.file == file }
         if (keyed) {
             started.keyer = KeyedVideo(texture, view.width, view.height, WhiteKey.MEDIA,
                 { if (started === clip || started === fadingClip) playClip(started, it) }, ::onKeyingFailed)
@@ -2961,23 +2974,68 @@ class MainActivity : Activity() {
             player.setAudioAttributes(
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build(),
             )
-            player.isLooping = true
+            player.isLooping = started.act == null
+            player.setOnCompletionListener { if (started.act?.clip?.kind == Motion.Kind.VIDEO) filmOn(it) }
             player.setOnVideoSizeChangedListener { mp, w, h ->
                 if (mp === clip?.player) applyAspectFitMatrix(started.view, w, h)
             }
-            player.setOnPreparedListener { if (it === clip?.player || it === fadingClip?.player) it.start() }
+            player.setOnPreparedListener {
+                started.prepared = true
+                if (it !== clip?.player && it !== fadingClip?.player) return@setOnPreparedListener
+                val act = started.act
+                if (act == null) it.start() else startAct(started, act)
+            }
             player.setOnErrorListener { mp, _, _ ->
                 if (mp === clip?.player || mp === fadingClip?.player) releaseClip()
+                giveUpAct(started)
                 true
             }
             player.prepareAsync()
         } catch (_: Exception) {
             releaseClip()
+            giveUpAct(started)
         }
+    }
+
+    /** Whether [clip] shows the avatar with its own camera. */
+    private fun actsIn(clip: Clip?, st: EchoMuseUiState) = clip?.act != null && clip.act?.id == st.cameraAct?.id
+
+    /** The avatar goes on as usual for the rest of this shot. */
+    private fun giveUpAct(failed: Clip) {
+        failedAct = failed.act?.id ?: return
+        callContainer.post { if (resumed) renderState(EchoMuseRuntime.state.value) }
+    }
+
+    /** The countdown begins, or the next shot does while the clip of the last one is still there. */
+    private fun followAct(shown: Clip, act: CameraAct) {
+        val before = shown.act
+        if (before == act) return
+        shown.act = act
+        if (!shown.prepared) return
+        // The first picture of the clip, until the countdown runs.
+        if (before?.startsAtMs != null && before.id != act.id && act.startsAtMs == null) {
+            shown.player.pause()
+            shown.player.seekTo(0)
+        }
+        startAct(shown, act)
+    }
+
+    /** Skips what is over, so that the avatar takes its picture together with the camera. */
+    private fun startAct(shown: Clip, act: CameraAct) {
+        val at = act.position(SystemClock.elapsedRealtime()) ?: return
+        if (at > ACT_LATE_MS) shown.player.seekTo(at, MediaPlayer.SEEK_CLOSEST)
+        shown.player.start()
+    }
+
+    private fun filmOn(player: MediaPlayer) {
+        player.seekTo(CameraAct.FILMING_MS, MediaPlayer.SEEK_CLOSEST)
+        player.start()
     }
 
     private fun onClipDrawn(drawn: Clip) {
         if (drawn !== clip) return
+        // The live video and the still picture make room.
+        if (drawn.act != null) callContainer.post { if (resumed) renderState(EchoMuseRuntime.state.value) }
         if (drawn.file == drawn.assets.workingClip) CallTimeline.record("working clip drawn")
         if (fadingClip != null) return crossfade()
         drawn.view.alpha = 1f
