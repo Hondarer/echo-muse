@@ -6,7 +6,7 @@ A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen,
 
 | Kind | What it is | Examples |
 | --- | --- | --- |
-| Summary | The start of a group. It has one field for each page and no arrow. | 気象・災害情報まとめ, 本体の状態まとめ |
+| Summary | The start of a group. It has one field for each page and no arrow. | 気象・災害情報まとめ, Echo の状態まとめ |
 | Page | One subject in detail. A field of the summary leads to it, and its arrow leads back. It can also take a turn on the standby screen. | 天気, 雨雲レーダー, 地震の情報, アプリのメモリ, 明るさと物音の推移 |
 | Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
 | Card of its own | Belongs to no summary, so it has no arrow. | The news flashes, a message from Muse |
@@ -23,7 +23,7 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 
 - The title of a summary ends with まとめ. In English it names the subject.
 - The title of a page names its subject, without the name of the summary. For a course over time, it ends with の推移 if the subject alone could also mean the present value.
-- 気象・災害情報まとめ, 本体の状態まとめ, 地震の情報, 津波の情報 and 火山の情報 are the full names. Do not shorten them.
+- 気象・災害情報まとめ, Echo の状態まとめ, 地震の情報, 津波の情報 and 火山の情報 are the full names. Do not shorten them.
 - If the content itself has a name, that name is the title, such as that of a typhoon or the sender of a news flash.
 - The title is bold, 27 px, with its baseline at y = 44. It begins at x = 20 (`EDGE`) without an arrow and at x = 71 (`HEAD`) beside one.
 - What the card is about, such as the place and the time, follows in 20 px and a softer color: beside the title, or below it if a map on the right leaves no room.

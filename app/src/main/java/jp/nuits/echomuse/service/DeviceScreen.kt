@@ -111,8 +111,8 @@ internal class DeviceScreen(
 
     fun command(allowed: () -> Unit, show: (Drawable) -> Boolean) = Command(
         COMMAND,
-        "Show the status of this device (本体の状態まとめ, 本体まとめ) on its screen and return it: the memory (メモリ), the CPU, the threads and open files of the app, the free memory, storage and temperature of the device, and the light and noise around it. " +
-            "Always call it when the user asks for example \"本体まとめを出して\", \"本体の状態を見せて\", \"メモリは増え続けてない?\", \"メモリリークしてない?\", \"Echo は熱くない?\" or \"is the memory growing?\", also in the middle of a call. " +
+        "Show the status of this device (Echo の状態まとめ, Echo まとめ, also called 本体の状態, 本体まとめ) on its screen and return it: the memory (メモリ), the CPU, the threads and open files of the app, the free memory, storage and temperature of the device, and the light and noise around it. " +
+            "Always call it when the user asks for example \"Echo まとめを出して\", \"Echo の状態を見せて\", \"本体の状態は?\", \"メモリは増え続けてない?\", \"メモリリークしてない?\", \"Echo は熱くない?\" or \"is the memory growing?\", also in the middle of a call. " +
             MEANING + " With \"not_known_yet\", say that it cannot be told yet and in how many hours it can, and never that there is no problem. " +
             "\"suspected\" is not certain either. Tell the user the result and what stands out in one to three short sentences, not the list.",
         optional = mapOf(
