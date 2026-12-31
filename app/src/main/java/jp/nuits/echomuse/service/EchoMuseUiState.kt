@@ -172,6 +172,8 @@ data class EchoMuseUiState(
     val specialWaiting: Set<Motion.Kind> = emptySet(),
     /** Those that the user deleted. */
     val specialRemoved: Set<Motion.Kind> = emptySet(),
+    /** The device asks for no clips by itself for now, because Muse did not deliver. */
+    val motionPause: MotionPause? = null,
     /** The one that the avatar plays now. */
     val cameraAct: CameraAct? = null,
     /** The last clip that was asked for with adb. The standby screen shows it once, whatever its kind. */
