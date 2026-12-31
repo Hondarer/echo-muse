@@ -21,6 +21,7 @@ import jp.nuits.echomuse.phone.PhoneContact
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.MusePictures
+import jp.nuits.echomuse.service.NewsFlash
 import jp.nuits.echomuse.service.Outlook
 import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.Quake
@@ -348,19 +349,22 @@ class CardSlideTest {
         assertEquals(Color.WHITE to Color.WHITE, ends())
     }
 
-    @Test fun theNextEarthquakeIsThereAtOnce() {
+    @Test fun theNextEarthquakeOrNewsFlashIsThereAtOnce() {
         val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
         val quake = Quake("1", Instant.EPOCH, Instant.EPOCH, "見本", null, null, null, null, Shaking.ONE, null)
-        fun picture(color: Int) = DisasterPicture(activity.resources, Card(color, 0).bitmap, DisasterView.Earthquake(region, quake), listOf(RectF(0f, 0f, 88f, 72f) to "up"))
-        val first = picture(Color.GREEN)
-        val second = picture(Color.YELLOW)
-        deck.show(first)
-        open(second, first)
-        assertEquals(Color.YELLOW to Color.YELLOW, ends())
-        // One that comes by itself fades.
-        deck.show(picture(Color.BLUE))
-        idle(100)
-        assertFalse(ends().first == Color.BLUE)
+        for (view in listOf(DisasterView.Earthquake(region, quake), DisasterView.News(NewsFlash("", Instant.EPOCH, listOf("見本"))))) {
+            fun picture(color: Int) = DisasterPicture(activity.resources, Card(color, 0).bitmap, view, listOf(RectF(0f, 0f, 88f, 72f) to "up"))
+            val first = picture(Color.GREEN)
+            val second = picture(Color.YELLOW)
+            deck.show(first)
+            open(second, first)
+            assertEquals(Color.YELLOW to Color.YELLOW, ends())
+            // One that comes by itself fades.
+            deck.show(picture(Color.BLUE))
+            idle(100)
+            assertFalse(ends().first == Color.BLUE)
+            idle(1_000)
+        }
     }
 
     private companion object {
