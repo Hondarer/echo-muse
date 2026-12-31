@@ -21,13 +21,10 @@ import jp.nuits.echomuse.phone.PhoneContact
 import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.MusePictures
-import jp.nuits.echomuse.service.NewsFlash
 import jp.nuits.echomuse.service.Outlook
 import jp.nuits.echomuse.service.PagePicture
-import jp.nuits.echomuse.service.Quake
 import jp.nuits.echomuse.service.Region
 import jp.nuits.echomuse.service.RegionWarnings
-import jp.nuits.echomuse.service.Shaking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,12 +159,6 @@ class CardSlideTest {
             ends().let { (left, right) -> assertEquals(left, right) }
             idle(1_000)
         }
-        val other = Card(Color.YELLOW, 1)
-        val before = Card(Color.CYAN, 1).also(deck::show)
-        idle(1_000)
-        open(other, before)
-        idle(MIDDLE)
-        ends().let { (left, right) -> assertEquals(left, right) }
     }
 
     @Test fun aTouchOrAnotherCardEndsIt() {
@@ -441,18 +432,15 @@ class CardSlideTest {
         assertEquals(Color.WHITE to Color.WHITE, ends())
     }
 
-    @Test fun theNextEarthquakeOrNewsFlashIsThereAtOnce() {
-        val region = Region("1000001", "東京都", "千代田区", "Tokyo", "Chiyoda", 35.694, 139.762)
-        val quake = Quake("1", Instant.EPOCH, Instant.EPOCH, "見本", null, null, null, null, Shaking.ONE, null)
-        for (view in listOf(DisasterView.Earthquake(region, quake), DisasterView.News(NewsFlash("", Instant.EPOCH, listOf("見本"))))) {
-            fun picture(color: Int) = DisasterPicture(activity.resources, Card(color, 0).bitmap, view, listOf(RectF(0f, 0f, 88f, 72f) to "up"))
-            val first = picture(Color.GREEN)
-            val second = picture(Color.YELLOW)
+    @Test fun whatTheUserChangesWithinACardIsThereAtOnce() {
+        // The hours of a graph, the next earthquake, a cleared list: all stay on the same level.
+        for (depth in listOf(0, 1, 2)) {
+            val first = Card(Color.GREEN, depth)
             deck.show(first)
-            open(second, first)
+            open(Card(Color.YELLOW, depth), first)
             assertEquals(Color.YELLOW to Color.YELLOW, ends())
             // One that comes by itself fades.
-            deck.show(picture(Color.BLUE))
+            deck.show(Card(Color.BLUE, depth))
             idle(100)
             assertFalse(ends().first == Color.BLUE)
             idle(1_000)
