@@ -884,6 +884,7 @@
     <string name="dial_find">連絡先からさがす</string>
     <string name="dial_contacts">連絡先</string>
     <string name="dial_erase">1 文字消す。長押しですべて消す</string>
+    <string name="dial_others">他</string>
     <string name="dial_reading">読み込んでいます…</string>
     <string name="dial_no_contacts">まだありません。iPhone の「連絡先を同期」をオンにします。</string>
     <string name="dial_asked">iPhone に発信を頼みました…</string>

@@ -31,6 +31,6 @@ class DialTest {
         assertEquals(listOf("青木", "さくら", "見本", "Bob", "漢字").toSet(), KanaIndex.sorted(listOf(one("漢字"), one("Bob"), one("見本", "みほん"), one("さくら"), one("青木", "アオキ"))).map { it.name }.toSet())
         assertEquals(listOf("青木", "さくら", "見本"), KanaIndex.sorted(listOf(one("漢字"), one("Bob"), one("見本", "みほん"), one("さくら"), one("青木", "アオキ"))).map { it.name }.take(3))
         assertFalse(KanaIndex.useful(List(20) { one("見本") }))
-        assertTrue(KanaIndex.useful(List(20) { one("見本", "みほん") }))
+        assertTrue("half of them", KanaIndex.useful(List(20) { one("見本", if (it % 2 == 0) "みほん" else "") }))
     }
 }

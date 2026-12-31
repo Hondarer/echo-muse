@@ -886,6 +886,7 @@
     <string name="dial_find">Find a contact</string>
     <string name="dial_contacts">Contacts</string>
     <string name="dial_erase">Erase one. Hold to erase all</string>
+    <string name="dial_others">#</string>
     <string name="dial_reading">Reading…</string>
     <string name="dial_no_contacts">None yet. Turn on Sync Contacts on the iPhone.</string>
     <string name="dial_asked">Asked the iPhone to call…</string>

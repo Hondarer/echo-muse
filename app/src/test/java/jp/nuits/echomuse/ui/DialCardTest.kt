@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.DialActions
+import jp.nuits.echomuse.phone.KanaIndex
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PhoneContact
 import org.junit.Assert.assertEquals
@@ -38,7 +39,8 @@ class DialCardTest {
     private var closed = 0
     private val people = List(3) { listOf(
         PhoneContact("見本 太郎", "090-0000-0000", "携帯", "みほん たろう"), PhoneContact("見本 太郎", "03-0000-0000", "自宅", "みほん たろう"), PhoneContact("和田見本", "03-0000-0001", "勤務先", "わだ"),
-    ) }.flatten().sortedBy { it.reading }
+        PhoneContact("Sample", "03-0000-0002", "代表", ""),
+    ) }.flatten().let(KanaIndex::sorted)
     private val actions = object : DialActions {
         override var ready = true
         override fun dial(number: String) = true.also { dialed += number }
@@ -165,10 +167,15 @@ class DialCardTest {
         // わ, then the first in the list.
         assertTrue(card.back())
         arrange()
-        touch(80, 228f + 9 * 49.5f + 20, 30f)
+        touch(80, 180f + 9 * 49.5f + 20, 30f)
         save("contacts-wa")
-        touch(80, 300f, 330f)
+        touch(80, 300f, 100f)
         assertTrue(texts().toString(), "和田見本" in texts())
+        assertTrue(card.back())
+        arrange()
+        touch(80, 180f + 10 * 49.5f + 20, 30f)
+        touch(80, 300f, 330f)
+        assertTrue(texts().toString(), "Sample" in texts())
         assertTrue(card.back())
         assertTrue(card.back())
         assertEquals(0, closed)
