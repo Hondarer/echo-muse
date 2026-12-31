@@ -69,6 +69,8 @@ class DeviceControlsTest {
                 "echo_muse.display.card",
                 "echo_muse.display.draw_file",
                 "echo_muse.display.draw_url",
+                "echo_muse.slide.show",
+                "echo_muse.slide.guide",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",
                 "echo_muse.weather.show",
@@ -105,6 +107,25 @@ class DeviceControlsTest {
             names,
         )
         assertFalse("device.health" in names)
+    }
+
+    @Test fun slideCommandsFitAndUseThePublishedGuide() {
+        val tools = dummyCommands().associateBy { it.name }
+        val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
+        fun description(name: String) = field.get(tools.getValue(name)) as String
+        assertTrue(description(Slides.SHOW).toByteArray().size <= 300)
+        assertTrue(description(Slides.GUIDE).contains("before the first slide"))
+        val guide = java.io.File("../docs/slides.md").readText().replace("\r\n", "\n")
+            .substringAfter("```text\n").substringBefore("\n```")
+        assertEquals(guide, Slides.TEXT)
+        val explain = description(CallCard.COMMAND)
+        for (word in listOf("さっきのカード", "last_slide", "before_call")) assertTrue(word in explain)
+        for (name in listOf(Slides.SHOW, Slides.GUIDE)) {
+            assertTrue(name in EchoMuseRuntime.buildDeviceDescription("test").guide!!)
+            assertEquals("$name ok", CallDiagnostics.message(name, "ok"))
+            assertEquals("$name other", CallDiagnostics.message(name, "private text"))
+        }
+        for (reason in listOf("no_call", "invalid_slide")) assertEquals("echo_muse.slide.show $reason", CallDiagnostics.message(Slides.SHOW, reason))
     }
 
     @Test fun guidePrefersBluetoothMusicOverSpotify() {

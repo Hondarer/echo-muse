@@ -2,6 +2,8 @@ package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.Command
+import jp.nuits.muse.protocol.JsonType
+import jp.nuits.muse.protocol.Parameter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneId
@@ -123,26 +125,30 @@ internal class CallCard private constructor(val picture: Drawable?, val notice: 
          * [show] shows a picture in the current call and returns false if that is not possible.
          */
         fun command(
-            allowed: () -> Unit, card: () -> CallCard?, japanese: () -> Boolean, draw: suspend (MuseNotice) -> Drawable?, show: (Drawable) -> Boolean,
+            lastSlide: () -> SlidePicture?, allowed: () -> Unit, card: () -> CallCard?, japanese: () -> Boolean, draw: suspend (MuseNotice) -> Drawable?, show: (Drawable) -> Boolean,
         ) = Command(
             COMMAND,
-            "Show again the card that was on the standby screen of this device when the present call started, and return what is on it. " +
-                "Always call it when the user asks about that card, for example \"さっきのカードを説明して\", \"さっきのカードを見せて\", \"さっきのカードは何?\" or \"explain the card from before\", also in the middle of a call. " +
-                "You cannot know the card without this command, so do not guess it from the chat or ask which one is meant. " +
-                "Then explain it in two or three short sentences. Use only the returned facts. If something is not_received, say that this device has no information on it, and never that there is no danger. " +
-                "Most calls have nothing to do with the card, so do not call this command or mention the card unless the user does. " +
-                "It is not the note of echo_muse.display.card.",
-        ) {
+            "Show and explain a card only when asked. さっきのカード can mean either last_slide (latest slide in this call) " +
+                "or before_call (card on screen at call start). Defaults to last_slide if any, else before_call. Use only returned facts. Missing reports do not mean safety.",
+            optional = mapOf("which" to Parameter(JsonType.STRING, "before_call or last_slide")),
+        ) { args ->
             allowed()
-            answerCommand(COMMAND) { answer(card(), japanese(), draw, show) }
+            answerCommand(COMMAND) { answer(select(args.optString("which"), card(), lastSlide()), japanese(), draw, show) }
+        }
+
+        fun select(which: String, before: CallCard?, last: SlidePicture?): CallCard? = when (which) {
+            "before_call" -> before
+            "last_slide" -> last?.let { CallCard(it, null) }
+            "" -> last?.let { CallCard(it, null) } ?: before
+            else -> null
         }
 
         suspend fun answer(card: CallCard?, japanese: Boolean, draw: suspend (MuseNotice) -> Drawable?, show: (Drawable) -> Boolean): JSONObject {
             if (card == null) return JSONObject().put("shown", false).put("reason", "no_card")
-                .put("message", "There was no card on the screen when this call started, or there is no call. Tell the user so, and ask what they would like to see.")
+                .put("message", "There is no matching card or slide in this call. Tell the user so, and ask what they would like to see.")
             val picture = card.picture ?: card.notice?.let { draw(it) }
             return JSONObject().put("shown", picture != null && show(picture)).put("card", card.facts(japanese))
-                .put("note", "The card is as it was when the call started. For newer reports, use the command for them.")
+                .put("note", if (picture is SlidePicture) "This is the slide as shown." else "The card is as it was when the call started. For newer reports, use the command for them.")
         }
     }
 }
