@@ -701,7 +701,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged)
                 val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
-                if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx) { isCallActive || onPhone || !_state.value.isPaired }
+                if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })
                 _state.update { it.copy(phoneReach = phoneReach?.on) }
                 iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }

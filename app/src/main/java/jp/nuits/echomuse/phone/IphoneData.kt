@@ -120,7 +120,7 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
 
     /**
      * Only opens what is closed. Android may already be copying the contacts, which can take longer than this. Closing their connection
-     * then left it stuck until Bluetooth was turned off and on.
+     * then would lose them again.
      */
     private val open = Runnable { send(empty = false) }
 
