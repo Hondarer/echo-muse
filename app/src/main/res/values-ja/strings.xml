@@ -952,7 +952,7 @@
     <string name="settings_phone_music_ending">切っています…</string>
     <string name="settings_phone_away">iPhone なし</string>
     <string name="settings_row_read_iphone">通知を声で読み上げる</string>
-    <string name="settings_read_iphone_help">静かなときだけ。判定は「会話」の 2 つの設定と共通</string>
+    <string name="settings_read_iphone_help">自動会話がONで、静かなときだけ。判定は共通</string>
     <string name="settings_row_notice_volume">通知の読み上げの音量</string>
     <string name="settings_notice_volume_same">今は会話と同じ大きさ</string>
     <string name="settings_notice_volume_own">本体の音量とは別</string>

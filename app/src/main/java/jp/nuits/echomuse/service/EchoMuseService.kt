@@ -527,7 +527,7 @@ object EchoMuseRuntime {
     internal fun noticeAppsReport() = noticeApps.report()
 
     /** Whether the text of this notification may leave the device to become speech. */
-    private fun reads(notice: PhoneNotice) = _state.value.let { it.readsIphone && it.noticeVolume != 0 } && noticeApps.choice(notice.app) == NoticeChoice.READ
+    private fun reads(notice: PhoneNotice) = _state.value.let { it.readsIphone && it.autoCalls && it.noticeVolume != 0 } && noticeApps.choice(notice.app) == NoticeChoice.READ
 
     private val noticeVoices = NoticeVoiceCache({ appContext?.let { File(it.filesDir, NoticeVoiceCache.FOLDER) } })
     private val noticeVoice = NoticeVoice(

@@ -954,7 +954,7 @@
     <string name="settings_phone_music_ending">Disconnecting…</string>
     <string name="settings_phone_away">No iPhone</string>
     <string name="settings_row_read_iphone">Read notifications aloud</string>
-    <string name="settings_read_iphone_help">Only when quiet, by the two settings for calls</string>
+    <string name="settings_read_iphone_help">Only when quiet and calls may start by themselves</string>
     <string name="settings_row_notice_volume">Notification voice volume</string>
     <string name="settings_notice_volume_same">As loud as a conversation</string>
     <string name="settings_notice_volume_own">Apart from the device volume</string>
