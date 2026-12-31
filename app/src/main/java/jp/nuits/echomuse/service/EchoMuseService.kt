@@ -68,6 +68,7 @@ import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.NoticeBox
 import jp.nuits.echomuse.phone.MicLoan
+import jp.nuits.echomuse.phone.PhoneBook
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
@@ -685,8 +686,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 showWeather(display.getBoolean("weather", true), savedRegion())
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
-                phone = EchoPhone.install(ctx, micLoan, ::phoneChanged)
-                val data = IphoneData(ctx).also { it.start() }
+                val phoneBook = PhoneBook(ctx)
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged)
+                val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx) { isCallActive || onPhone || !_state.value.isPaired }
                 _state.update { it.copy(phoneReach = phoneReach?.on) }
