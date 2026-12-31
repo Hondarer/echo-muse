@@ -4,7 +4,6 @@
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\record-screen.ps1               until Enter, at most 3 minutes
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\record-screen.ps1 -Seconds 30   for 30 seconds
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\record-screen.ps1 -Out talk.mp4
-#   powershell.exe -ExecutionPolicy Bypass -File .\scripts\record-screen.ps1 -MicGain 12   the microphone 12 dB louder
 #
 # Needs ffmpeg: in the PATH, or its path in -FfmpegPath. adb is found like in setup-phone-calls.ps1.
 # With several devices, set ANDROID_SERIAL to one of them.
@@ -13,11 +12,10 @@
 #
 # Written for Windows PowerShell 5.1: ASCII only, and no double quotes in what is passed to adb.
 #
-# -MicGain is in dB. Without it, each recording is measured, and the microphone becomes as loud as Muse.
 # -MicLate is how many ms the microphone is behind the app and the picture. 114 was measured on an Echo Show 5
 # (2nd generation), as the time between Muse's voice in the app and the same voice in the microphone.
 param([ValidateRange(1, 180)][int]$Seconds = 180, [string]$Out = '',
-    [ValidateRange(0, 60)][double]$MicGain, [ValidateRange(0, 1000)][int]$MicLate = 114,
+    [ValidateRange(0, 1000)][int]$MicLate = 114,
     [string]$AdbPath = '', [string]$FfmpegPath = '')
 
 $ErrorActionPreference = 'Stop'
@@ -122,12 +120,10 @@ try {
     $skip = ($before / 1000).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
     $skipMic = (($before + $MicLate) / 1000).ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture)
     # The microphone is far quieter than what the app plays. It becomes as loud as that, but at most 30 dB louder.
-    if ($PSBoundParameters.ContainsKey('MicGain')) { $lift = $MicGain } else {
-        $left = Get-Loudness 0
-        $right = Get-Loudness 1
-        if ($right -le -50) { $right = -23.0 }
-        $lift = $(if ($left -le -69) { 0.0 } else { [Math]::Max(0.0, [Math]::Min(30.0, $right - $left)) })
-    }
+    $left = Get-Loudness 0
+    $right = Get-Loudness 1
+    if ($right -le -50) { $right = -23.0 }
+    $lift = $(if ($left -le -69) { 0.0 } else { [Math]::Max(0.0, [Math]::Min(30.0, $right - $left)) })
     $gain = [Math]::Pow(10, $lift / 20).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture)
     Write-Host ('The microphone was made {0:0} dB louder.' -f $lift)
     & $ffmpeg -hide_banner -loglevel error -nostdin -i $video -ss $skipMic -i $sound -ss $skip -i $sound -filter_complex "[1:a]aformat=sample_fmts=fltp,pan=mono|c0=$gain*c0[l];[2:a]aformat=sample_fmts=fltp,pan=mono|c0=c1[r];[l][r]join=inputs=2:channel_layout=stereo[a]" -map 0:v:0 -map '[a]' -c:v copy -c:a aac -b:a 192k -movflags +faststart $Out
