@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,7 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StandbyDeckTest {
-    private class Picture(val name: String) : Drawable() {
+    private class Card(name: String) : Picture(name), ExplainedPicture {
+        override fun facts(japanese: Boolean) = JSONObject()
+    }
+
+    private open class Picture(val name: String) : Drawable() {
         override fun draw(canvas: Canvas) = Unit
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(filter: ColorFilter?) = Unit
@@ -251,6 +256,28 @@ class StandbyDeckTest {
         deck.putAway()
         assertNull(after(0))
         assertFalse(state.value.cardArrived)
+    }
+
+    @Test fun theCardOfACallStaysAfterTheButton() = runBlocking {
+        val plain = state.value
+        val off = plain.copy(cards = CardSettings(enabled = false, seconds = 10))
+        for ((st, next) in listOf(plain to "summary", off to null, plain.copy(nightDimEnabled = true) to null)) {
+            state.value = st.copy(callPhase = CallPhase.SPEAKING)
+            assertNull(after(0))
+            state.update { deck.keep(it.copy(callPhase = CallPhase.IDLE), Card("quake")) }
+            assertTrue(StandbyDeck.visible(state.value))
+            assertEquals("quake", after(0))
+            // The user goes on to another card.
+            deck.open(Card("summary of the call"))
+            assertEquals("summary of the call", after(29_000))
+            assertEquals(next, after(1_000))
+            assertFalse(state.value.cardArrived)
+        }
+    }
+
+    @Test fun aPhotoOfACallDoesNotStay() {
+        assertEquals(state.value, deck.keep(state.value, Picture("photo")))
+        assertEquals(state.value, deck.keep(state.value, null))
     }
 
     @Test fun whatArrivesDoesNotCoverWhatIsMoreImportant() = runBlocking {

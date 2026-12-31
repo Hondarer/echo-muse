@@ -38,6 +38,16 @@ internal class StandbyMotion(
         nextWalk = 0L
     }
 
+    /** Everything stands at once where it does at first. Only for a screen that the user does not see yet. */
+    fun home() {
+        stop()
+        panel.translationX = 0f
+        panel.translationY = 0f
+        if (!left) return
+        left = false
+        step(0f, 1f, 0f, 0f, icons.reversed())
+    }
+
     fun tick(active: Boolean, night: Boolean) {
         if (!active) {
             stop()
