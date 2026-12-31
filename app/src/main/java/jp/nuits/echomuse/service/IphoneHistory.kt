@@ -22,8 +22,8 @@ import java.time.format.DateTimeFormatter
  * only what was asked for. The texts are complete, also with codes for signing in, as the user chose. Never log it.
  */
 internal class IphoneHistory(
-    /** Takes a moment. */
-    private val content: () -> IphoneContent,
+    /** Reads one list, or all without one. Takes a moment. */
+    private val content: (IphoneList?) -> IphoneContent,
     private val draw: (IphoneView, IphoneContent) -> Drawable,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) {
@@ -68,7 +68,7 @@ internal class IphoneHistory(
     }
 
     private fun read(kind: Kind, from: String, minutes: Int, limit: Int, show: (Drawable) -> Boolean): JSONObject {
-        val content = content()
+        val content = content(kind.list)
         val since = if (minutes > 0) content.now.minus(Duration.ofMinutes(minutes.toLong())) else null
         val result = JSONObject().put("now", TIME.format(content.now.atZone(zone()))).put("iphone_connected", content.connected)
         val found = IphoneList.entries.filter { kind.list == null || kind.list == it }.associateWith { list ->

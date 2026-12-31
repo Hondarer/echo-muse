@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -70,7 +71,11 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
         private set
     /** Reading the contacts and calls can take seconds. */
     private val worker by lazy { Handler(HandlerThread("iphone-data").apply { start() }.looper) }
-    @Volatile private var counted = "not read yet"
+    @Volatile private var known: List<PastCall>? = null
+    private var watching = false
+    private val callWatcher = object : ContentObserver(null) {
+        override fun onChange(selfChange: Boolean) = changed()
+    }
 
     /** The newest messages first. The contacts can arrive after a message. Not on the main thread. */
     fun messages(): List<PhoneMessage> = box.messages.map {
@@ -81,10 +86,7 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
     fun ready() = runCatching { context.packageManager.getPackageInfo(HELPER.packageName, 0) }.isSuccess
 
     fun start() {
-        phoneBook.onChange = {
-            worker.removeCallbacks(readAhead)
-            worker.postDelayed(readAhead, SETTLE_MS)
-        }
+        phoneBook.onChange = ::changed
         worker.post(readAhead)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = arrived(intent)
@@ -125,8 +127,17 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
         }
     }
 
+    /** Copying makes many changes, so this waits for the last one. */
+    private fun changed() {
+        worker.removeCallbacks(readAhead)
+        worker.postDelayed(readAhead, SETTLE_MS)
+    }
+
     /** Has the names ready before a call or a card needs them. */
-    private val readAhead = Runnable { calls() }
+    private val readAhead = Runnable {
+        phoneBook.refresh()
+        readCalls()
+    }
 
     private fun send(empty: Boolean) = context.sendBroadcast(
         Intent().setComponent(HELPER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES).putExtra("empty", empty))
@@ -143,13 +154,20 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
 
     private fun may(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    /** The newest calls first. Android copies them without the names, so those come from the contacts. Not on the main thread. */
-    fun calls(): List<PastCall> = copied().map { call ->
+    /** The newest calls first. They are kept in memory and read again after a change, so a card opens at once. Not on the main thread. */
+    fun calls(): List<PastCall> = known ?: readCalls()
+
+    /** Android copies the calls without the names, so those come from the contacts. */
+    private fun readCalls(): List<PastCall> = copied()?.map { call ->
         call.copy(name = call.name.ifEmpty { phoneBook.name(CallerNumber.real(call.number)) }, number = CallerNumber.of(call.number))
-    }.also { all -> counted = "${all.size} (${all.count { it.name.isNotEmpty() }} with a name)" }
+    }?.also { known = it }.orEmpty()
 
     @SuppressLint("MissingPermission")
-    private fun copied(): List<PastCall> = if (!may(Manifest.permission.READ_CALL_LOG)) emptyList() else runCatching {
+    private fun copied(): List<PastCall>? = if (!may(Manifest.permission.READ_CALL_LOG)) null else runCatching {
+        synchronized(callWatcher) {
+            if (!watching) context.contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, callWatcher)
+            watching = true
+        }
         val columns = arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE)
         context.contentResolver.query(CallLog.Calls.CONTENT_URI, columns, null, null, "${CallLog.Calls.DATE} DESC")?.use {
             buildList {
@@ -158,11 +176,11 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
                 ))
             }
         }
-    }.onFailure { Log.w(TAG, "cannot read the calls: ${it.javaClass.simpleName}") }.getOrNull().orEmpty()
+    }.onFailure { Log.w(TAG, "cannot read the calls: ${it.javaClass.simpleName}") }.getOrNull()
 
     /** For dumpsys, from what was read before, as that runs on the main thread. It holds no names, numbers or messages. */
     fun report(): String = "iPhone data: ${if (ready()) "set up" else "not set up"}, connected=$connected, " +
-        "contacts=${phoneBook.report()}, calls=$counted, messages=${box.messages.size}, " +
+        "contacts=${phoneBook.report()}, calls=${known?.let { all -> "${all.size} (${all.count { it.name.isNotEmpty() }} with a name)" } ?: "not read yet"}, messages=${box.messages.size}, " +
         "may receive messages=${may(Manifest.permission.RECEIVE_SMS)}"
 
     companion object {
@@ -176,7 +194,6 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
         private val ASK_AFTER_MS = longArrayOf(5_000, 60_000, 300_000)
         private const val ASK_ON_MS = 900_000L
         private const val REOPEN_MS = 5_000L
-        /** Copying the contacts changes them many times. */
         private const val SETTLE_MS = 5_000L
         /** The system app of phone-calls/contacts-helper. */
         val HELPER = ComponentName("jp.nuits.echomuse.phonebook", "jp.nuits.echomuse.phonebook.ContactsReceiver")

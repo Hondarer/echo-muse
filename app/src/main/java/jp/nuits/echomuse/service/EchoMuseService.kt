@@ -300,9 +300,12 @@ object EchoMuseRuntime {
     private val iphoneCards = IphoneCards(::iphoneContent, clearNotices = pastNotices::clear, draw = ::drawIphone)
     private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
 
-    private fun iphoneContent(): IphoneContent {
+    /** Without a [list], all of them. */
+    private fun iphoneContent(list: IphoneList?): IphoneContent {
         val data = iphoneData
-        return IphoneContent(data?.connected == true, pastNotices.notices, data?.calls().orEmpty(), data?.messages().orEmpty())
+        // The notifications are in memory, so they do not wait for the others.
+        fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
+        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() })
     }
 
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
@@ -630,7 +633,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - Changing the destination keeps the live call in its original chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one.
-- `echo_muse.health`: `sdk_version`. 本体の状態: `${DeviceScreen.COMMAND}`.
+- `echo_muse.health`: `sdk_version`. Echo の状態: `${DeviceScreen.COMMAND}`.
 - `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
