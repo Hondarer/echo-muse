@@ -20,6 +20,7 @@ import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
+import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.WeatherState
 
