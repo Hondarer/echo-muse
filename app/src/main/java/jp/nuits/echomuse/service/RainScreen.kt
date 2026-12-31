@@ -15,20 +15,50 @@ internal class RainScreen(
     private val panel: (DisasterView) -> Drawable,
     private val japanese: () -> Boolean,
     private val clock: () -> Instant = Instant::now,
+    /** Draws a panel again that may be on the screen already. */
+    private val redraw: (Drawable, DisasterView) -> Unit = { _, _ -> },
+    /** Runs what the screen does not wait for. */
+    private val later: (suspend () -> Unit) -> Unit = {},
 ) {
     /** Made-up rain. It serves the buttons of its own panel only, and never Muse. */
     @Volatile var sample: Rain? = null
 
     fun makeUp(region: Region): Rain = RainRadar.sample(region, clock()).also { sample = it }
 
-    /** The panel with one of the names in [VIEWS]. */
-    suspend fun panel(name: String): Drawable {
+    /** The panel that the user pressed last. Only that is worth drawing again. */
+    @Volatile private var latest: Drawable? = null
+
+    /**
+     * Shows the panel with one of the names in [VIEWS]. The user should not wait for the network, so it has the last maps if they are
+     * not too old, always with their own times. Newer ones replace them in the same picture when they are there.
+     */
+    suspend fun browse(name: String, show: (Drawable) -> Boolean) {
+        val start = System.nanoTime()
         val made = sample
         val place = made?.region ?: region().orAsk()
         val minutes = name.removePrefix(VIEW).toInt()
         val rain = if (made == null) radar.load(place, minutes) else if (made.lacks(minutes) == null) made
             else made.with(RainRadar.sample(place, made.time, minutes, whole = true)).also { sample = it }
-        return panel(DisasterView.Rainfall(place, rain, minutes))
+        val shown = panel(DisasterView.Rainfall(place, rain, minutes))
+        latest = shown
+        show(shown)
+        CallDiagnostics.took(RainRadar.OPERATION, "shown", start)
+        if (made == null && rain != null) later { renew(shown, rain, minutes) }
+    }
+
+    private suspend fun renew(shown: Drawable, rain: Rain, minutes: Int) {
+        if (latest !== shown) return
+        val start = System.nanoTime()
+        val fresh = radar.load(rain.region)
+        if (fresh != null && fresh.time != rain.time) {
+            val view = DisasterView.Rainfall(rain.region, radar.load(rain.region, minutes), minutes)
+            // The places to touch stay as they are.
+            if (latest === shown && view.rain?.frames?.map { it.minutes } == rain.frames.map { it.minutes }) {
+                redraw(shown, view)
+                CallDiagnostics.took(RainRadar.OPERATION, "updated", start)
+            }
+        }
+        radar.fill(rain.region)
     }
 
     /** Shows the radar even without data, so that the screen says so and does not look as if it were dry. */
@@ -37,7 +67,9 @@ internal class RainScreen(
         val place = region().orAsk()
         sample = null
         val rain = radar.load(place)
-        return JSONObject().put("shown", show(panel(DisasterView.Rainfall(place, rain, minutes)))).put("region", place.fullName(japanese()))
+        val shown = show(panel(DisasterView.Rainfall(place, rain, minutes)))
+        if (shown && rain != null) later { radar.fill(place) }
+        return JSONObject().put("shown", shown).put("region", place.fullName(japanese()))
             .put("rain", rain?.facts() ?: Disasters.NOT_RECEIVED)
     }
 

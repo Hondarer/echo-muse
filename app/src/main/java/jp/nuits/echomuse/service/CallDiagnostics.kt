@@ -33,7 +33,7 @@ internal object CallDiagnostics {
         "permission_required", "permission_pending", "no_active_media_session",
         "white", "black", "neither", "approval", "no_answer", "damaged", "no_region",
         "camera_off", "remote_off", "call_started", "warning", "no_camera", "camera_failed", "not_visible", "stopped", "upload_failed",
-        "played", "repeated", "night_mode", "not_ready", "with_sound", "without_sound", "setup", "touched",
+        "map_received", "played", "repeated", "night_mode", "not_ready", "with_sound", "without_sound", "setup", "touched",
     )
 
     internal fun message(operation: String, event: String): String? {
@@ -41,13 +41,18 @@ internal object CallDiagnostics {
         return "$operation " + if (event in events || httpStatus.matches(event)) event else "other"
     }
 
+    fun record(operation: String, event: String) = record(operation, event, "")
+
     @Synchronized
-    fun record(operation: String, event: String) {
-        val message = message(operation, event) ?: return
+    private fun record(operation: String, event: String, detail: String) {
+        val message = (message(operation, event) ?: return) + detail
         if (recent.size == MAX_RESULTS) recent.removeFirst()
         recent.addLast("${Instant.now()} $message")
         Log.i("EchoMuseChat", message)
     }
+
+    /** The same with the time since [start], a value of [System.nanoTime]. */
+    fun took(operation: String, event: String, start: Long) = record(operation, event, " ${(System.nanoTime() - start) / 1_000_000} ms")
 
     /** Records how a chat event names pictures. [shape] must contain field names and value types only. */
     @Synchronized

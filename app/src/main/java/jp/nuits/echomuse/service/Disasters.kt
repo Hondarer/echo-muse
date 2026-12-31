@@ -286,7 +286,7 @@ internal class Disasters(
             true
         }
         when (name) {
-            in RainScreen.VIEWS -> open(rain.panel(name))
+            in RainScreen.VIEWS -> rain.browse(name, open)
             "weather" -> weather(open)
             else -> when {
                 name.startsWith(QUAKE) -> quake(name.removePrefix(QUAKE), open)
