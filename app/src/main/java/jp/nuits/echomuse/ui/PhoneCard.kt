@@ -40,7 +40,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
     private val keypad = page()
     private val over = page()
 
-    private val country = context.text(26, true).apply { gravity = Gravity.CENTER; setPadding(20, 0, 20, 0) }
+    private val country = context.text(26, true).apply { gravity = Gravity.CENTER }
     private val caller = title(54)
     private val below = title(28, bold = false)
     private val detail = title(20, bold = false)
@@ -168,9 +168,8 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         val from = about?.country.orEmpty()
         country.visibility = if (from.isEmpty()) GONE else VISIBLE
         country.text = from
-        val edge = if (about?.unusual == true) ORANGE else Color.WHITE
-        country.setTextColor(edge)
-        country.background = fill(Color.TRANSPARENT, 21f, edge, 3)
+        // Who is in the contacts may well call from abroad.
+        country.setTextColor(if (about?.unusual == true && now.name.isEmpty()) ORANGE else Color.WHITE)
         val down = if (from.isEmpty()) 0 else 32
         caller.at(20, 66 + down, 700, 66)
         below.at(20, 142 + down, 700, 38)
