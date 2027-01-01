@@ -84,7 +84,8 @@ internal class NumberCheck(
     fun known(raw: String): NumberFinding? =
         if (enabled() && raw.isNotEmpty()) records.get(NumberOrigin.of(raw).key)?.finding else null
 
-    fun brief(raw: String): String = known(raw)?.let { texts()?.brief(it) }.orEmpty()
+    /** The same in a few words. A short number has a name without a search. */
+    fun brief(raw: String): String = texts()?.service(raw)?.ifEmpty { null } ?: known(raw)?.let { texts()?.brief(it) }.orEmpty()
 
     fun count() = records.count()
 

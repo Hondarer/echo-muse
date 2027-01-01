@@ -16,6 +16,8 @@ import jp.nuits.echomuse.phone.CallerCheck
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.phone.KanaIndex
+import jp.nuits.echomuse.phone.NumberOrigin
+import jp.nuits.echomuse.phone.NumberTexts
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PhoneContact
 import org.junit.Assert.assertEquals
@@ -108,8 +110,20 @@ class DialCardTest {
     }
 
     @Test fun showsWhoseNumberMuseSaysItIs() {
-        open(Dial.To("", "117", byMuse = true, said = "時報"))
-        assertTrue(texts().toString(), texts().containsAll(listOf("117", "Muse の情報: 時報")))
+        open(Dial.To("", "0300000000", byMuse = true, said = "みどり歯科"))
+        assertTrue(texts().toString(), "Muse の情報: みどり歯科" in texts())
+    }
+
+    @Test fun aShortNumberHasItsNameOnce() {
+        for ((number, said, name) in listOf(Triple("117", "時報", "時報"), Triple("#9110", "", "警察相談専用電話"), Triple("151", "", "短い番号のため、調べません"))) {
+            open(Dial.To("", number, byMuse = said.isNotEmpty(), said = said))
+            tell(NumberTexts(card.context).plain(NumberOrigin.of(number)))
+            save("short-${number.removePrefix("#")}")
+            assertTrue(texts().toString(), name in texts())
+            assertFalse(texts().toString(), texts().any { it.startsWith("Muse の情報") })
+        }
+        open(Dial.To("", "117", byMuse = true, said = "みどり歯科"))
+        assertTrue("Muse may be wrong, so the user sees it", "Muse の情報: みどり歯科" in texts())
     }
 
     @Test fun showsWhenMuseTakesTheNumberForSomebodyElse() {

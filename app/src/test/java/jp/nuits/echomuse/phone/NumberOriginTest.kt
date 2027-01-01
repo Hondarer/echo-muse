@@ -49,6 +49,18 @@ class NumberOriginTest {
         assertEquals(Place.JAPAN, NumberOrigin.of("+81-52-951-1611").place)
     }
 
+    @Test fun aShortNumberHasANameWithoutASearch() {
+        assertEquals("時報", kind("117"))
+        assertEquals("時報", kind("+81117"))
+        assertEquals("警察相談専用電話", kind("#9110"))
+        // It has ended, and 151 is another service with each network.
+        for (raw in listOf("177", "104", "151", "#1234")) assertEquals(raw, "短い番号のため、調べません", kind(raw))
+        for (raw in listOf("110", "118", "119")) assertEquals("The card has its own hint", "", kind(raw))
+        for (raw in listOf("117", "#9110", "151")) assertFalse(NumberOrigin.of(raw).searchable)
+        assertEquals("時報", NumberTexts(context).plain(NumberOrigin.of("117")).verdict)
+        assertEquals("", NumberTexts(context).service("151"))
+    }
+
     @Test fun aNumberFromAbroadThatEndsLikeThePolice() {
         assertTrue(NumberOrigin.of("+44 20 0000 0110").likePolice)
         assertFalse(NumberOrigin.of("03-0000-0110").likePolice)

@@ -15,11 +15,11 @@ internal data class NumberOrigin(
     val key: String = "",
 ) {
     enum class Place { JAPAN, ABROAD, UNKNOWN, WITHHELD }
-    enum class Kind { LANDLINE, MOBILE, IP, FREE, NAVI, OTHER }
+    enum class Kind { LANDLINE, MOBILE, IP, FREE, NAVI, SHORT, OTHER }
 
     /** Only a whole number of somebody leads to anything. */
     val searchable get() = when (place) {
-        Place.JAPAN -> kind != Kind.OTHER
+        Place.JAPAN -> kind != Kind.OTHER && kind != Kind.SHORT
         Place.ABROAD, Place.UNKNOWN -> key.count(Char::isDigit) in 7..15 && key.none { it == '*' || it == '#' }
         Place.WITHHELD -> false
     }
@@ -43,12 +43,27 @@ internal data class NumberOrigin(
         Kind.IP -> context.getString(R.string.number_ip)
         Kind.FREE -> context.getString(R.string.number_free)
         Kind.NAVI -> context.getString(R.string.number_navi)
+        Kind.SHORT -> context.getString(SERVICES[key] ?: R.string.number_short)
         Kind.OTHER -> ""
     }
+
+    /** The service behind a short number, or empty. */
+    fun service(resources: Resources): String = SERVICES[key]?.let(resources::getString).orEmpty()
 
     override fun toString() = "NumberOrigin($place, $kind)"
 
     companion object {
+        private val SHORT = Regex("1[0-9]{2}|#[0-9]{4}")
+
+        /**
+         * Only those that lead to the same service with each network, as the ministries, NTT East and NTT West had them on their pages
+         * on 2027-01-01. 104 and 177 have ended. Others, such as 113 and 151, are for the customers of one network. Those for victims of
+         * violence are left out on purpose, as everybody in the room can read this.
+         */
+        private val SERVICES = mapOf(
+            "115" to R.string.number_115, "117" to R.string.number_117, "171" to R.string.number_171, "188" to R.string.number_188,
+            "#7119" to R.string.number_7119, "#8000" to R.string.number_8000, "#9110" to R.string.number_9110, "#9910" to R.string.number_9910,
+        )
         private val AMERICA = listOf("US", "CA")
 
         fun of(raw: String): NumberOrigin {
@@ -60,7 +75,8 @@ internal data class NumberOrigin(
                 plain.startsWith("+") -> abroad(plain)
                 plain.startsWith("010") -> abroad("+" + plain.drop(3))
                 plain.startsWith("0") && !plain.startsWith("00") -> NumberOrigin(Place.JAPAN, kind = kind(plain), key = plain)
-                // Short ones are services of a network in Japan, such as 117.
+                // Services in Japan. An emergency number has its own hint on the card.
+                SHORT.matches(plain) -> NumberOrigin(Place.JAPAN, kind = if (DialNumber.emergency(plain)) Kind.OTHER else Kind.SHORT, key = plain)
                 plain.length <= 6 || '*' in plain || '#' in plain -> NumberOrigin(Place.JAPAN, key = plain)
                 else -> NumberOrigin(Place.UNKNOWN, key = plain)
             }
