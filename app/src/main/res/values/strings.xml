@@ -653,6 +653,8 @@
     <string name="notice_offer_pictures">(pictures shown by the device: %1$d)</string>
     <string name="notice_pictures">Pictures have arrived for you: %1$d.</string>
     <string name="preview_notice_picture">I drew a lake in the evening light. No need to answer.</string>
+    <string name="preview_photo_caption">A lake in the evening</string>
+    <string name="photo_position">%1$d / %2$d</string>
     <string name="talk_title">Your talk with %1$s - %2$s</string>
     <string name="talk_continue">Continue</string>
     <string name="talk_muted">Mic is off</string>

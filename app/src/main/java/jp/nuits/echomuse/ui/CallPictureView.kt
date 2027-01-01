@@ -3,6 +3,7 @@ package jp.nuits.echomuse.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Matrix
+import android.graphics.drawable.Drawable
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.SoundEffectConstants
@@ -58,6 +59,14 @@ internal class CallPictureView(context: Context) : RaisedImageView(context) {
     override fun computeScroll() {
         val picture = drawable as? ScrolledPicture ?: return
         if (picture.goOn()) postInvalidateOnAnimation()
+    }
+
+    /** Android also lets go of a picture that another view has taken over meanwhile. That one still has to hear when it changes, such as a moving photo after a call. */
+    override fun setImageDrawable(next: Drawable?) {
+        val before = drawable
+        val owner = before?.callback
+        super.setImageDrawable(next)
+        if (before !== next && owner !== this) before?.callback = owner
     }
 
     /** Also stops touches, and lets go of the large bitmap. */

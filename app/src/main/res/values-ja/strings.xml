@@ -651,6 +651,8 @@
     <string name="notice_offer_pictures">(端末が画像を表示: %1$d 枚)</string>
     <string name="notice_pictures">画像が %1$d 枚届いています。</string>
     <string name="preview_notice_picture">夕暮れの湖の絵を描いてみたよ。返事は気にしないでね。</string>
+    <string name="preview_photo_caption">夕暮れの湖</string>
+    <string name="photo_position">%1$d / %2$d</string>
     <string name="talk_title">%1$s との会話の続き - %2$s</string>
     <string name="talk_continue">続きを話す</string>
     <string name="talk_muted">マイクがオフ</string>

@@ -122,6 +122,7 @@ import java.io.File
 import jp.nuits.echomuse.ui.NoticeDetail
 import jp.nuits.echomuse.ui.DevicePanel
 import jp.nuits.echomuse.ui.IphoneCardPanel
+import jp.nuits.echomuse.ui.PhotoPicture
 import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
 import java.time.LocalDateTime
@@ -401,7 +402,7 @@ object EchoMuseRuntime {
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
 
     /** All cards of the standby screen, and what they lead to. */
-    @Volatile private var cardGroups: List<CardGroup> = listOf(deviceScreen, iphoneCards)
+    @Volatile private var cardGroups: List<CardGroup> = listOf(deviceScreen, iphoneCards, PhotoCards)
     private var resourceJob: Job? = null
     private var autoCallReadyJob: Job? = null
     private val announcer = NoticeAnnouncer(
@@ -743,9 +744,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play`: MP3 on this VM, also in calls.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
-- Calls show chat cards and image links. Post web pictures as full original image cards. Use `echo_muse.display.draw_url` only if you cannot post a card. Never send a picture twice.
+- Calls show chat cards and images. Post web pictures as original image cards, then call `${MusePictures.CAPTION_COMMAND}`. If you cannot, use `echo_muse.display.draw_url`. Never send one twice.
 - Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`.
-- Image file on this VM: `echo_muse.display.draw_file`.
+- Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
@@ -1650,9 +1651,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 // It can be that of a sample. A real one is still among the cards.
                 if (_state.value.cardArrived) standbyDeck?.putAway()
             }
-            "picture" -> _state.update {
-                it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
+            "picture" -> previewPhotos().firstOrNull()?.let { photo ->
+                photo.album = listOf(photo)
+                _state.update { it.copy(callPhase = CallPhase.SPEAKING, callPicture = photo) }
             }
+            // On the standby screen, where the buttons work without a call.
+            "pictures" -> previewPhotos().firstOrNull()?.let { standbyDeck?.arrive(it, atNight = true) }
             "working", "working_long" -> _state.update {
                 val question = s(R.string.preview_user_line, "What's on for today?")
                 val emoji = "\uD83D\uDC40"
@@ -1709,6 +1713,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
+    /** One photo in three shapes: wide, upright and square. */
+    private fun previewPhotos(): List<PhotoPicture> {
+        val ctx = appContext ?: return emptyList()
+        val lake = (ctx.getDrawable(R.drawable.lake) as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return emptyList()
+        val side = minOf(lake.width, lake.height)
+        val photos = listOf(lake.width * 3 / 4 to lake.height, side / 2 to side, side to side).map { (width, height) ->
+            val part = android.graphics.Bitmap.createBitmap(lake, (lake.width - width) / 2, (lake.height - height) / 2, width, height)
+            PhotoPicture.of(ctx, android.graphics.drawable.BitmapDrawable(ctx.resources, part), s(R.string.preview_photo_caption, "A lake in the evening"))
+        }
+        PhotoCards.together(photos)
+        return photos
+    }
+
     private suspend fun browse(view: String, show: (Drawable) -> Boolean) {
         cardGroups.firstOrNull { it.has(view) }?.browse(view, show)
     }
@@ -1725,7 +1742,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val pressed = _state.value.let { it.callPicture ?: it.standbyCard }
                 val show = { panel: Drawable ->
                     val callGen = activeCallGen
-                    !isActive || callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
+                    !isActive || panel is PhotoCard && callPictures?.choose(panel) == true || callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
                 }
                 browse(view) { show(it) || standbyDeck?.follow(pressed, it) == true }
             } catch (e: CommandFailure) {
@@ -1768,6 +1785,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         deck.hold()
         // Some cards take a moment, and another one can come by itself meanwhile.
         val pressed = _state.value.standbyCard
+        PhotoCards.touch(pressed)
         if (view == null) return
         browseJob?.cancel()
         browseJob = scope.launch {
@@ -2658,13 +2676,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     private fun startCards(center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
         val rain = RainWatch(radar)
-        val groups = listOf(deviceScreen, iphoneCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
+        val groups = listOf(deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
         cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
             groups.flatMap { it.cards(kinds) }.sortedBy { it.kind }
         }, SystemClock::elapsedRealtime)
         standbyDeck = deck
         scope.launch { deck.run() }
+        scope.launch { PhotoCards.goOn(_state.map { it.standbyCard }) { next, from -> deck.open(next, from) } }
         scope.launch {
             // Nothing is read at night or during a call.
             state.map { st ->
@@ -3398,10 +3417,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         pictures = ChatPictures(
             threadId = threadId,
             load = { picture ->
-                noticeImages[picture.key] ?: run {
+                val loaded = noticeImages[picture.key] ?: run {
                     val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
                     MusePictures.load(link, webPictures, picture)
                 }
+                ChatPictures.Loaded(withContext(Dispatchers.Default) { photo(loaded.picture, picture.caption) }, loaded.content)
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
@@ -3642,6 +3662,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         false
     }
 
+    /** A picture that Muse shows, as a card. */
+    private fun photo(picture: Drawable, caption: String): Drawable = appContext?.let { PhotoPicture.of(it, picture, caption) } ?: picture
+
     private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
         _state.update {
@@ -3681,8 +3704,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         )
         return listOf(
             session.soundPlayCommand(player),
-            MusePictures.command(session) { beginPicture(ownerKey) },
-            MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
+            MusePictures.command(session, ::photo) { beginPicture(ownerKey) },
+            MusePictures.urlCommand(webPictures, ::photo) { beginPicture(ownerKey) },
+            MusePictures.captionCommand { words ->
+                allowed()
+                if (activeCallGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
+                callPictures?.caption(words) ?: 0
+            },
             Slides.command(session, ::allowed, ::currentSlides),
             Slides.guide(::allowed),
             motions.command(session, ownerKey),

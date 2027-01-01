@@ -80,6 +80,14 @@ internal class PictureSlides(private val clock: () -> Long) {
         missed = null
     }
 
+    /** The user chose [picture]. Returns false if it is not one of these. */
+    fun choose(picture: Drawable): Boolean {
+        val at = pictures.indexOf(picture)
+        if (at < 0) return false
+        change(at)
+        return true
+    }
+
     /** Takes the pictures in a new order, perhaps with more of them. The shown one stays until [next]. */
     fun arrange(ordered: List<Drawable>) {
         val shown = current
