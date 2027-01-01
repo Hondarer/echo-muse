@@ -115,8 +115,12 @@ class CaptionsBelowCardTest {
         assertEquals("あと5秒で終了\n話すと続きます", state.text.toString())
         assertEquals(2, state.lineCount)
         assertTrue(state.top + state.layout.getLineBottom(1) <= info.top)
+        assertEquals(.9f, info.scaleX)
+        fun gap() = captions.left - info.left - field<View>("callTimer").right * info.scaleX
+        assertTrue(gap() >= 10)
         render(call("Hi").copy(videoCallEnabled = true, liveVideoActive = true))
-        assertTrue(info.left + field<View>("callTimer").right * info.scaleX <= captions.left)
+        assertTrue(gap() >= 10)
+        save("video")
     }
 
     @Test fun aTouchInTheShadowScrollsTheCaptions() {

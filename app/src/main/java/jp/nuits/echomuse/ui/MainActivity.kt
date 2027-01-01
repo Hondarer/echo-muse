@@ -1259,9 +1259,9 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The kind of a video call and its time are wider than the room beside the captions. */
+    /** Beside the captions, the kind of the call and its time are smaller. Those of a video call are wider and shrink more. */
     private fun fitCallInfo() {
-        callInfo.scaleX = if (callPictureShown && callTimer.right > BESIDE_CAPTIONS) BESIDE_CAPTIONS / callTimer.right.toFloat() else 1f
+        callInfo.scaleX = if (callPictureShown) minOf(.9f, (BESIDE_CAPTIONS - 10f) / maxOf(1, callTimer.right)) else 1f
         callInfo.scaleY = callInfo.scaleX
     }
 
