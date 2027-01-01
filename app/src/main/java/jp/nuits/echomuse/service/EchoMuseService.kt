@@ -2150,7 +2150,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
-                        val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
+                        val speaker = voiceLevel.watch(audioLog.watch(if (useVideoCall) createdTrack else CushionedSink(createdTrack)))
                         call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker))).also {
                             // Muse ended the call. The library has played its last words, and the microphone is closed.
                             withTimeoutOrNull(MAX_LINGER_MS) {
