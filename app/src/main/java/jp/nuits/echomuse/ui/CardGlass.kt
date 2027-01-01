@@ -114,10 +114,7 @@ internal class CardGlass {
             }
             val pixels = IntArray(width * height)
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-            val colors = listOf(16, 8, 0).map { shift ->
-                val values = FloatArray(pixels.size) { (pixels[it] shr shift and 255).toFloat() }
-                blur(blur(values, width, height, 1, width), height, width, width, 1)
-            }
+            val colors = blur(pixels, width, height, BLUR / SCALE)
             val (red, green, blue) = colors
             val gray = (DisasterPanel.BACKGROUND and 255).toFloat()
             val mean = pixels.indices.sumOf { .2126 * red[it] + .7152 * green[it] + .0722 * blue[it] } / pixels.size
@@ -129,9 +126,14 @@ internal class CardGlass {
             return bitmap
         }
 
+        /** The red, green and blue of the [pixels] after a Gaussian blur. */
+        fun blur(pixels: IntArray, width: Int, height: Int, sigma: Float): List<FloatArray> = listOf(16, 8, 0).map { shift ->
+            val values = FloatArray(pixels.size) { (pixels[it] shr shift and 255).toFloat() }
+            blur(blur(values, width, height, 1, width, sigma), height, width, width, 1, sigma)
+        }
+
         /** A Gaussian blur along lines of [length] values that are [step] apart. The [lines] begin [next] apart. Beyond its ends, a line goes on with the last value. */
-        private fun blur(values: FloatArray, length: Int, lines: Int, step: Int, next: Int): FloatArray {
-            val sigma = BLUR / SCALE
+        private fun blur(values: FloatArray, length: Int, lines: Int, step: Int, next: Int, sigma: Float): FloatArray {
             val reach = (3 * sigma).toInt()
             val weights = FloatArray(2 * reach + 1) { exp(-(it - reach) * (it - reach) / (2 * sigma * sigma)) }
             val sum = weights.sum()

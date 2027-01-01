@@ -121,7 +121,21 @@ class ChatPicturesTest {
         assertTrue(work.hold(true))
     }
 
-    private class Screen {
+    @Test fun theChatCanHaveWordsForAPicture() {
+        fun words(text: String) = ChatPicture.inText("m1", text).map { it.caption }
+        assertEquals(listOf("夕暮れの湖"), words("![夕暮れの湖](https://img.example.com/a.jpg)"))
+        assertEquals(listOf("猫"), words("Here: ![猫](sandbox://workspace/cat.jpg)"))
+        assertEquals(listOf("ねこ"), words("Here: ![ねこ](workspace/cat.jpg)"))
+        assertEquals(listOf("A page"), words("- [A page](https://example.com/1)"))
+        assertEquals(listOf(""), words("https://img.example.com/a.jpg"))
+        assertEquals("a file name says nothing", listOf(""), words("![a.jpg](https://img.example.com/a.jpg)"))
+        fun inCard(data: String) = ChatPicture.inEvent(card(data)).map { it.caption }
+        assertEquals(listOf("A cat"), inCard("""{"images":[{"path":"sandbox://workspace/a.png","alt":"A cat"}],"title":"Site"}"""))
+        assertEquals(listOf("Site"), inCard("""{"images":[{"path":"sandbox://workspace/a.png"}],"title":"Site"}"""))
+        assertEquals(listOf("", ""), inCard("""{"images":[{"path":"sandbox://workspace/a.png"},{"path":"sandbox://workspace/b.png"}],"title":"Site"}"""))
+    }
+
+    private class Screen(make: (ChatPicture) -> Drawable = { MusePicturesTest.Picture() }) {
         val shown = mutableListOf<String>()
         val byAddress = mutableMapOf<Drawable, String>()
         var turn = ChatPictures.Turn(1, true)
@@ -145,7 +159,7 @@ class ChatPicturesTest {
             load = { picture ->
                 loading?.takeIf { "slow" in picture.address }?.await()
                 if ("bad" in picture.address) throw CommandFailure("no_image", "none")
-                ChatPictures.Loaded(MusePicturesTest.Picture().also { byAddress[it] = picture.address }, picture.address.removeSuffix("-copy").hashCode())
+                ChatPictures.Loaded(make(picture).also { byAddress[it] = picture.address }, picture.address.removeSuffix("-copy").hashCode())
             },
             isNew = { true },
             turn = { turn },
@@ -188,6 +202,55 @@ class ChatPicturesTest {
         delay(300)
         job.cancel()
         assertEquals(listOf("one"), screen.shown)
+    }
+
+    private class Photo(override var caption: String) : Drawable(), PhotoCard {
+        override var album: List<PhotoCard> = listOf(this)
+        override var touched = false
+        override fun draw(canvas: android.graphics.Canvas) = Unit
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(filter: android.graphics.ColorFilter?) = Unit
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+    }
+
+    @Test fun thePhotosChangeUntilTheUserTouchesOne() = runBlocking<Unit> {
+        for (touch in listOf(false, true)) {
+            val screen = Screen { Photo(it.caption) }
+            for (name in listOf("one", "two", "three")) screen.pictures.feed(link(name))
+            val job = launch { screen.pictures.run() }
+            delay(300)
+            val photos = screen.byAddress.entries.associate { it.value.substringAfterLast('/') to it.key }
+            assertEquals(3, (photos["one"] as Photo).album.size)
+            if (touch) {
+                PhotoCards.touch(photos["one"])
+                assertTrue(screen.pictures.choose(photos.getValue("two")))
+                assertFalse("not one of them", screen.pictures.choose(MusePicturesTest.Picture()))
+            }
+            // The length of the reply is unknown, so each has 8 seconds.
+            screen.now = 8_000
+            screen.progress = ReplyProgress(1, speaking = true, spokenMs = 8_000)
+            delay(300)
+            assertEquals(listOf("one", "two"), screen.shown)
+            screen.now = 16_000
+            screen.progress = ReplyProgress(1, speaking = true, spokenMs = 16_000)
+            delay(300)
+            assertEquals(if (touch) listOf("one", "two") else listOf("one", "two", "three"), screen.shown)
+            screen.current = null
+            assertFalse("it is gone", screen.pictures.choose(photos.getValue("one")))
+            job.cancel()
+        }
+    }
+
+    @Test fun museCanGiveTheWordsBeforeOrAfterThePictures() = runBlocking<Unit> {
+        val screen = Screen { Photo(it.caption) }
+        screen.pictures.caption(mapOf("https://example.com/one" to "First"))
+        for (name in listOf("one", "two")) screen.pictures.feed(link(name))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        assertEquals("only the one that is there", 1, screen.pictures.caption(mapOf("https://example.com/two" to "Second", "https://example.com/x" to "None")))
+        assertEquals(listOf("First", "Second"), (screen.current as Photo).album.map { it.caption })
+        job.cancel()
     }
 
     private fun files(vararg names: String) =

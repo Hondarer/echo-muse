@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal object MusePictures {
     const val COMMAND = "echo_muse.display.draw_file"
     const val URL_COMMAND = "echo_muse.display.draw_url"
+    const val CAPTION_COMMAND = "echo_muse.display.caption"
     /** Picture area of the call screen in pixels. */
     const val WIDTH = 740
     const val HEIGHT = 364
@@ -29,6 +30,7 @@ internal object MusePictures {
     const val CROP_HEIGHT = 1
     const val MAX_BYTES = 4 * 1024 * 1024
     private const val MAX_PIXELS = 50_000_000L
+    private const val MAX_CAPTIONS = 16
     private const val PART_BYTES = 256 * 1024
     private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
 
@@ -55,9 +57,9 @@ internal object MusePictures {
 
     /**
      * [beginShow] refuses when no picture can be shown now. The function it returns shows the picture,
-     * or returns false if the call it was meant for has ended.
+     * or returns false if the call it was meant for has ended. [card] makes a card of a picture and its caption.
      */
-    fun command(session: LinkSession, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
+    fun command(session: LinkSession, card: (Drawable, String) -> Drawable, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
         name = COMMAND,
         description = "Show an image file from this VM on the screen during a voice or video call. " +
             "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
@@ -75,13 +77,14 @@ internal object MusePictures {
             "For a drawing or chart that you make for this screen, use landscape with large details. Replies when the image is ready. " +
             "It appears as soon as you speak, so talk about it next.",
         required = mapOf("path" to Parameter(JsonType.STRING, "Image path on the VM, e.g. workspace/picture.jpg")),
+        optional = CAPTION,
         timeoutMs = 55_000,
     ) { args ->
         val path = rawPath(args.getString("path")) ?: throw CommandFailure("bad_params", "Invalid image path")
-        run(beginShow) { download(session, path) }
+        run(beginShow, { card(it, caption(args)) }) { download(session, path) }
     }
 
-    fun urlCommand(web: WebPictures, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
+    fun urlCommand(web: WebPictures, card: (Drawable, String) -> Drawable, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
         name = URL_COMMAND,
         description = "Show a picture from the web on the screen during a voice or video call. " +
             "This is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically, " +
@@ -89,19 +92,41 @@ internal object MusePictures {
             "The device reads the address itself: https only, public servers only, JPEG, PNG, WebP or GIF up to 4 MiB. " +
             "Prefer the address of the original image itself. For a web page, its preview image is shown, which is often cropped.",
         required = mapOf("url" to Parameter(JsonType.STRING, "https:// address of the image, or of a web page with a preview image.")),
+        optional = CAPTION,
         timeoutMs = 35_000,
-    ) { args -> run(beginShow) { web.load(args.getString("url")) } }
+    ) { args -> run(beginShow, { card(it, caption(args)) }) { web.load(args.getString("url")) } }
+
+    private val CAPTION = mapOf("caption" to Parameter(JsonType.STRING, "Always give it: what the picture shows, in the user's language, up to about 20 characters, no full stop. It stands at the lower right."))
+
+    private fun caption(args: JSONObject) = Captions.clean(args.optString("caption"))
+
+    /** [tell] passes on the captions by address in the current call, and returns how many of the pictures are there. */
+    fun captionCommand(tell: (Map<String, String>) -> Int) = Command(
+        CAPTION_COMMAND,
+        "Write captions on the pictures that you post in the chat during a call (cards, image links). Call it once per reply, right after posting them, with all pictures of the reply. " +
+            "Not for pictures of draw_file and draw_url, which take a caption themselves.",
+        required = mapOf("captions" to Parameter(JsonType.OBJECT, "The address of each picture exactly as posted, with its caption: what it shows, in the user's language, up to about 20 characters. {\"https://...\": \"...\"}")),
+    ) { args ->
+        val words = args.getJSONObject("captions").let { given ->
+            given.keys().asSequence().take(MAX_CAPTIONS).mapNotNull { address ->
+                (given.opt(address) as? String)?.let(Captions::clean)?.ifEmpty { null }?.let { ChatPicture.named(address) to it }
+            }.toMap()
+        }
+        if (words.isEmpty()) throw CommandFailure("bad_params", "captions must have an address and a text for each picture")
+        JSONObject().put("accepted", words.size).put("on_screen_or_waiting", tell(words))
+    }
 
     private val running = AtomicInteger()
     /** Whether a command is loading a picture now. */
     val loading get() = running.get() > 0
 
-    private suspend fun run(beginShow: () -> (ChatPictures.Loaded) -> Boolean, load: suspend () -> ByteArray): JSONObject {
+    private suspend fun run(beginShow: () -> (ChatPictures.Loaded) -> Boolean, card: (Drawable) -> Drawable, load: suspend () -> ByteArray): JSONObject {
         val show = beginShow()
         running.incrementAndGet()
         try {
             val bytes = load()
-            if (!show(ChatPictures.Loaded(picture(bytes, COMMAND), bytes.contentHashCode()))) throw callEnded()
+            val picture = picture(bytes, COMMAND)
+            if (!show(ChatPictures.Loaded(withContext(Dispatchers.Default) { card(picture) }, bytes.contentHashCode()))) throw callEnded()
             return JSONObject().put("shown", true).put("bytes", bytes.size)
         } finally {
             running.decrementAndGet()

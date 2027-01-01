@@ -9,7 +9,7 @@ A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen,
 | Portal | The start of a group. It has one field for each page and no arrow. | 気象・災害情報ポータル, Echo の状態ポータル, iPhone ポータル |
 | Page | One subject in detail. A field of the portal leads to it, and its arrow leads back. It can also take a turn on the standby screen. | 天気, 雨雲レーダー, 地震の情報, アプリのメモリ, 明るさと物音の推移 |
 | Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
-| Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse |
+| Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse, the photos of Muse |
 
 The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
 
@@ -70,9 +70,18 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 - What arrives by itself (`CardArrival`) shows at once, also while the cards are off.
 - In night mode there are no cards, except for what is important enough to arrive at night and what stays after a call.
 - In a call the same card opens in the call, with the same parts and the same way back.
-- If the user ends the call with the button, or it ends by itself after silence or at the limit for its length, while a card is open in it, the card stays on the standby screen (`StandbyDeck.keep`), at the same place, with all that was chosen in it, its list scrolled as far and still moving, and without a change that can be seen, as long as one that the user opened, also while the cards are off. A photo does not stay, and neither does a card after a call that ends by talking, because the bubbles have taken its place by then, or after one that fails.
+- If the user ends the call with the button, or it ends by itself after silence or at the limit for its length, while a card is open in it, the card stays on the standby screen (`StandbyDeck.keep`), at the same place, with all that was chosen in it, its list scrolled as far and still moving, and without a change that can be seen, as long as one that the user opened, also while the cards are off. So does a photo of Muse, but not one of the camera. A card does not stay after a call that ends by talking, because the bubbles have taken its place by then, nor after one that fails.
 - `echo_muse.standby.explain_card` gives Muse the `facts` of the card that was there when the call began, so they have to match the picture.
 - What is private, such as the text of a message, stands on a page and not on the portal, and never in the `facts`. Muse gets it only with a command that the user asks for. See `IphoneCards` and `IphoneHistory`.
+
+## The photos of Muse
+
+Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title, no arrow and no turn on the standby screen.
+
+- All of the photo is there, without a shadow or a line of light of its own. Those of the card lie over it, and the line is brighter than on other cards, because it cannot be seen on a dark photo otherwise. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
+- The caption of Muse is at the lower right, in 20 px, on a dark blue ground (`0xB00C1735`). The gray one of the rain map is as translucent, but looks solid black on a photo. Without a caption, there is nothing.
+- Only photos that Muse shows at once have buttons, with the position. They are at the lower left, because of the caption, and on the same ground. The position stands level with their lower edge, as on the other cards.
+- The next photo comes by itself, as Muse speaks, with 8 seconds for each while the length of the reply is unknown. This ends for all of them when the user touches the card. If the card stays after the call, the next one follows after 8 seconds there, too, until the last.
 
 ## Opening without a wait
 

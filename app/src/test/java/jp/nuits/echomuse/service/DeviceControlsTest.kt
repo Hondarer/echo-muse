@@ -68,7 +68,7 @@ class DeviceControlsTest {
                 "echo_muse.health",
                 "echo_muse.display.card",
                 "echo_muse.display.draw_file",
-                "echo_muse.display.draw_url",
+                "echo_muse.display.draw_url", "echo_muse.display.caption",
                 "echo_muse.slide.show",
                 "echo_muse.slide.guide",
                 "echo_muse.disaster.show",

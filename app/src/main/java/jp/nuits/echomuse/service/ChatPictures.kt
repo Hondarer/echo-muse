@@ -65,6 +65,10 @@ internal class ChatPictures(
     private val order = PictureOrder()
     /** By key, for the pictures of this call. */
     private val places = mutableMapOf<String, PicturePlace>()
+    /** What Muse said about the pictures, by address. */
+    private val captions = mutableMapOf<String, String>()
+    /** The addresses for which Muse used the command. */
+    private val told = mutableSetOf<String>()
     /** Keys of pictures that have arrived, but are not loaded yet. */
     private val coming = mutableSetOf<String>()
     /** Pictures that wait until Muse speaks about them. */
@@ -122,12 +126,35 @@ internal class ChatPictures(
 
     /** The text of a message can name a picture that has already arrived as a card. */
     private fun move(picture: ChatPicture, place: PicturePlace) {
+        // It can also have the words that the card lacked.
+        if (picture.caption.isNotEmpty() && captions.putIfAbsent(picture.address, picture.caption) == null) {
+            for (entry in listOfNotNull(held, shown).flatMap { it.pictures }.filter { it.key == picture.key }) {
+                (entry.loaded.picture as? PhotoCard)?.let { if (it.caption.isEmpty()) it.caption = picture.caption }
+            }
+        }
         if (places[picture.key]?.let { place < it } != true) return
         places[picture.key] = place
         for (group in listOfNotNull(held, shown)) {
             val entry = group.pictures.find { it.key == picture.key } ?: continue
             entry.place = minOf(entry.place, place)
             group.arrange()
+        }
+    }
+
+    /** The user goes to [picture] of the same reply. Returns false if the shown one does not belong to it. */
+    fun choose(picture: Drawable): Boolean = synchronized(slides) {
+        val current = visible()?.let { slides.current } ?: return@synchronized false
+        slides.choose(picture) && (current === picture || swap(current, picture))
+    }
+
+    /** Muse gives words for pictures of the chat by their addresses, before or after they have arrived. Returns how many are there already. */
+    fun caption(words: Map<String, String>): Int = synchronized(slides) {
+        captions += words
+        told += words.keys
+        listOfNotNull(held, shown).flatMap { it.pictures }.count { entry ->
+            val text = entry.key?.let { words[it.substringAfter('\n')] } ?: return@count false
+            (entry.loaded.picture as? PhotoCard)?.caption = text
+            true
         }
     }
 
@@ -233,8 +260,11 @@ internal class ChatPictures(
 
     private fun tellReplacing() = replacing(loadingNext || held != null)
 
-    private fun entry(arrival: Arrival, loaded: Loaded) =
-        Entry(loaded, arrival.picture.key, places.getValue(arrival.picture.key))
+    private fun entry(arrival: Arrival, loaded: Loaded): Entry {
+        // The words of the chat are those of the photo already. Only what Muse said with the command comes before them.
+        (loaded.picture as? PhotoCard)?.let { photo -> captions[arrival.picture.address]?.let { if (arrival.picture.address in told || photo.caption.isEmpty()) photo.caption = it } }
+        return Entry(loaded, arrival.picture.key, places.getValue(arrival.picture.key))
+    }
 
     private fun Group.add(next: Entry): Boolean {
         val new = contents.add(next.loaded.content)
@@ -243,6 +273,8 @@ internal class ChatPictures(
         } else {
             // The chat tells where the picture of a command belongs.
             val same = pictures.first { it.loaded.content == next.loaded.content }
+            val words = (next.loaded.picture as? PhotoCard)?.caption.orEmpty()
+            (same.loaded.picture as? PhotoCard)?.let { if (it.caption.isEmpty()) it.caption = words }
             same.place = if (same.key == null && next.key != null) next.place else minOf(same.place, next.place)
         }
         arrange()
@@ -253,6 +285,7 @@ internal class ChatPictures(
         val before = pictures.toList()
         pictures.sortBy { it.place }
         if (pictures != before) CallDiagnostics.record(OPERATION, "reordered")
+        PhotoCards.together(pictures.map { it.loaded.picture })
         if (this === shown) slides.arrange(pictures.map { it.loaded.picture })
     }
 
@@ -316,6 +349,7 @@ internal class ChatPictures(
     private fun turnPage() {
         if (visible() == null) return
         val current = slides.current ?: return
+        if ((current as? PhotoCard)?.touched == true) return
         val next = slides.next(progress()) ?: return
         if (swap(current, next)) {
             CallDiagnostics.record(OPERATION, "shown")
@@ -340,8 +374,9 @@ private fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf { it.is
 /**
  * A picture in a chat event: a file on the VM, or, if [web], an image or a page on the web.
  * [page] is a page linked in the text of a reply, which may only be the source of what Muse says.
+ * [caption] are the words that the chat has for it.
  */
-internal data class ChatPicture(val messageId: String, val address: String, val web: Boolean, val page: Boolean = false) {
+internal data class ChatPicture(val messageId: String, val address: String, val web: Boolean, val page: Boolean = false, val caption: String = "") {
     /** Identifies the message and the picture. */
     val key get() = messageId.removePrefix("assistant-msg-") + "\n" + address
 
@@ -359,6 +394,8 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
         /** One level of parentheses is common in addresses, for example on Wikipedia. */
         private const val ADDRESS = """https?://(?:[^\s()<>\]"]|\([^\s()<>]*\))+"""
         private val imageInText = Regex("""!\[[^\]]*]\(\s*<?($ADDRESS)""", ignoreCase)
+        /** Of a Markdown image or link, up to its address. */
+        private val wordsBefore = Regex("""\[([^\[\]]*)]\(\s*<?$""")
         private val addressInText = Regex(ADDRESS, ignoreCase)
         private val webImageFile = Regex("""https?://[^?#]+\.($EXTENSIONS)([?#].*)?""", ignoreCase)
         private val linkLine = Regex("""\s*(?:[-*]\s+)?(?:\[[^\]]*]\(\s*<?($ADDRESS)>?[^)]*\)|<?($ADDRESS)>?)\s*""", ignoreCase)
@@ -366,6 +403,8 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
         private val webImageKeys = setOf(
             "image", "images", "image_url", "imageUrl", "thumbnail", "thumbnail_url", "thumbnailUrl", "preview_image", "og_image",
         )
+        /** The first one is the best. The others can be those of a website. */
+        private val wordKeys = listOf("caption", "alt", "alt_text", "title")
         private val otherMedia = setOf("video", "videos", "audio", "html")
         /** Kinds without a picture of their own, or whose links are not meant as pictures. */
         private val otherKinds = otherMedia +
@@ -386,9 +425,18 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
             val payload = event.optJSONObject("payload") ?: return emptyList()
             if (payload.opt("role") == "user" || event.opt("event") == "message.user") return emptyList()
             val id = messageId(event, payload)
-            val found = cards(event, payload).flatMap { inCard(id, it) }.distinct()
+            val found = cards(event, payload).flatMap { card -> inCard(id, card).let { found -> found.map { it.copy(caption = words(card, single = found.size == 1)) } } }.distinctBy { it.address }
             if (found.isNotEmpty() || event.opt("event") !in finished) return found.take(MAX_PER_MESSAGE)
             return files(payload, image = false, depth = 0).distinct().take(MAX_PER_MESSAGE).map { ChatPicture(id, it, web = false) }
+        }
+
+        /** What a card says about its picture. Nothing tells which of several pictures a word belongs to. */
+        private fun words(card: JSONObject, single: Boolean): String {
+            if (!single) return ""
+            val places = listOfNotNull(card.optJSONObject("data"), card).flatMap { place ->
+                listOfNotNull(place.optJSONObject("image"), place.optJSONArray("images")?.optJSONObject(0), place)
+            }
+            return wordKeys.firstNotNullOfOrNull { key -> places.firstNotNullOfOrNull { it.text(key)?.let(Captions::clean)?.ifEmpty { null } } }.orEmpty()
         }
 
         private fun inCard(id: String, card: JSONObject): List<ChatPicture> {
@@ -407,16 +455,17 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
 
         /** Pictures named in the text of a finished reply. The official app shows links as cards, too. */
         fun inText(id: String, text: String): List<ChatPicture> {
-            val files = fileInText.findAll(text).map { it.range.first to it.value } +
-                vmImageInText.findAll(text).map { it.range.first to it.groupValues[1] }
-            val addresses = imageInText.findAll(text).map { it.range.first to it.groupValues[1] } +
+            fun address(match: MatchResult) = match.groups[1]!!.let { it.range.first to it.value }
+            fun words(at: Int) = Captions.clean(wordsBefore.find(text.substring(text.lastIndexOf('\n', at - 1) + 1, at))?.groupValues?.get(1).orEmpty())
+            val files = fileInText.findAll(text).map { it.range.first to it.value } + vmImageInText.findAll(text).map(::address)
+            val addresses = imageInText.findAll(text).map(::address) +
                 addressInText.findAll(text).map { it.range.first to it.value }.filter { webImageFile.matches(it.second) }
-            val images = (files.mapNotNull { (at, file) -> vmPath(file)?.let { at to ChatPicture(id, it, web = false) } } +
-                addresses.map { (at, address) -> at to ChatPicture(id, address, web = true) }).sortedBy { it.first }.map { it.second }
+            val images = (files.mapNotNull { (at, file) -> vmPath(file)?.let { at to ChatPicture(id, it, web = false, caption = words(at)) } } +
+                addresses.map { (at, address) -> at to ChatPicture(id, address, web = true, caption = words(at)) }).sortedBy { it.first }.map { it.second }
             val pages = text.lineSequence().mapNotNull { line ->
-                linkLine.matchEntire(line)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
-            }.map { ChatPicture(id, it, web = true, page = true) }
-            return images.distinct().take(MAX_PER_MESSAGE).toList().ifEmpty { pages.distinct().take(MAX_PER_MESSAGE).toList() }
+                linkLine.matchEntire(line)?.groups?.drop(1)?.firstNotNullOfOrNull { it }?.let { it.value to wordsBefore.find(line.substring(0, it.range.first))?.groupValues?.get(1).orEmpty() }
+            }.map { (address, words) -> ChatPicture(id, address, web = true, page = true, caption = Captions.clean(words)) }
+            return images.distinctBy { it.address }.take(MAX_PER_MESSAGE).toList().ifEmpty { pages.distinctBy { it.address }.take(MAX_PER_MESSAGE).toList() }
         }
 
         private fun children(node: Any?, depth: Int): Sequence<Pair<String, Any?>> = when {
@@ -460,6 +509,9 @@ internal data class ChatPicture(val messageId: String, val address: String, val 
             is JSONObject -> listOf("url", "src", "uri").firstNotNullOfOrNull { node.text(it)?.let(::address) }
             else -> null
         }
+
+        /** How [ChatPicture.address] has an address that Muse gives. */
+        fun named(address: String) = vmPath(address) ?: address
 
         private fun vmPath(address: String): String? = when {
             address.startsWith(SANDBOX) -> address.removePrefix(SANDBOX).trimStart('/')
