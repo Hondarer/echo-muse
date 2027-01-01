@@ -83,7 +83,10 @@ internal abstract class LowerCard(context: Context, open: () -> Unit, close: () 
                 addView(LinearLayout(context).apply {
                     isBaselineAligned = true
                     addView(title, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                    addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = if (compact) 9 else 11 })
+                    addView(detail, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                        // Before the slash, as wide as the space after it.
+                        marginStart = if (sender) { if (compact) 4 else 5 } else if (compact) 9 else 11
+                    })
                 }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(count, LayoutParams(WRAP_CONTENT, if (compact) 18 else 25).apply { marginStart = if (compact) 16 else 20 })
             }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = 7 })
@@ -163,7 +166,7 @@ internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean 
             notice.ringing -> put(source, "", notice.title.ifEmpty { context.getString(R.string.phone_unknown) }, 0)
             notice.message.isEmpty() -> put(source, "", notice.title, 0)
             // The sender stands beside the app, so that the text has all the room below.
-            else -> put(source, notice.title, notice.message, 0)
+            else -> put(source, if (notice.title.isEmpty()) "" else "/ ${notice.title}", notice.message, 0)
         }
     }
 }
