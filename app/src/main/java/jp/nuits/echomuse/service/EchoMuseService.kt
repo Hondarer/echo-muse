@@ -2410,8 +2410,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 hangupSeconds = 0,
                 callTalkSince = null,
                 callPicture = null,
-                // Nobody asked for it on the standby screen. The iPhone may already be calling, though.
-                dial = it.dial.takeUnless { dial -> (dial as? Dial.To)?.byMuse == true && !dialing },
+                // It stays like the other cards. The iPhone may already be calling, too.
+                dial = it.dial.takeUnless { dial -> (dial as? Dial.To)?.byMuse == true && !end.keepsCard && !dialing },
                 micRms = 0,
                 liveVideoActive = false,
                 videoTransport = "",
@@ -3648,7 +3648,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
             if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
         }
-        if (shown && sound) EarconPlayer.playPictureShown()
+        // Behind the card for calling somebody, nobody sees it yet.
+        if (shown && sound && _state.value.dial == null) EarconPlayer.playPictureShown()
         return shown
     }
 

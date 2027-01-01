@@ -100,7 +100,8 @@ internal class CallPreparer(
             // A word in it would be left out without a notice.
             if (number.any { it.isLetter() && it !in "ー" }) return not("not_callable", "This is no phone number.")
             val label = args.optString("label").filterNot { it.isISOControl() }.trim().take(MAX_LABEL)
-            return show(Dial.To(nameOf(number), number, byMuse = true, said = label), call)
+            val home = DialNumber.home(number)
+            return show(Dial.To(nameOf(home), home, byMuse = true, said = label), call)
         }
         return when (source) {
             Source.CONTACTS, null -> among(people(), names, call)

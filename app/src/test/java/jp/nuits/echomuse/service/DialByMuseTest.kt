@@ -43,16 +43,24 @@ class DialByMuseTest {
         assertSame(one, state.value.dial)
     }
 
-    @Test fun closesWithTheCallUnlessTheUserIsCallingOrOpenedItAlone() {
+    @Test fun staysLikeOtherCardsWhenTheCallEndsByTheButtonOrByItself() {
+        for (reason in listOf("user_hangup", "idle_timeout")) {
+            begin(one)
+            EchoMuseRuntime.hangupCall(reason)
+            assertSame(reason, one, state.value.dial)
+        }
+    }
+
+    @Test fun closesAfterTheFarewellUnlessTheUserIsCallingOrOpenedItAlone() {
         begin(one)
-        EchoMuseRuntime.hangupCall("idle_timeout")
+        EchoMuseRuntime.hangupCall("farewell")
         assertNull(state.value.dial)
         begin(Dial.Keypad)
-        EchoMuseRuntime.hangupCall("idle_timeout")
+        EchoMuseRuntime.hangupCall("farewell")
         assertSame(Dial.Keypad, state.value.dial)
         begin(one)
         EchoMuseRuntime::class.java.getDeclaredMethod("dialBegins").apply { isAccessible = true }.invoke(EchoMuseRuntime)
-        EchoMuseRuntime.hangupCall("idle_timeout")
+        EchoMuseRuntime.hangupCall("farewell")
         assertSame(one, state.value.dial)
     }
 }

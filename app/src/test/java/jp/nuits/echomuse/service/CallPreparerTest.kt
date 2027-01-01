@@ -115,8 +115,21 @@ class CallPreparerTest {
         ask("number" to "0900000001")
         assertEquals("the contacts know it", "見本 太郎", opened.last().name)
         assertEquals("emergency", ask("number" to "１１９").getString("reason"))
-        for (wrong in listOf("*21*0300000000#", "時報", "03-0000-ABCD", "-")) assertEquals(wrong, "not_callable", ask("number" to wrong).getString("reason"))
+        for (wrong in listOf("*21*0300000000#", "＊21＊0300000000＃", "時報", "03-0000-ABCD", "-")) assertEquals(wrong, "not_callable", ask("number" to wrong).getString("reason"))
         assertEquals(2, opened.size)
+    }
+
+    @Test fun callsTheNumberThatTheCardShowsAlsoWithTheCodeOfJapan() {
+        for ((given, dialed) in listOf("+81117" to "117", "+81 3-0000-0001" to "0300000001", "+810300000001" to "0300000001", "+81110000000" to "0110000000", "010 81 3 0000 0001" to "0300000001", "+44 20 7946 0000" to "+442079460000", "＋44 20 7946 0000" to "+442079460000")) {
+            val result = ask("number" to given)
+            assertEquals(given, dialed, opened.last().number)
+            assertEquals(given, "44" in given, result.has("abroad"))
+        }
+        ask("number" to "+81900000001")
+        assertEquals("見本 太郎", opened.last().name)
+        val count = opened.size
+        for (emergency in listOf("+81110", "+81 119")) assertEquals("emergency", ask("number" to emergency).getString("reason"))
+        assertEquals(count, opened.size)
     }
 
     @Test fun readsNothingWhileItCannotOpen() {

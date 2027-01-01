@@ -39,6 +39,14 @@ internal object DialNumber {
     /** Such a call must not depend on a trial version, and the user should not try it. */
     fun emergency(raw: String) = PhoneBook.plain(raw).let { if (it.length > 3) it.removePrefix("184").removePrefix("186") else it } in EMERGENCY
 
+    /** As it is dialed here, a number of Japan without +81. The card shows it in this way. With +81, 117 would show as 117 but be another number, and 110 would not count as an [emergency]. */
+    fun home(raw: String): String {
+        val plain = PhoneBook.plain(raw)
+        val code = listOf("+81", "01081").firstOrNull(plain::startsWith) ?: return plain
+        val rest = plain.removePrefix(code).removePrefix("0")
+        return if (rest.length == 3 && rest.startsWith("1")) rest else "0$rest"
+    }
+
     fun abroad(raw: String) = PhoneBook.plain(raw).let { it.startsWith("+") && !it.startsWith("+81") || it.startsWith("010") }
 
     private val NUMBER = Regex("""(\+[0-9]{5,20}|[0-9*#]{2,29}[0-9])""")

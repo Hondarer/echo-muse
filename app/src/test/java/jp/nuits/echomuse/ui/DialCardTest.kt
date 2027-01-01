@@ -100,6 +100,15 @@ class DialCardTest {
         assertTrue(texts().toString(), texts().containsAll(listOf("117", "Muse の情報: 時報")))
     }
 
+    @Test fun showsWhenMuseTakesTheNumberForSomebodyElse() {
+        open(Dial.To("見本 太郎", "117", byMuse = true, said = "みどり歯科"))
+        assertTrue(texts().toString(), texts().containsAll(listOf("見本 太郎", "117  (Muse の情報: みどり歯科)")))
+        save("else")
+        open(Dial.To("見本 太郎", "117", byMuse = true, said = "見本太郎さん"))
+        assertTrue(texts().toString(), "117" in texts())
+        assertFalse("海外の番号です" in texts())
+    }
+
     @Test fun onlyHoldingTheButtonCalls() {
         for (gap in listOf(100L, 300L, 700L, 1200L, 3000L)) {
             open(null)
