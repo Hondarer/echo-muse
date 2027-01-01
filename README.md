@@ -350,6 +350,10 @@ Touch the message to read all of it in the place of a card, also while the cards
 
 Say "続きは Echo で" to Muse on the phone. Muse hands the gist of the talk over, and the standby screen shows a card. Tap it, and Muse goes on with the talk in a new call. The call on the phone does not move, so end it yourself. This is a prototype, see [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#going-on-with-a-talk-from-the-phone-echo_musetalkhand_over-echo_musetalkread).
 
+## Return from the settings
+
+The settings and the screens that they open go back to the standby screen 2 minutes after the last touch. A new sensitivity of the wake word that you have not saved is dropped. The time does not run during a test of the wake word, while you enter the name of a chat, or while a screen of Android is in front.
+
 ## Automatic night mode
 
 Turn on **Settings → Display → Night mode when the room is dark** to dim the screen from the ambient light sensor. It is off by default and unavailable on devices without a light sensor.
