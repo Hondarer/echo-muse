@@ -241,7 +241,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
 
     /** The app and, if there is a text of its own, the sender. Without one, the title is the text. */
     private fun name(past: PastNotice) = past.notice.let { notice ->
-        listOf(notice.appName.ifEmpty { s(R.string.iphone_notices) }, if (notice.message.isEmpty()) "" else notice.title).filter { it.isNotEmpty() }.joinToString("  ")
+        listOf(notice.appName.ifEmpty { s(R.string.iphone_notices) }, if (notice.message.isEmpty()) "" else notice.title).filter { it.isNotEmpty() }.joinToString(" / ")
     }
 
     private fun name(call: PastCall) = call.name.ifEmpty { call.number }.ifEmpty { s(R.string.phone_unknown) }
