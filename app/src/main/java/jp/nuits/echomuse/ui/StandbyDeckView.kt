@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
@@ -196,10 +197,10 @@ internal class StandbyDeckView(
     fun showIphone(arrived: PhoneNotice?) = iphone.show(arrived)
 
     /** It covers the card or the notice that is there. */
-    fun showPhone(call: PhoneCall?, ended: PhoneEnded?, caller: CallerCheck?) {
+    fun showPhone(call: PhoneCall?, ended: PhoneEnded?, caller: CallerCheck?, photo: Bitmap? = null) {
         // A call comes at once.
         if (call != null || ended != null) slide.settle()
-        phone.show(call, ended, caller)
+        phone.show(call, ended, caller, photo)
     }
 
     /** The user goes back. Returns false if there is nothing to go back from. */

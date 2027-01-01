@@ -25,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -121,6 +122,41 @@ class PhoneCardTest {
         // Withheld.
         card.show(ring.copy(number = ""))
         assertEquals(listOf("iPhone に着信", activity.getString(R.string.phone_unknown)), texts())
+    }
+
+    private fun save(name: String) {
+        val out = System.getenv("DIAL_OUT") ?: return
+        card.sized(CARD_WIDTH, CARD_HEIGHT)
+        val shot = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
+        card.draw(Canvas(shot))
+        File(out, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun thePhotoOfAContactDoesNotMoveTheButtons() {
+        val face = SamplePhoto.of(300, 400)
+        val known = ring.copy(name = "見本 太郎")
+        fun photo() = card.shown().filterIsInstance<ContactPhoto>().singleOrNull()?.photo
+        fun place(name: String) = card.sized(CARD_WIDTH, CARD_HEIGHT).let { find(name).let { it.left to it.top } }
+        card.show(known)
+        assertEquals(null, photo())
+        val answer = place("応答")
+        card.show(known, photo = face)
+        assertEquals(face, photo())
+        assertEquals(answer, place("応答"))
+        save("ring-photo")
+        card.show(known, check = CallerCheck("イギリスの番号"), photo = face)
+        save("ring-photo-abroad")
+        card.show(talk)
+        val end = place("終了")
+        card.show(talk, photo = face)
+        assertEquals(face, photo())
+        assertEquals(end, place("終了"))
+        save("talk-photo")
+        card.show(null, PhoneEnded("見本 太郎", "", 201_000), photo = face)
+        assertEquals(face, photo())
+        save("over-photo")
+        card.show(ring)
+        assertEquals(null, photo())
     }
 
     private fun screen(st: EchoMuseUiState): Bitmap {
