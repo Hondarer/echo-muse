@@ -42,19 +42,28 @@ internal class CallAudioLog(
     private val decoding = Peak()
     private val lateTimer = Peak()
     private var lastWrite: Long? = null
+    /** How long the sound lasts that was queued after the last write. */
+    private var lastQueuedMs = 0L
     private var gaps = 0
     private var longest = 0L
 
-    /** Give this the sink that adds the cushion, so that the queue is seen before silence fills it. */
+    /**
+     * Give this the sink that returns everything it has queued, with any silence that it adds.
+     * A short queue alone is no gap: several short frames can arrive together, and the SDK fills the queue up again
+     * before it is empty. The queue must also have had the time to run out, or [CushionedSink] has put silence into it. A few bytes can remain in it even then,
+     * because the mixer plays whole periods (about 23 ms).
+     */
     fun watch(output: VoicePcmSink): VoicePcmSink = object : VoicePcmSink by output {
         override fun writePcm(pcm: ByteArray): Int {
             val queued = output.queuedBytes
+            val gap = lastWrite?.let { clock() - it }
+            val ranOut = gap != null && gap >= lastQueuedMs
             val result = output.writePcm(pcm)
-            val now = clock()
-            val gap = lastWrite?.let { now - it }
-            lastWrite = now
+            val silenceAdded = result > queued + pcm.size
+            lastWrite = clock()
+            lastQueuedMs = (result / BYTES_PER_MS).toLong()
             // After a longer silence, this is the start of a new reply.
-            if (gap != null && gap <= WINDOW_MS && queued < RealtimeVoiceCall.FRAME_BYTES) {
+            if (gap != null && (ranOut || silenceAdded) && gap <= WINDOW_MS && queued < RealtimeVoiceCall.FRAME_BYTES) {
                 gaps++
                 longest = maxOf(longest, gap)
                 val media = if (stats() == null) "" else
