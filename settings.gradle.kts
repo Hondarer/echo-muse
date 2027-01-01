@@ -12,7 +12,7 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://jitpack.io") {
-            content { includeGroup("com.github.nuitsjp.muse-gadget-android") }
+            content { includeGroup("com.github.Hondarer.muse-gadget-android") }
         }
     }
 }

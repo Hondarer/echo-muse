@@ -10,7 +10,7 @@
 - **Repository**: <https://github.com/nuitsjp/muse-gadget-android> (`com.github.nuitsjp.muse-gadget-android:media-rtc`, `wakeword`, and transitive `core`)
 - **Used for**: Muse Gadget BLE pairing, Noise XX / Device API / Link protocol, Realtime voice & RTC video call, `sound.play` playback, `libmuse_opus.so`, and `libmuse_wakeword.so` (`arm64-v8a` and `armeabi-v7a`, bundling the Japanese and English `hey_muse_ja_en.pte` wake-word model and its training data credits in `assets/muse-gadget-android/wakeword/ATTRIBUTION.md`)
 - **License**: MIT License, Copyright (c) 2026 Atsushi Nakamura (the MIT License text is in section 8)
-- **Copied source**: the files in [`voicecall`](app/src/main/java/jp/nuits/echomuse/voicecall) come from `media-rtc` v0.5.1. They pass every event of the server on to the app.
+- **Fork in use**: the app links [`Hondarer/muse-gadget-android`](https://github.com/Hondarer/muse-gadget-android), which is v0.5.1 with `UserSpeechListener` added.
 
 ---
 

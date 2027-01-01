@@ -1,6 +1,6 @@
 package jp.nuits.echomuse.service
 
-import org.json.JSONObject
+import jp.nuits.muse.protocol.UserSpeechListener
 
 /** What a voice call hears of the user. The [item] is the same for everything about one utterance. */
 internal sealed interface UserSpeech {
@@ -15,44 +15,33 @@ internal sealed interface UserSpeech {
 }
 
 /**
- * Reads what the user says from the events of a voice call, while the user is still talking.
+ * Passes on what the user says in a voice call, while the user is still talking.
  * Records when that happens and how long the text is, but never the text.
  */
-internal class UserSpeechEvents(private val record: (String) -> Unit, private val heard: (UserSpeech) -> Unit) {
+internal class UserSpeechEvents(
+    private val record: (String) -> Unit, private val heard: (UserSpeech) -> Unit,
+) : UserSpeechListener {
     /** The utterance that already has some text. */
     private var wordsOf: String? = null
 
-    fun feed(event: JSONObject) {
-        val item = (event.opt("item_id") as? String)?.takeIf { it.length in 1..512 } ?: return
-        when (event.opt("type")) {
-            "input_audio_buffer.speech_started" -> {
-                record("user starts")
-                heard(UserSpeech.Started(item))
-            }
-            "$TEXT.delta" -> {
-                val text = event.opt("delta") as? String
-                if (text.isNullOrEmpty()) return
-                if (wordsOf != item) record("user words")
-                wordsOf = item
-                heard(UserSpeech.Words(item, text))
-            }
-            "input_audio_buffer.speech_stopped" -> {
-                record("user stops")
-                heard(UserSpeech.Stopped(item))
-            }
-            "$TEXT.completed" -> {
-                val text = (event.opt("transcript") as? String).orEmpty()
-                record("user text length=${text.length}")
-                heard(UserSpeech.Text(item, text))
-            }
-            "$TEXT.failed" -> {
-                record("user text failed")
-                heard(UserSpeech.Text(item, ""))
-            }
-        }
+    override fun onSpeechStarted(itemId: String) {
+        record("user starts")
+        heard(UserSpeech.Started(itemId))
     }
 
-    private companion object {
-        const val TEXT = "conversation.item.input_audio_transcription"
+    override fun onTranscriptDelta(itemId: String, text: String) {
+        if (wordsOf != itemId) record("user words")
+        wordsOf = itemId
+        heard(UserSpeech.Words(itemId, text))
+    }
+
+    override fun onSpeechStopped(itemId: String) {
+        record("user stops")
+        heard(UserSpeech.Stopped(itemId))
+    }
+
+    override fun onTranscriptDone(itemId: String, text: String) {
+        record("user text length=${text.length}")
+        heard(UserSpeech.Text(itemId, text))
     }
 }

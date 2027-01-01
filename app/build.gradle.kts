@@ -3,6 +3,8 @@ plugins {
 }
 
 val museGadgetSdkVersion = "v0.5.1"
+// That version with UserSpeechListener, until a release of nuitsjp/muse-gadget-android has it.
+val museGadgetSdkCommit = "f085f7784574dfd3794d503d1fccc8a232dae84a"
 
 android {
     namespace = "jp.nuits.echomuse"
@@ -48,8 +50,8 @@ android {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.github.nuitsjp.muse-gadget-android:media-rtc:$museGadgetSdkVersion")
-    implementation("com.github.nuitsjp.muse-gadget-android:wakeword:$museGadgetSdkVersion")
+    implementation("com.github.Hondarer.muse-gadget-android:media-rtc:$museGadgetSdkCommit")
+    implementation("com.github.Hondarer.muse-gadget-android:wakeword:$museGadgetSdkCommit")
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("com.google.code.gson:gson:2.15.0")
