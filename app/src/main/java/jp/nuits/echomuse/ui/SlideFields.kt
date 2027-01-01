@@ -63,6 +63,22 @@ internal fun checkSlide(slide: JSONObject) {
             "text" -> part.opt("text").words("$at.text")
             "image" -> part.opt("path").words("$at.path")
             "drawing" -> part.opt("svg").words("$at.svg")
+            "usage" -> part.opt("items").array("$at.items", 4).each("$at.items") { value, path ->
+                val item = value.fields(path)
+                item.opt("name").words("$path.name")
+                if (UsagePeriod.of(item.opt("period").words("$path.period")) == null) problem("$path.period", "Use one of: ${UsagePeriod.keys}.")
+                if (!item.isNull("resets")) item.opt("resets").words("$path.resets")
+                if (item.has("unit")) item.opt("unit").words("$path.unit")
+                val limit = if (item.has("limit")) item.opt("limit").amount("$path.limit") else 100.0
+                // Less would overflow the percentage.
+                if (limit < .01) problem("$path.limit", "Use 0.01 or more.")
+                if (item.has("used") == item.has("left")) problem(path, "Give either used or left.")
+                val key = if (item.has("left")) "left" else "used"
+                val figure = item.opt(key).amount("$path.$key")
+                if (figure < 0) problem("$path.$key", "Use 0 or more.")
+                if (key == "left" && figure > limit) problem("$path.left", "Use at most the limit, which is 100 (percent) if you give none.")
+                if (figure / limit > 9.99) problem("$path.$key", "This is more than 999% of the limit. Check both.")
+            }
             "list", "steps", "numbers", "bars" -> {
                 val most = when (type) { "numbers" -> 3; "bars" -> 7; else -> 6 }
                 val items = part.opt("items").array("$at.items", most)

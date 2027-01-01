@@ -1032,4 +1032,10 @@
     <string name="number_9110">警察相談専用電話</string>
     <string name="number_9910">道路緊急ダイヤル</string>
     <string name="number_short">短い番号のため、調べません</string>
+    <string name="usage_five_hours">5 時間</string>
+    <string name="usage_week">週間</string>
+    <string name="usage_month">月間</string>
+    <string name="usage_used">%1$d%% 使用</string>
+    <string name="usage_target">目標 %1$d%%</string>
+    <string name="usage_resets">%1$s · %2$s リセット</string>
 </resources>
