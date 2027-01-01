@@ -257,7 +257,11 @@ internal class DialCard(
         } else if (page == Page.CONFIRM) to?.let {
             val shown = CallerNumber.of(it.number).ifEmpty { it.number }
             who.text = it.name.ifEmpty { shown }
-            under.text = if (it.name.isEmpty()) "" else shown
+            under.text = when {
+                it.name.isNotEmpty() -> shown
+                it.said.isNotEmpty() -> context.getString(R.string.dial_said, it.said)
+                else -> ""
+            }
             val abroad = DialNumber.abroad(it.number)
             warning.text = if (abroad) context.getString(R.string.dial_abroad) else ""
             detail.layoutParams = LayoutParams(700, 30).apply { leftMargin = 20; topMargin = if (abroad) 212 else 184 }

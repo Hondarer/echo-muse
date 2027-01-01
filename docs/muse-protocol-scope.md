@@ -139,7 +139,8 @@ It finds somebody in the contacts, the calls or the notifications of the iPhone 
 
 - `source` is `contacts`, `missed_calls`, `calls` or `notices`. `names` has up to 3 ways to write a name. Without it, the newest call or notification counts.
 - Only the full name or reading of one person with one number opens the card. Otherwise `candidates` has up to 5 with their name, whole number, type and `ref`, and `left_out` counts the others. A `ref` holds for 2 minutes of the same call and always means the number that was offered.
-- There is no parameter for a number, and numbers in the text of a notification are not used, because other people write them.
+- `number` opens the card for a number that the user says or that Muse looked up, with `label` for whose it is. The card shows the name from the contacts, or else the label as what Muse said. `source` `notices` never uses a number in the text, and the description tells Muse not to take one from there unasked. That is no guarantee, so the user has to check the number on the card.
+- The card appears like a picture: with its sound, when Muse speaks about it.
 - `reason` tells why no card is open: `choose`, `not_found`, `withheld`, `emergency`, `not_callable`, `old_ref`, `no_call`, `not_set_up`, `not_connected`, `on_phone` or `card_open`. A card that is open is never replaced.
 - The names and whole numbers of those that fit go to Meta's servers, but never all contacts.
 

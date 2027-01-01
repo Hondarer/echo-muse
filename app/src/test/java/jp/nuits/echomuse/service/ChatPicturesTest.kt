@@ -232,6 +232,30 @@ class ChatPicturesTest {
         assertEquals(listOf("b.png"), afterCommand(files("b"), commandTurn = 0))
     }
 
+    @Test fun anotherCardAlsoWaitsForMuseAndForTheOtherSound() = runBlocking<Unit> {
+        val screen = Screen()
+        screen.quietTicks = Int.MAX_VALUE
+        screen.otherSound = true
+        val opened = mutableListOf<String>()
+        screen.pictures.openCard { opened += "first" }
+        screen.pictures.openCard { opened += "second" }
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        assertEquals("Muse works", emptyList<String>(), opened)
+        screen.quietTicks = 0
+        delay(300)
+        assertEquals("the Enter key sounds", emptyList<String>(), opened)
+        screen.otherSound = false
+        delay(300)
+        assertEquals(listOf("second"), opened)
+        screen.quietTicks = Int.MAX_VALUE
+        screen.pictures.openCard { opened += "old" }
+        screen.turn = ChatPictures.Turn(2, true)
+        delay(300)
+        job.cancel()
+        assertEquals("the user has moved on", listOf("second"), opened)
+    }
+
     @Test fun picturesWaitUntilMuseSpeaks() = runBlocking<Unit> {
         val screen = Screen()
         screen.quietTicks = Int.MAX_VALUE

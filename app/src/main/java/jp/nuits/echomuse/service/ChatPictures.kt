@@ -54,6 +54,10 @@ internal class ChatPictures(
         var cued = false
     }
 
+    private class HeldCard(val turn: Turn, val atMs: Long, val open: () -> Unit) {
+        var cued = false
+    }
+
     private val arrivals = Channel<Arrival>(16)
     private var replies = LiveReplies(threadId)
     private val slides = PictureSlides(clock)
@@ -65,6 +69,8 @@ internal class ChatPictures(
     private val coming = mutableSetOf<String>()
     /** Pictures that wait until Muse speaks about them. */
     private var held: Group? = null
+    /** A card that is no picture, and waits in the same way. */
+    private var heldCard: HeldCard? = null
     private var shown: Group? = null
     @Volatile private var loadingNext = false
     /** The latest arrival that belongs to these pictures. */
@@ -146,6 +152,7 @@ internal class ChatPictures(
                 cue.sample(phase(), clock())
                 synchronized(slides) {
                     held?.let(::revealInTime)
+                    heldCard?.let(::openInTime)
                     if (!soundFirst()) turnPage()
                 }
                 delay(TICK_MS)
@@ -256,6 +263,23 @@ internal class ChatPictures(
         if (order.isOpen(first) && now - group.atMs < UNFINISHED_MS) return true
         val due = group.dueMs ?: now.also { group.dueMs = it }
         return now - due < LOADING_MS && coming.any { places.getValue(it) < first }
+    }
+
+    /** [open]s a card that is no picture, once Muse speaks about it and no other sound comes first. A later one takes its place. */
+    fun openCard(open: () -> Unit) = synchronized(slides) { heldCard = HeldCard(turn(), clock(), open) }
+
+    private fun openInTime(card: HeldCard) {
+        if (outdated(card.turn)) {
+            heldCard = null
+            CallDiagnostics.record(OPERATION, "dropped")
+        } else if (!card.cued && !cue.due(card.atMs, clock())) {
+            // Muse does not speak about it yet.
+        } else if (soundFirst()) {
+            card.cued = phase() != CallPhase.THINKING
+        } else {
+            heldCard = null
+            card.open()
+        }
     }
 
     private fun revealInTime(group: Group) {

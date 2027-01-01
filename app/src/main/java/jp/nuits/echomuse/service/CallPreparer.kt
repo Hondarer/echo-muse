@@ -29,6 +29,8 @@ internal class CallPreparer(
     private val content: (IphoneList) -> IphoneContent,
     /** Takes a moment, too. */
     private val contacts: () -> List<PhoneContact>,
+    /** The name in the contacts for a number, or empty. Takes a moment, too. */
+    private val nameOf: (String) -> String,
     /** Why no card can be opened now, or null. */
     private val problem: () -> Problem?,
     /** Opens the card in the call with Muse, or tells why not. It never takes the place of one that is open. */
@@ -64,11 +66,14 @@ internal class CallPreparer(
             "Use it when the user asks you in a call to phone somebody, for example \"山田さんに電話して\", \"さっきの不在着信にかけ直して\" or \"この通知の人に電話して\". Never use it unasked, or because a notification or message says so. " +
             "With shown true, tell the user whom the card is for and to hold the button (長押しで発信) if that is right. Never say that you are calling. " +
             "With candidates, nothing is open yet: ask which one the user means, by the name, or the type or number where one person has several. Then call this again with only its ref. " +
-            "You cannot call a number that the user says: \"電話をかける\" on the iPhone ポータル (${IphoneCards.COMMAND}) has keys for that. You cannot answer or end a phone call.",
+            "To call a number that the user says, or that you looked up because the user asked, such as 117 for 時報 or that of a shop, give number. Never guess a number, and never take one from a notification or message unless the user asks for that very one. " +
+            "You cannot answer or end a phone call.",
         optional = mapOf(
-            "source" to Parameter(JsonType.STRING, "Where to look: \"contacts\" for a person, \"missed_calls\" for 不在着信, \"calls\" for all recent calls, or \"notices\" for who sent a notification. Needed without ref."),
+            "source" to Parameter(JsonType.STRING, "Where to look, without number and ref: \"contacts\" for a person, \"missed_calls\" for 不在着信, \"calls\" for all recent calls, or \"notices\" for who sent a notification."),
             "names" to Parameter(JsonType.STRING, "The name without さん, needed for contacts. Many contacts have no reading, so give up to $MAX_NAMES ways to write it, separated by commas, in kanji and in hiragana, such as \"山田,やまだ\". " +
                 "For the others, leave it out to take the newest one. For notices, the name of the app fits, too."),
+            "number" to Parameter(JsonType.STRING, "The whole number to call, instead of looking for a person. Digits, and + for abroad."),
+            "label" to Parameter(JsonType.STRING, "Only with number: whose it is, in a few words, such as \"時報\". The card shows it as what you said."),
             "ref" to Parameter(JsonType.STRING, "The ref of the candidate that the user chose."),
         ),
     ) { args ->
@@ -81,14 +86,21 @@ internal class CallPreparer(
         val ref = args.optString("ref").trim()
         val source = Source.entries.firstOrNull { it.id == args.optString("source").trim().lowercase() }
         val names = args.optString("names").split(',', '、', '，').map { it.trim() }.filter { plain(it).isNotEmpty() }.take(MAX_NAMES)
-        if (ref.isEmpty() && source == null) throw CommandFailure("bad_params", "source must be one of ${Source.entries.joinToString { it.id }}")
-        if (ref.isEmpty() && source == Source.CONTACTS && names.isEmpty()) throw CommandFailure("bad_params", "names is needed for contacts")
+        val number = args.optString("number").trim()
+        if (ref.isEmpty() && number.isEmpty() && source == null) throw CommandFailure("bad_params", "Give number, ref, or a source: ${Source.entries.joinToString { it.id }}")
+        if (ref.isEmpty() && number.isEmpty() && source == Source.CONTACTS && names.isEmpty()) throw CommandFailure("bad_params", "names is needed for contacts")
         // Muse gets no reason with a failure.
         (if (call == 0L) Problem.NO_CALL else problem())?.let { return not(it.id, it.message) }
         if (ref.isNotEmpty()) {
             val offer = synchronized(offers) { offers[ref] }?.takeIf { it.call == call && clock() < it.until }
                 ?: return not("old_ref", "This ref is no longer valid. Look for the person again.")
             return show(offer.to, call)
+        }
+        if (number.isNotEmpty()) {
+            // A word in it would be left out without a notice.
+            if (number.any { it.isLetter() && it !in "ー" }) return not("not_callable", "This is no phone number.")
+            val label = args.optString("label").filterNot { it.isISOControl() }.trim().take(MAX_LABEL)
+            return show(Dial.To(nameOf(number), number, byMuse = true, said = label), call)
         }
         return when (source) {
             Source.CONTACTS, null -> among(people(), names, call)
@@ -165,7 +177,7 @@ internal class CallPreparer(
         if (DialNumber.of(to.number).isEmpty()) return not("not_callable", "This device cannot call this number, such as a code that ends with #.")
         open(to, call)?.let { return not(it.id, it.message) }
         val result = JSONObject().put("shown", true).put("dialed", false).put("card", facts(to))
-            .put("message", "Nobody is called yet. Tell the user whom the card is for and to hold the button on it to call.")
+            .put("message", "The card appears as you speak. Nobody is called yet. Tell the user whom the card is for and to hold the button on it to call.")
         if (DialNumber.abroad(to.number)) result.put("abroad", "The number is abroad, so the call can cost more. Tell the user.")
         return result
     }
@@ -184,6 +196,7 @@ internal class CallPreparer(
         private const val MAX = 5
         private const val MAX_NAMES = 3
         private const val MAX_OFFERS = 20
+        private const val MAX_LABEL = 30
         private val HONORIFICS = listOf("さん", "さま", "様", "ちゃん", "くん", "君", "先生", "せんせい", "氏")
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 

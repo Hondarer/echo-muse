@@ -95,6 +95,11 @@ class DialCardTest {
         File(out, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun showsWhoseNumberMuseSaysItIs() {
+        open(Dial.To("", "117", byMuse = true, said = "時報"))
+        assertTrue(texts().toString(), texts().containsAll(listOf("117", "Muse の情報: 時報")))
+    }
+
     @Test fun onlyHoldingTheButtonCalls() {
         for (gap in listOf(100L, 300L, 700L, 1200L, 3000L)) {
             open(null)

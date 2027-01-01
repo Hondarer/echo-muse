@@ -35,7 +35,7 @@ class CallPreparerTest {
     private var reads = 0
     private val opened = mutableListOf<Dial.To>()
     private val preparer = CallPreparer(
-        { reads++; IphoneContent(true, notices, calls, emptyList(), now) }, { reads++; people }, { problem }, { to, _ -> refused.also { if (it == null) opened += to } }, { time }, { ZoneId.of("Asia/Tokyo") },
+        { reads++; IphoneContent(true, notices, calls, emptyList(), now) }, { reads++; people }, { if (it == "0900000001") "見本 太郎" else "" }, { problem }, { to, _ -> refused.also { if (it == null) opened += to } }, { time }, { ZoneId.of("Asia/Tokyo") },
     )
 
     private fun ask(vararg args: Pair<String, Any>, call: Long = 1) = preparer.answer(JSONObject(args.toMap()), call)
@@ -107,6 +107,16 @@ class CallPreparerTest {
         assertEquals("not_callable", find("設定").getString("reason"))
         assertTrue(find("海外").has("abroad"))
         assertEquals("海外", opened.single().name)
+    }
+
+    @Test fun takesANumberThatTheUserSays() {
+        assertTrue(ask("number" to "117", "label" to "時報").getBoolean("shown"))
+        assertEquals(Dial.To("", "117", byMuse = true, said = "時報"), opened.last())
+        ask("number" to "0900000001")
+        assertEquals("the contacts know it", "見本 太郎", opened.last().name)
+        assertEquals("emergency", ask("number" to "１１９").getString("reason"))
+        for (wrong in listOf("*21*0300000000#", "時報", "03-0000-ABCD", "-")) assertEquals(wrong, "not_callable", ask("number" to wrong).getString("reason"))
+        assertEquals(2, opened.size)
     }
 
     @Test fun readsNothingWhileItCannotOpen() {

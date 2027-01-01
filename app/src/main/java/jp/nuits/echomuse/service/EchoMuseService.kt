@@ -342,7 +342,7 @@ object EchoMuseRuntime {
     )
     private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
     private val callPreparer = CallPreparer(
-        ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() },
+        ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() }, nameOf = { phoneBook?.name(it).orEmpty() },
         problem = {
             when {
                 phone == null -> CallPreparer.Problem.NOT_SET_UP
@@ -355,18 +355,28 @@ object EchoMuseRuntime {
         open = ::openDial, clock = SystemClock::elapsedRealtime,
     )
 
-    /** For Muse, in the call [callGen]. */
+    private fun dialProblem(state: EchoMuseUiState, callGen: Long) = when {
+        !isCallGenActive(callGen) || state.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
+        state.phoneOn -> CallPreparer.Problem.ON_PHONE
+        state.dial != null -> CallPreparer.Problem.CARD_OPEN
+        else -> null
+    }
+
+    /** For Muse, in the call [callGen]. Like a picture, the card comes with its sound when Muse speaks about it. */
     private fun openDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
+        dialProblem(_state.value, callGen)?.let { return it }
+        val pictures = callPictures ?: return showDial(dial, callGen)
+        pictures.openCard { showDial(dial, callGen) }
+        return null
+    }
+
+    private fun showDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
         var problem: CallPreparer.Problem? = null
         _state.update {
-            problem = when {
-                !isCallGenActive(callGen) || it.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
-                it.phoneOn -> CallPreparer.Problem.ON_PHONE
-                it.dial != null -> CallPreparer.Problem.CARD_OPEN
-                else -> null
-            }
+            problem = dialProblem(it, callGen)
             if (problem == null) it.copy(dial = dial) else it
         }
+        if (problem == null) EarconPlayer.playPictureShown()
         return problem
     }
 
