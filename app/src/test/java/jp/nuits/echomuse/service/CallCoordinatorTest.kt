@@ -188,19 +188,16 @@ class CallCoordinatorTest {
         assertEquals(5, state.value.micRms)
     }
 
-    @Test fun videoCallsKeepSpeakingThroughShortPauses() {
+    /** The SDK itself reports speech until about 1 s after the last sound. */
+    @Test fun videoCallsEndTheSpeechWithTheSdk() {
         events.onVideo(VideoCallEvent.Connected("udp"))
         events.onVideo(VideoCallEvent.AudioLevel(0, true))
         now += 999
-        events.onVideo(VideoCallEvent.AudioLevel(20, false))
-        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
         events.onVideo(VideoCallEvent.AudioLevel(0, true))
-        now += 999
-        events.onVideo(VideoCallEvent.AudioLevel(20, false))
-        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        assertEquals(CallPhase.SPEAKING, phase)
         now += 1
         events.onVideo(VideoCallEvent.AudioLevel(20, false))
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+        assertEquals(CallPhase.LISTENING, phase)
     }
 
     @Test fun videoCallsShowWorkOfTheChatThatLasts() {
@@ -216,8 +213,6 @@ class CallCoordinatorTest {
         video(1)
         assertEquals(CallPhase.THINKING, phase)
         video(0, speaking = true)
-        assertEquals(CallPhase.SPEAKING, phase)
-        video(999)
         assertEquals(CallPhase.SPEAKING, phase)
         video(1)
         assertEquals(CallPhase.THINKING, phase)

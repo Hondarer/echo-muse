@@ -526,7 +526,8 @@ internal class CallCoordinator(
             is VideoCallEvent.AudioLevel -> {
                 val speaking = ev.speaking && !drops(null)
                 silenceTimer.hear(ev.micRms, clock())
-                // Video calls only report loudness, so a pause between sentences looks like the end of the reply.
+                // The SDK reports speech until about 1 s after the last sound, which covers the short pauses.
+                // A longer pause inside an unfinished reply still looks like its end.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
                 if (goodbye.ended(speaking || announcing, now)) {
@@ -535,9 +536,8 @@ internal class CallCoordinator(
                 }
                 if (speaking) replyClock.sound(now)
                 if (speaking && pictureTurns.videoReply(now)) removePicture(picture)
-                val pause = if (videoReplyOpen) VIDEO_OPEN_PAUSE_MS else VIDEO_PAUSE_MS
                 if (speaking || announcing) videoSpokeMs = now
-                else if (_state.value.callPhase == CallPhase.SPEAKING && (goodbye.answered || now - videoSpokeMs < pause)) return
+                else if (_state.value.callPhase == CallPhase.SPEAKING && (goodbye.answered || videoReplyOpen && now - videoSpokeMs < VIDEO_OPEN_PAUSE_MS)) return
                 // Muse also counts as working just before a quick reply.
                 // The work ends before the reply to it is heard, so work on the screen stays for a moment.
                 val working = videoWorkMs?.let { now - it >= REPLY_WAIT_MS }
@@ -553,7 +553,6 @@ internal class CallCoordinator(
         /** The sound from before the connection is sent first. What the user said 2.7 s after the connection was reported at once. */
         private const val OPENING_MS = 1_500L
         private val talking = setOf(CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING)
-        private const val VIDEO_PAUSE_MS = 1_000L
         /** Pauses inside a reply took up to 1.5 s. */
         private const val VIDEO_OPEN_PAUSE_MS = 3_000L
         /** A reply was heard 1.2 s after the work for it had ended. */
