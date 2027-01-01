@@ -51,6 +51,7 @@ internal data class MapFrame(val latitude: Double, val longitude: Double, val de
 internal class MapView(
     private val canvas: Canvas, private val left: Float, private val latitude: Double, private val longitude: Double, degrees: Double,
     private val right: Int, private val bottom: Int,
+    private val outline: Int = OUTLINE,
 ) {
     private val scale = (right - left) / degrees
     private val stretch = 1 / cos(Math.toRadians(latitude))
@@ -71,7 +72,7 @@ internal class MapView(
 
     /** The borders of the areas, filled with [color] unless it is null. */
     fun areas(shapes: MapAreas, color: ((String) -> Int)?) {
-        val border = line(OUTLINE, 1.1f)
+        val border = line(outline, 1.1f)
         for (area in shapes.all) {
             val inside = color?.let { fill(it(area.code)) }
             for (points in area.outlines) {
@@ -106,9 +107,9 @@ internal class MapView(
     fun home(latitude: Double, longitude: Double, name: String, toLeft: Boolean = false) {
         val x = x(longitude)
         val y = y(latitude)
-        canvas.drawCircle(x, y, 9f, fill(OUTLINE))
+        canvas.drawCircle(x, y, 9f, fill(outline))
         canvas.drawCircle(x, y, 7f, fill(Color.WHITE))
-        canvas.drawCircle(x, y, 3.4f, fill(OUTLINE))
+        canvas.drawCircle(x, y, 3.4f, fill(outline))
         canvas.outlined(name, if (toLeft) x - 14 - paint(19f, true).measureText(name) else x + 14, y + 7)
     }
 }

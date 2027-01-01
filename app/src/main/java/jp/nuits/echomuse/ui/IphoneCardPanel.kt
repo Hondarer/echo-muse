@@ -20,7 +20,6 @@ import jp.nuits.echomuse.service.IphoneList
 import jp.nuits.echomuse.service.IphoneView
 import jp.nuits.echomuse.service.ScrolledPicture
 import jp.nuits.echomuse.service.ScrolledRows
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_X
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_Y
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BUTTON
@@ -74,10 +73,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
     private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, start: Int = 0, item: Boolean = false, draw: Canvas.() -> Unit): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(BACKGROUND)
         canvas.draw()
-        // The shadow behind the picture needs to know that nothing shows through.
-        bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         return IphonePicture(context, bitmap, parts, rows, start, item)
     }
@@ -147,7 +143,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         val times = rows.map { time(it.time, content) }
         val long = rows.map { paint(18f, false).measureText(it.text) > TEXT_WIDTH || '\n' in it.text }
         val tile = RectF(EDGE, 0f, WIDTH - EDGE, ROW - GAP)
-        val items = if (rows.isEmpty()) null else ScrolledRows(rows.size, ROW, GAP, FIRST_ROW, LAST_EDGE, BACKGROUND,
+        val items = if (rows.isEmpty()) null else ScrolledRows(rows.size, ROW, GAP, FIRST_ROW, LAST_EDGE,
             open = { i, offset -> rows[i].opens ?: if (long[i]) IphoneCards.name(list, offset.toInt(), rows[i].time) else null },
         ) { row(tile, rows[it], times[it], long[it] || rows[it].opens != null) }
         return picture(parts, items, start) {

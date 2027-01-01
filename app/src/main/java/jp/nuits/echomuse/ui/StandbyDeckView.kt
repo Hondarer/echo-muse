@@ -68,6 +68,7 @@ internal class StandbyDeckView(
     private var dialed: Dial? = null
     private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
     private val swipe = Swipe(context, { x, y -> x >= 0 && x < WIDTH && y >= TOP && y < TOP + MusePictures.HEIGHT && back?.begin() == true }, { back?.move(it) }, { back?.end(it) })
+    val glass = CardGlass()
     private var shown: Drawable? = null
     private var upper = false
     private var note = ""
@@ -80,6 +81,11 @@ internal class StandbyDeckView(
 
     init {
         clipChildren = false
+        glass.back(frame)
+        pictures.forEach(glass::back)
+        glass.back(detail)
+        glass.back(this.dial)
+        glass.back(this.phone)
         val room = CallPictureView.ROOM
         for (picture in listOf(frame) + pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         place(detail, -NoticeDetail.ROOM, TOP - NoticeDetail.ROOM, WIDTH + 2 * NoticeDetail.ROOM, MusePictures.HEIGHT + 2 * NoticeDetail.ROOM)

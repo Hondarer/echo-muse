@@ -1,5 +1,6 @@
 package jp.nuits.echomuse.ui
 
+import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -146,7 +147,7 @@ class IphoneCardPanelTest {
             list.scrollTo(1e6f)
             val end = list.shot("${id}_end")
             assertEquals(list.range, list.offset)
-            for (shot in listOf(start, moved, middle, end)) for (y in 352 until 364) assertEquals("nothing touches the edge", DisasterPanel.BACKGROUND, shot.getPixel(300, y))
+            for (shot in listOf(start, moved, middle, end)) for (y in 352 until 364) assertEquals("nothing touches the edge", Color.TRANSPARENT, shot.getPixel(300, y))
             assertEquals(IphoneCards.SUMMARY, list.at(30f, 30f))
             list.scrollTo(-5f)
             assertEquals(0f, list.offset)

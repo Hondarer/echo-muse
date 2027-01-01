@@ -82,7 +82,6 @@ class CardSlideTest {
 
     private inner class Card(color: Int, override val depth: Int) : PagePicture(activity.resources, Bitmap.createBitmap(MusePictures.WIDTH, MusePictures.HEIGHT, Bitmap.Config.ARGB_8888).apply {
         eraseColor(color)
-        setHasAlpha(false)
         density = Bitmap.DENSITY_NONE
     }, if (depth == 0) emptyList() else listOf(RectF(0f, 0f, 88f, 72f) to "up")) {
         override fun facts(japanese: Boolean) = JSONObject()
@@ -130,6 +129,23 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.BLUE, ends("back"))
         idle(CardSlide.SLIDE_MS)
         assertTrue(still.sameAs(screen()))
+    }
+
+    @Test fun theBackgroundAndTheShadowStandStillWhileTheContentMoves() {
+        fun Bitmap.edges() = listOf(LEFT + 5, LEFT + 370, LEFT + MusePictures.WIDTH - 5, LEFT + MusePictures.WIDTH + 12).map { getPixel(it, 200) }
+        val first = Card(Color.TRANSPARENT, 0)
+        // Two that look the same would not move.
+        val second = Card(Color.TRANSPARENT, 1).apply { bitmap.setPixel(300, 300, Color.BLUE) }
+        deck.show(first)
+        val still = screen().edges()
+        assertEquals(List(3) { DisasterPanel.BACKGROUND }, still.take(3))
+        open(second, first)
+        idle(MIDDLE)
+        assertEquals(View.VISIBLE, find<CardFrame>().visibility)
+        assertEquals(still, screen().edges())
+        idle(CardSlide.SLIDE_MS)
+        assertEquals(View.GONE, find<CardFrame>().visibility)
+        assertEquals(still, screen().edges())
     }
 
     @Test fun theOutlookIsBehindTheWarnings() {
@@ -330,7 +346,7 @@ class CardSlideTest {
     }
 
     @Test fun aListScrollsAsBefore() {
-        val rows = jp.nuits.echomuse.service.ScrolledRows(20, 82f, 6f, 62f, 352f, Color.BLACK, { _, _ -> null }) {}
+        val rows = jp.nuits.echomuse.service.ScrolledRows(20, 82f, 6f, 62f, 352f, { _, _ -> null }) {}
         val list = object : jp.nuits.echomuse.service.ScrolledPicture(activity.resources, Card(Color.BLUE, 1).bitmap, listOf(RectF(0f, 0f, 88f, 72f) to "up"), rows) {
             override fun facts(japanese: Boolean) = JSONObject()
         }
