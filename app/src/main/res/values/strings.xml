@@ -991,7 +991,7 @@
     <string name="iphone_incoming">Incoming</string>
     <string name="iphone_outgoing">Outgoing</string>
     <string name="iphone_missed">Missed</string>
-    <string name="iphone_no_calls">No calls yet. Turn on \"Sync Contacts\" for this device in the Bluetooth settings of the iPhone.</string>
+    <string name="iphone_no_calls">No calls.</string>
     <string name="iphone_no_messages">No messages.</string>
     <string name="settings_row_hold_mic">Keep the mic closed during a reply</string>
     <string name="settings_note_hold_mic">Voice calls only. From the next call on.</string>
