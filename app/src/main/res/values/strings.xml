@@ -935,6 +935,7 @@
     <string name="dial_asked">Asked the iPhone to call…</string>
     <string name="dial_failed">Could not call. Check the iPhone</string>
     <string name="dial_emergency">Call emergency numbers from the iPhone</string>
+    <string name="dial_said">According to Muse: %1$s</string>
     <string name="dial_abroad">A number abroad</string>
     <string name="dial_costs">Calling back can be expensive</string>
     <string name="dial_today">today %1$s</string>

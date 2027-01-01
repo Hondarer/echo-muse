@@ -90,8 +90,10 @@ internal class PhoneBook(private val context: Context) {
     }.onFailure { Log.w("EchoMusePhone", "cannot read the contacts: ${it.javaClass.simpleName}") }.getOrNull()
 
     companion object {
-        /** Without spaces, hyphens and the like. */
-        internal fun plain(number: String) = number.mapNotNull { if (it.isDigit()) it.digitToInt().digitToChar() else it.takeIf { sign -> sign in "+*#" } }.joinToString("")
+        /** Without spaces, hyphens and the like, and with full-width characters as plain ones. */
+        internal fun plain(number: String) = number.mapNotNull { if (it.isDigit()) it.digitToInt().digitToChar() else SIGNS[it] }.joinToString("")
+
+        private val SIGNS = mapOf('+' to '+', '*' to '*', '#' to '#', '＋' to '+', '＊' to '*', '＃' to '#')
 
         /** The same for both ways to write a number of Japan, +81 and 0. The contacts have both. */
         internal fun key(number: String): String {

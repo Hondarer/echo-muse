@@ -5,8 +5,9 @@ sealed interface Dial {
     /** The user enters a number or looks into the contacts. */
     data object Keypad : Dial
 
-    /** The [number] is as the network gave it. [past] is the call in the history that it is from. [byMuse]: Muse opened the card in a call. */
-    data class To(val name: String, val number: String, val past: PastCall? = null, val byMuse: Boolean = false) : Dial {
+    /** The [number] is as the network gave it. [past] is the call in the history that it is from. [byMuse]: Muse opened the card in a call, and
+     * [said] is whom it takes the number for, which nobody has checked. */
+    data class To(val name: String, val number: String, val past: PastCall? = null, val byMuse: Boolean = false, val said: String = "") : Dial {
         /** Names and numbers must not end up in a log. */
         override fun toString() = "Dial.To"
     }
@@ -37,6 +38,14 @@ internal object DialNumber {
 
     /** Such a call must not depend on a trial version, and the user should not try it. */
     fun emergency(raw: String) = PhoneBook.plain(raw).let { if (it.length > 3) it.removePrefix("184").removePrefix("186") else it } in EMERGENCY
+
+    /** As it is dialed here, a number of Japan without +81. The card shows it in this way. With +81, 117 would show as 117 but be another number, and 110 would not count as an [emergency]. */
+    fun home(raw: String): String {
+        val plain = PhoneBook.plain(raw)
+        val code = listOf("+81", "01081").firstOrNull(plain::startsWith) ?: return plain
+        val rest = plain.removePrefix(code).removePrefix("0")
+        return if (rest.length == 3 && rest.startsWith("1")) rest else "0$rest"
+    }
 
     fun abroad(raw: String) = PhoneBook.plain(raw).let { it.startsWith("+") && !it.startsWith("+81") || it.startsWith("010") }
 

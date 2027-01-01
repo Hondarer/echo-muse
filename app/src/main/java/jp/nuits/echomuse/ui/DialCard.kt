@@ -70,7 +70,8 @@ internal class DialCard(
 
     private val who = title(48)
     private val under = title(27, SECONDARY, bold = false)
-    private val warning = title(24, ORANGE)
+    /** In a frame, as for a caller from abroad. */
+    private val warning = title(22, ORANGE).apply { setPadding(20, 0, 20, 0); background = fill(Color.TRANSPARENT, 18f, ORANGE, 3) }
     private val detail = title(20, SECONDARY, bold = false)
     private val confirmCall = HoldButton(context, context.getString(R.string.dial_hold)) { to?.let { call(it.number) } }
     private val confirmHint = title(19, ORANGE)
@@ -125,7 +126,7 @@ internal class DialCard(
         heading(confirm)
         confirm.put(who, 20, 76, 700, 62)
         confirm.put(under, 20, 140, 700, 36)
-        confirm.put(warning, 20, 178, 700, 32)
+        confirm.addView(warning, LayoutParams(LayoutParams.WRAP_CONTENT, 36, Gravity.CENTER_HORIZONTAL).apply { topMargin = 177 })
         confirm.put(detail, 20, 212, 700, 30)
         confirm.put(confirmCall, 210, 256, 320, 66)
         confirm.put(confirmHint, 20, 328, 700, 28)
@@ -257,14 +258,25 @@ internal class DialCard(
         } else if (page == Page.CONFIRM) to?.let {
             val shown = CallerNumber.of(it.number).ifEmpty { it.number }
             who.text = it.name.ifEmpty { shown }
-            under.text = if (it.name.isEmpty()) "" else shown
+            under.text = when {
+                // The contacts are right, but Muse may have taken the number for somebody else.
+                it.name.isNotEmpty() -> if (it.said.isEmpty() || same(it.name, it.said)) shown else "$shown  (${context.getString(R.string.dial_said, it.said)})"
+                it.said.isNotEmpty() -> context.getString(R.string.dial_said, it.said)
+                else -> ""
+            }
             val abroad = DialNumber.abroad(it.number)
-            warning.text = if (abroad) context.getString(R.string.dial_abroad) else ""
-            detail.layoutParams = LayoutParams(700, 30).apply { leftMargin = 20; topMargin = if (abroad) 212 else 184 }
+            warning.setText(R.string.dial_abroad)
+            warning.visibility = if (abroad) VISIBLE else GONE
+            detail.layoutParams = LayoutParams(700, 30).apply { leftMargin = 20; topMargin = if (abroad) 218 else 184 }
             detail.text = if (abroad) context.getString(R.string.dial_costs) else it.past?.let(::past).orEmpty()
             confirmCall.isEnabled = can(it.number)
             confirmHint.text = hint(it.number)
         }
+    }
+
+    private fun same(name: String, said: String): Boolean {
+        val (one, other) = listOf(name, said).map { KanaIndex.hiragana(it).filterNot(Char::isWhitespace).lowercase() }
+        return one in other || other in one
     }
 
     private fun can(number: String) = !asked && DialNumber.of(number).isNotEmpty() && !DialNumber.emergency(number) && actions()?.ready == true

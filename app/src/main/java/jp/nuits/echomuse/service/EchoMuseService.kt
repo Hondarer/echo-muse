@@ -342,7 +342,7 @@ object EchoMuseRuntime {
     )
     private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
     private val callPreparer = CallPreparer(
-        ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() },
+        ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() }, nameOf = { phoneBook?.name(it).orEmpty() },
         problem = {
             when {
                 phone == null -> CallPreparer.Problem.NOT_SET_UP
@@ -355,18 +355,28 @@ object EchoMuseRuntime {
         open = ::openDial, clock = SystemClock::elapsedRealtime,
     )
 
-    /** For Muse, in the call [callGen]. */
+    private fun dialProblem(state: EchoMuseUiState, callGen: Long) = when {
+        !isCallGenActive(callGen) || state.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
+        state.phoneOn -> CallPreparer.Problem.ON_PHONE
+        state.dial != null -> CallPreparer.Problem.CARD_OPEN
+        else -> null
+    }
+
+    /** For Muse, in the call [callGen]. Like a picture, the card comes with its sound when Muse speaks about it. */
     private fun openDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
+        dialProblem(_state.value, callGen)?.let { return it }
+        val pictures = callPictures ?: return showDial(dial, callGen)
+        pictures.openCard { showDial(dial, callGen) }
+        return null
+    }
+
+    private fun showDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
         var problem: CallPreparer.Problem? = null
         _state.update {
-            problem = when {
-                !isCallGenActive(callGen) || it.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
-                it.phoneOn -> CallPreparer.Problem.ON_PHONE
-                it.dial != null -> CallPreparer.Problem.CARD_OPEN
-                else -> null
-            }
+            problem = dialProblem(it, callGen)
             if (problem == null) it.copy(dial = dial) else it
         }
+        if (problem == null) EarconPlayer.playPictureShown()
         return problem
     }
 
@@ -2400,8 +2410,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 hangupSeconds = 0,
                 callTalkSince = null,
                 callPicture = null,
-                // Nobody asked for it on the standby screen. The iPhone may already be calling, though.
-                dial = it.dial.takeUnless { dial -> (dial as? Dial.To)?.byMuse == true && !dialing },
+                // It stays like the other cards. The iPhone may already be calling, too.
+                dial = it.dial.takeUnless { dial -> (dial as? Dial.To)?.byMuse == true && !end.keepsCard && !dialing },
                 micRms = 0,
                 liveVideoActive = false,
                 videoTransport = "",
@@ -3638,7 +3648,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             shown = isCallGenActive(callGen) && it.callPhase != CallPhase.IDLE
             if (shown) it.copy(callPicture = picture, callPictureFromChat = fromChat) else it
         }
-        if (shown && sound) EarconPlayer.playPictureShown()
+        // Behind the card for calling somebody, nobody sees it yet.
+        if (shown && sound && _state.value.dial == null) EarconPlayer.playPictureShown()
         return shown
     }
 
