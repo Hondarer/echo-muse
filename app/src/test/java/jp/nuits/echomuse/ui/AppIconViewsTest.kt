@@ -67,6 +67,7 @@ class AppIconViewsTest {
                 val body = views(card).filterIsInstance<TextView>().first { it.text.toString() == notice.message }
                 assertTrue(body.lineCount <= 2)
                 assertTrue(views(card).filterIsInstance<TextView>().any { it.text.toString() == "/ ${notice.title}" })
+                assertEquals(Color.WHITE, views(card).filterIsInstance<TextView>().first { it.text.toString() == notice.appName }.currentTextColor)
                 if (name != "mail") assertEquals("it fits", 1, body.lineCount)
             }
             card.show(line, AppIconSet())

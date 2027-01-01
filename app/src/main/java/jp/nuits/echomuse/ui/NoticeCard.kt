@@ -47,7 +47,7 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
 
 /** Takes the place of the weather and the music while something waits to be read. */
 @SuppressLint("ViewConstructor")
-internal abstract class LowerCard(context: Context, open: () -> Unit, close: () -> Unit, private val compact: Boolean, color: Int, sender: Boolean = false) : LinearLayout(context) {
+internal abstract class LowerCard(context: Context, open: () -> Unit, close: () -> Unit, private val compact: Boolean, private val color: Int, sender: Boolean = false) : LinearLayout(context) {
     private val large = if (compact) 23 else LARGE
     private val small = if (compact) 18 else SMALL
     /** The card without its padding and the button. */
@@ -110,8 +110,9 @@ internal abstract class LowerCard(context: Context, open: () -> Unit, close: () 
     }
 
     /** The [text] is large if it fits in one line. */
-    protected fun put(heading: String, beside: String, text: String, more: Int) {
+    protected fun put(heading: String, beside: String, text: String, more: Int, headingColor: Int = color) {
         title.text = heading
+        title.setTextColor(headingColor)
         detail.text = beside
         count.visibility = if (more > 0) VISIBLE else GONE
         count.text = context.getString(R.string.notice_more, more)
@@ -159,14 +160,14 @@ internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean 
         putIcon(if (notice.ringing) null else AppIcon(context, icons[notice.app]))
         val source = when {
             notice.ringing -> context.getString(R.string.phone_ringing)
-            // Its color tells that it is from the iPhone.
+            // The edge of the card tells that it is from the iPhone.
             else -> notice.appName.ifEmpty { context.getString(R.string.iphone_notice) }
         }
         when {
             notice.ringing -> put(source, "", notice.title.ifEmpty { context.getString(R.string.phone_unknown) }, 0)
-            notice.message.isEmpty() -> put(source, "", notice.title, 0)
+            notice.message.isEmpty() -> put(source, "", notice.title, 0, Color.WHITE)
             // The sender stands beside the app, so that the text has all the room below.
-            else -> put(source, if (notice.title.isEmpty()) "" else "/ ${notice.title}", notice.message, 0)
+            else -> put(source, if (notice.title.isEmpty()) "" else "/ ${notice.title}", notice.message, 0, Color.WHITE)
         }
     }
 }
