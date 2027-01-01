@@ -450,6 +450,16 @@ class CardSlideTest {
         assertTrue(pressed.isEmpty())
         cards.show(page, hidden = true)
         assertEquals(Color.WHITE to Color.WHITE, ends())
+        // The card for calling somebody comes with the one above it.
+        cards.show(summary, hidden = false)
+        cards.showDial(Dial.To("", "0900000000"))
+        arrange()
+        idle(400)
+        swipe(cards, 400f, x = 100f, y = 100f)
+        idle(400)
+        assertEquals(1, closed)
+        cards.showDial(null)
+        assertEquals(Color.RED to Color.RED, ends())
     }
 
     @Test fun whatTheUserChangesWithinACardIsThereAtOnce() {

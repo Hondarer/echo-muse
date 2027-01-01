@@ -6,6 +6,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,6 +42,22 @@ class DialByMuseTest {
         assertNull(open(one, 7))
         assertEquals(CallPreparer.Problem.CARD_OPEN, open(Dial.To("見本 次郎", "0900000001", byMuse = true), 7))
         assertSame(one, state.value.dial)
+    }
+
+    @Test fun leadsBackToTheSummaryOfTheIphone() {
+        begin(null)
+        val context = field("appContext")
+        val old = context.get(EchoMuseRuntime)
+        context.set(EchoMuseRuntime, org.robolectric.RuntimeEnvironment.getApplication())
+        try {
+            assertNull(open(one, 7))
+        } finally {
+            context.set(EchoMuseRuntime, old)
+        }
+        assertSame(one, state.value.dial)
+        assertTrue("${state.value.callPicture}", state.value.callPicture is jp.nuits.echomuse.ui.IphonePicture)
+        EchoMuseRuntime.closeDial()
+        assertTrue(state.value.callPicture is jp.nuits.echomuse.ui.IphonePicture)
     }
 
     @Test fun staysLikeOtherCardsWhenTheCallEndsByTheButtonOrByItself() {

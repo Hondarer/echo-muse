@@ -170,6 +170,12 @@ class DialCardTest {
         open(Dial.To("", "+442079460000"))
         assertTrue(texts().toString(), texts().containsAll(listOf("イギリスの番号", "高い通話料がかかることがあります")))
         save("abroad")
+        for ((number, country) in listOf("01012125550100" to "アメリカ・カナダなどの番号", "+9990000000" to "国不明の番号")) {
+            open(Dial.To("", number))
+            assertTrue(texts().toString(), country in texts())
+        }
+        open(Dial.To("", "+81300000000"))
+        assertFalse(texts().toString(), texts().any { it.endsWith("の番号") })
     }
 
     @Test fun aNumberThatWasEnteredOrIsInTheContacts() {
@@ -177,7 +183,7 @@ class DialCardTest {
         type("0900000000")
         assertTrue("見本 太郎" in texts())
         save("keypad")
-        assertFalse("no call from here", "長押しで発信" in texts())
+        assertFalse("no call from here", canCall())
         next()
         assertTrue(texts().toString(), "見本 太郎" in texts())
         idle(1_100)
@@ -246,6 +252,27 @@ class DialCardTest {
         open(someone)
         assertEquals(3, checked.size)
     }
+
+    /** It lies partly over the button for calling. */
+    @Test fun touchingNextAgainAndAgainNeverCalls() {
+        for (times in listOf(2, 10)) {
+            open(null)
+            open(Dial.Keypad)
+            type("0900000000")
+            repeat(times) { touch(80, 270f, 300f); idle(100) }
+            assertTrue(canCall())
+            assertTrue("$times", dialed.isEmpty())
+        }
+        open(null)
+        open(Dial.Keypad)
+        type("0900000000")
+        touch(80, 270f, 300f)
+        touch(3_000, 270f, 300f)
+        assertTrue(canCall())
+        assertTrue("the finger went on", dialed.isEmpty())
+    }
+
+    private fun canCall() = card.shown().any { it is HoldButton }
 
     private fun next() {
         card.shown().first { (it as? TextView)?.text == "次へ" }.performClick()

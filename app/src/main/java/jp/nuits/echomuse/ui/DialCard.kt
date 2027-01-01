@@ -72,8 +72,7 @@ internal class DialCard(
 
     private val who = title(48)
     private val under = title(27, SECONDARY, bold = false)
-    /** In a frame, as for a caller from abroad. */
-    private val country = context.text(22, true).apply { gravity = Gravity.CENTER; setPadding(20, 0, 20, 0) }
+    private val country = title(24, align = Gravity.END)
     private val verdict = title(24)
     private val detail = title(20, SECONDARY, bold = false)
     private val confirmCall = HoldButton(context, context.getString(R.string.dial_hold)) { to?.let { call(it.number) } }
@@ -133,7 +132,7 @@ internal class DialCard(
         heading(confirm)
         confirm.put(who, 20, 76, 700, 62)
         confirm.put(under, 20, 140, 700, 36)
-        confirm.addView(country, LayoutParams(LayoutParams.WRAP_CONTENT, 40, Gravity.END).apply { topMargin = 16; rightMargin = 20 })
+        confirm.put(country, 360, 14, 360, 40)
         confirm.put(verdict, 20, 176, 700, 36)
         confirm.put(detail, 20, 212, 700, 30)
         confirm.put(confirmCall, 210, 256, 320, 66)
@@ -303,10 +302,7 @@ internal class DialCard(
             }
             val from = NumberOrigin.of(it.number).country(resources)
             country.text = from
-            country.visibility = if (from.isEmpty()) GONE else VISIBLE
-            val edge = if (it.name.isEmpty()) ORANGE else Color.WHITE
-            country.setTextColor(edge)
-            country.background = fill(Color.TRANSPARENT, 20f, edge, 3)
+            country.setTextColor(if (it.name.isEmpty()) ORANGE else Color.WHITE)
             val about = check?.takeIf { _ -> it.name.isEmpty() }
             verdict.text = about?.verdict.orEmpty()
             verdict.setTextColor(when (about?.tone) {

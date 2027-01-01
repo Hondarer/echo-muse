@@ -370,16 +370,22 @@ object EchoMuseRuntime {
     /** For Muse, in the call [callGen]. Like a picture, the card comes with its sound when Muse speaks about it. */
     private fun openDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
         dialProblem(_state.value, callGen)?.let { return it }
-        val pictures = callPictures ?: return showDial(dial, callGen)
-        pictures.openCard { showDial(dial, callGen) }
+        // Going back leads there, as if the user had opened the card.
+        val above = runCatching { iphoneCards.summary() }.onFailure { CallDiagnostics.record(CallPreparer.COMMAND, "no_summary") }.getOrNull()
+        val pictures = callPictures ?: return showDial(dial, above, callGen)
+        pictures.openCard { showDial(dial, above, callGen) }
         return null
     }
 
-    private fun showDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
+    private fun showDial(dial: Dial.To, above: Drawable?, callGen: Long): CallPreparer.Problem? {
         var problem: CallPreparer.Problem? = null
         _state.update {
             problem = dialProblem(it, callGen)
-            if (problem == null) it.copy(dial = dial) else it
+            when {
+                problem != null -> it
+                above == null -> it.copy(dial = dial)
+                else -> it.copy(dial = dial, callPicture = above, callPictureFromChat = false)
+            }
         }
         if (problem == null) EarconPlayer.playPictureShown()
         return problem

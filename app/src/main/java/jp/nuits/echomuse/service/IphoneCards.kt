@@ -71,6 +71,9 @@ internal class IphoneCards(
         return summary + IphoneList.entries.filter { it.card in wanted && content.items(it).isNotEmpty() }.map { StandbyCard(it.card) { draw(IphoneView.Page(it, 0), content) } }
     }
 
+    /** The summary, which leads to all the others. Not on the main thread. */
+    fun summary(): Drawable = draw(IphoneView.Summary, content(null))
+
     override fun has(view: String) = view.startsWith(VIEW)
 
     override suspend fun browse(view: String, show: (Drawable) -> Boolean) {
