@@ -17,6 +17,7 @@ import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.ContinuedTalk
+import jp.nuits.echomuse.service.AppIconSet
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.NowPlaying
@@ -193,7 +194,7 @@ internal class StandbyDeckView(
     fun showTalk(name: String, waiting: ContinuedTalk?, notices: Int, muted: Boolean) = talk.show(name, waiting, notices, muted)
 
     /** The notice and the talk have to be hidden meanwhile. */
-    fun showIphone(arrived: PhoneNotice?) = iphone.show(arrived)
+    fun showIphone(arrived: PhoneNotice?, icons: AppIconSet) = iphone.show(arrived, icons)
 
     /** It covers the card or the notice that is there. */
     fun showPhone(call: PhoneCall?, ended: PhoneEnded?, caller: CallerCheck?) {

@@ -2522,8 +2522,8 @@ class MainActivity : Activity() {
         val waiting = notices.firstOrNull()
         // While the user reads one, the others wait as well. The user has just asked for the talk, so they also wait behind it.
         val iphone = st.iphoneNotice.takeIf { st.noCall }
-        iphoneCard.show(iphone)
-        standbyDeck.showIphone(iphone)
+        iphoneCard.show(iphone, st.appIcons)
+        standbyDeck.showIphone(iphone, st.appIcons)
         // They come back when the time of the one from the iPhone is over.
         val talk = st.talk.takeIf { iphone == null }
         val notice = waiting.takeIf { st.openNotice == null && st.talk == null && iphone == null }
@@ -2829,7 +2829,7 @@ class MainActivity : Activity() {
         wakePausesSwitch.isChecked = st.wakePausesForSounds
         holdsMicSwitch.isChecked = st.holdsMicInReply
         readsIphoneSwitch.isChecked = st.readsIphone
-        noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        noticeAppsPanel.render(st.noticeApps, st.readsIphone, st.appIcons)
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone

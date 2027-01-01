@@ -18,6 +18,8 @@ internal class IphoneContent(
     val connected: Boolean, val notices: List<PastNotice>, val calls: List<PastCall>, val messages: List<PhoneMessage>, val now: Instant = Instant.now(),
     /** This device can make calls with the iPhone. */
     val calling: Boolean = false,
+    /** Only for the screen. */
+    val icons: AppIconSet = AppIconSet(),
 ) {
     /** The missed calls of the last day. */
     val missed get() = calls.filter { it.kind == PastCall.Kind.MISSED && it.time > now.minus(Duration.ofDays(1)) }
