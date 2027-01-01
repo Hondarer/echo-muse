@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.app.Application
 import android.view.View
+import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.Motion
@@ -50,6 +51,26 @@ class SleepingAtNightTest {
         assertEquals(View.INVISIBLE, lower(told, asleep))
         assertEquals("It wakes up", View.VISIBLE, lower(told, awake))
         assertEquals(View.VISIBLE, card.visibility)
+    }
+
+    @Test fun theRingOfANoticeIsGrayWhileTheAvatarSleepsAtNight() {
+        val told = night.copy(notices = listOf(MuseNotice("1", "a", LocalDateTime.of(2027, 1, 1, 23, 0))))
+        val ring = field("noticeRing").get(activity) as MuseRingView
+        fun color(st: EchoMuseUiState, motion: Motion): Int {
+            lower(st, motion)
+            assertEquals(View.VISIBLE, ring.visibility)
+            return ring.noticeColor
+        }
+        assertEquals(MuseRingView.GRAY, color(told, asleep))
+        assertEquals("It wakes up", MuseRingView.COUNTDOWN, color(told, awake))
+        assertEquals(MuseRingView.GRAY, color(told, asleep))
+        assertEquals("The night ends", MuseRingView.COUNTDOWN, color(told.copy(nightDimEnabled = false), asleep))
+    }
+
+    @Test fun aCallWithTheHandsFreeShowsItsCard() {
+        val call = night.copy(phone = PhoneCall(PhoneCall.Stage.RINGING, "0312345678"))
+        lower(call, asleep)
+        assertEquals(View.VISIBLE, (field("standbyDeck").get(activity) as View).visibility)
     }
 
     @Test fun onlyACallOfTheIphoneShowsWhileTheAvatarSleeps() {

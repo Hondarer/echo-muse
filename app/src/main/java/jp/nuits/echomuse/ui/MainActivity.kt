@@ -2470,7 +2470,7 @@ class MainActivity : Activity() {
         pinnedNoticeView.text = note
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
         // It keeps its content, which is there again as soon as the avatar wakes up or the night mode ends.
-        if (!besideCard) standbyLower.visibility = if (st.showsLowerRow(motion?.takeIf { it in st.standbyMotions }?.kind)) View.VISIBLE else View.INVISIBLE
+        if (!besideCard) standbyLower.visibility = if (st.showsLowerRow(shownKind(st))) View.VISIBLE else View.INVISIBLE
         if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
@@ -2559,10 +2559,13 @@ class MainActivity : Activity() {
         // A connection problem has a ring of its own.
         val ring = waiting != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
-        noticeRing.showNotice(ring)
+        noticeRing.showNotice(ring, quiet = st.sleepsAtNight(shownKind(st)))
         standbyRing.showMusic(waiting == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
+
+    /** Null for the official clip. */
+    private fun shownKind(st: EchoMuseUiState) = motion?.takeIf { it in st.standbyMotions }?.kind
 
     private fun closeNotice() {
         val notice = EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return

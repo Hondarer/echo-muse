@@ -251,8 +251,11 @@ data class EchoMuseUiState(
     val quietNotices: Set<String>
         get() = if (nightDimEnabled) notices.mapTo(mutableSetOf()) { it.id } else emptySet()
 
-    /** Below the large clock, nothing shows in night mode while the avatar sleeps, which [motion] tells. Only a call that rings does. */
-    fun showsLowerRow(motion: Motion.Kind?) = !nightDimEnabled || motion != Motion.Kind.ASLEEP || iphoneNotice?.ringing == true
+    /** It is night mode and the avatar sleeps, which [motion] tells. */
+    fun sleepsAtNight(motion: Motion.Kind?) = nightDimEnabled && motion == Motion.Kind.ASLEEP
+
+    /** Below the large clock, nothing shows while the avatar sleeps at night. Only a call that rings does. */
+    fun showsLowerRow(motion: Motion.Kind?) = !sleepsAtNight(motion) || iphoneNotice?.ringing == true
 
     /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
     val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
