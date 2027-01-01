@@ -78,8 +78,8 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 
 Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title, no arrow and no turn on the standby screen.
 
-- All of the photo is there, without a shadow or a line of light of its own. Those of the card lie over it, and the line is brighter than on other cards, because it cannot be seen on a dark photo otherwise. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
-- The caption of Muse is at the lower right, in 20 px, on a dark blue ground (`0xB00C1735`). The gray one of the rain map is as translucent, but looks solid black on a photo. Without a caption, there is nothing.
+- All of the photo is there, without a shadow or a line of light of its own. The line of the card lies over it. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
+- The caption of Muse is at the lower right, in 20 px, on the same translucent gray ground as the source of the rain map (`SHADE`). Without a caption, there is nothing.
 - Only photos that Muse shows at once have buttons, with the position. They are at the lower left, because of the caption, and on the same ground. The position stands level with their lower edge, as on the other cards.
 - The next photo comes by itself, as Muse speaks, with 8 seconds for each while the length of the reply is unknown. This ends for all of them when the user touches the card. If the card stays after the call, the next one follows after 8 seconds there, too, until the last.
 
