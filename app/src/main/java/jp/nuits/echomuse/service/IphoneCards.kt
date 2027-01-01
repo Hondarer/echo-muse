@@ -20,6 +20,8 @@ internal class IphoneContent(
     val calling: Boolean = false,
     /** What is known about the number of a call without a name, for its row. */
     val about: (PastCall) -> String = { "" },
+    /** Only for the screen. */
+    val icons: AppIconSet = AppIconSet(),
 ) {
     /** The missed calls of the last day. */
     val missed get() = calls.filter { it.kind == PastCall.Kind.MISSED && it.time > now.minus(Duration.ofDays(1)) }

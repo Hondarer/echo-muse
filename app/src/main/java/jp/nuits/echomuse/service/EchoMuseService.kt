@@ -406,7 +406,9 @@ object EchoMuseRuntime {
         val data = iphoneData
         // The notifications are in memory, so they do not wait for the others.
         fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
-        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null, about = { if (it.name.isEmpty()) numberCheck.brief(it.raw) else "" })
+        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null,
+            about = { if (it.name.isEmpty()) numberCheck.brief(it.raw) else "" },
+            icons = _state.value.appIcons)
     }
 
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
@@ -577,6 +579,17 @@ object EchoMuseRuntime {
     private fun changeNoticeApps(change: NoticeApps.() -> Unit) {
         noticeApps.change()
         _state.update { it.copy(noticeApps = noticeApps.all()) }
+        updateAppIcons()
+    }
+
+    private val appIcons = AppIcons(
+        dir = { appContext?.let { File(it.filesDir, AppIcons.FOLDER) } },
+        country = { java.util.Locale.getDefault().country.ifEmpty { "US" } },
+        changed = { icons -> _state.update { it.copy(appIcons = icons) } },
+    )
+
+    private fun updateAppIcons() {
+        scope.launch { appIcons.update { noticeApps.all().map { it.id } } }
     }
 
     fun setNoticeApp(id: String, choice: NoticeChoice) {
@@ -855,6 +868,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
                         noticeApps = noticeApps.all())
                 }
+                updateAppIcons()
                 setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))
                 setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
                 LastLux.load(ctx)
@@ -1627,7 +1641,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             "phone_ended" -> phoneChanged(null)
             "iphone_notice" -> {
-                val sample = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm."))
+                val sample = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm."), app = "jp.naver.line")
                 noticeTurns.add(sample)
             }
             "iphone_ringing" -> _state.update {

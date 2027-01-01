@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.PhoneNotice
+import jp.nuits.echomuse.service.AppIconSet
 import jp.nuits.echomuse.service.CardDrawable
 import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
@@ -46,11 +47,17 @@ private fun Context.roundIcon(image: Int, name: Int, action: () -> Unit) = Image
 
 /** Takes the place of the weather and the music while something waits to be read. */
 @SuppressLint("ViewConstructor")
-internal abstract class LowerCard(context: Context, open: () -> Unit, close: () -> Unit, compact: Boolean, color: Int, sender: Boolean = false) : LinearLayout(context) {
+internal abstract class LowerCard(context: Context, open: () -> Unit, close: () -> Unit, private val compact: Boolean, color: Int, sender: Boolean = false) : LinearLayout(context) {
     private val large = if (compact) 23 else LARGE
     private val small = if (compact) 18 else SMALL
     /** The card without its padding and the button. */
-    private val textWidth = if (compact) StandbyDeckView.WIDTH - 14 - 11 - 54 - 12 else WeatherCard.WIDE - 104
+    private val textWidth get() = (if (compact) StandbyDeckView.WIDTH - 14 - 11 - 54 - 12 else WeatherCard.WIDE - 104) - if (icon.visibility == VISIBLE) iconRoom else 0
+    private val iconSize = if (compact) 52 else 72
+    private val iconGap = if (compact) 10 else 12
+    /** The text then begins right below the heading. */
+    private val iconRoom = iconSize + iconGap + ICON_START - BODY_START
+    /** Only for an app of the iPhone. */
+    private val icon = ImageView(context).apply { visibility = GONE }
     private val title = context.text(if (compact) 15 else 19, true, color).apply { maxWidth = if (compact) 440 else TITLE_WIDTH }
     /** The time, or the [sender], who matters more. */
     private val detail = if (sender) context.text(if (compact) 15 else 19, true) else context.text(if (compact) 13 else 16, color = SECONDARY)
@@ -82,13 +89,21 @@ internal abstract class LowerCard(context: Context, open: () -> Unit, close: () 
             }, LayoutParams(MATCH_PARENT, if (compact) 19 else 25).apply { topMargin = 7 })
             // The heading stays in place, and the text is centered below it.
             addView(body.apply { gravity = Gravity.CENTER_VERTICAL }, LayoutParams(MATCH_PARENT, 0, 1f).apply {
-                marginStart = 6
+                marginStart = BODY_START
                 topMargin = if (compact) 0 else 2
                 bottomMargin = if (compact) 4 else 6
             })
         }
+        addView(icon, LayoutParams(iconSize, iconSize).apply { marginStart = ICON_START; marginEnd = iconGap })
         addView(texts, LayoutParams(0, MATCH_PARENT, 1f))
         addView(context.roundIcon(R.drawable.ic_close, R.string.cd_close, close), LayoutParams(54, 54).apply { marginStart = if (compact) 12 else 14 })
+    }
+
+    /** Before [put], because it takes room from the text. */
+    protected fun putIcon(drawable: Drawable?) {
+        icon.setImageDrawable(drawable)
+        icon.visibility = if (drawable == null) GONE else VISIBLE
+        body.layoutParams = (body.layoutParams as LayoutParams).apply { marginStart = if (drawable == null) BODY_START else 0 }
     }
 
     /** The [text] is large if it fits in one line. */
@@ -111,6 +126,8 @@ internal abstract class LowerCard(context: Context, open: () -> Unit, close: () 
         const val SMALL = 22
         /** Leaves room for the number of the others after a long name. */
         const val TITLE_WIDTH = 540
+        const val ICON_START = 3
+        const val BODY_START = 6
     }
 }
 
@@ -130,10 +147,13 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
 /** What just arrived on the iPhone. It is in front of the other cards for a few seconds, or as long as a call rings. A touch closes it. */
 @SuppressLint("ViewConstructor")
 internal class IphoneCard(context: Context, close: () -> Unit, compact: Boolean = false) : LowerCard(context, close, close, compact, IPHONE, sender = true) {
-    fun show(notice: PhoneNotice?) {
+    /** The icon may arrive after the notice. */
+    fun show(notice: PhoneNotice?, icons: AppIconSet) {
         visibility = if (notice == null) GONE else VISIBLE
-        if (notice == null || tag == notice) return
-        tag = notice
+        val shown = notice?.let { it to icons[it.app] }
+        if (notice == null || tag == shown) return
+        tag = shown
+        putIcon(if (notice.ringing) null else AppIcon(context, icons[notice.app]))
         val source = when {
             notice.ringing -> context.getString(R.string.phone_ringing)
             // Its color tells that it is from the iPhone.
