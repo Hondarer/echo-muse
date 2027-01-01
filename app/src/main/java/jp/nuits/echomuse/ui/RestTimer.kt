@@ -9,10 +9,13 @@ internal class RestTimer {
         since = null
     }
 
-    /** [notices] are the IDs of the notices that wait. Closing one is not news. While something is [astir], such as music, the time does not start. */
-    fun rested(now: Long, notices: Set<String>, astir: Boolean = false): Long {
+    /**
+     * [notices] are the IDs of the notices that wait. Closing one is not news. Those in [quiet] are no news either, also not later,
+     * when they are among the [notices]. While something is [astir], such as music, the time does not start.
+     */
+    fun rested(now: Long, notices: Set<String>, astir: Boolean = false, quiet: Set<String> = emptySet()): Long {
         if (astir || !known.containsAll(notices)) since = null
-        known = notices
+        known = notices + quiet
         return now - (since ?: now.also { since = it })
     }
 }

@@ -243,6 +243,17 @@ data class EchoMuseUiState(
     val standbyNotices: List<MuseNotice>
         get() = notices.filter { it.id !in heldNotices }
 
+    /** The IDs of the notices that may wake the avatar: those of Muse only by day, and a talk that goes on here at any time. */
+    val stirringNotices: Set<String>
+        get() = setOfNotNull(talk?.id) + if (nightDimEnabled) emptySet() else standbyNotices.map { it.id }
+
+    /** The IDs of the notices that came or wait in night mode. They do not wake the avatar, also not when the night mode ends. */
+    val quietNotices: Set<String>
+        get() = if (nightDimEnabled) notices.mapTo(mutableSetOf()) { it.id } else emptySet()
+
+    /** Below the large clock, nothing shows in night mode while the avatar sleeps, which [motion] tells. Only a call that rings does. */
+    fun showsLowerRow(motion: Motion.Kind?) = !nightDimEnabled || motion != Motion.Kind.ASLEEP || iphoneNotice?.ringing == true
+
     /** A card came by itself and is visible, such as that of a news flash or an earthquake, or an early warning is. */
     val showsNews get() = earlyWarning != null || cardArrived && (cardAtNight || !nightDimEnabled)
 

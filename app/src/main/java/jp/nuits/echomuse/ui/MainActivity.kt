@@ -382,6 +382,8 @@ class MainActivity : Activity() {
     private lateinit var standbyBesideCard: List<View>
     /** What the standby screen has only without a card. */
     private lateinit var standbyWithoutCard: List<View>
+    /** The weather, the music and the notices below the large clock. */
+    private lateinit var standbyLower: View
     /** Moves the parts of the standby screen to their places without a card or beside it. */
     private lateinit var arrangeStandby: (Boolean) -> Unit
     private lateinit var placePortrait: (Boolean) -> Unit
@@ -992,6 +994,7 @@ class MainActivity : Activity() {
         }
         muse.place(cardAutoCallBtn, 192, 191, 54, 54)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
+        standbyLower = lower
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
         val textSize = { view: View -> (view as TextView).textSize }
@@ -2466,6 +2469,8 @@ class MainActivity : Activity() {
         val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         pinnedNoticeView.text = note
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
+        // It keeps its content, which is there again as soon as the avatar wakes up or the night mode ends.
+        if (!besideCard) standbyLower.visibility = if (st.showsLowerRow(motion?.takeIf { it in st.standbyMotions }?.kind)) View.VISIBLE else View.INVISIBLE
         if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
@@ -2566,7 +2571,7 @@ class MainActivity : Activity() {
 
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
-     * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
+     * without a call, a touch or news, the avatar falls asleep. In night mode, a notice of Muse is no news. It stays awake while music plays,
      * a sound goes on in the room, or a card of news, a warning or a notification of the iPhone is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
@@ -2577,7 +2582,7 @@ class MainActivity : Activity() {
             chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
+        val rested = rest.rested(now, st.stirringNotices, quiet = st.quietNotices,
             astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.iphoneStirs || st.phoneCard)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
