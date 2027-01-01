@@ -122,7 +122,7 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
                 lineTo(part.last().first, plot.bottom)
                 lineTo(part.first().first, plot.bottom)
                 close()
-            }, paint(LIGHT).apply { alpha = 26 })
+            }, DevicePanel.below(LIGHT, part.minOf { it.second }, plot.bottom))
             drawPath(path, line)
         }
     }

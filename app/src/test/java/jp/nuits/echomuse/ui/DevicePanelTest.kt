@@ -1,6 +1,8 @@
 package jp.nuits.echomuse.ui
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import jp.nuits.echomuse.service.ResourceHistory
 import jp.nuits.echomuse.service.CardKind
@@ -84,6 +86,20 @@ class DevicePanelTest {
         }
         screen.picture("device_memory_168")
         for (unknown in listOf("device_memory_5", "device_other_24", "device_room_168")) assertNull(screen.open(unknown))
+    }
+
+    @Test fun theAreaBelowACurveFadesToTheBottom() {
+        val screen = screen(40)
+        // Between the lines of the scale, from just below the curve to the bottom: the processor is blue, the brightness is orange.
+        for ((name, heights, channel) in listOf(
+            Triple("device_cpu_24", listOf(160, 200, 242), Color::blue), Triple("device_room_24", listOf(146, 160, 181), Color::red),
+        )) {
+            val page = screen.open(name)!!.bitmap
+            val onBlack = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+            Canvas(onBlack).apply { drawColor(Color.BLACK); drawBitmap(page, 0f, 0f, null) }
+            val shades = heights.map { channel(onBlack.getPixel(150, it)) }
+            assertTrue("$name $shades", shades[0] > shades[1] + 5 && shades[1] > shades[2] + 5)
+        }
     }
 
     @Test fun aCardOfItsOwnLeadsToTheSummaryToo() {
