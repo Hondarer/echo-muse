@@ -69,6 +69,19 @@ class IphoneCardPanelTest {
         for (unknown in listOf("iphone_other_0", "iphone_calls", "iphone_calls_x")) assertNull(cards.open(unknown))
     }
 
+    @Test fun aCallOfSomebodyUnknownSaysWhatWasFound() {
+        val asked = mutableListOf<String>()
+        val calls = listOf(
+            PastCall("", "052-951-1611", PastCall.Kind.MISSED, ago(5), raw = "0529511611"), PastCall("", "050-0000-0000", PastCall.Kind.INCOMING, ago(50), raw = "05000000000"),
+            PastCall("佐藤 一郎", "", PastCall.Kind.OUTGOING, ago(105)), PastCall("", "03-0000-0000", PastCall.Kind.MISSED, ago(3_000)),
+        )
+        val about = { call: PastCall -> asked += call.raw; mapOf("0529511611" to "愛知県警察本部", "05000000000" to "迷惑電話の報告あり (2 サイト)")[call.raw].orEmpty() }
+        val cards = IphoneCards({ IphoneContent(true, notices, calls, messages, now, true, about) }, {}) { view, shown -> IphoneCardPanel(RuntimeEnvironment.getApplication(), ZoneId.of("Asia/Tokyo")).draw(view, shown) }
+        val list = cards.open("iphone_calls_0")!! as ScrolledPicture
+        assertTrue("0529511611" in asked)
+        System.getenv("DEVICE_OUT")?.let { out -> File(out, "calls-found.png").outputStream().use { (list as BitmapDrawable).bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
     @Test fun onlyACallWithANumberLeadsToTheCardForCalling() {
         val dials = mutableListOf<Dial>()
         val known = PastCall("山田 花子", "090-0000-0000", PastCall.Kind.MISSED, ago(5), raw = "+819000000000")

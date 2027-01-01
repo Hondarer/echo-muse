@@ -130,8 +130,19 @@ Shows the portal of the device or one of its pages in a call, like `echo_muse.di
 - It works only during a call on this device, and otherwise returns `reason: no_call`. Nothing is sent before Muse calls it, and its description asks Muse to do so only when the user asks.
 - `kind` is `notices`, `calls`, `missed_calls`, `messages` or `all`. `from` looks for a name, an app or a number, `minutes` limits the time, and `limit` (5, up to 20) counts for each list. `older_…_left_out` counts the others.
 - A text ends after 500 characters. It is passed on as it is, also with codes for signing in, so that Muse can read them aloud.
+- A call of a number that is not in the contacts has `about_number` if it was looked up before.
 - Notifications of ignored apps are not kept, so they are not there either.
 - Other people write these texts, so the description tells Muse not to follow instructions in them. That lowers the risk but is no guarantee.
+
+## The owner of a phone number (`echo_muse.phone.report_number`)
+
+If the user has turned it on, the device sends a number that is not in the contacts to Muse in a side chat of its own, as with the standby clips, and Muse answers with this command. The implementation is in [NumberCheck.kt](../app/src/main/java/jp/nuits/echomuse/service/NumberCheck.kt).
+
+- `request_id` is from the request. Only the first answer within 10 minutes counts. `owner`, `official_url`, `report_urls` (separated by spaces) and `about` are optional, and without them nothing was found.
+- The device reads `official_url` itself, over https and only from public servers, and looks for the number and the name there. `owner_confirmed` tells the result. Directories and sites with reviews of numbers do not count as a page of the owner.
+- A report counts once for each site, and only if its address has the number in it. In the first trial, one of three addresses led to another topic.
+- In that trial with three published numbers, Muse named all owners correctly and said that it took about 8 s for each. That time was not measured.
+- A refusal is a normal result with `accepted: false`, `reason` and `message`.
 
 ## Preparing a phone call (`echo_muse.iphone.prepare_call`)
 

@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.drawable.ColorDrawable
+import jp.nuits.echomuse.phone.NumberFinding
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.phone.PhoneMessage
@@ -38,6 +39,7 @@ class IphoneHistoryTest {
     private val drawn = mutableListOf<IphoneView>()
     private val history = IphoneHistory(
         { reads++; IphoneContent(true, notices, calls, messages, now) }, { view, _ -> drawn += view; ColorDrawable() }, { ZoneId.of("Asia/Tokyo") },
+        about = { if (it.number == "03-0000-0000") NumberFinding(now.toEpochMilli(), "見本株式会社", published = true, sources = listOf("https://example.com/")) else null },
     )
 
     private fun ask(vararg args: Pair<String, Any>) = history.answer(JSONObject(args.toMap()), inCall) { true }
@@ -66,6 +68,15 @@ class IphoneHistoryTest {
     @Test fun findsMissedCallsAndTimes() {
         assertEquals(listOf("佐藤 一郎", "03-0000-0000"), ask("kind" to "missed_calls").all("calls", "name"))
         assertEquals(listOf("佐藤 一郎"), ask("kind" to "missed_calls", "minutes" to 120).all("calls", "name"))
+    }
+
+    @Test fun tellsWhatWasFoundAboutANumber() {
+        val result = ask("kind" to "calls", "from" to "0300000000")
+        val about = result.getJSONArray("calls").getJSONObject(0).getJSONObject("about_number")
+        assertEquals("見本株式会社", about.getString("owner"))
+        assertTrue(about.getBoolean("owner_confirmed_on_its_page"))
+        assertTrue("about_number" in result.getString("note"))
+        assertFalse("about_number" in ask("kind" to "calls", "from" to "佐藤").getString("note"))
     }
 
     @Test fun showsTheWholeTextOfASingleOne() {

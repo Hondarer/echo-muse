@@ -198,6 +198,8 @@ data class EchoMuseUiState(
     val phone: PhoneCall? = null,
     /** What is known about its number. */
     val caller: CallerCheck? = null,
+    /** Whether numbers that are not in the contacts are looked up. The user has to turn it on, because Muse gets them. */
+    val checksNumbers: Boolean = false,
     /** The call that has just ended, for a moment. */
     val phoneEnded: PhoneEnded? = null,
     /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */

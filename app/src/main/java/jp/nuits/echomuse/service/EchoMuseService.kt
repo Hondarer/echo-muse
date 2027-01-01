@@ -71,6 +71,10 @@ import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.NoticeBox
 import jp.nuits.echomuse.phone.MicLoan
+import jp.nuits.echomuse.phone.KeystoreSealer
+import jp.nuits.echomuse.phone.NumberRecords
+import jp.nuits.echomuse.phone.NumberTexts
+import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PhoneBook
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
@@ -340,7 +344,7 @@ object EchoMuseRuntime {
     private val iphoneCards = IphoneCards(
         ::iphoneContent, clearNotices = pastNotices::clear, dial = { dial -> _state.update { if (it.phoneOn) it else it.copy(dial = dial) } }, draw = ::drawIphone,
     )
-    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
+    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone, about = { if (it.name.isEmpty()) numberCheck.known(it.raw) else null })
     private val callPreparer = CallPreparer(
         ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() }, nameOf = { phoneBook?.name(it).orEmpty() },
         problem = {
@@ -395,7 +399,7 @@ object EchoMuseRuntime {
         val data = iphoneData
         // The notifications are in memory, so they do not wait for the others.
         fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
-        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null)
+        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null, about = { if (it.name.isEmpty()) numberCheck.brief(it.raw) else "" })
     }
 
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
@@ -421,6 +425,8 @@ object EchoMuseRuntime {
     private const val READ_NOTICE_MS = 3_000L
     /** How long the end of a call of the iPhone stays on the screen. */
     private const val PHONE_ENDED_MS = 3_000L
+    /** Until a call without a number counts as withheld. */
+    private const val NUMBER_MS = 1_500L
     private const val WORK_TICK_MS = 250L
     private const val TAKEN_MS = 5_000L
     private const val RAIN_CHECK_MS = 30_000L
@@ -709,11 +715,56 @@ object EchoMuseRuntime {
 
     private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null) } }
 
+    /** Finds out whose number it is, for a call and for the card that starts one. */
+    internal val numberCheck = NumberCheck(
+        scope,
+        enabled = { _state.value.checksNumbers },
+        records = NumberRecords({ storeDir?.let { File(it.parentFile, "number-records") } }, KeystoreSealer("number-records")),
+        texts = { appContext?.let(::NumberTexts) },
+        familiar = { key ->
+            val book = phoneBook
+            NumberCheck.familiar(key, book?.contacts(), book?.name(key).orEmpty(), iphoneData?.calls().orEmpty().filter { it.kind == PastCall.Kind.OUTGOING }.map { it.raw })
+        },
+        owner = { _state.value.pairedOwnerKey },
+        send = { owner, id, number, thread ->
+            val link = activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session
+            link?.sendChat(sf(R.string.number_request, "Whose phone number is %3\$s? Search the web and answer with %1\$s, request_id %2\$s.", NumberCheck.COMMAND, id, number), sessionId = thread)
+            link != null
+        },
+        page = { webPictures.page(it) },
+    )
+    private var callerJob: Job? = null
+
+    fun setChecksNumbers(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("check_numbers", enabled)?.apply()
+        _state.update { it.copy(checksNumbers = enabled) }
+    }
+
+    fun clearNumberRecords() {
+        scope.launch { numberCheck.clear() }
+    }
+
+    /** For a call that the user makes, the card before it has already asked. */
+    private fun checkCaller(call: PhoneCall?, before: PhoneCall?) {
+        if (call != null && before != null && call.number == before.number) return
+        callerJob?.cancel()
+        if (call == null) return
+        callerJob = scope.launch {
+            // The number can come a moment after the call.
+            if (call.number.isEmpty()) delay(NUMBER_MS)
+            val ringing = call.stage == PhoneCall.Stage.RINGING
+            numberCheck.about(call.number, outgoing = !ringing, ask = ringing).collect { check ->
+                _state.update { if (it.phone != null && it.phone.number == call.number) it.copy(caller = check) else it }
+            }
+        }
+    }
+
     private fun phoneChanged(call: PhoneCall?) {
         if (call != null) dialingUntil = 0L
         val before = _state.getAndUpdate {
             it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
         }.phone
+        checkCaller(call, before)
         mainHandler.removeCallbacks(phoneEndedOver)
         if (call == null) mainHandler.postDelayed(phoneEndedOver, PHONE_ENDED_MS)
         if (call == null || before != null) return
@@ -786,6 +837,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
                 _state.update {
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
+                        checksNumbers = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("check_numbers", false),
                         readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
                         noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
                         noticeApps = noticeApps.all())
@@ -799,6 +851,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
+                // Read before a call or a card needs them.
+                if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
                 phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins)
                 val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
@@ -3198,6 +3252,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 if (baseDir != null) AvatarSync.clearCache(baseDir)
             }
             noticeVoices.clear()
+            clearNumberRecords()
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3756,7 +3811,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         ) { showPanel(ownerKey, it) } + iphoneHistory.command(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             inCall = { activeCallGen != 0L && activeCallOwnerKey == ownerKey },
-        ) { showPanel(ownerKey, it) } + callPreparer.command(
+        ) { showPanel(ownerKey, it) } + numberCheck.command(
+            ownerKey, allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) + callPreparer.command(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             call = { synchronized(callLock) { if (activeCallOwnerKey == ownerKey) activeCallGen else 0L } },
         ) + deviceLog.command(
@@ -3837,6 +3894,7 @@ class EchoMuseService : Service() {
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
         writer.println(EchoMuseRuntime.noticeVoiceReport())
         writer.println(EchoMuseRuntime.noticeAppsReport())
+        writer.println(EchoMuseRuntime.numberCheck.report())
     }
 
     companion object {
