@@ -27,7 +27,7 @@ class DialByMuseTest {
         state.value = before.copy(callPhase = CallPhase.SPEAKING, dial = dial)
     }
 
-    private fun open(dial: Dial.To, call: Long) = EchoMuseRuntime::class.java.getDeclaredMethod("openDial", Dial.To::class.java, Long::class.java)
+    private fun open(dial: Dial, call: Long) = EchoMuseRuntime::class.java.getDeclaredMethod("openDial", Dial::class.java, Long::class.java)
         .apply { isAccessible = true }.invoke(EchoMuseRuntime, dial, call)
 
     @After fun restore() {
@@ -55,6 +55,7 @@ class DialByMuseTest {
             context.set(EchoMuseRuntime, old)
         }
         assertSame(one, state.value.dial)
+        assertEquals(CallPreparer.Problem.CARD_OPEN, open(Dial.Keypad, 7))
         assertTrue("${state.value.callPicture}", state.value.callPicture is jp.nuits.echomuse.ui.IphonePicture)
         EchoMuseRuntime.closeDial()
         assertTrue(state.value.callPicture is jp.nuits.echomuse.ui.IphonePicture)

@@ -149,7 +149,7 @@ If the user has turned it on, the device sends a number that is not in the conta
 
 It finds somebody in the contacts, the calls or the notifications of the iPhone and opens the card for calling them. It never calls: only the user does, by holding the button on that card. The implementation is in [CallPreparer.kt](../app/src/main/java/jp/nuits/echomuse/service/CallPreparer.kt).
 
-- `source` is `contacts`, `missed_calls`, `calls` or `notices`. `names` has up to 3 ways to write a name. Without it, the newest call or notification counts.
+- `source` is `contacts`, `missed_calls`, `calls`, `notices` or `keypad`. `keypad` opens the card where the user enters a number, and looks for nobody. `names` has up to 3 ways to write a name. Without it, the newest call or notification counts.
 - Only the full name or reading of one person with one number opens the card. Otherwise `candidates` has up to 5 with their name, whole number, type and `ref`, and `left_out` counts the others. A `ref` holds for 2 minutes of the same call and always means the number that was offered.
 - `number` opens the card for a number that the user says or that Muse looked up, with `label` for whose it is. The card shows the name from the contacts, or else the label as what Muse said. `source` `notices` never uses a number in the text, and the description tells Muse not to take one from there unasked. That is no guarantee, so the user has to check the number on the card.
 - The card appears like a picture: with its sound, when Muse speaks about it.
