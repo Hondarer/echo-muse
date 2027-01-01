@@ -1,9 +1,6 @@
 package jp.nuits.echomuse.voicecall
 
-import jp.nuits.muse.protocol.DuplexNoiseStream
-import jp.nuits.muse.protocol.EndCallResult
-import jp.nuits.muse.protocol.LinkSession
-import jp.nuits.muse.protocol.sendEndCall
+import jp.nuits.muse.protocol.*
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -121,14 +118,19 @@ internal class CallAdmission(
             .put("call_ended_at", format.format(maxOf(Instant.now(), started.plusMillis(1))))
             .apply { threadId?.let { put("thread_id", it) } }
             .toString().encodeToByteArray()
+        var rejected = false
         try {
             if (!session.isReadyAndOpen) throw IOException("Call connection no longer owned or open")
-            if (session.sendEndCall(body, timeout) != EndCallResult.ACKNOWLEDGED) {
-                throw IOException("End-call was not acknowledged")
+            when (session.sendEndCall(body, timeout)) {
+                EndCallResult.ACKNOWLEDGED -> acknowledged = true
+                EndCallResult.REJECTED -> {
+                    rejected = true
+                    throw IOException("End-call was rejected")
+                }
+                EndCallResult.UNCONFIRMED -> throw IOException("End-call was not acknowledged")
             }
-            acknowledged = true
         } catch (error: Throwable) {
-            if (session.isOwned()) {
+            if (!rejected && session.isOwned()) {
                 runCatching { retry?.invoke(id, body) }.exceptionOrNull()?.let(error::addSuppressed)
             }
             throw error

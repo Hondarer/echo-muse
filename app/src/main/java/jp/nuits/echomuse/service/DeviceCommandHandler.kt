@@ -18,7 +18,6 @@ internal class DeviceCommandHandler(
     private val appContext: () -> Context?,
     private val closeSoundPlayer: () -> Unit,
 ) {
-    private fun GadgetStateStore.matchesPairing(owner: String) = loadPairing()?.pairingId == owner
 
     internal fun executeDeviceCommand(
         name: String,
@@ -28,7 +27,7 @@ internal class DeviceCommandHandler(
     ): JSONObject {
         return when (name) {
             in MediaControls.descriptions -> {
-                if (ownerKey == null || store()?.matchesPairing(ownerKey) != true) {
+                if (ownerKey == null || store()?.pairingMatchesOwner(ownerKey) != true) {
                     throw CommandFailure("unpaired", "unpaired")
                 }
                 val ctx = appContext() ?: throw CommandFailure("unavailable", "device unavailable")
@@ -39,7 +38,7 @@ internal class DeviceCommandHandler(
                 if (value == null || value !in 0.0..100.0 || value % 1.0 != 0.0) {
                     throw CommandFailure("invalid_params", "percent must be an integer from 0 to 100")
                 }
-                if (ownerKey == null || store()?.matchesPairing(ownerKey) != true) {
+                if (ownerKey == null || store()?.pairingMatchesOwner(ownerKey) != true) {
                     throw CommandFailure("unpaired", "unpaired")
                 }
                 val ctx = appContext() ?: throw CommandFailure("unavailable", "device unavailable")
@@ -83,7 +82,7 @@ internal class DeviceCommandHandler(
             }
             "echo_muse.display.card" -> {
                 val st = store()
-                if (ownerKey != null && st != null && !st.matchesPairing(ownerKey)) {
+                if (ownerKey != null && st != null && !st.pairingMatchesOwner(ownerKey)) {
                     throw CommandFailure("unpaired", "unpaired")
                 }
                 val text = sanitizeDisplayText(params.optString("text", "")).trim().take(200)
@@ -91,7 +90,7 @@ internal class DeviceCommandHandler(
                 var accepted = true
                 _state.update { prev ->
                     val ownerValid = ownerKey == null ||
-                        ((st == null || st.matchesPairing(ownerKey)) &&
+                        ((st == null || st.pairingMatchesOwner(ownerKey)) &&
                             (prev.pairedOwnerKey == ownerKey || (st == null && prev.pairedOwnerKey.isEmpty())))
                     if (!ownerValid) {
                         accepted = false

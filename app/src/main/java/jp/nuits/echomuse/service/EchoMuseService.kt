@@ -171,9 +171,6 @@ object EchoMuseRuntime {
         val seq: Long,
     )
 
-    private fun GadgetStateStore.matchesPairing(pairingId: String): Boolean =
-        loadPairing()?.pairingId == pairingId
-
     private fun obtainSoundPlayer(): SoundPlayer = synchronized(soundPlayerLock) {
         val current = soundPlayer
         if (current != null && current.state != SoundPlayer.State.CLOSED) {
@@ -268,7 +265,7 @@ object EchoMuseRuntime {
     private val motions = StandbyMotions(
         scope, _state,
         session = { owner -> activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session },
-        matchesOwner = { owner -> store?.matchesPairing(owner) == true },
+        matchesOwner = { owner -> store?.pairingMatchesOwner(owner) == true },
         parentDir = { storeDir },
         scenes = {
             appContext?.resources?.let {
@@ -1436,7 +1433,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             if (liveOwner.isNotEmpty() && cur?.ownerKey == liveOwner && cur.session.isReadyAndOpen) cur else null
         }
         refreshStateFromDisk()
-        if (store?.matchesPairing(ownerKey) != true) return
+        if (store?.pairingMatchesOwner(ownerKey) != true) return
         val alreadyConnected = hasLiveControlSession(ownerKey)
         if (!alreadyConnected && (activeLinkOwnerKey != ownerKey || linkLoopJob?.isActive != true)) {
             restartLinkLoop(forOwnerKey = ownerKey, clearVmCache = links.cachedVmTarget?.ownerKey != ownerKey)
@@ -1457,9 +1454,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             if (liveOwner.isNotEmpty() && cur?.ownerKey == liveOwner && cur.session.isReadyAndOpen) cur else null
         }
         refreshStateFromDiskInternal(onDuringDiskLoadForTest)
-        if (!st.matchesPairing(ownerKey)) return
+        if (!st.pairingMatchesOwner(ownerKey)) return
         _state.update { prev ->
-            if (!prev.isPaired || prev.pairedOwnerKey != ownerKey || !st.matchesPairing(ownerKey)) {
+            if (!prev.isPaired || prev.pairedOwnerKey != ownerKey || !st.pairingMatchesOwner(ownerKey)) {
                 prev
             } else {
                 prev.copy(
@@ -1471,7 +1468,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 )
             }
         }
-        if (!st.matchesPairing(ownerKey)) return
+        if (!st.pairingMatchesOwner(ownerKey)) return
         val alreadyConnected = hasLiveControlSession(ownerKey)
         if (!alreadyConnected && (activeLinkOwnerKey != ownerKey || linkLoopJob?.isActive != true)) {
             restartLinkLoop(forOwnerKey = ownerKey, clearVmCache = links.cachedVmTarget?.ownerKey != ownerKey)
@@ -1907,7 +1904,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         if (!isCallGenActive(callGen)) return null
                         if (status == 401) {
                             val (updated, _) = rotateDeviceTokenWithStatus(pairing)
-                            if (!isCallGenActive(callGen) || !st.matchesPairing(ownerKey)) return null
+                            if (!isCallGenActive(callGen) || !st.pairingMatchesOwner(ownerKey)) return null
                             if (!updated) {
                                 _state.update { s ->
                                     if (isCallGenActive(callGen)) s.copy(
@@ -2150,7 +2147,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
                     val reason = try {
-                        val speaker = voiceLevel.watch(audioLog.watch(CushionedSink(createdTrack)))
+                        val speaker = voiceLevel.watch(audioLog.watch(if (useVideoCall) createdTrack else CushionedSink(createdTrack)))
                         call.run(pcmSource, events.gate(if (useVideoCall) speaker else events.watch(speaker))).also {
                             // Muse ended the call. The library has played its last words, and the microphone is closed.
                             withTimeoutOrNull(MAX_LINGER_MS) {
@@ -2414,7 +2411,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (link.ownerKey != ownerKey) return@withLock
         val session = link.session
         for (item in pendingEndCalls.snapshot(ownerKey, session.vmId)) {
-            if (store?.matchesPairing(ownerKey) == false) break
+            if (store?.pairingMatchesOwner(ownerKey) == false) break
             if (activeControlLink.get() !== link || !session.isReadyAndOpen) break
             val result = try {
                 session.sendEndCall(item.bodyBytes, timeoutMs = 5_000L)
@@ -2792,7 +2789,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             avatarSyncOwnerKey = ownerKey
             // If the avatar has no media on this background, this gives the other one. WhiteKey handles both.
             val synced = AvatarSync.sync(session, baseDir, ownerKey, preferLight = !_state.value.avatarBlack) { updated ->
-                if (st.matchesPairing(ownerKey)) {
+                if (st.pairingMatchesOwner(ownerKey)) {
                     _state.update { s ->
                         if (s.pairedOwnerKey == ownerKey || s.pairedOwnerKey.isEmpty()) s.copy(avatarAssets = updated) else s
                     }
@@ -2808,7 +2805,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     chatWatchLog.add("identity failed")
                 }
             }
-            if (st.matchesPairing(ownerKey) && _state.value.avatarAssets != synced) {
+            if (st.pairingMatchesOwner(ownerKey) && _state.value.avatarAssets != synced) {
                 _state.update { s ->
                     if (s.pairedOwnerKey == ownerKey || s.pairedOwnerKey.isEmpty()) s.copy(avatarAssets = synced) else s
                 }
@@ -2850,7 +2847,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     ) {
         val st = store
         if (ownerKey.isEmpty() || !session.isReadyAndOpen) return
-        if (st != null && !st.matchesPairing(ownerKey)) return
+        if (st != null && !st.pairingMatchesOwner(ownerKey)) return
         val link = activeControlLink.updateAndGet { cur ->
             when {
                 cur == null -> OwnedControlSession(ownerKey, session, sessionSeq)
@@ -2865,7 +2862,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             return
         }
-        if (st != null && !st.matchesPairing(ownerKey)) {
+        if (st != null && !st.pairingMatchesOwner(ownerKey)) {
             activeControlLink.compareAndSet(link, null)
             return
         }
@@ -2881,7 +2878,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
         val name = resolvedMuseName?.takeIf { it.isNotBlank() } ?: "Muse"
         _state.update { prev ->
-            if (activeControlLink.get() !== link || !session.isReadyAndOpen || (st != null && !st.matchesPairing(ownerKey))) {
+            if (activeControlLink.get() !== link || !session.isReadyAndOpen || (st != null && !st.pairingMatchesOwner(ownerKey))) {
                 prev
             } else {
                 val sameOwner = prev.pairedOwnerKey == ownerKey
@@ -2948,7 +2945,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     backoff.reset()
                 }
                 if (!isNetworkOnline()) {
-                    if (st.matchesPairing(ownerKey)) {
+                    if (st.pairingMatchesOwner(ownerKey)) {
                         _state.update {
                             it.copy(
                                 linkConnected = false,
@@ -2966,11 +2963,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
                 val apiRoot = ServerHosts.apiRoot(pairing.apiUrlV2)
                 val (vms, status) = MuseApi.fetchVmsWithStatus(pairing.accessToken, apiRoot)
-                if (!isActive || !st.matchesPairing(ownerKey)) continue
+                if (!isActive || !st.pairingMatchesOwner(ownerKey)) continue
                 if (authGate.onFetchStatus(ownerKey, status)) {
                     val rotResult = rotateDeviceTokenWithStatus(pairing)
                     val waitMs = authGate.delayAfterRefreshMs(ownerKey, rotResult.first, rotResult.second)
-                    if (isActive && waitMs > 0L && st.matchesPairing(ownerKey)) {
+                    if (isActive && waitMs > 0L && st.pairingMatchesOwner(ownerKey)) {
                         _state.update {
                             it.copy(
                                 linkConnected = false,
@@ -2990,7 +2987,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val chosen = MuseApi.selectVm(vms, pairing.preferredVmId)
                 val vmId = chosen?.let { MuseApi.vmSessionId(it) } ?: ""
                 if (chosen == null || vmId.isEmpty()) {
-                    if (st.matchesPairing(ownerKey)) {
+                    if (st.pairingMatchesOwner(ownerKey)) {
                         _state.update { it.copy(linkConnected = false, linkStatusText = s(R.string.status_waiting_vm, "Waiting for VM")) }
                     }
                     delay(backoff.take())
@@ -3014,7 +3011,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     registerDevice = true,
                     commandSlots = commandSlots,
                     onCommandEvent = CallDiagnostics::record,
-                    ownerGuard = { st.matchesPairing(ownerKey) },
+                    ownerGuard = { st.pairingMatchesOwner(ownerKey) },
                     onRegistered = { resolvedMuseName ->
                         registeredAtMs.compareAndSet(0L, SystemClock.elapsedRealtime())
                         CallDiagnostics.record("control", "registered")
@@ -3040,7 +3037,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
                 val outcome = runControlSession(ownerKey, session, stopDef)
                 if (!isActive) break
-                if (!st.matchesPairing(ownerKey)) continue
+                if (!st.pairingMatchesOwner(ownerKey)) continue
 
                 when (outcome) {
                     LinkOutcome.UNPAIRED -> {
@@ -3114,7 +3111,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
         }
         if (!currentCoroutineContext().isActive) return outcome
-        if (st != null && !st.matchesPairing(ownerKey)) return outcome
+        if (st != null && !st.pairingMatchesOwner(ownerKey)) return outcome
         _state.update { s ->
             if (hasLiveControlSession(ownerKey)) s
             else s.copy(
@@ -3203,7 +3200,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         )
 
     private val chat = ChatController(
-        _state, { store?.matchesPairing(it) == true }, { activeControlLink.get()?.session },
+        _state, { store?.pairingMatchesOwner(it) == true }, { activeControlLink.get()?.session },
         { storeDir }, ::mainChatNames, ::s,
     )
 
@@ -3304,7 +3301,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     /** Returns the call the camera is used in, or [MuseCamera.REMOTE] without one. */
     private fun beginCamera(ownerKey: String): Long {
         val callGen = activeCallGen
-        if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         if (callGen == 0L) return MuseCamera.REMOTE
         if (activeCallOwnerKey != ownerKey) throw CommandFailure("busy", "The device is in another call.")
         return callGen
@@ -3576,7 +3573,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     /** Ties a picture to the call it was requested in. */
     private fun beginPicture(ownerKey: String): (ChatPictures.Loaded) -> Boolean {
         val callGen = activeCallGen
-        if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+        if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         if (callGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
         return { loaded ->
             val pictures = callPictures
@@ -3611,7 +3608,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         player: SoundPlayer,
     ): List<Command> {
         suspend fun invokeGuarded(cmdName: String, params: JSONObject): JSONObject {
-            if (store?.matchesPairing(ownerKey) != true) {
+            if (store?.pairingMatchesOwner(ownerKey) != true) {
                 throw CommandFailure("unpaired", "unpaired")
             }
             return try {
@@ -3622,7 +3619,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
         }
         fun allowed() {
-            if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+            if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
         }
         fun currentSlides() = slides?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey }
         val percentParam = mapOf(
@@ -3636,7 +3633,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             Slides.guide(::allowed),
             motions.command(session, ownerKey),
             MuseReactions.command { emoji ->
-                if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
+                if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired")
                 val react = callReaction?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } ?: throw MuseReactions.noCall()
                 react(emoji)
             },
@@ -3671,57 +3668,57 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.display.set_brightness", params) },
         ) + chatCommands(session, ownerKey) + unread.commands(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             leave = { if (activeCallOwnerKey == ownerKey) callLeave?.invoke() },
         ) + talks.commands(
             ownerKey,
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             arrived = ::talkArrived,
         ) + AutoCalls.commands(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
             set = ::setAutoCalls,
         ) + NightMode.commands(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
             set = ::setNightDim,
         ) + RoomSensors.command(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             lux = { appContext?.let { RoomSensors.lux(it) } },
             sound = { room.read(SystemClock.elapsedRealtime()) },
             cover = { appContext?.let { CameraCover.closed(it) } },
             state = { _state.value },
         ) + RoomHistory.command(
             session,
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             history = { roomHistory },
             draw = { trend, alone -> appContext?.let { RoomChart(it).draw(trend, alone) } },
             show = { showPanel(ownerKey, it) },
         ) + deviceScreen.command(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + iphoneCards.command(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + iphoneHistory.command(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             inCall = { activeCallGen != 0L && activeCallOwnerKey == ownerKey },
         ) { showPanel(ownerKey, it) } + deviceLog.command(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + Disasters.commands(
             { disasters ?: throw CommandFailure("unavailable", "device unavailable") },
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + RainScreen.command(
             { rainScreen ?: throw CommandFailure("unavailable", "device unavailable") },
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) { showPanel(ownerKey, it) } + CallCard.command(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             lastSlide = { currentSlides()?.last },
             card = { callCard?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } },
             japanese = { java.util.Locale.getDefault().language == "ja" },
             draw = { notice -> appContext?.let { withContext(Dispatchers.Main) { NoticeDetail.picture(it, _state.value.museName, notice) } } },
             show = { showPanel(ownerKey, it) },
         ) + PhoneSpeaker.commands(
-            allowed = { if (store?.matchesPairing(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
             set = ::setPhoneMusic,
         ) + MediaControls.descriptions.map { (name, description) ->
@@ -3734,13 +3731,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             throw CommandPermissions.pendingError()
         }
         // Connected only for calls, the phone cannot be told to play.
-        if (name == "echo_muse.media.play" && store?.matchesPairing(ownerKey) == true) setPhoneMusic(true)
+        if (name == "echo_muse.media.play" && store?.pairingMatchesOwner(ownerKey) == true) setPhoneMusic(true)
         return try {
             executeDeviceCommand(name, params, ownerKey)
         } catch (e: CommandFailure) {
             if (e.code != CommandPermissions.REQUIRED) throw e
             val requested = withContext(Dispatchers.Main.immediate) {
-                if (store?.matchesPairing(ownerKey) != true) {
+                if (store?.pairingMatchesOwner(ownerKey) != true) {
                     CommandFailure("unpaired", "unpaired")
                 } else {
                     commandPermissions.request(name, params, ownerKey, SystemClock.elapsedRealtime())

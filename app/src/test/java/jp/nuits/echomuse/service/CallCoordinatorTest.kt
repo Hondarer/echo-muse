@@ -188,19 +188,54 @@ class CallCoordinatorTest {
         assertEquals(5, state.value.micRms)
     }
 
-    @Test fun videoCallsKeepSpeakingThroughShortPauses() {
+    /** The SDK itself reports speech until about 1 s after the last sound. */
+    @Test fun videoCallsEndTheSpeechWithTheSdk() {
         events.onVideo(VideoCallEvent.Connected("udp"))
         events.onVideo(VideoCallEvent.AudioLevel(0, true))
         now += 999
-        events.onVideo(VideoCallEvent.AudioLevel(20, false))
-        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
         events.onVideo(VideoCallEvent.AudioLevel(0, true))
-        now += 999
-        events.onVideo(VideoCallEvent.AudioLevel(20, false))
-        assertEquals(CallPhase.SPEAKING, state.value.callPhase)
+        assertEquals(CallPhase.SPEAKING, phase)
         now += 1
         events.onVideo(VideoCallEvent.AudioLevel(20, false))
-        assertEquals(CallPhase.LISTENING, state.value.callPhase)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    @Test fun workThatStartsDuringTheSpeechOfAVideoCallShowsAfterIt() {
+        fun video(ms: Long, speaking: Boolean) {
+            now += ms
+            events.onVideo(VideoCallEvent.AudioLevel(0, speaking))
+        }
+        events.onVideo(VideoCallEvent.Connected("udp"))
+        video(0, speaking = true)
+        events.onVideoWorking(true)
+        video(2_000, speaking = true)
+        assertEquals(CallPhase.SPEAKING, phase)
+        video(10, speaking = false)
+        assertEquals(CallPhase.THINKING, phase)
+        events.onVideoWorking(false)
+        video(3_000, speaking = false)
+        assertEquals(CallPhase.LISTENING, phase)
+    }
+
+    /** The library reports work only when it changes, so the one report during the speech must not get lost. */
+    @Test fun workThatStartsDuringTheSpeechShowsAfterIt() {
+        for (stillSpeaking in listOf(false, true)) {
+            state.value = EchoMuseUiState(callPhase = CallPhase.CONNECTING)
+            send(VoiceCallEvent.Ready, VoiceCallEvent.AudioChunk("r", 0, sound))
+            sink.writePcm(sound)
+            level(speaking = true)
+            assertEquals(CallPhase.SPEAKING, phase)
+            send(VoiceCallEvent.WorkingChanged(true))
+            assertEquals(CallPhase.SPEAKING, phase)
+            now += 3_000
+            level(stillSpeaking)
+            now += 3_000
+            level(stillSpeaking)
+            assertEquals(CallPhase.THINKING, phase)
+            send(VoiceCallEvent.WorkingChanged(false))
+            level(speaking = false)
+            assertEquals(CallPhase.LISTENING, phase)
+        }
     }
 
     @Test fun videoCallsShowWorkOfTheChatThatLasts() {
@@ -216,8 +251,6 @@ class CallCoordinatorTest {
         video(1)
         assertEquals(CallPhase.THINKING, phase)
         video(0, speaking = true)
-        assertEquals(CallPhase.SPEAKING, phase)
-        video(999)
         assertEquals(CallPhase.SPEAKING, phase)
         video(1)
         assertEquals(CallPhase.THINKING, phase)
