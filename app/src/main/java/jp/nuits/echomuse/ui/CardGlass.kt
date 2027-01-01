@@ -4,7 +4,9 @@ import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import kotlin.math.exp
@@ -100,8 +102,16 @@ internal class CardGlass {
             val width = WIDTH / SCALE
             val height = HEIGHT / SCALE
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            scenery.setBounds(0, 0, width, height)
-            scenery.draw(Canvas(bitmap))
+            val picture = (scenery as? BitmapDrawable)?.bitmap
+            // The pictures of the user are only in the memory of the graphics chip, and cannot be drawn into a bitmap from there.
+            if (picture?.config == Bitmap.Config.HARDWARE) {
+                val copy = picture.copy(Bitmap.Config.ARGB_8888, false)
+                Canvas(bitmap).drawBitmap(copy, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+                copy.recycle()
+            } else {
+                scenery.setBounds(0, 0, width, height)
+                scenery.draw(Canvas(bitmap))
+            }
             val pixels = IntArray(width * height)
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             val colors = listOf(16, 8, 0).map { shift ->

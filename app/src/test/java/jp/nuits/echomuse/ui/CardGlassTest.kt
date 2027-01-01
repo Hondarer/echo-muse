@@ -4,13 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -22,6 +25,16 @@ class CardGlassTest {
             val glass = CardGlass.of(ColorDrawable(color)).getPixel(100, 60)
             assertEquals(Integer.toHexString(color), 33.0, brightness(glass), 3.0)
         }
+    }
+
+    /** Here the picture is in the normal memory. On the device, [BackgroundPictures] decodes to a hardware bitmap, which Robolectric does not have. */
+    @Test fun `takes a picture of the user`() {
+        val file = File.createTempFile("scenery", ".png")
+        file.outputStream().use { out -> Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF0000A0.toInt()) }.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        val picture = BackgroundPictures.decode(file, CardGlass.WIDTH, CardGlass.HEIGHT)!!
+        val glass = CardGlass.of(BitmapDrawable(RuntimeEnvironment.getApplication().resources, picture)).getPixel(100, 60)
+        assertTrue(Integer.toHexString(glass), Color.blue(glass) - Color.red(glass) in 10..40)
+        file.delete()
     }
 
     @Test fun `shows a little of the color behind it`() {
