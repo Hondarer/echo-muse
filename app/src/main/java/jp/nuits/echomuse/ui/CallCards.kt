@@ -32,11 +32,15 @@ internal class CallCards(
         pictures = pictures.reversed()
     }
     private val swipe = Swipe(context, { x, y -> inside(x, y) && back.begin() }, back::move, back::end)
+    val glass = CardGlass()
     private var shown: Drawable? = null
     private var dialed: Dial? = null
 
     init {
         clipChildren = false
+        glass.back(frame)
+        pictures.forEach(glass::back)
+        glass.back(dial)
         for (view in listOf(frame) + pictures + dial) addView(view, LayoutParams(MusePictures.WIDTH + 2 * ROOM, MusePictures.HEIGHT + 2 * ROOM))
     }
 

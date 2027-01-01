@@ -29,6 +29,13 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - What the card is about, such as the place and the time, follows in 20 px and a softer color: beside the title, or below it if a map on the right leaves no room.
 - The settings use the title of the card (`CardKind.title`), never a short name. If the content gives the title, they name the subject, such as 台風の情報. A field or a button may shorten the title, with its words, such as 見通し.
 
+## Background and colors
+
+- A card draws no background. The view that shows it puts it on the `CardGlass`: gray, with 15% of the blurred scenery behind the card. The scenery is made as dark as the gray first, so that text is as easy to read on a bright picture. While cards slide, the background stands still.
+- Fields are filled with `TILE` and buttons with `BUTTON`. Both are translucent white, so that the scenery can be seen in them. Do not draw one of them on another thing that should be hidden.
+- Maps are opaque and gray. Colors are for what has a meaning, such as a warning, a curve or what is chosen.
+- This is only for the cards. The lower row, the settings and the early warning, which fills the screen, have their own colors.
+
 ## Going to other cards and back
 
 - A field of a portal opens its page. The whole field takes the touch.

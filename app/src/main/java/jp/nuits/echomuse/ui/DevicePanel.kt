@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.DeviceData
@@ -94,10 +96,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
     private fun picture(parts: List<Pair<RectF, String>>, facts: () -> JSONObject, draw: Canvas.() -> Unit): DevicePicture {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(BACKGROUND)
         canvas.draw()
-        // The shadow behind the picture needs to know that nothing shows through.
-        bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         return DevicePicture(context, bitmap, parts, facts)
     }
@@ -271,7 +270,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
                 lineTo(part.last().first, plot.bottom)
                 lineTo(part.first().first, plot.bottom)
                 close()
-            }, fill(curve.color).apply { alpha = 26 })
+            }, below(curve.color, part.minOf { it.second }, plot.bottom))
             drawPath(path, line(curve.color, thickness))
         }
     }
@@ -314,10 +313,18 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
         /** Where to touch the arrow that leads to the summary. */
         val ARROW get() = RectF(0f, 0f, 88f, 72f)
         private const val GAP = 8f
+        /** How opaque the area below a curve is at the highest point, of 255. */
+        private const val BELOW = 90
         private const val RIGHT = 716f
         private const val CHART_GAP = 28f
         /** The room for the numbers of the scale. */
         private const val SCALE = 44f
         private val DAY_AND_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
+
+        /** For the area below a curve: the [color] fades from the highest point of the curve, at [peak], to nothing at the [bottom]. */
+        fun below(color: Int, peak: Float, bottom: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val clear = color and 0xFFFFFF
+            shader = LinearGradient(0f, peak, 0f, bottom, clear or (BELOW shl 24), clear, Shader.TileMode.CLAMP)
+        }
     }
 }

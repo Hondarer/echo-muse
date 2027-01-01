@@ -212,6 +212,7 @@ class MainActivity : Activity() {
     private var backgroundPicture: File? = null
     private var backgroundDue = Long.MAX_VALUE
     private var backgroundJob: Job? = null
+    private var glassJob: Job? = null
     private lateinit var clockTextView: TextView
     private lateinit var dateTextView: TextView
     private lateinit var callClock: TextView
@@ -411,9 +412,9 @@ class MainActivity : Activity() {
         private const val REQ_CAMERA = 2003
         /** For a button that is on but has nothing to do for now. */
         private const val RESTING = 0xFFA3AEC4.toInt()
-        private const val SCENERY_WIDTH = 1094
+        private const val SCENERY_WIDTH = CardGlass.WIDTH
         private const val NOTE_LINES = 3
-        private const val SCENERY_HEIGHT = 548
+        private const val SCENERY_HEIGHT = CardGlass.HEIGHT
         /** What the icon and the margins leave of the 272 px button. */
         private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
@@ -703,6 +704,7 @@ class MainActivity : Activity() {
             addView(cardPicker, MATCH_PARENT, MATCH_PARENT)
         }
 
+        showGlass(getDrawable(R.drawable.lake)!!)
         dimScrimView = View(this).apply {
             setBackgroundColor(0x66000000)
             visibility = View.GONE
@@ -1867,6 +1869,16 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The cards show a little of the [scenery], blurred. */
+    private fun showGlass(scenery: Drawable) {
+        glassJob?.cancel()
+        glassJob = uiScope.launch {
+            val glass = withContext(Dispatchers.Default) { CardGlass.of(scenery) }
+            standbyDeck.glass.show(glass)
+            callCards.glass.show(glass)
+        }
+    }
+
     private fun showBackground(file: File?, bitmap: Bitmap?) {
         if (file == null && backgroundPicture == null && standbyPictureShade.visibility == View.GONE) return
         backgroundPicture = file
@@ -1875,6 +1887,7 @@ class MainActivity : Activity() {
         standbyScenery.setImageDrawable(TransitionDrawable(arrayOf(shown, image())).apply { startTransition(800) })
         suspendedScenery.setImageDrawable(image())
         callScenery.setImageDrawable(image())
+        showGlass(image())
         standbyPictureShade.visibility = if (file == null) View.GONE else View.VISIBLE
     }
 
@@ -2606,6 +2619,7 @@ class MainActivity : Activity() {
     private fun renderCall(st: EchoMuseUiState) {
         // The scenery stays where the standby screen left it.
         callScenery.translationX = standbyScenery.translationX
+        callCards.glass.move(StandbyMotion.CARD, StandbyMotion.SCENERY + callScenery.translationX)
         callMode.text = when {
             st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)

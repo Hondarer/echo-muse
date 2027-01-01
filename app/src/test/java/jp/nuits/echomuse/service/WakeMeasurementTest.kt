@@ -58,6 +58,7 @@ class WakeMeasurementTest {
         override fun takeScore() = score
         override fun takePeakScore() = 0.48f
         override fun resetWithThreshold(value: Float) = Unit
+        override fun changeThreshold(value: Float) = Unit
         override fun resetWindow(value: Float) { calls += "window $value" }
         override fun reset() = Unit
         override fun close() = Unit

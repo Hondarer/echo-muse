@@ -43,16 +43,25 @@ internal class DialCard(
     /** Its pages move like the cards of the standby screen. In a call with Muse, all cards change at once. */
     private val slides: Boolean = true,
     private val close: () -> Unit,
-) : FrameLayout(context) {
+) : FrameLayout(context), OnGlass {
     private enum class Page { KEYPAD, CONTACTS, CONFIRM }
 
     private val raised = Raised()
     private val area = RectF()
-    private val fill = DisasterPanel.fill(DisasterPanel.BACKGROUND)
 
     private val keypad = page()
     private val confirm = page()
     private val contacts = CallPictureView(context).apply { open = ::openContact }
+    override var glass = CardGlass()
+        set(value) {
+            field = value
+            value.back(contacts)
+        }
+    override var bare = false
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     private val typed = title(30, align = Gravity.START).apply { ellipsize = TextUtils.TruncateAt.START }
     private val match = title(21, SECONDARY, bold = false)
@@ -123,7 +132,7 @@ internal class DialCard(
     }
 
     private fun heading(page: FrameLayout) {
-        page.put(BackButton(context) { back() }, 0, 0, BackButton.WIDTH, BackButton.HEIGHT)
+        page.put(BackButton(context, onCard = true) { back() }, 0, 0, BackButton.WIDTH, BackButton.HEIGHT)
         page.put(title(DisasterPanel.TITLE.toInt(), align = Gravity.START).apply { setText(R.string.dial_title) }, DisasterPanel.HEAD.toInt(), 14, 270, 40)
     }
 
@@ -282,7 +291,6 @@ internal class DialCard(
     private fun list(all: List<PhoneContact>?) = with(DisasterPanel) {
         val bitmap = Bitmap.createBitmap(MusePictures.WIDTH, MusePictures.HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(BACKGROUND)
         canvas.backButton(BACK_X, BACK_Y)
         canvas.text(context.getString(R.string.dial_contacts), HEAD, 44f, TITLE, bold = true)
         val parts = mutableListOf(DevicePanel.ARROW to BACK)
@@ -296,14 +304,13 @@ internal class DialCard(
         }
         if (all.isNullOrEmpty()) canvas.text(context.getString(if (all == null) R.string.dial_reading else R.string.dial_no_contacts), EDGE, 100f, 21f, SOFT, maxWidth = WIDTH - 2 * EDGE)
         val tile = RectF(EDGE, 0f, WIDTH - EDGE, ROW - 6)
-        val rows = if (all.isNullOrEmpty()) null else ScrolledRows(all.size, ROW, 6f, 62f, HEIGHT - 12f, BACKGROUND, open = { i, _ -> "c$i" }) {
+        val rows = if (all.isNullOrEmpty()) null else ScrolledRows(all.size, ROW, 6f, 62f, HEIGHT - 12f, open = { i, _ -> "c$i" }) {
             val one = all[it]
             drawRoundRect(tile, 12f, 12f, fill(TILE))
             text(one.name, tile.left + 18, 31f, 21f, bold = true, maxWidth = 620f)
             text("${one.label}  ${CallerNumber.of(one.number).ifEmpty { one.number }}", tile.left + 18, 61f, 18f, SOFT, maxWidth = 620f)
             arrow(tile.right - 25, tile.centerY(), true, Color.WHITE)
         }
-        bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         ContactList(context, bitmap, parts, rows)
     }
@@ -361,8 +368,10 @@ internal class DialCard(
         if (page == Page.CONTACTS && !slide.running) return
         val edge = ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
-        raised.shadow(canvas, area)
-        canvas.drawRect(area, fill)
+        if (!bare) {
+            raised.shadow(canvas, area)
+            glass.draw(canvas, area)
+        }
         raised.light(canvas, area)
     }
 

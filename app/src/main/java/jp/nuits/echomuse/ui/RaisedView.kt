@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.widget.ImageView
+import jp.nuits.echomuse.service.CardDrawable
 import kotlin.math.roundToInt
 
 /**
@@ -46,21 +47,30 @@ internal class Raised(small: Boolean = false) {
 
 /** An image that stands out. The shadow needs room in the padding or around the view. */
 @SuppressLint("AppCompatCustomView")
-internal open class RaisedImageView(context: Context, small: Boolean = false) : ImageView(context) {
+internal open class RaisedImageView(context: Context, small: Boolean = false) : ImageView(context), OnGlass {
     private val raised = Raised(small)
     private val covered = RectF()
+    final override var glass = CardGlass()
+    final override var bare = false
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     override fun onDraw(canvas: Canvas) {
         val picture = drawable
         // The shadow would show through a picture with transparent parts, and its edges are not those of the image.
         @Suppress("DEPRECATION")
-        if (picture == null || picture.opacity != PixelFormat.OPAQUE) return super.onDraw(canvas)
+        if (picture == null || picture !is CardDrawable && picture.opacity != PixelFormat.OPAQUE) return super.onDraw(canvas)
         covered.set(0f, 0f, picture.intrinsicWidth.toFloat(), picture.intrinsicHeight.toFloat())
         imageMatrix.mapRect(covered)
         covered.offset(paddingLeft.toFloat(), paddingTop.toFloat())
         // On whole pixels, the line stays thin.
         with(covered) { set(left.roundToInt().toFloat(), top.roundToInt().toFloat(), right.roundToInt().toFloat(), bottom.roundToInt().toFloat()) }
-        raised.shadow(canvas, covered)
+        if (!bare) {
+            raised.shadow(canvas, covered)
+            if (picture is CardDrawable) glass.draw(canvas, covered)
+        }
         super.onDraw(canvas)
         raised.light(canvas, covered)
     }

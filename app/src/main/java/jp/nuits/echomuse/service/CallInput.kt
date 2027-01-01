@@ -20,8 +20,7 @@ internal class CallInput(
     private val active: () -> Boolean,
 ) : VoicePcmSource {
     override val realtime = true
-    // Both entry points rely on CallSilenceTimer. The independent wake guard can reject quiet speech.
-    override val wakePreRollBytes: Int? get() = null
+    // Both entry points rely on CallSilenceTimer, so wakePreRollBytes stays null. The independent wake guard can reject quiet speech.
     /**
      * Drops the sound, while the device itself plays something that Muse must not hear.
      * The library treats the microphone in the same way during the replies of each kind of call.

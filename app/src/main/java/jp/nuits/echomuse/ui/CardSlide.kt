@@ -45,6 +45,7 @@ internal class CardSlide(
     fun hold(old: View, new: View, forward: Boolean, then: (Boolean) -> Unit) {
         settle()
         move = Move(old, new, if (forward) 1 else -1, then)
+        for (view in listOf(old, new)) (view as? OnGlass)?.bare = true
         new.visibility = View.VISIBLE
         frame(true)
         drag(0f)
@@ -87,6 +88,7 @@ internal class CardSlide(
         for (view in listOf(done.old, done.new)) {
             view.translationX = 0f
             view.clipBounds = null
+            (view as? OnGlass)?.bare = false
         }
         frame(false)
         done.then(arrived)
@@ -117,17 +119,18 @@ internal class CardSlide(
     }
 }
 
-/** Stands still behind the cards of a [CardSlide], so that the shadow does. It has the size and place of a [CallPictureView]. */
+/** Stands still behind the cards of a [CardSlide], so that the shadow and the background of the cards do. It has the size and place of a [CallPictureView]. */
 @SuppressLint("ViewConstructor")
-internal class CardFrame(context: Context) : View(context) {
+internal class CardFrame(context: Context) : View(context), OnGlass {
     private val raised = Raised()
     private val area = RectF()
-    private val fill = DisasterPanel.fill(DisasterPanel.BACKGROUND)
+    override var glass = CardGlass()
+    override var bare = false
 
     override fun onDraw(canvas: Canvas) {
         val edge = CallPictureView.ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
         raised.shadow(canvas, area)
-        canvas.drawRect(area, fill)
+        glass.draw(canvas, area)
     }
 }

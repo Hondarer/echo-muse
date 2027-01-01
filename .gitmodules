@@ -1,0 +1,4 @@
+[submodule "muse-gadget-android"]
+	path = muse-gadget-android
+	url = https://github.com/Hondarer/muse-gadget-android.git
+	branch = main
