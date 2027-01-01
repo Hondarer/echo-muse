@@ -124,8 +124,8 @@ internal class PhotoPicture private constructor(private val context: Context, st
         private const val CAPTION = 20f
         private const val CAPTION_GROUND = 32f
         private const val PAD = 10f
-        /** A photo can have any color, so what is written on it needs a ground of its own. The photo is still seen in it, so the letters have a shadow as well. */
-        private const val SHADE = 0x80191919.toInt()
+        /** A photo can have any color, so what is written on it needs a ground of its own. This is the one that the source of the rain map had on the blue cards, because the gray one looks like solid black on a photo. */
+        private const val SHADE = 0xB00C1735.toInt()
         /** In pixels of the card. */
         private const val BLUR = 32f
         /** So much smaller is the blurred image, which has no details. */
