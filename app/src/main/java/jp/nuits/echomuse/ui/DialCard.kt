@@ -308,10 +308,12 @@ internal class DialCard(
         } else if (page == Page.CONFIRM) to?.let {
             val shown = CallerNumber.of(it.number).ifEmpty { it.number }
             who.text = it.name.ifEmpty { shown }
+            val service = NumberOrigin.of(it.number).service(resources)
             under.text = when {
                 // The contacts are right, but Muse may have taken the number for somebody else.
                 it.name.isNotEmpty() -> if (it.said.isEmpty() || same(it.name, it.said)) shown else "$shown  (${context.getString(R.string.dial_said, it.said)})"
-                it.said.isNotEmpty() -> context.getString(R.string.dial_said, it.said)
+                // A name that this device knows itself needs no second one.
+                it.said.isNotEmpty() && !(service.isNotEmpty() && same(service, it.said)) -> context.getString(R.string.dial_said, it.said)
                 else -> it.past?.let(::past).orEmpty()
             }
             val from = NumberOrigin.of(it.number).country(resources)

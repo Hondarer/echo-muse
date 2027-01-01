@@ -1025,4 +1025,13 @@
     <string name="settings_check_numbers_help">Sends only numbers not in the contacts to Muse for a web search</string>
     <string name="settings_row_number_records">Findings about numbers</string>
     <string name="dialog_number_records_body">This deletes everything found about numbers so far. It cannot be undone.</string>
+    <string name="number_115">Telegrams</string>
+    <string name="number_117">Time signal</string>
+    <string name="number_171">Disaster message line</string>
+    <string name="number_188">Consumer hotline</string>
+    <string name="number_7119">Medical advice line (not in all areas)</string>
+    <string name="number_8000">Medical advice for children</string>
+    <string name="number_9110">Police consultation line</string>
+    <string name="number_9910">Road emergency line</string>
+    <string name="number_short">Short numbers are not looked up</string>
 </resources>

@@ -1023,4 +1023,13 @@
     <string name="settings_check_numbers_help">電話帳にない番号だけをもふこに送り、ネットで調べる</string>
     <string name="settings_row_number_records">番号を調べた結果</string>
     <string name="dialog_number_records_body">これまでに調べた番号の結果を、すべて消します。元には戻せません。</string>
+    <string name="number_115">電報の申し込み</string>
+    <string name="number_117">時報</string>
+    <string name="number_171">災害用伝言ダイヤル</string>
+    <string name="number_188">消費者ホットライン</string>
+    <string name="number_7119">救急安心センター (ない地域もある)</string>
+    <string name="number_8000">子ども医療電話相談</string>
+    <string name="number_9110">警察相談専用電話</string>
+    <string name="number_9910">道路緊急ダイヤル</string>
+    <string name="number_short">短い番号のため、調べません</string>
 </resources>

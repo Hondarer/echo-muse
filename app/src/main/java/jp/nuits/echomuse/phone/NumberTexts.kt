@@ -33,6 +33,8 @@ internal class NumberTexts(private val context: Context) {
         else -> ""
     }
 
+    fun service(raw: String): String = NumberOrigin.of(raw).service(context.resources)
+
     private fun maybe(found: NumberFinding) = s(R.string.number_maybe, found.organization)
 
     private fun check(origin: NumberOrigin, verdict: String, tone: CallerCheck.Tone, more: String = ""): CallerCheck {
