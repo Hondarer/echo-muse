@@ -61,6 +61,17 @@ class CallRoutingTest {
         assertNull(CallInput(buffer) { false }.nextFrame())
     }
 
+    @Test fun whatIsSaidWhileThePhoneIsDialedNeverReachesMuse() = runBlocking {
+        val buffer = PreRollFrameBuffer().apply { startCapture(includePreRoll = false) }
+        var dialing = true
+        val input = CallInput(buffer, dropped = { dialing }) { true }
+        buffer.pushFrame(byteArrayOf(1, 2), 1)
+        assertNull(withTimeoutOrNull(50) { input.nextFrame() })
+        dialing = false
+        buffer.pushFrame(byteArrayOf(3, 4), 2)
+        assertArrayEquals(byteArrayOf(3, 4), input.nextFrame())
+    }
+
     @Test fun commandDiagnosticsExcludeArbitraryNamesAndValues() {
         assertNull(CallDiagnostics.message("private.name", "received"))
         assertEquals("echo_muse.chat.create other", CallDiagnostics.message("echo_muse.chat.create", "private detail"))

@@ -85,6 +85,7 @@ class DeviceControlsTest {
                 "echo_muse.device_status.show",
                 "echo_muse.iphone.show",
                 "echo_muse.iphone.read",
+                "echo_muse.iphone.prepare_call",
                 "echo_muse.notices.list",
                 "echo_muse.notices.mark_read",
                 "echo_muse.notices.later",

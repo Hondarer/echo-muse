@@ -5,8 +5,8 @@ sealed interface Dial {
     /** The user enters a number or looks into the contacts. */
     data object Keypad : Dial
 
-    /** The [number] is as the network gave it. [past] is the call in the history that the user chose. */
-    data class To(val name: String, val number: String, val past: PastCall? = null) : Dial {
+    /** The [number] is as the network gave it. [past] is the call in the history that it is from. [byMuse]: Muse opened the card in a call. */
+    data class To(val name: String, val number: String, val past: PastCall? = null, val byMuse: Boolean = false) : Dial {
         /** Names and numbers must not end up in a log. */
         override fun toString() = "Dial.To"
     }
