@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
 }
 
+// The release that the submodule muse-gadget-android is based on. The code itself comes from the submodule.
 val museGadgetSdkVersion = "v0.5.1"
 
 android {
