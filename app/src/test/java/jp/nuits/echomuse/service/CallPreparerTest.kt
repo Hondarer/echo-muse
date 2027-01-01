@@ -34,8 +34,9 @@ class CallPreparerTest {
     private var time = 0L
     private var reads = 0
     private val opened = mutableListOf<Dial.To>()
+    private var keypads = 0
     private val preparer = CallPreparer(
-        { reads++; IphoneContent(true, notices, calls, emptyList(), now) }, { reads++; people }, { if (it == "0900000001") "見本 太郎" else "" }, { problem }, { to, _ -> refused.also { if (it == null) opened += to } }, { time }, { ZoneId.of("Asia/Tokyo") },
+        { reads++; IphoneContent(true, notices, calls, emptyList(), now) }, { reads++; people }, { if (it == "0900000001") "見本 太郎" else "" }, { problem }, { to, _ -> refused.also { if (it == null) { if (to is Dial.To) opened += to else keypads++ } } }, { time }, { ZoneId.of("Asia/Tokyo") },
     )
 
     private fun ask(vararg args: Pair<String, Any>, call: Long = 1) = preparer.answer(JSONObject(args.toMap()), call)
@@ -130,6 +131,19 @@ class CallPreparerTest {
         val count = opened.size
         for (emergency in listOf("+81110", "+81 119")) assertEquals("emergency", ask("number" to emergency).getString("reason"))
         assertEquals(count, opened.size)
+    }
+
+    @Test fun opensTheKeypadWithoutLookingForAnybody() {
+        val result = ask("source" to "keypad")
+        assertTrue(result.getBoolean("shown"))
+        assertFalse(result.getBoolean("dialed"))
+        assertEquals(1, keypads)
+        assertEquals(0, reads)
+        refused = CallPreparer.Problem.CARD_OPEN
+        assertEquals("card_open", ask("source" to "keypad").getString("reason"))
+        assertEquals("no_call", ask("source" to "keypad", call = 0).getString("reason"))
+        assertEquals(1, keypads)
+        assertTrue(opened.isEmpty())
     }
 
     @Test fun readsNothingWhileItCannotOpen() {
