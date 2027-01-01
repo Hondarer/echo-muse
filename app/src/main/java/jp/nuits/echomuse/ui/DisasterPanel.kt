@@ -152,22 +152,23 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         val time = DateTimeFormatter.ofPattern("HH:mm:ss").format(LocalDateTime.ofInstant(warning.reported, ZoneId.systemDefault()))
         canvas.text(s(R.string.early_reported, time), 28f, 366f, 20f, maxWidth = inner)
         if (!warning.cancelled) canvas.text(s(R.string.early_note), 28f, 446f, 17f, EARLY_FAINT, maxWidth = inner)
+        val known = warning.latitude != null && warning.longitude != null
         val latitude = warning.latitude ?: region.latitude
         val longitude = MapFrame.shortWay(warning.longitude ?: region.longitude, region.longitude)
-        val width = maxOf(3.6, abs(longitude - region.longitude) * 1.7, abs(latitude - region.latitude) * 1.9).coerceAtMost(16.0)
-        val frame = MapFrame.around(region.latitude, region.longitude, listOf(latitude to longitude), EARLY_WIDTH - EARLY_MAP, EARLY_HEIGHT.toFloat())
+        // As close as the map of a volcano, with both the user and the epicenter on it. Without an epicenter, it shows what is around the user.
+        val frame = MapFrame.around(region.latitude, region.longitude, if (known) listOf(latitude to longitude) else emptyList(), EARLY_WIDTH - EARLY_MAP, EARLY_HEIGHT.toFloat())
         val map = canvas.map(
-            EARLY_MAP, frame.latitude, frame.longitude, maxOf(width, frame.degrees),
-            shapes = quakeAreas, right = EARLY_WIDTH, bottom = EARLY_HEIGHT, sea = EARLY_SEA, outline = EARLY_OUTLINE,
-        ) { code -> warning.areas[code]?.takeIf { !warning.cancelled }?.let { shakingColor(it.strongest) } ?: EARLY_LAND }
-        val known = warning.latitude != null && warning.longitude != null
-        if (known) canvas.cross(map.x(longitude), map.y(latitude))
-        map.homeInside(region.latitude, region.longitude, region.shortName(japanese))
+            EARLY_MAP, frame.latitude, frame.longitude, frame.degrees, shapes = quakeAreas, right = EARLY_WIDTH, bottom = EARLY_HEIGHT,
+        ) { code -> warning.areas[code]?.takeIf { !warning.cancelled }?.let { shakingColor(it.strongest) } ?: LAND }
+        val x = map.x(longitude)
+        val y = map.y(latitude)
+        if (known) canvas.cross(x, y)
+        map.homeInside(region.latitude, region.longitude, region.shortName(japanese), if (known) RectF(x - 18, y - 18, x + 18, y + 18) else null)
         if (warning.sample) canvas.sampleMark(EARLY_WIDTH)
         bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         return EarlyWarningScreen(
-            warning, BitmapDrawable(context.resources, bitmap), map.x(longitude), map.y(latitude), if (known) map.pixelsPerKm else 0f,
+            warning, BitmapDrawable(context.resources, bitmap), x, y, if (known) map.pixelsPerKm else 0f,
         )
     }
 
@@ -915,12 +916,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     /** Fills the panel from [left] to its right edge, [degrees] of longitude wide. */
     private fun Canvas.map(
         left: Float, latitude: Double, longitude: Double, degrees: Double, credit: Boolean = true,
-        shapes: MapAreas = areas, right: Int = WIDTH, bottom: Int = HEIGHT, sea: Int = SEA, outline: Int = OUTLINE, color: (String) -> Int,
+        shapes: MapAreas = areas, right: Int = WIDTH, bottom: Int = HEIGHT, color: (String) -> Int,
     ): MapView {
-        val map = MapView(this, left, latitude, longitude, degrees, right, bottom, outline)
+        val map = MapView(this, left, latitude, longitude, degrees, right, bottom)
         save()
         clipRect(left, 0f, right.toFloat(), bottom.toFloat())
-        drawColor(sea)
+        drawColor(SEA)
         map.areas(shapes, color)
         restore()
         if (credit) credit(right, bottom)
@@ -1076,12 +1077,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         private const val ALARM = 0xFF7D0D14.toInt()
         const val WIDTH = MusePictures.WIDTH
         const val HEIGHT = MusePictures.HEIGHT
-        /** An early warning fills the screen and is no card, so it keeps colors of its own. */
+        /** An early warning fills the screen and is no card, so it keeps colors of its own beside its gray map. */
         private const val EARLY_BACKGROUND = 0xFF121F45.toInt()
         private const val EARLY_TILE = 0xFF23335F.toInt()
-        private const val EARLY_SEA = 0xFF0A2447.toInt()
-        private const val EARLY_LAND = 0xFF3A4A72.toInt()
-        private const val EARLY_OUTLINE = 0xFF0C1735.toInt()
         private const val EARLY_FAINT = 0xFFB4C1DF.toInt()
         /** The gray of the cards without the scenery, see [CardGlass]. No card draws it below its content. */
         const val BACKGROUND = 0xFF212121.toInt()

@@ -3,6 +3,7 @@ package jp.nuits.echomuse.ui
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Path
+import android.graphics.RectF
 import jp.nuits.echomuse.service.MapAreas
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.OUTLINE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
@@ -51,7 +52,6 @@ internal data class MapFrame(val latitude: Double, val longitude: Double, val de
 internal class MapView(
     private val canvas: Canvas, private val left: Float, private val latitude: Double, private val longitude: Double, degrees: Double,
     private val right: Int, private val bottom: Int,
-    private val outline: Int = OUTLINE,
 ) {
     private val scale = (right - left) / degrees
     private val stretch = 1 / cos(Math.toRadians(latitude))
@@ -72,7 +72,7 @@ internal class MapView(
 
     /** The borders of the areas, filled with [color] unless it is null. */
     fun areas(shapes: MapAreas, color: ((String) -> Int)?) {
-        val border = line(outline, 1.1f)
+        val border = line(OUTLINE, 1.1f)
         for (area in shapes.all) {
             val inside = color?.let { fill(it(area.code)) }
             for (points in area.outlines) {
@@ -99,17 +99,26 @@ internal class MapView(
         return x(east.toDouble()) >= left - 2 && x(west.toDouble()) <= right + 2 && y(south.toDouble()) >= -2 && y(north.toDouble()) <= bottom + 2
     }
 
-    /** With the name to the left of the mark if it would go beyond the edge of the map. */
-    fun homeInside(latitude: Double, longitude: Double, name: String) =
-        home(latitude, longitude, name, toLeft = x(longitude) + 18 + paint(19f, true).measureText(name) > right)
+    /** With the name on the side where it stays on the map and does not cover [other], if there is one. */
+    fun homeInside(latitude: Double, longitude: Double, name: String, other: RectF? = null) {
+        val x = x(longitude)
+        val y = y(latitude)
+        val length = 18 + paint(19f, true).measureText(name)
+        val beyond = x + length > right
+        val free = listOf(false, true).firstOrNull { toLeft ->
+            val box = if (toLeft) RectF(x - length, y - 14, x, y + 14) else RectF(x, y - 14, x + length, y + 14)
+            box.left >= left && box.right <= right && (other == null || !RectF.intersects(box, other))
+        }
+        home(latitude, longitude, name, toLeft = free ?: beyond)
+    }
 
     /** The name stands to the right of the mark, or to its left with [toLeft]. */
     fun home(latitude: Double, longitude: Double, name: String, toLeft: Boolean = false) {
         val x = x(longitude)
         val y = y(latitude)
-        canvas.drawCircle(x, y, 9f, fill(outline))
+        canvas.drawCircle(x, y, 9f, fill(OUTLINE))
         canvas.drawCircle(x, y, 7f, fill(Color.WHITE))
-        canvas.drawCircle(x, y, 3.4f, fill(outline))
+        canvas.drawCircle(x, y, 3.4f, fill(OUTLINE))
         canvas.outlined(name, if (toLeft) x - 14 - paint(19f, true).measureText(name) else x + 14, y + 7)
     }
 }
