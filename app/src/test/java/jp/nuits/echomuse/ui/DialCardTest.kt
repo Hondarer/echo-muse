@@ -106,7 +106,7 @@ class DialCardTest {
         save("else")
         open(Dial.To("見本 太郎", "117", byMuse = true, said = "見本太郎さん"))
         assertTrue(texts().toString(), "117" in texts())
-        assertFalse("海外の番号です" in texts())
+        assertFalse(texts().any { it.endsWith("の番号") })
     }
 
     @Test fun onlyHoldingTheButtonCalls() {
@@ -159,8 +159,14 @@ class DialCardTest {
         idle(1_100)
         assertFalse("iPhone とつながっていません" in texts())
         open(Dial.To("", "+442079460000"))
-        assertTrue(texts().toString(), "海外の番号です" in texts())
+        assertTrue(texts().toString(), "イギリスの番号" in texts())
         save("abroad")
+        for ((number, country) in listOf("01012125550100" to "アメリカ・カナダなどの番号", "+9990000000" to "国不明の番号")) {
+            open(Dial.To("", number))
+            assertTrue(texts().toString(), country in texts())
+        }
+        open(Dial.To("", "+81300000000"))
+        assertFalse(texts().toString(), texts().any { it.endsWith("の番号") })
     }
 
     @Test fun aNumberThatWasEnteredOrIsInTheContacts() {

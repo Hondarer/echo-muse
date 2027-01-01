@@ -19,6 +19,7 @@ import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.phone.DialNumber
 import jp.nuits.echomuse.phone.KanaIndex
+import jp.nuits.echomuse.phone.NumberOrigin
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PhoneContact
 import jp.nuits.echomuse.service.MusePictures
@@ -264,8 +265,9 @@ internal class DialCard(
                 it.said.isNotEmpty() -> context.getString(R.string.dial_said, it.said)
                 else -> ""
             }
-            val abroad = DialNumber.abroad(it.number)
-            warning.setText(R.string.dial_abroad)
+            val country = if (DialNumber.abroad(it.number)) NumberOrigin.of(it.number).country(resources) else ""
+            val abroad = country.isNotEmpty()
+            warning.text = country
             warning.visibility = if (abroad) VISIBLE else GONE
             detail.layoutParams = LayoutParams(700, 30).apply { leftMargin = 20; topMargin = if (abroad) 218 else 184 }
             detail.text = if (abroad) context.getString(R.string.dial_costs) else it.past?.let(::past).orEmpty()

@@ -934,7 +934,6 @@
     <string name="dial_failed">発信できませんでした。iPhone を確かめてください</string>
     <string name="dial_emergency">緊急の番号には、iPhone からかけてください</string>
     <string name="dial_said">Muse の情報: %1$s</string>
-    <string name="dial_abroad">海外の番号です</string>
     <string name="dial_costs">かけ直すと、高い通話料がかかることがあります</string>
     <string name="dial_today">今日 %1$s</string>
     <string name="dial_past_missed">%1$s の不在着信</string>
