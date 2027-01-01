@@ -113,8 +113,10 @@ class PhoneCardTest {
         card.show(ring, check = CallerCheck("イギリスの番号", unusual = true, verdict = "迷惑電話の報告あり (2 サイト)", tone = CallerCheck.Tone.WARNING, detail = "自動音声の勧誘という報告"))
         assertEquals(before, answer())
         assertEquals(listOf("iPhone に着信", "イギリスの番号", "050-0000-0000", "迷惑電話の報告あり (2 サイト)", "自動音声の勧誘という報告"), texts())
+        assertEquals(0xFFFFB454.toInt(), (find("イギリスの番号") as TextView).currentTextColor)
         // Nobody looks up who is in the contacts.
-        card.show(ring.copy(name = "見本 太郎"), check = CallerCheck("イギリスの番号", verdict = "不明", detail = "初めての着信"))
+        card.show(ring.copy(name = "見本 太郎"), check = CallerCheck("イギリスの番号", unusual = true, verdict = "不明", detail = "初めての着信"))
+        assertEquals(0xFFFFFFFF.toInt(), (find("イギリスの番号") as TextView).currentTextColor)
         assertEquals(listOf("iPhone に着信", "イギリスの番号", "見本 太郎", "050-0000-0000"), texts())
         // Withheld.
         card.show(ring.copy(number = ""))

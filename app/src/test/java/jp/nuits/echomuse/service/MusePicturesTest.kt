@@ -89,6 +89,23 @@ class MusePicturesTest {
         assertEquals("the sound is played once", 1, removals)
     }
 
+    @Test fun aPictureStaysBehindTheCardForCalling() {
+        working(true)
+        state.value = state.value.copy(dial = jp.nuits.echomuse.phone.Dial.Keypad)
+        show()
+        repeat(2) {
+            working(false)
+            working(true)
+            reply("next $it")
+        }
+        assertSame(picture, state.value.callPicture)
+        state.value = state.value.copy(dial = null)
+        working(false)
+        working(true)
+        reply("after")
+        assertNull(state.value.callPicture)
+    }
+
     @Test fun nextTurnRemovesAPictureThatWasNotExplained() {
         working(true)
         show()

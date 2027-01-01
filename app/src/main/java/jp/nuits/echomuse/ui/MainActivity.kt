@@ -305,6 +305,7 @@ class MainActivity : Activity() {
     private lateinit var wakePausesSwitch: android.widget.Switch
     private lateinit var holdsMicSwitch: android.widget.Switch
     private lateinit var readsIphoneSwitch: android.widget.Switch
+    private lateinit var checksNumbersSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -1551,7 +1552,7 @@ class MainActivity : Activity() {
         // Without the part of the system for it, the rows for the connection are missing.
         val reaches = EchoMuseRuntime.phoneReach != null
         val notices = if (reaches) 2 else 0
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 3)
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 5)
         phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
         if (reaches) iphone.row(R.string.settings_row_phone_reach, 0).addView(phoneReachSwitch, 80, SETTINGS_ROW)
         phoneMusicButton = if (!reaches) null
@@ -1572,6 +1573,12 @@ class MainActivity : Activity() {
             noticeAppsPanel.open()
             renderSettings(EchoMuseRuntime.state.value)
         }.apply { maxWidth = 446 } // Room for two digits each.
+        checksNumbersSwitch = settingSwitch(R.string.settings_row_check_numbers, EchoMuseRuntime::setChecksNumbers)
+        iphone.row(R.string.settings_row_check_numbers, notices + 3).apply {
+            explained(getString(R.string.settings_check_numbers_help))
+            addView(checksNumbersSwitch, 80, SETTINGS_ROW)
+        }
+        iphone.row(R.string.settings_row_number_records, notices + 4).option(getString(R.string.settings_special_delete)) { confirmClearNumbers() }.apply { minWidth = 104 }
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2089,6 +2096,15 @@ class MainActivity : Activity() {
             .setTitle(getString(R.string.notice_apps_clear))
             .setMessage(getString(R.string.dialog_notice_apps_body))
             .setPositiveButton(getString(R.string.notice_apps_clear)) { _, _ -> EchoMuseRuntime.clearNoticeApps() }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun confirmClearNumbers() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.settings_row_number_records))
+            .setMessage(getString(R.string.dialog_number_records_body))
+            .setPositiveButton(getString(R.string.settings_special_delete)) { _, _ -> EchoMuseRuntime.clearNumberRecords() }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
@@ -2829,6 +2845,7 @@ class MainActivity : Activity() {
         wakePausesSwitch.isChecked = st.wakePausesForSounds
         holdsMicSwitch.isChecked = st.holdsMicInReply
         readsIphoneSwitch.isChecked = st.readsIphone
+        checksNumbersSwitch.isChecked = st.checksNumbers
         noticeAppsPanel.render(st.noticeApps, st.readsIphone)
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f

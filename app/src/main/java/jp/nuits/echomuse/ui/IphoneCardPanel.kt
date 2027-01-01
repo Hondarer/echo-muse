@@ -215,7 +215,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
 
     private fun rows(list: IphoneList, content: IphoneContent) = when (list) {
         IphoneList.NOTICES -> content.notices.map { Row(name(it), it.notice.message.ifEmpty { it.notice.title }, it.time) }
-        IphoneList.CALLS -> content.calls.map { Row(name(it), kind(it), it.time, if (it.kind == PastCall.Kind.MISSED) WARM else SOFT,
+        IphoneList.CALLS -> content.calls.map { Row(name(it), listOf(kind(it), content.about(it)).filter(String::isNotEmpty).joinToString(" ・ "), it.time, if (it.kind == PastCall.Kind.MISSED) WARM else SOFT,
             // One without a number leads nowhere.
             opens = if (content.calling && DialNumber.of(it.raw).isNotEmpty()) IphoneCards.name(it) else null) }
         IphoneList.MESSAGES -> content.messages.map { Row(it.sender, it.text, it.time) }

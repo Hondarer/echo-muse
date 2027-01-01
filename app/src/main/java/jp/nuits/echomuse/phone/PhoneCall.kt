@@ -63,7 +63,7 @@ data class PhoneEnded(val name: String, val number: String, val ms: Long) {
 data class CallerCheck(
     /** Such as イギリスの番号. */
     val country: String = "",
-    /** The country stands out in orange instead of white. */
+    /** The country stands out in orange, unless the caller is in the contacts. */
     val unusual: Boolean = false,
     val verdict: String = "",
     val tone: Tone = Tone.PLAIN,
