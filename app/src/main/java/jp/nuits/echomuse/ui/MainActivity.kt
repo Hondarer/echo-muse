@@ -249,7 +249,6 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionBubbles: CaptionBubbles
-    private lateinit var callInfo: LinearLayout
     /** A picture or a card is on the call screen, with the captions below it. */
     private var callPictureShown = false
     private lateinit var callCards: CallCards
@@ -1079,8 +1078,9 @@ class MainActivity : Activity() {
         }
         place(callDate, 15, 69, 212, 26)
         // The kind of the call and its time, at the bottom of the screen, so that a state of two lines fits above it.
-        callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
+        val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, CallTimer.SIZE)
             setTextColor(CallTimer.NORMAL)
             maxLines = 1
         }
@@ -1088,9 +1088,6 @@ class MainActivity : Activity() {
         callTimer = CallTimer(context)
         callInfo.addView(callTimer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 12 })
         place(callInfo, 15, 448, 445, 24)
-        callInfo.pivotX = 0f
-        callInfo.pivotY = 24f
-        callTimer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitCallInfo() }
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -1244,7 +1241,6 @@ class MainActivity : Activity() {
         callHeaderText.layoutParams = (if (picture) FrameLayout.LayoutParams(BESIDE_CAPTIONS, 58) else FrameLayout.LayoutParams(445, 46)).apply {
             setMargins(15, if (picture) 390 else 386, 0, 0)
         }
-        fitCallInfo()
         val size = if (picture) 150 else 234
         val centerX = if (picture) 107 else 147
         val centerY = if (picture) 291 else 249
@@ -1257,12 +1253,6 @@ class MainActivity : Activity() {
         callRing.layoutParams = FrameLayout.LayoutParams(ring, ring).apply {
             setMargins(centerX - ring / 2, centerY - ring / 2, 0, 0)
         }
-    }
-
-    /** Beside the captions, the kind of the call and its time are smaller. Those of a video call are wider and shrink more. */
-    private fun fitCallInfo() {
-        callInfo.scaleX = if (callPictureShown) minOf(.9f, (BESIDE_CAPTIONS - 10f) / maxOf(1, callTimer.right)) else 1f
-        callInfo.scaleY = callInfo.scaleX
     }
 
     private fun buildSetupLayout() = FrameLayout(this).apply {
@@ -2681,7 +2671,6 @@ class MainActivity : Activity() {
         callMode.text = when {
             st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
-            st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
         callTimer.show(st.callTalkSince, st.thisCallLimitMs)

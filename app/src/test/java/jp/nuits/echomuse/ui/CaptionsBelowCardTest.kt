@@ -40,7 +40,7 @@ class CaptionsBelowCardTest {
     private val captions get() = field<ScrollView>("captionScrollView")
     private val bubbles get() = field<CaptionBubbles>("captionBubbles")
     private val state get() = field<TextView>("callHeaderText")
-    private val info get() = field<LinearLayout>("callInfo")
+    private val info get() = field<View>("callTimer").parent as LinearLayout
 
     private fun render(st: EchoMuseUiState) {
         MainActivity::class.java.getDeclaredMethod("renderState", EchoMuseUiState::class.java).apply { isAccessible = true }.invoke(activity, st)
@@ -115,12 +115,21 @@ class CaptionsBelowCardTest {
         assertEquals("あと5秒で終了\n話すと続きます", state.text.toString())
         assertEquals(2, state.lineCount)
         assertTrue(state.top + state.layout.getLineBottom(1) <= info.top)
-        assertEquals(.9f, info.scaleX)
-        fun gap() = captions.left - info.left - field<View>("callTimer").right * info.scaleX
+        fun gap() = captions.left - info.left - field<View>("callTimer").right
         assertTrue(gap() >= 10)
         render(call("Hi").copy(videoCallEnabled = true, liveVideoActive = true))
+        assertEquals("映像通話", field<TextView>("callMode").text.toString())
         assertTrue(gap() >= 10)
         save("video")
+        render(call("Hi").copy(callPicture = null))
+        save("plain")
+    }
+
+    @Test @Config(qualifiers = "en-w960dp-h480dp-land-mdpi") fun theKindOfTheCallFitsInEnglish() {
+        for (video in listOf(false, true)) {
+            render(call("Hi").copy(videoCallEnabled = video))
+            assertTrue(info.left + field<View>("callTimer").right < captions.left)
+        }
     }
 
     @Test fun aTouchInTheShadowScrollsTheCaptions() {
