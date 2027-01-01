@@ -37,7 +37,7 @@ The app UI follows the Android device language. English is the default, and Japa
 2. [Installing LineageOS 18.1 on the Echo Show 5 (2nd generation)](https://echo-muse.dev/en/notes/echo-show-lineageos) (flashing LineageOS 18.1, setting the Wi-Fi country code to `JP`, configuring the mute button, and enabling USB debugging)
 3. [Installing Echo Muse on the Echo Show 5 (2nd generation)](https://echo-muse.dev/en/notes/echo-muse-install) (detailed steps from preparing a build environment on a Windows PC through installation and pairing, plus a Markdown version for AI tools)
 
-Install the following tools on your computer. The Android NDK and Python are not required, because `app/build.gradle.kts` references an SDK on JitPack that includes prebuilt native libraries.
+Install the following tools on your computer. The Android NDK and Python are not required, because the SDK, a Git submodule in `muse-gadget-android`, includes prebuilt native libraries.
 
 - **Git** and **JDK 17 or later** (for example, Eclipse Temurin 17)
 - **Android SDK** (`platforms;android-35` and `build-tools;35.0.0`). Use the SDK bundled with Android Studio or install it with the Command Line Tools, then specify its path in the `ANDROID_HOME` environment variable or in `sdk.dir` in `local.properties` at the repository root.
@@ -49,9 +49,11 @@ Install the following tools on your computer. The Android NDK and Python are not
 - **If you do not have a GitHub account**: You can simply `git clone` the official repository and get started without creating an account. If you create one later, you can make a private repository or a fork and move your full history to it with `git remote set-url origin <your-repository-url>` followed by `git push -u origin main`.
 
 ```powershell
-git clone https://github.com/nuitsjp/echo-muse.git C:\echo-muse
+git clone --recurse-submodules https://github.com/Hondarer/echo-muse.git C:\echo-muse
 cd C:\echo-muse
 ```
+
+In a clone without `--recurse-submodules`, after a `git pull` that changes the SDK, and in a new worktree, run `git submodule update --init`.
 
 If the `ANDROID_HOME` environment variable is not set, specify the Android SDK location in `local.properties` (this example assumes `C:\android-sdk`).
 
@@ -111,7 +113,11 @@ You can copy the prompt for each step from its linked page. If you already have 
 
 Once you have confirmed that connection, calls, "Hey Muse", and sound effects work in the official version, continue to STEP 2 if you have customizations. Keep the backup until you have verified the restored features on the device. If you have no customizations, installation is complete after STEP 1.
 
-To update an SDK you have already installed, check the [SDK releases](https://github.com/nuitsjp/muse-gadget-android/releases) and review the update instructions for every version newer than yours, from oldest to newest. Then set `museGadgetSdkVersion` in `app/build.gradle.kts` to the target tag (the latest official version is at [`releases/latest`](https://github.com/nuitsjp/muse-gadget-android/releases/latest)) and rebuild.
+To update an SDK you have already installed, check the [SDK releases](https://github.com/nuitsjp/muse-gadget-android/releases) and review the update instructions for every version newer than yours, from oldest to newest. The submodule follows the `main` branch of [`Hondarer/muse-gadget-android`](https://github.com/Hondarer/muse-gadget-android), which has changes that the official version does not have yet. Merge the target tag (the latest official version is at [`releases/latest`](https://github.com/nuitsjp/muse-gadget-android/releases/latest)) into that branch, then move the submodule to it, set `museGadgetSdkVersion` in `app/build.gradle.kts` to the tag, rebuild, and commit both changes.
+
+```powershell
+git submodule update --remote muse-gadget-android
+```
 
 If "Saved pairing data cannot be read" appears after an update, tap "Start re-pairing (10 min)" on the screen and register again using step 4 of the pairing instructions above. The previous registration is kept until the new one is complete. If no Wi-Fi networks are listed, check the Echo Show's connection and any on-screen errors, wait a moment, and search for your current connection again.
 
