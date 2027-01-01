@@ -62,7 +62,6 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     fun draw(view: DisasterView): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(BACKGROUND)
         val sample = when (view) {
             is DisasterView.Summary -> canvas.summary(view).let { view.sample }
             is DisasterView.Hours -> canvas.hours(view).let { view.report.sample }
@@ -79,8 +78,6 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             is DisasterView.Rainfall -> canvas.rain(view).let { view.rain?.sample == true }
         }
         if (sample) canvas.sampleMark()
-        // The shadow behind the picture needs to know that nothing shows through.
-        bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         // Larger than what is drawn, for a finger.
         val arrow = listOf(RectF(0f, 0f, 88f, 72f) to "portal")
@@ -127,7 +124,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     fun early(warning: EarlyWarning, region: Region, home: String, quakeAreas: MapAreas): EarlyWarningScreen {
         val bitmap = Bitmap.createBitmap(EARLY_WIDTH, EARLY_HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(if (warning.cancelled) BACKGROUND else ALARM)
+        canvas.drawColor(if (warning.cancelled) EARLY_BACKGROUND else ALARM)
         val inner = EARLY_MAP - 56
         canvas.text(s(R.string.early_title), 28f, 78f, 50f, bold = true, maxWidth = inner)
         val expected = warning.areas[home]
@@ -139,7 +136,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
             // For less than 4 the source does not say how strong it will be here.
             val shaking = expected?.strongest ?: warning.strongest
             val box = RectF(28f, 146f, EARLY_MAP - 28, 290f)
-            canvas.drawRoundRect(box, 16f, 16f, fill(shaking?.let(::shakingColor) ?: TILE))
+            canvas.drawRoundRect(box, 16f, 16f, fill(shaking?.let(::shakingColor) ?: EARLY_TILE))
             val ink = shaking?.let(::shakingInk) ?: Color.WHITE
             canvas.text(if (expected != null) s(R.string.early_here, region.shortName(japanese)) else s(R.string.early_anywhere), 50f, 182f, 21f, ink, maxWidth = inner - 44)
             val value = when {
@@ -154,15 +151,15 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         canvas.text(facts.joinToString(" / "), 28f, 332f, 20f, maxWidth = inner)
         val time = DateTimeFormatter.ofPattern("HH:mm:ss").format(LocalDateTime.ofInstant(warning.reported, ZoneId.systemDefault()))
         canvas.text(s(R.string.early_reported, time), 28f, 366f, 20f, maxWidth = inner)
-        if (!warning.cancelled) canvas.text(s(R.string.early_note), 28f, 446f, 17f, FAINT, maxWidth = inner)
+        if (!warning.cancelled) canvas.text(s(R.string.early_note), 28f, 446f, 17f, EARLY_FAINT, maxWidth = inner)
         val latitude = warning.latitude ?: region.latitude
         val longitude = MapFrame.shortWay(warning.longitude ?: region.longitude, region.longitude)
         val width = maxOf(3.6, abs(longitude - region.longitude) * 1.7, abs(latitude - region.latitude) * 1.9).coerceAtMost(16.0)
         val frame = MapFrame.around(region.latitude, region.longitude, listOf(latitude to longitude), EARLY_WIDTH - EARLY_MAP, EARLY_HEIGHT.toFloat())
         val map = canvas.map(
             EARLY_MAP, frame.latitude, frame.longitude, maxOf(width, frame.degrees),
-            shapes = quakeAreas, right = EARLY_WIDTH, bottom = EARLY_HEIGHT,
-        ) { code -> warning.areas[code]?.takeIf { !warning.cancelled }?.let { shakingColor(it.strongest) } ?: LAND }
+            shapes = quakeAreas, right = EARLY_WIDTH, bottom = EARLY_HEIGHT, sea = EARLY_SEA, outline = EARLY_OUTLINE,
+        ) { code -> warning.areas[code]?.takeIf { !warning.cancelled }?.let { shakingColor(it.strongest) } ?: EARLY_LAND }
         val known = warning.latitude != null && warning.longitude != null
         if (known) canvas.cross(map.x(longitude), map.y(latitude))
         map.homeInside(region.latitude, region.longitude, region.shortName(japanese))
@@ -842,7 +839,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         // The rain can have any color, so the source needs a ground of its own.
         val source = paint(12f, false, SOFT)
         val length = source.measureText(s(R.string.rain_credit))
-        drawRect(WIDTH - length - 14, HEIGHT - 22f, WIDTH.toFloat(), HEIGHT.toFloat(), fill(0xB00C1735.toInt()))
+        drawRect(WIDTH - length - 14, HEIGHT - 22f, WIDTH.toFloat(), HEIGHT.toFloat(), fill(0xB0191919.toInt()))
         drawText(s(R.string.rain_credit), WIDTH - length - 7, HEIGHT - 7f, source)
         if (rain == null || frame == null) {
             below(region.shortName(japanese), 313f)
@@ -918,12 +915,12 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
     /** Fills the panel from [left] to its right edge, [degrees] of longitude wide. */
     private fun Canvas.map(
         left: Float, latitude: Double, longitude: Double, degrees: Double, credit: Boolean = true,
-        shapes: MapAreas = areas, right: Int = WIDTH, bottom: Int = HEIGHT, color: (String) -> Int,
+        shapes: MapAreas = areas, right: Int = WIDTH, bottom: Int = HEIGHT, sea: Int = SEA, outline: Int = OUTLINE, color: (String) -> Int,
     ): MapView {
-        val map = MapView(this, left, latitude, longitude, degrees, right, bottom)
+        val map = MapView(this, left, latitude, longitude, degrees, right, bottom, outline)
         save()
         clipRect(left, 0f, right.toFloat(), bottom.toFloat())
-        drawColor(SEA)
+        drawColor(sea)
         map.areas(shapes, color)
         restore()
         if (credit) credit(right, bottom)
@@ -1079,21 +1076,30 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         private const val ALARM = 0xFF7D0D14.toInt()
         const val WIDTH = MusePictures.WIDTH
         const val HEIGHT = MusePictures.HEIGHT
-        const val BACKGROUND = 0xFF121F45.toInt()
-        const val TILE = 0xFF23335F.toInt()
-        const val BUTTON = 0xFF33457A.toInt()
+        /** An early warning fills the screen and is no card, so it keeps colors of its own. */
+        private const val EARLY_BACKGROUND = 0xFF121F45.toInt()
+        private const val EARLY_TILE = 0xFF23335F.toInt()
+        private const val EARLY_SEA = 0xFF0A2447.toInt()
+        private const val EARLY_LAND = 0xFF3A4A72.toInt()
+        private const val EARLY_OUTLINE = 0xFF0C1735.toInt()
+        private const val EARLY_FAINT = 0xFFB4C1DF.toInt()
+        /** The gray of the cards without the scenery, see [CardGlass]. No card draws it below its content. */
+        const val BACKGROUND = 0xFF212121.toInt()
+        /** The fields and buttons are translucent, so that the scenery can be seen in them. On [BACKGROUND], they look like 0x353535 and 0x474747. */
+        const val TILE = 0x17FFFFFF
+        const val BUTTON = 0x2CFFFFFF
         /** Between the number of a card, such as 1 / 10, and the buttons that go through the cards. */
         const val POSITION_GAP = 16
         /** Level with the lower edge of the buttons, the number looks too low. */
         const val POSITION_LIFT = 5
         /** A button that leads nowhere now, and its arrow. */
-        const val OFF = 0xFF1C2A55.toInt()
-        const val OFF_ARROW = 0xFF56648F.toInt()
-        const val SEA = 0xFF0A2447.toInt()
-        const val LAND = 0xFF3A4A72.toInt()
-        const val OUTLINE = 0xFF0C1735.toInt()
+        const val OFF = 0x0DFFFFFF
+        const val OFF_ARROW = 0xFF656565.toInt()
+        const val SEA = 0xFF242424.toInt()
+        const val LAND = 0xFF4B4B4B.toInt()
+        const val OUTLINE = 0xFF191919.toInt()
         const val SOFT = SECONDARY
-        const val FAINT = 0xFFB4C1DF.toInt()
+        const val FAINT = 0xFFC1C1C1.toInt()
         /** Of the warning sign while there is no warning. */
         const val NO_WARNING = 0xFF9AA3B5.toInt()
         const val RED = 0xFFE5383B.toInt()
@@ -1216,8 +1222,8 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         }
 
         /** Round like the buttons of the standby screen. */
-        fun Canvas.backButton(x: Float, y: Float) {
-            drawCircle(x, y, 21f, fill(BUTTON))
+        fun Canvas.backButton(x: Float, y: Float, color: Int = BUTTON) {
+            drawCircle(x, y, 21f, fill(color))
             drawCircle(x, y, 20.5f, line(0x2BFFFFFF, 1f))
             arrow(x, y, false, Color.WHITE)
         }

@@ -28,10 +28,11 @@ import jp.nuits.echomuse.service.TrackProgress
  * and its buttons never move while a call is in the same state.
  */
 @SuppressLint("ViewConstructor")
-internal class PhoneCard(context: Context, private val actions: () -> PhoneActions?) : FrameLayout(context) {
+internal class PhoneCard(context: Context, private val actions: () -> PhoneActions?) : FrameLayout(context), OnGlass {
     private val raised = Raised()
     private val area = RectF()
-    private val fill = Paint().apply { color = DisasterPanel.BACKGROUND }
+    override var glass = CardGlass()
+    override var bare = false
     private val audio = context.getSystemService(AudioManager::class.java)
 
     private val ringing = page()
@@ -99,7 +100,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         talking.put(move, 83, 270, 276, 66)
         talking.put(end(), 371, 270, 286, 66)
 
-        keypad.put(BackButton(context) { keypadOpen = false; render() }, 0, 0, BackButton.WIDTH, BackButton.HEIGHT)
+        keypad.put(BackButton(context, onCard = true) { keypadOpen = false; render() }, 0, 0, BackButton.WIDTH, BackButton.HEIGHT)
         keypad.put(title(DisasterPanel.TITLE.toInt(), align = Gravity.START).apply { setText(R.string.phone_keypad) }, DisasterPanel.HEAD.toInt(), 14, 170, 40)
         keypad.put(keypadTime, 230, 14, 100, 40)
         keypad.put(keypadName, 20, 80, 310, 50)
@@ -337,7 +338,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         val edge = ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
         raised.shadow(canvas, area)
-        canvas.drawRect(area, fill)
+        glass.draw(canvas, area)
         raised.light(canvas, area)
     }
 

@@ -13,7 +13,7 @@ import android.widget.OverScroller
  * [draw] draws one of them with its upper edge at 0. It is called again while the user scrolls.
  */
 internal class ScrolledRows(
-    val count: Int, val height: Float, private val gap: Float, val top: Float, val bottom: Float, private val background: Int,
+    val count: Int, val height: Float, private val gap: Float, val top: Float, val bottom: Float,
     /** The view that a touch on a row opens while the list is scrolled this far. */
     val open: (Int, Float) -> String? = { _, _ -> null },
     private val draw: Canvas.(Int) -> Unit,
@@ -30,7 +30,6 @@ internal class ScrolledRows(
     fun drawAt(offset: Float, canvas: Canvas, width: Float) {
         canvas.save()
         canvas.clipRect(0f, top, width, bottom)
-        canvas.drawColor(background)
         for (row in (offset / height).toInt().coerceAtLeast(0) until count) {
             val y = top + row * height - offset
             if (y >= bottom) break
@@ -91,7 +90,12 @@ internal abstract class ScrolledPicture(resources: Resources, bitmap: Bitmap, pa
     }
 
     override fun draw(canvas: Canvas) {
+        val list = rows.takeIf { offset != opened } ?: return super.draw(canvas)
+        // The rows are translucent, so those in the picture must not be below them.
+        canvas.save()
+        canvas.clipOutRect(0f, list.top, bitmap.width.toFloat(), list.bottom)
         super.draw(canvas)
-        if (offset != opened) rows?.drawAt(offset, canvas, bitmap.width.toFloat())
+        canvas.restore()
+        list.drawAt(offset, canvas, bitmap.width.toFloat())
     }
 }

@@ -97,6 +97,7 @@ internal class StandbyMotion(
     /** [x] is 0 where Muse stands at first and 1 on the other side. [t] is the share of the way that is over. */
     private fun step(x: Float, t: Float, lift: Float, hop: Float, order: List<View>) {
         lake.translationX = 55 - 110 * x
+        deck.glass.move(CARD - 192 * x, SCENERY + lake.translationX)
         // The dark side of the background is behind the clock. The scenery has its own on the left.
         shade.alpha = x
         pictureShade.alpha = 1f - x
@@ -129,8 +130,11 @@ internal class StandbyMotion(
         rotation = angle
     }
 
-    private companion object {
+    companion object {
+        /** The left edges of the card and of the scenery without their translation. They are the same in a call. */
+        const val CARD = 206f
+        const val SCENERY = -67f
         /** The mirror image would be at 746. The shadow of the card falls to the right, so Muse stands 8 further from it there. */
-        const val BESIDE_CARD = 754f
+        private const val BESIDE_CARD = 754f
     }
 }

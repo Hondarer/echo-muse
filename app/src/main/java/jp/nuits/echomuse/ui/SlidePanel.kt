@@ -30,11 +30,11 @@ import kotlin.math.ceil
 /** Why a slide cannot be drawn, in words that let Muse correct it. */
 internal class SlideProblem(val at: String, message: String) : Exception(message)
 
-/** The colors by their job. Muse names the job and never a color. */
+/** The colors by their job. Muse names the job and never a color. They are opaque, because a drawing can have things that lie on others. */
 internal object SlideColors {
     private val named = mapOf(
         "ink" to Color.WHITE, "soft" to SOFT, "accent" to 0xFF9AF4E3.toInt(), "good" to 0xFF7BE08F.toInt(), "caution" to 0xFFF2D024.toInt(), "bad" to 0xFFFF6B6E.toInt(),
-        "tile" to TILE, "line" to BUTTON, "background" to BACKGROUND, "a" to SERIES[0], "b" to SERIES[1], "c" to SERIES[2],
+        "tile" to 0xFF353535.toInt(), "line" to 0xFF474747.toInt(), "background" to BACKGROUND, "a" to SERIES[0], "b" to SERIES[1], "c" to SERIES[2],
     )
     val names get() = named.keys.joinToString(", ")
     fun of(name: String, at: String) = named[name] ?: throw SlideProblem(at, "Unknown color \"${name.take(40)}\". Use one of: $names.")
@@ -57,7 +57,6 @@ internal class SlidePanel(private val resources: Resources, private val image: (
     private fun render(slide: JSONObject): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(BACKGROUND)
         val title = slide.getString("title")
         val detail = slide.optString("detail")
         val font = paint(TITLE, true)
@@ -94,7 +93,6 @@ internal class SlidePanel(private val resources: Resources, private val image: (
             } else canvas.part(part, box, at)
         }
         lists.forEach { it() }
-        bitmap.setHasAlpha(false)
         return bitmap
     }
 

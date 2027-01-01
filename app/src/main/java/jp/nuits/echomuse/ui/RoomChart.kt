@@ -36,7 +36,6 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
     fun draw(trend: RoomHistory.Trend, alone: Boolean = false): Drawable {
         val bitmap = Bitmap.createBitmap(MusePictures.WIDTH, MusePictures.HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(SURFACE)
         val from = local(trend.from)
         val until = local(trend.until)
         val day = DateTimeFormatter.ofPattern("M/d HH:mm")
@@ -88,8 +87,6 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
             }, paint(NOISE))
         }
         canvas.times(from, until, trend, x)
-        // The shadow behind the picture needs to know that nothing shows through.
-        bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         return RoomPicture(context.resources, bitmap, trend, zone, if (alone) emptyList() else listOf(DevicePanel.ARROW to DeviceScreen.SUMMARY))
     }
@@ -175,10 +172,9 @@ internal class RoomChart(private val context: Context, private val zone: ZoneId 
         /** Leaves room for the numbers of the scale, which begin where the title does. */
         private const val LEFT = DisasterPanel.EDGE + 34
         private const val RIGHT = 716f
-        private const val SURFACE = 0xFF121F45.toInt()
-        private const val GAP = 0xFF23335F.toInt()
-        private const val GRID = 0xFF33457A.toInt()
-        private const val SOFT = 0xFFB4C1DF.toInt()
+        private const val GAP = DisasterPanel.TILE
+        private const val GRID = DisasterPanel.BUTTON
+        private const val SOFT = DisasterPanel.FAINT
         const val LIGHT = 0xFFC98500.toInt()
         private const val NOISE = 0xFF3987E5.toInt()
     }

@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.RectF
 import org.json.JSONObject
 
@@ -24,6 +25,7 @@ internal class DisasterPicture(resources: Resources, bitmap: Bitmap, private var
     /** Takes over what another panel of the same size shows, wherever this one is on the screen. Only on the main thread. */
     fun replace(other: DisasterPicture) {
         view = other.view
+        bitmap.eraseColor(Color.TRANSPARENT)
         Canvas(bitmap).drawBitmap(other.bitmap, 0f, 0f, null)
         invalidateSelf()
     }

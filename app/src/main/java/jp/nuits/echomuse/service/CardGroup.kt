@@ -22,9 +22,12 @@ internal interface CardGroup {
     suspend fun browse(view: String, show: (Drawable) -> Boolean)
 }
 
+/** A picture without a background of its own, which lies on the one of the cards, see [jp.nuits.echomuse.ui.CardGlass]. */
+internal interface CardDrawable
+
 /** A drawn card. Pressing one of its [parts] opens the view with that name, or nothing if it is empty. */
 internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, private val parts: List<Pair<RectF, String>>) :
-    BitmapDrawable(resources, bitmap), ExplainedPicture {
+    BitmapDrawable(resources, bitmap), ExplainedPicture, CardDrawable {
     /** The view to open for a point of the picture. A touch beside all parts opens nothing, and only the arrow leads back. */
     open fun at(x: Float, y: Float): String? = parts.firstOrNull { it.first.contains(x, y) }?.second?.ifEmpty { null }
 

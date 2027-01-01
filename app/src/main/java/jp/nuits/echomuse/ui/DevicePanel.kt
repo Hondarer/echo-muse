@@ -94,10 +94,7 @@ internal class DevicePanel(val context: Context, private val pages: List<DeviceP
     private fun picture(parts: List<Pair<RectF, String>>, facts: () -> JSONObject, draw: Canvas.() -> Unit): DevicePicture {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(BACKGROUND)
         canvas.draw()
-        // The shadow behind the picture needs to know that nothing shows through.
-        bitmap.setHasAlpha(false)
         bitmap.density = Bitmap.DENSITY_NONE
         return DevicePicture(context, bitmap, parts, facts)
     }

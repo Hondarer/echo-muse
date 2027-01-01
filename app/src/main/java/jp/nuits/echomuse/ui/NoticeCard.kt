@@ -2,10 +2,10 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.PhoneNotice
+import jp.nuits.echomuse.service.CardDrawable
 import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.MusePictures
@@ -209,6 +210,8 @@ internal class TalkCard(context: Context, start: () -> Unit, close: () -> Unit, 
     }
 }
 
+private class NoticePicture(resources: Resources, bitmap: Bitmap) : BitmapDrawable(resources, bitmap), CardDrawable
+
 /** The whole text of a notice, in the size and place of the cards of the standby screen. */
 @SuppressLint("ViewConstructor")
 internal class NoticeDetail(
@@ -216,7 +219,7 @@ internal class NoticeDetail(
     /** The user touches it, so it has to stay. */
     private val touch: () -> Unit,
     leave: () -> Unit, confirm: () -> Unit, private val open: (MuseNotice) -> Unit,
-) : FrameLayout(context) {
+) : FrameLayout(context), OnGlass {
     private val raised = Raised()
     private val area = RectF()
     private val title = context.text(DisasterPanel.TITLE.toInt(), true).apply { maxWidth = TITLE_WIDTH; isFallbackLineSpacing = false }
@@ -240,7 +243,7 @@ internal class NoticeDetail(
     private val position = Position()
     private val earlier = Arrow(R.string.cd_notice_earlier, false)
     private val later = Arrow(R.string.cd_notice_later, true)
-    private val back = BackButton(context) { leave() }
+    private val back = BackButton(context, onCard = true) { leave() }
     private val done = context.text(18, true).apply {
         setText(R.string.notice_confirm)
         gravity = Gravity.CENTER
@@ -248,7 +251,7 @@ internal class NoticeDetail(
         setOnClickListener { confirm() }
     }
     private var shown: MuseNotice? = null
-    /** For a picture of it, which gets its shadow and light where it is shown. */
+    /** For a picture of it, which gets its background, shadow and light where it is shown. */
     private var flat = false
 
     init {
@@ -315,12 +318,14 @@ internal class NoticeDetail(
     override fun onDraw(canvas: Canvas) {
         val edge = ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
-        if (!flat) raised.shadow(canvas, area)
-        canvas.drawRect(area, fill)
-        if (!flat) raised.light(canvas, area)
+        if (flat) return
+        raised.shadow(canvas, area)
+        glass.draw(canvas, area)
+        raised.light(canvas, area)
     }
 
-    private val fill = Paint().apply { color = DisasterPanel.BACKGROUND }
+    override var glass = CardGlass()
+    override var bare = false
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (shown != null && event.actionMasked != MotionEvent.ACTION_MOVE) touch()
@@ -402,9 +407,8 @@ internal class NoticeDetail(
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
             val bitmap = Bitmap.createBitmap(MusePictures.WIDTH, MusePictures.HEIGHT, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap).apply { translate(-ROOM.toFloat(), -ROOM.toFloat()) })
-            bitmap.setHasAlpha(false)
             bitmap.density = Bitmap.DENSITY_NONE
-            return BitmapDrawable(context.resources, bitmap)
+            return NoticePicture(context.resources, bitmap)
         }
 
         /** For the shadow, on each side. */

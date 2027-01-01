@@ -77,7 +77,7 @@ class CardAfterCallTest {
 
     /** A list that is 1000 longer than its room. */
     private fun list(): ScrolledPicture {
-        val rows = ScrolledRows(16, 80f, 0f, 60f, 340f, Color.BLACK, open = { row, offset -> "row $row at ${offset.toInt()}" }) {}
+        val rows = ScrolledRows(16, 80f, 0f, 60f, 340f, open = { row, offset -> "row $row at ${offset.toInt()}" }) {}
         return object : ScrolledPicture(activity.resources, Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).apply { density = Bitmap.DENSITY_NONE }, emptyList(), rows) {
             override fun facts(japanese: Boolean) = JSONObject()
         }
