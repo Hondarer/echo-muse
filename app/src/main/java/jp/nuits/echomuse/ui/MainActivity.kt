@@ -249,6 +249,9 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionBubbles: CaptionBubbles
+    private lateinit var callInfo: LinearLayout
+    /** A picture or a card is on the call screen, with the captions below it. */
+    private var callPictureShown = false
     private lateinit var callCards: CallCards
     private lateinit var callCameraView: CallCameraView
     private lateinit var cameraSwitch: android.widget.Switch
@@ -416,6 +419,10 @@ class MainActivity : Activity() {
         private const val SCENERY_WIDTH = CardGlass.WIDTH
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = CardGlass.HEIGHT
+        /** The size of the captions below a card, as a part of the usual one. */
+        private const val SMALL_CAPTIONS = .8f
+        /** The width of what is to the left of them. */
+        private const val BESIDE_CAPTIONS = 186
         /** What the icon and the margins leave of the 272 px button. */
         private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
@@ -1071,8 +1078,8 @@ class MainActivity : Activity() {
             maxLines = 1
         }
         place(callDate, 15, 69, 212, 26)
-        // The kind of the call and its time, just below the state.
-        val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
+        // The kind of the call and its time, at the bottom of the screen, so that a state of two lines fits above it.
+        callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
             setTextColor(CallTimer.NORMAL)
             maxLines = 1
@@ -1080,7 +1087,10 @@ class MainActivity : Activity() {
         callInfo.addView(callMode)
         callTimer = CallTimer(context)
         callInfo.addView(callTimer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 12 })
-        place(callInfo, 15, 428, 445, 24)
+        place(callInfo, 15, 448, 445, 24)
+        callInfo.pivotX = 0f
+        callInfo.pivotY = 24f
+        callTimer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitCallInfo() }
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -1134,8 +1144,6 @@ class MainActivity : Activity() {
         stageVisualizer = StageVisualizerView(context).apply { background = orb }
         callBodyFrame.addView(stageVisualizer, MATCH_PARENT, MATCH_PARENT)
         callHeaderText = label("", 23, true).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(mint)
         }
@@ -1148,12 +1156,17 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled = false
             // Lets a hint stand in the middle.
             isFillViewport = true
+            setFadingEdgeLength(20)
+            pivotX = 0f
+            pivotY = 0f
             setOnTouchListener { v, ev ->
                 // A touch at the bottom leaves nothing newer to jump to.
                 if (ev.action != MotionEvent.ACTION_CANCEL && v.canScrollVertically(1)) {
                     userScrolledUp = true
                     v.isVerticalScrollBarEnabled = true
-                    jumpLatestBtn.visibility = View.VISIBLE
+                    // It would cover the card.
+                    jumpLatestBtn.visibility = if (callPictureShown) View.GONE else View.VISIBLE
+                    captionBubbles.room = null
                     scheduleAutoScrollResume()
                 }
                 false
@@ -1162,14 +1175,15 @@ class MainActivity : Activity() {
             setOnScrollChangeListener { v, _, _, _, _ ->
                 if (userScrolledUp && !v.canScrollVertically(1)) followCaptions()
             }
-            captionBubbles = CaptionBubbles(context).apply {
-                // Some room at the top while the captions are short. Later it scrolls away with the first bubble.
-                setPadding(0, 16, 0, 0)
+            // At once, as the captions change their place and size when a card comes or goes.
+            addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if (bottom - top != oldBottom - oldTop && !userScrolledUp) scrollTo(0, captionBubbles.height)
             }
+            captionBubbles = CaptionBubbles(context)
             addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        // From the top edge of the screen. The last bubble ends 12 px above the buttons.
-        place(captionScrollView, 302, 0, 642, 392)
+        // Behind the cards, so that their shadow falls on it.
+        place(captionScrollView, 0, 0, 0, 0)
         callCards = CallCards(context, EchoMuseRuntime::openDashboard, EchoMuseRuntime.cardAbove, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
         val room = CallPictureView.ROOM
         place(callCards, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
@@ -1210,8 +1224,27 @@ class MainActivity : Activity() {
         arrangeCall(picture = false)
     }
 
-    /** The avatar is just above the state of the call. A picture takes the place of the captions and needs more room, so the avatar shrinks. */
+    /** The avatar is just above the state of the call. A picture takes the place of the captions and needs more room, so the avatar and the captions shrink. */
     private fun arrangeCall(picture: Boolean) {
+        callPictureShown = picture
+        captionScrollView.scaleX = if (picture) SMALL_CAPTIONS else 1f
+        captionScrollView.scaleY = captionScrollView.scaleX
+        captionScrollView.layoutParams = (if (picture) FrameLayout.LayoutParams((586 / SMALL_CAPTIONS).toInt(), (91 / SMALL_CAPTIONS).toInt()) else FrameLayout.LayoutParams(642, 392)).apply {
+            // Below the card, between the state and the buttons, or from the top edge of the screen. There the last bubble ends 12 px above the buttons.
+            if (picture) setMargins(206, 382, 0, 0) else setMargins(302, 0, 0, 0)
+        }
+        captionScrollView.isVerticalFadingEdgeEnabled = picture
+        captionBubbles.low = picture
+        // Some room at the top while the captions are short. Later it scrolls away with the first bubble.
+        captionBubbles.setPadding(0, if (picture) 0 else 16, 0, 0)
+        // Beside the captions, a long state gets two lines. The first one has the same place as a single one.
+        callHeaderText.gravity = Gravity.START or if (picture) Gravity.TOP else Gravity.CENTER_VERTICAL
+        callHeaderText.maxLines = if (picture) 2 else 1
+        callHeaderText.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (picture) 18f else 23f)
+        callHeaderText.layoutParams = (if (picture) FrameLayout.LayoutParams(BESIDE_CAPTIONS, 58) else FrameLayout.LayoutParams(445, 46)).apply {
+            setMargins(15, if (picture) 390 else 386, 0, 0)
+        }
+        fitCallInfo()
         val size = if (picture) 150 else 234
         val centerX = if (picture) 107 else 147
         val centerY = if (picture) 291 else 249
@@ -1224,6 +1257,12 @@ class MainActivity : Activity() {
         callRing.layoutParams = FrameLayout.LayoutParams(ring, ring).apply {
             setMargins(centerX - ring / 2, centerY - ring / 2, 0, 0)
         }
+    }
+
+    /** The kind of a video call and its time are wider than the room beside the captions. */
+    private fun fitCallInfo() {
+        callInfo.scaleX = if (callPictureShown && callTimer.right > BESIDE_CAPTIONS) BESIDE_CAPTIONS / callTimer.right.toFloat() else 1f
+        callInfo.scaleY = callInfo.scaleX
     }
 
     private fun buildSetupLayout() = FrameLayout(this).apply {
@@ -2261,6 +2300,7 @@ class MainActivity : Activity() {
         userScrolledUp = false
         captionScrollView.isVerticalScrollBarEnabled = false
         jumpLatestBtn.visibility = View.GONE
+        captionBubbles.room = if (callPictureShown) captionScrollView.layoutParams.height - captionScrollView.paddingBottom else null
     }
 
     private fun scheduleAutoScrollResume() {
@@ -2651,7 +2691,7 @@ class MainActivity : Activity() {
         callHangup.visibility = if (st.remoteCamera) View.GONE else View.VISIBLE
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown, st.listensMuted))
-        callHeaderText.text = when (st.callPhase) {
+        val state = when (st.callPhase) {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
             CallPhase.LISTENING -> when {
@@ -2719,6 +2759,9 @@ class MainActivity : Activity() {
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed }, st.dial != null)
+        // The two parts of a countdown get a line each.
+        callHeaderText.text = if (countdown && callPictureShown)
+            getString(if (st.listensMuted) R.string.call_phase_muted_countdown_lines else R.string.call_phase_countdown_lines, st.hangupSeconds) else state
         bargeInBtn.visibility = if (st.canInterrupt) View.VISIBLE else View.GONE
     }
 
@@ -2727,11 +2770,10 @@ class MainActivity : Activity() {
         callCameraView.show(shot)
         callCards.show(picture, hidden = shot != null)
         val covered = picture != null || shot != null || dials
-        if (covered == (captionScrollView.visibility != View.VISIBLE)) return
+        if (covered == callPictureShown) return
         arrangeCall(covered)
-        captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
         followCaptions()
-        if (!covered) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
+        captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun renderSetup(st: EchoMuseUiState) {

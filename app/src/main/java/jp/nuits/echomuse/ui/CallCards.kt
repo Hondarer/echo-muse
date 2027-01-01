@@ -75,7 +75,9 @@ internal class CallCards(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             slide.settle()
             back.forget()
-            if (inside(event.x, event.y)) PhotoCards.touch(shown)
+            // The captions are behind the room for the shadow.
+            if (!inside(event.x, event.y)) return false
+            PhotoCards.touch(shown)
         }
         return super.dispatchTouchEvent(event)
     }
