@@ -54,6 +54,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.BaseAdapter
@@ -233,6 +234,8 @@ class MainActivity : Activity() {
     private var poster: Poster? = null
     private var posterJob: Job? = null
     private val rest = RestTimer()
+    /** The same for the settings, which a forgotten touch must not leave open. */
+    private val settingsRest = RestTimer()
     /** The clip asked for with adb that has had its turn, and the end of that turn. */
     private var shownOrder: Motion? = null
     private var orderUntil = 0L
@@ -431,6 +434,7 @@ class MainActivity : Activity() {
         private const val SLEEP_AFTER_MS = 20 * 60_000L
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
+        private const val SETTINGS_REST_MS = 2 * 60_000L
         private const val FADE_MS = 300L
         /** A clip for the camera that starts later than this skips ahead. */
         private const val ACT_LATE_MS = 250L
@@ -468,6 +472,7 @@ class MainActivity : Activity() {
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
                 if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
+                leaveIdleSettings(EchoMuseRuntime.state.value, SystemClock.elapsedRealtime())
                 if (!standbyChange.running) walk.tick(standbyContainer.isShown && !phoneShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
@@ -793,6 +798,7 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        settingsRest.restart()
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             walk.touch(true)
             rest.restart()
@@ -1643,6 +1649,22 @@ class MainActivity : Activity() {
         if (raised) sensitivityNote.text = getString(R.string.settings_sensitivity_raised, formatThreshold((now * 100).roundToInt()))
     }
 
+    private fun closeSettings() {
+        chatDialog?.dismiss()
+        settingsOverlay.visibility = View.GONE
+        EchoMuseRuntime.endWakeTuning()
+    }
+
+    /**
+     * Goes back to the standby screen from the settings and all that they open, [SETTINGS_REST_MS] after the last touch.
+     * The time does not run during a test of the wake word, while the user can type, or under a screen of Android.
+     */
+    private fun leaveIdleSettings(st: EchoMuseUiState, now: Long) {
+        val busy = settingsOverlay.visibility != View.VISIBLE || !resumed || st.wakeTest?.running == true ||
+            chatDialog?.currentFocus is EditText
+        if (settingsRest.rested(now, emptySet(), astir = busy) >= SETTINGS_REST_MS) closeSettings()
+    }
+
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
@@ -2066,6 +2088,15 @@ class MainActivity : Activity() {
 
     private fun AlertDialog.Builder.showChatDialog() {
         chatDialog = show().apply {
+            // A dialog has a window of its own, so its touches do not come to the activity.
+            val window = window!!
+            val inner = window.callback
+            window.callback = object : Window.Callback by inner {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    settingsRest.restart()
+                    return inner.dispatchTouchEvent(event)
+                }
+            }
             getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(mint)
             getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE)
             getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(mint)
@@ -2280,9 +2311,7 @@ class MainActivity : Activity() {
         val stage = st.effectiveStage
         // A call that comes in is not hidden by the settings. The user can still open them during it.
         if (stage != ScreenStage.STANDBY || !st.isPaired || st.phone != null && !phoneOn) {
-            chatDialog?.dismiss()
-            settingsOverlay.visibility = View.GONE
-            if (st.wakeTuning) EchoMuseRuntime.endWakeTuning()
+            closeSettings()
         }
         if (stage != lastRenderedStage) {
             lastRenderedStage = stage
