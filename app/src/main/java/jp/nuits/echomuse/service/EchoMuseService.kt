@@ -67,6 +67,7 @@ import jp.nuits.echomuse.audio.ScreenSound
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.EchoPhone
+import jp.nuits.echomuse.phone.CallerCheck
 import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.NoticeBox
@@ -744,6 +745,12 @@ object EchoMuseRuntime {
         scope.launch { numberCheck.clear() }
     }
 
+    /** For the card that starts a call. Its answers come on the main thread. */
+    private fun checkDial(number: String, then: (CallerCheck) -> Unit): () -> Unit {
+        val job = scope.launch(Dispatchers.Main) { numberCheck.about(number, outgoing = true).collect { then(it) } }
+        return { job.cancel() }
+    }
+
     /** For a call that the user makes, the card before it has already asked. */
     private fun checkCaller(call: PhoneCall?, before: PhoneCall?) {
         if (call != null && before != null && call.number == before.number) return
@@ -853,7 +860,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
                 // Read before a call or a card needs them.
                 if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins)
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins, ::checkDial)
                 val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })

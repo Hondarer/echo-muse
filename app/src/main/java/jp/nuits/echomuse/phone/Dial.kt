@@ -26,6 +26,8 @@ internal interface DialActions {
     fun dial(number: String): Boolean
     fun name(number: String, then: (String) -> Unit)
     fun contacts(then: (List<PhoneContact>) -> Unit)
+    /** What is known about a number that is not in the contacts. More can follow until the returned function is called. */
+    fun check(number: String, then: (CallerCheck) -> Unit): () -> Unit
 }
 
 /** Which numbers this device calls. */

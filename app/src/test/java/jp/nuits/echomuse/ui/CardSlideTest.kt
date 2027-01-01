@@ -14,6 +14,7 @@ import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import jp.nuits.echomuse.phone.CallerCheck
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.phone.PhoneCall
@@ -53,6 +54,7 @@ class CardSlideTest {
         override fun dial(number: String) = true
         override fun name(number: String, then: (String) -> Unit) = then("")
         override fun contacts(then: (List<PhoneContact>) -> Unit) = then(emptyList())
+        override fun check(number: String, then: (CallerCheck) -> Unit) = {}
     }
     private var loads = true
     private var late = {}
@@ -411,8 +413,10 @@ class CardSlideTest {
         assertEquals(0, closed)
         assertTrue(dial.first)
         // Not from the button that calls.
+        deck.showDial(Dial.To("", "0900000000"), watched = false)
+        arrange()
         idle(1_100)
-        swipe(deck, 400f, x = 100f, y = 16 + 300f)
+        swipe(deck, 400f, x = 300f, y = 16 + 289f)
         assertEquals(0, closed)
         swipe(deck, 400f, x = 100f, y = 60f)
         assertEquals(1, closed)
