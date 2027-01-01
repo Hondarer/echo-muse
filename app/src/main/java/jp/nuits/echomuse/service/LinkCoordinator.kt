@@ -107,7 +107,7 @@ internal class LinkCoordinator(
         device = buildDeviceDescription(nodeId),
         registerDevice = false,
         appId = "hatch-web",
-        ownerGuard = { st.loadPairing()?.pairingId == target.ownerKey },
+        ownerGuard = { st.pairingMatchesOwner(target.ownerKey) },
     )
 
     fun clearPrewarmedVoiceLink(clearVmCache: Boolean) {
