@@ -26,6 +26,7 @@ import jp.nuits.echomuse.phone.PhoneContact
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.ScrolledPicture
 import jp.nuits.echomuse.service.ScrolledRows
+import jp.nuits.echomuse.ui.ContactPhoto.Companion.besides
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.arrow
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.backButton
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.centered
@@ -70,6 +71,9 @@ internal class DialCard(
     private val keypadHint = title(19, ORANGE).apply { maxLines = 2 }
     private val keypadNext = button(26, context.getString(R.string.dial_next)) { confirmTyped() }
 
+    private val photo = ContactPhoto(context)
+    /** Whom the [photo] was asked for. */
+    private var pictured: Dial.To? = null
     private val who = title(48)
     private val under = title(27, SECONDARY, bold = false)
     private val country = title(24, align = Gravity.END)
@@ -130,11 +134,12 @@ internal class DialCard(
         }
 
         heading(confirm)
-        confirm.put(who, 20, 76, 700, 62)
-        confirm.put(under, 20, 140, 700, 36)
+        confirm.put(photo, PHOTO_X, 80, PHOTO, PHOTO)
+        confirm.addView(who)
+        confirm.addView(under)
         confirm.put(country, 360, 14, 360, 40)
         confirm.put(verdict, 20, 176, 700, 36)
-        confirm.put(detail, 20, 212, 700, 30)
+        confirm.addView(detail)
         confirm.put(confirmCall, 210, 256, 320, 66)
         confirm.put(confirmHint, 20, 328, 700, 28)
     }
@@ -189,11 +194,20 @@ internal class DialCard(
 
     /** Only for the number of somebody who is not in the contacts. */
     private fun lookUp() {
+        findPhoto()
         stopCheck()
         stopCheck = {}
         check = null
         val one = to?.takeIf { dial != null && page == Page.CONFIRM && it.name.isEmpty() } ?: return
         stopCheck = actions()?.check(one.number) { if (to === one) { check = it; render() } } ?: {}
+    }
+
+    private fun findPhoto() {
+        val one = to?.takeIf { dial != null && it.name.isNotEmpty() }
+        if (one === pictured) return
+        pictured = one
+        photo.photo = null
+        if (one != null) actions()?.photo(one.number) { if (pictured === one) { photo.photo = it; render() } }
     }
 
     private fun confirmTyped() {
@@ -311,10 +325,22 @@ internal class DialCard(
                 else -> Color.WHITE
             })
             detail.text = if (it.name.isEmpty()) about?.detail.orEmpty() else it.past?.let(::past).orEmpty()
+            arrange()
             confirmCall.isEnabled = can(it.number)
             val hint = hint(it.number)
             confirmHint.text = hint.ifEmpty { if (from.isEmpty()) "" else context.getString(R.string.dial_costs) }
             confirmHint.setTextColor(if (hint.isEmpty()) SECONDARY else ORANGE)
+        }
+    }
+
+    /** The lines stand across the card, or next to the photo at its middle. */
+    private fun arrange() {
+        val beside = photo.photo != null
+        val x = if (beside) PHOTO_X + PHOTO + 28 else 20
+        val top = if (beside && detail.text.isEmpty()) 98 else 76
+        for ((line, y, h) in listOf(Triple(who, top, 62), Triple(under, top + 64, 36), Triple(detail, if (beside) top + 104 else 212, 30))) {
+            line.besides(beside)
+            line.layoutParams = LayoutParams(720 - x, h).apply { leftMargin = x; topMargin = y }
         }
     }
 
@@ -445,6 +471,8 @@ internal class DialCard(
         /** Around the card, for its shadow. */
         const val ROOM = CallPictureView.ROOM
         private const val KEYS = "123456789*0#"
+        private const val PHOTO_X = 60
+        private const val PHOTO = 144
         private const val MAX_DIGITS = 24
         private const val ROW = 82f
         private const val BACK = "back"

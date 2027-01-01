@@ -53,6 +53,7 @@ class CardSlideTest {
         override val ready = true
         override fun dial(number: String) = true
         override fun name(number: String, then: (String) -> Unit) = then("")
+        override fun photo(number: String, then: (Bitmap?) -> Unit) = then(null)
         override fun contacts(then: (List<PhoneContact>) -> Unit) = then(emptyList())
         override fun check(number: String, then: (CallerCheck) -> Unit) = {}
     }

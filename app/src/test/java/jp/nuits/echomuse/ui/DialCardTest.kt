@@ -42,6 +42,8 @@ class DialCardTest {
     private val checked = mutableListOf<String>()
     private var tell: (CallerCheck) -> Unit = {}
     private var stopped = 0
+    private val photographed = mutableListOf<String>()
+    private var give: (Bitmap?) -> Unit = {}
     private val people = List(3) { listOf(
         PhoneContact("見本 太郎", "090-0000-0000", "携帯", "みほん たろう"), PhoneContact("見本 太郎", "03-0000-0000", "自宅", "みほん たろう"), PhoneContact("和田見本", "03-0000-0001", "勤務先", "わだ"),
         PhoneContact("Sample", "03-0000-0002", "代表", ""),
@@ -50,6 +52,7 @@ class DialCardTest {
         override var ready = true
         override fun dial(number: String) = true.also { dialed += number }
         override fun name(number: String, then: (String) -> Unit) = then(if (number == "0900000000") "見本 太郎" else "")
+        override fun photo(number: String, then: (Bitmap?) -> Unit) { photographed += number; give = then }
         override fun contacts(then: (List<PhoneContact>) -> Unit) = then(people)
         override fun check(number: String, then: (CallerCheck) -> Unit): () -> Unit {
             checked += number
@@ -273,6 +276,31 @@ class DialCardTest {
     }
 
     private fun canCall() = card.shown().any { it is HoldButton }
+
+    @Test fun showsThePhotoOfAContactOnly() {
+        fun photo() = card.shown().filterIsInstance<ContactPhoto>().singleOrNull()?.photo
+        open(Dial.To("", "0312345678"))
+        assertTrue(photographed.isEmpty())
+        open(someone)
+        assertEquals(listOf("0900000000"), photographed)
+        assertEquals(null, photo())
+        val late = give
+        val face = SamplePhoto.of(300, 400)
+        give(face)
+        arrange()
+        assertEquals(face, photo())
+        assertTrue(texts().toString(), "見本 太郎" in texts())
+        save("photo")
+        open(someone.copy(past = null))
+        assertEquals("it is not of the next one", null, photo())
+        late(face)
+        assertEquals(null, photo())
+        give(face)
+        arrange()
+        save("photo-short")
+        give(null)
+        assertEquals(null, photo())
+    }
 
     private fun next() {
         card.shown().first { (it as? TextView)?.text == "次へ" }.performClick()

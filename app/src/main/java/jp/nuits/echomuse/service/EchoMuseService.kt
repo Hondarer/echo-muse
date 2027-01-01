@@ -733,7 +733,7 @@ object EchoMuseRuntime {
 
     internal fun closeDial() = _state.update { it.copy(dial = null) }
 
-    private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null) } }
+    private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null, phonePhoto = it.phonePhoto.takeIf { _ -> it.phone != null }) } }
 
     /** Finds out whose number it is, for a call and for the card that starts one. */
     internal val numberCheck = NumberCheck(
@@ -785,12 +785,21 @@ object EchoMuseRuntime {
         }
     }
 
+    private fun findPhoto(number: String) {
+        scope.launch {
+            val photo = phoneBook?.photo(number) ?: return@launch
+            _state.update { if (it.phone?.number == number) it.copy(phonePhoto = photo) else it }
+        }
+    }
+
     private fun phoneChanged(call: PhoneCall?) {
         if (call != null) dialingUntil = 0L
         val before = _state.getAndUpdate {
-            it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
+            it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number },
+                phonePhoto = it.phonePhoto.takeIf { _ -> call == null || call.number == it.phone?.number })
         }.phone
         checkCaller(call, before)
+        if (call != null && call.number != before?.number) findPhoto(call.number)
         mainHandler.removeCallbacks(phoneEndedOver)
         if (call == null) mainHandler.postDelayed(phoneEndedOver, PHONE_ENDED_MS)
         if (call == null || before != null) return

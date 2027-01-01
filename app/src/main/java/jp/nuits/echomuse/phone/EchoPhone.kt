@@ -2,6 +2,7 @@
 package jp.nuits.echomuse.phone
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -47,6 +48,7 @@ internal class EchoPhone private constructor(
     }
 
     override fun name(number: String, then: (String) -> Unit) = read(then) { phoneBook.name(number) }
+    override fun photo(number: String, then: (Bitmap?) -> Unit) = read(then) { phoneBook.photo(number) }
     override fun contacts(then: (List<PhoneContact>) -> Unit) = read(then) { phoneBook.entries() }
 
     override fun check(number: String, then: (CallerCheck) -> Unit) = lookUp(number, then)

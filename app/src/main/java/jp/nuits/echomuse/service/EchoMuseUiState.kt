@@ -5,6 +5,7 @@ import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
+import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
 
@@ -198,6 +199,8 @@ data class EchoMuseUiState(
     val phone: PhoneCall? = null,
     /** What is known about its number. */
     val caller: CallerCheck? = null,
+    /** Of the one in [phone] or [phoneEnded], from the contacts. */
+    val phonePhoto: Bitmap? = null,
     /** Whether numbers that are not in the contacts are looked up. The user has to turn it on, because Muse gets them. */
     val checksNumbers: Boolean = false,
     /** The call that has just ended, for a moment. */

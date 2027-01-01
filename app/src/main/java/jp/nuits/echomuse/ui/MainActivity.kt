@@ -2385,7 +2385,7 @@ class MainActivity : Activity() {
             placePortrait(besideCard)
         }
         standbyDeck.show(card, fade = watched)
-        standbyDeck.showPhone(st.phone, st.phoneEnded, st.caller)
+        standbyDeck.showPhone(st.phone, st.phoneEnded, st.caller, st.phonePhoto)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)
