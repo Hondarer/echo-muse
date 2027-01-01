@@ -73,4 +73,23 @@ class ReplyTurnTest {
         turns.response("response.done", JSONObject().put("id", "r2"))
         assertTrue(turns.isReplyDone)
     }
+
+    @Test fun aResponseWithoutSoundCountsAsSpeechOnlyWithoutTheHold() {
+        for (hold in listOf(false, true)) {
+            val playback = VoicePlayback(sink, true, {}, holdReplyTurn = hold, replyDone = { done }, clock = { now })
+            playback.event(JSONObject().put("type", "response.created").put("response", JSONObject().put("id", "r")))
+            assertEquals("r", playback.response)
+            assertEquals(!hold, playback.speaking)
+        }
+    }
+
+    @Test fun suppressedSpeechOfTheUserIsNoWork() {
+        val reports = mutableListOf<VoiceCallEvent>()
+        val turns = VoiceTurns { reports += it }
+        turns.turn(JSONObject().put("type", "hatch.voice.turn_started").put("submission_message_id", "s").put("item_id", "i"))
+        assertTrue(turns.working)
+        turns.suppress("i")
+        assertFalse(turns.working)
+        assertEquals(listOf(true, false), reports.filterIsInstance<VoiceCallEvent.WorkingChanged>().map { it.working })
+    }
 }
