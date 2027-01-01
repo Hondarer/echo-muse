@@ -88,7 +88,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         setWillNotDraw(false)
         visibility = GONE
 
-        ringing.put(title(21, MINT).apply { setText(R.string.phone_ringing) }, 20, 14, 700, 32)
+        ringing.put(title(21, MINT, align = Gravity.START).apply { setText(R.string.phone_ringing) }, 20, 16, 500, 32)
         ringing.put(ringingPhoto, PHOTO_X, 78, PHOTO, PHOTO)
         ringing.addView(country, LayoutParams(LayoutParams.WRAP_CONTENT, 42, Gravity.CENTER_HORIZONTAL).apply { topMargin = 52 })
         ringing.addView(caller)
