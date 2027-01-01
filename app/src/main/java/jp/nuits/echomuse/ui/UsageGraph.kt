@@ -1,0 +1,175 @@
+package jp.nuits.echomuse.ui
+
+import android.content.res.Resources
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.RectF
+import jp.nuits.echomuse.R
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.BUTTON
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
+import org.json.JSONObject
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** How long an allowance lasts until it starts again. */
+internal enum class UsagePeriod(val key: String, val label: Int, val start: (ZonedDateTime) -> ZonedDateTime) {
+    FIVE_HOURS("5h", R.string.usage_five_hours, { it.minusHours(5) }),
+    WEEK("week", R.string.usage_week, { it.minusWeeks(1) }),
+    MONTH("month", R.string.usage_month, { it.minusMonths(1) });
+
+    companion object {
+        val keys = entries.joinToString(", ") { it.key }
+        fun of(key: String) = entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * One allowance of any service, always as what is used. [used] and [target] are percent, and [used] can be above 100.
+ * [target] is where even use over the whole period would be now. It is null while the reset is unknown.
+ */
+internal class Usage(val name: String, val period: UsagePeriod, val used: Double, val amount: String?, val resets: ZonedDateTime?, now: ZonedDateTime) {
+    val target: Double? = resets?.let {
+        val start = period.start(it)
+        (100.0 * Duration.between(start, now).toMillis() / Duration.between(start, it).toMillis()).coerceIn(0.0, 100.0)
+    }
+    val level = when {
+        used >= 100 -> "bad"
+        target != null && used > target -> "caution"
+        else -> "a"
+    }
+
+    fun facts(): JSONObject = JSONObject().put("name", name).put("used_percent", percent(used)).put("target_percent", target?.let(::percent) ?: JSONObject.NULL)
+
+    companion object {
+        /** The clocks of the service and this device can differ a little. */
+        private val SLACK = Duration.ofMinutes(5)
+
+        /** 100 only if nothing is left. */
+        fun percent(value: Double) = if (value < 100) value.roundToInt().coerceAtMost(99) else value.roundToInt()
+
+        /** All allowances of a slide that [checkSlide] has accepted. */
+        fun of(slide: JSONObject, now: ZonedDateTime): List<Usage> {
+            val parts = slide.getJSONArray("parts")
+            return (0 until parts.length()).flatMap { i ->
+                val part = parts.getJSONObject(i)
+                if (part.getString("type") == "usage") of(part, "parts[$i]", now) else emptyList()
+            }
+        }
+
+        fun of(part: JSONObject, at: String, now: ZonedDateTime): List<Usage> {
+            val items = part.getJSONArray("items")
+            return List(items.length()) { of(items.getJSONObject(it), now, "$at.items[$it]") }
+        }
+
+        private fun of(item: JSONObject, now: ZonedDateTime, at: String): Usage {
+            val limit = item.optDouble("limit", 100.0)
+            val used = if (item.has("left")) limit - item.getDouble("left") else item.getDouble("used")
+            val period = UsagePeriod.of(item.getString("period"))!!
+            val resets = if (item.isNull("resets")) null else time(item.getString("resets"), now, "$at.resets")
+            if (resets != null) {
+                if (resets < now - SLACK) throw SlideProblem("$at.resets", "This time is over. Get the present usage, or leave resets out.")
+                if (period.start(resets) > now + SLACK) throw SlideProblem("$at.resets", "This is more than one period (${period.key}) ahead. Check resets and period.")
+            }
+            return Usage(item.getString("name"), period, used / limit * 100, if (item.has("limit")) amount(used, limit, item.optString("unit")) else null, resets, now)
+        }
+
+        private fun time(value: String, now: ZonedDateTime, at: String): ZonedDateTime = try {
+            OffsetDateTime.parse(value).atZoneSameInstant(now.zone)
+        } catch (_: DateTimeParseException) {
+            try {
+                LocalDateTime.parse(value).atZone(now.zone)
+            } catch (_: DateTimeParseException) {
+                throw SlideProblem(at, "Give the date and time, such as 2027-01-04T06:00 in the time zone of this device, or with an offset.")
+            }
+        }
+
+        private fun amount(used: Double, limit: Double, unit: String): String {
+            val format = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US))
+            return if (unit in listOf("$", "¥", "€", "£")) "$unit${format.format(used)} / $unit${format.format(limit)}"
+            else "${format.format(used)} / ${format.format(limit)}$unit"
+        }
+    }
+}
+
+/** Draws the allowances of all services in the same way: a bar of what is used, and a mark where even use would be now. */
+internal class UsageGraph(private val resources: Resources) {
+    fun draw(canvas: Canvas, rows: List<Usage>, box: RectF, now: ZonedDateTime, at: String) {
+        if (rows.size * ROW > box.height()) throw SlideProblem("$at.items", "Only ${(box.height() / ROW).toInt()} items fit here. Use the other half, or make two slides.")
+        val step = minOf(box.height() / rows.size, MOST)
+        val top = box.top + (box.height() - step * rows.size) / 2
+        rows.forEachIndexed { i, row -> canvas.row(row, RectF(box.left, 0f, box.right, ROW).apply { offset(0f, top + step * i + (step - ROW) / 2) }, now, "$at.items[$i]") }
+    }
+
+    private fun Canvas.row(row: Usage, box: RectF, now: ZonedDateTime, at: String) {
+        // An amount beside it already tells that this is what is used, and the name needs the room.
+        val share = if (row.amount != null) "${Usage.percent(row.used)}%" else resources.getString(R.string.usage_used, Usage.percent(row.used))
+        var right = end(share, box.right, box.top + 18, 23f, true, Color.WHITE)
+        if (row.amount != null) right = end(row.amount, right - 10, box.top + 18, 17f, false, SOFT)
+        start(row.name, box.left, box.top + 18, 20f, true, Color.WHITE, right - 12 - box.left, "$at.name")
+
+        val bar = RectF(box.left, box.top + 26, box.right, box.top + 38)
+        val round = bar.height() / 2
+        drawRoundRect(bar, round, round, fill(BUTTON))
+        if (row.used > 0) {
+            save()
+            clipPath(Path().apply { addRoundRect(bar, round, round, Path.Direction.CW) })
+            // At least a dot, so that a little use differs from none.
+            val end = bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), bar.height())
+            drawRoundRect(RectF(bar.left, bar.top, end, bar.bottom), round, round, fill(SlideColors.of(row.level, at)))
+            restore()
+        }
+
+        val base = box.top + 56
+        right = box.right
+        if (row.target != null) {
+            val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 2, bar.right - 2)
+            mark(x, bar.top - 4, bar.bottom + 4)
+            right = end(resources.getString(R.string.usage_target, Usage.percent(row.target)), right, base, 17f, false, Color.WHITE) - 9
+            // The same mark beside the word tells what it means.
+            mark(right, base - 14, base + 2)
+        }
+        val period = resources.getString(row.period.label)
+        val note = row.resets?.let { resources.getString(R.string.usage_resets, period, moment(it, now)) } ?: period
+        start(note, box.left, base, 17f, false, SOFT, right - 12 - box.left, "$at.period")
+    }
+
+    private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
+        drawRect(x - 3.5f, top, x + 3.5f, bottom, fill(BACKGROUND))
+        drawRect(x - 1.5f, top, x + 1.5f, bottom, fill(Color.WHITE))
+    }
+
+    private fun Canvas.end(value: String, right: Float, y: Float, size: Float, bold: Boolean, color: Int): Float {
+        val font = paint(size, bold, color)
+        return (right - font.measureText(value)).also { drawText(value, it, y, font) }
+    }
+
+    private fun Canvas.start(value: String, x: Float, y: Float, size: Float, bold: Boolean, color: Int, room: Float, at: String) {
+        val font = paint(size, bold, color)
+        val wide = font.measureText(value)
+        if (wide * .82f > room) throw SlideProblem(at, "Too long beside the figures. Keep about ${font.breakText(value, true, maxOf(room, 0f) / .82f, null)} characters.")
+        if (wide > room) font.textSize = size * room / wide
+        drawText(value, x, y, font)
+    }
+
+    private fun moment(time: ZonedDateTime, now: ZonedDateTime): String {
+        val pattern = if (time.toLocalDate() == now.toLocalDate()) "H:mm" else "M/d (E) H:mm"
+        return DateTimeFormatter.ofPattern(pattern, resources.configuration.locales[0]).format(time)
+    }
+
+    private companion object {
+        const val ROW = 61f
+        const val MOST = 84f
+    }
+}

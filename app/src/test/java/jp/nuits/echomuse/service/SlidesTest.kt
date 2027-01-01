@@ -60,6 +60,16 @@ class SlidesTest {
         assertSame(picture, CallCard.of(state.value)?.picture)
     }
 
+    @Test fun tellsMuseThePercentagesOfUsage() = runBlocking {
+        val data = JSONObject("""{"title":"A","parts":[{"type":"usage","items":[{"name":"b","left":70,"period":"week"}]}]}""")
+        val answer = slides.show(data) { error("Unused") }
+        assertTrue(answer.getBoolean("shown"))
+        for (usage in listOf(answer, slides.last!!.facts(true))) {
+            assertEquals("""[{"name":"b","used_percent":30,"target_percent":null}]""", usage.getJSONArray("usage").toString())
+        }
+        assertFalse(slides.show(slide("a")) { error("Unused") }.has("usage"))
+    }
+
     @Test fun doesNotShowAnImageInTheNextCall() = runBlocking {
         var shown = false
         val first = Slides(resources) { shown = true; true }
