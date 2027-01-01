@@ -5,6 +5,7 @@ import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
+import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import jp.nuits.muse.protocol.AvatarAssets
 
@@ -198,6 +199,10 @@ data class EchoMuseUiState(
     val phone: PhoneCall? = null,
     /** What is known about its number. */
     val caller: CallerCheck? = null,
+    /** Of the one in [phone] or [phoneEnded], from the contacts. */
+    val phonePhoto: Bitmap? = null,
+    /** Whether numbers that are not in the contacts are looked up. The user has to turn it on, because Muse gets them. */
+    val checksNumbers: Boolean = false,
     /** The call that has just ended, for a moment. */
     val phoneEnded: PhoneEnded? = null,
     /** Just arrived on the iPhone. Muse gets it only as [NoticeVoice] and [IphoneHistory] allow. */
@@ -210,6 +215,7 @@ data class EchoMuseUiState(
     val noticeVolume: Int? = null,
     /** The apps of the iPhone that have sent notifications, the latest first. */
     val noticeApps: List<NoticeApp> = emptyList(),
+    val appIcons: AppIconSet = AppIconSet(),
     /** Whether this device connects to the phone by itself. Null where it cannot. */
     val phoneReach: Boolean? = null,
     /** Whether the phone is connected for its music. Null without a phone. */

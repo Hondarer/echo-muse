@@ -399,7 +399,8 @@ internal class CallCoordinator(
         }
         var removed = false
         updateCall {
-            removed = it.callPicture != null && (it.callPicture === seen || pictureTurns.follows(it.callPicture))
+            // The card for calling somebody covers it and leads back to it.
+            removed = it.dial == null && it.callPicture != null && (it.callPicture === seen || pictureTurns.follows(it.callPicture))
             if (removed) it.copy(callPicture = null) else it
         }
         if (!removed) return

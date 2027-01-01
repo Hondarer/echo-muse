@@ -5,11 +5,15 @@ import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.MatrixCursor
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import org.junit.Assert.assertEquals
+import jp.nuits.echomuse.ui.SamplePhoto
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -20,7 +24,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+import java.io.File
 import java.time.Duration
 
 /** Answers each path with its rows, of the columns that are asked for. */
@@ -36,13 +42,17 @@ abstract class Rows : ContentProvider() {
 }
 
 class Contacts : Rows() {
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(photo, ParcelFileDescriptor.MODE_READ_ONLY)
+
     override fun rows(uri: Uri): List<Map<String, Any?>> {
         asked++
-        return people.map { (number, name) -> mapOf(Phone.NUMBER to number, Phone.DISPLAY_NAME to name, Phone.TYPE to Phone.TYPE_MOBILE) }
+        return people.map { (number, name) -> mapOf(Phone.NUMBER to number, Phone.DISPLAY_NAME to name, Phone.TYPE to Phone.TYPE_MOBILE, Phone.PHOTO_URI to photos[number]) }
     }
 
     companion object {
         var asked = 0
+        var photos = emptyMap<String, String>()
+        var photo: File? = null
         var people = emptyList<Pair<String, String>>()
     }
 }
@@ -54,12 +64,14 @@ class Calls : Rows() {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [30], application = Application::class)
 class PhoneBookTest {
     private val app = RuntimeEnvironment.getApplication()
 
     @Before fun fill() {
         Contacts.asked = 0
+        Contacts.photos = emptyMap()
         Contacts.people = listOf(
             "090-0000-0001" to "Aoi", "+81 90 0000 002" to "Ren", "0300000003" to "Aoi", "0300000003" to "Aoi", "+81300000003" to "Ren", "0300000003" to "Yui",
         )
@@ -84,6 +96,25 @@ class PhoneBookTest {
     @Test fun namesBothPeopleWithTheSameNumber() {
         allow()
         assertEquals("Aoi / Ren", PhoneBook(app).name("0300000003"))
+    }
+
+    @Test fun findsThePhotoOfOnePerson() {
+        allow()
+        val uri = "content://${ContactsContract.AUTHORITY}/display_photo/1"
+        Contacts.photo = File.createTempFile("photo", ".png").apply {
+            outputStream().use { SamplePhoto.of(400, 600).compress(Bitmap.CompressFormat.PNG, 100, it) }
+            deleteOnExit()
+        }
+        Contacts.photos = mapOf("090-0000-0001" to uri, "0300000003" to uri)
+        val book = PhoneBook(app)
+        assertEquals("smaller, but not too small", 200 to 300, book.photo("+819000000001")?.let { it.width to it.height })
+        assertNull("no photo", book.photo("0900000002"))
+        assertNull("two people", book.photo("0300000003"))
+        assertNull("withheld", book.photo(""))
+        assertTrue(book.report(), "1 with a photo" in book.report())
+        Contacts.photo = File("/nowhere")
+        assertNull("gone meanwhile", book.photo("09000000001"))
+        assertEquals(listOf(1, 1, 2, 4), listOf(96, 319, 320, 720).map { PhoneBook.sample(it, 160) })
     }
 
     @Test fun needsThePermission() {

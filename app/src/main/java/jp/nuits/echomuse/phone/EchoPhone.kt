@@ -2,6 +2,7 @@
 package jp.nuits.echomuse.phone
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -17,6 +18,7 @@ internal class EchoPhone private constructor(
     private val onChange: (PhoneCall?) -> Unit,
     /** The user calls somebody. [onChange] follows once the iPhone does it. */
     private val onDial: () -> Unit,
+    private val lookUp: (String, (CallerCheck) -> Unit) -> () -> Unit,
 ) : PhoneActions, DialActions {
     private val hands = HandsFree(context, phoneBook, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
@@ -46,7 +48,10 @@ internal class EchoPhone private constructor(
     }
 
     override fun name(number: String, then: (String) -> Unit) = read(then) { phoneBook.name(number) }
+    override fun photo(number: String, then: (Bitmap?) -> Unit) = read(then) { phoneBook.photo(number) }
     override fun contacts(then: (List<PhoneContact>) -> Unit) = read(then) { phoneBook.entries() }
+
+    override fun check(number: String, then: (CallerCheck) -> Unit) = lookUp(number, then)
 
     private fun <T> read(then: (T) -> Unit, look: () -> T) = reader.execute { look().let { main.post { then(it) } } }
 
@@ -93,7 +98,7 @@ internal class EchoPhone private constructor(
         private const val AFTER_PHONE_MS = 1_000L
 
         /** Null on a device without callaudio, which scripts/setup-phone-calls.ps1 installs. */
-        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit, onDial: () -> Unit): EchoPhone? =
-            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange, onDial).also { it.hands.start() } else null
+        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit, onDial: () -> Unit, lookUp: (String, (CallerCheck) -> Unit) -> () -> Unit): EchoPhone? =
+            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange, onDial, lookUp).also { it.hands.start() } else null
     }
 }

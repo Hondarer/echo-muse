@@ -67,10 +67,15 @@ import jp.nuits.echomuse.audio.ScreenSound
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.EchoPhone
+import jp.nuits.echomuse.phone.CallerCheck
 import jp.nuits.echomuse.phone.IphoneData
 import jp.nuits.echomuse.phone.IphoneNotices
 import jp.nuits.echomuse.phone.NoticeBox
 import jp.nuits.echomuse.phone.MicLoan
+import jp.nuits.echomuse.phone.KeystoreSealer
+import jp.nuits.echomuse.phone.NumberRecords
+import jp.nuits.echomuse.phone.NumberTexts
+import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PhoneBook
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
@@ -122,6 +127,7 @@ import java.io.File
 import jp.nuits.echomuse.ui.NoticeDetail
 import jp.nuits.echomuse.ui.DevicePanel
 import jp.nuits.echomuse.ui.IphoneCardPanel
+import jp.nuits.echomuse.ui.PhotoPicture
 import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
 import java.time.LocalDateTime
@@ -340,7 +346,7 @@ object EchoMuseRuntime {
     private val iphoneCards = IphoneCards(
         ::iphoneContent, clearNotices = pastNotices::clear, dial = { dial -> _state.update { if (it.phoneOn) it else it.copy(dial = dial) } }, draw = ::drawIphone,
     )
-    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone)
+    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone, about = { if (it.name.isEmpty()) numberCheck.known(it.raw) else null })
     private val callPreparer = CallPreparer(
         ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() }, nameOf = { phoneBook?.name(it).orEmpty() },
         problem = {
@@ -365,16 +371,22 @@ object EchoMuseRuntime {
     /** For Muse, in the call [callGen]. Like a picture, the card comes with its sound when Muse speaks about it. */
     private fun openDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
         dialProblem(_state.value, callGen)?.let { return it }
-        val pictures = callPictures ?: return showDial(dial, callGen)
-        pictures.openCard { showDial(dial, callGen) }
+        // Going back leads there, as if the user had opened the card.
+        val above = runCatching { iphoneCards.summary() }.onFailure { CallDiagnostics.record(CallPreparer.COMMAND, "no_summary") }.getOrNull()
+        val pictures = callPictures ?: return showDial(dial, above, callGen)
+        pictures.openCard { showDial(dial, above, callGen) }
         return null
     }
 
-    private fun showDial(dial: Dial.To, callGen: Long): CallPreparer.Problem? {
+    private fun showDial(dial: Dial.To, above: Drawable?, callGen: Long): CallPreparer.Problem? {
         var problem: CallPreparer.Problem? = null
         _state.update {
             problem = dialProblem(it, callGen)
-            if (problem == null) it.copy(dial = dial) else it
+            when {
+                problem != null -> it
+                above == null -> it.copy(dial = dial)
+                else -> it.copy(dial = dial, callPicture = above, callPictureFromChat = false)
+            }
         }
         if (problem == null) EarconPlayer.playPictureShown()
         return problem
@@ -395,13 +407,15 @@ object EchoMuseRuntime {
         val data = iphoneData
         // The notifications are in memory, so they do not wait for the others.
         fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
-        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null)
+        return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null,
+            about = { if (it.name.isEmpty()) numberCheck.brief(it.raw) else "" },
+            icons = _state.value.appIcons)
     }
 
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
 
     /** All cards of the standby screen, and what they lead to. */
-    @Volatile private var cardGroups: List<CardGroup> = listOf(deviceScreen, iphoneCards)
+    @Volatile private var cardGroups: List<CardGroup> = listOf(deviceScreen, iphoneCards, PhotoCards)
     private var resourceJob: Job? = null
     private var autoCallReadyJob: Job? = null
     private val announcer = NoticeAnnouncer(
@@ -421,6 +435,8 @@ object EchoMuseRuntime {
     private const val READ_NOTICE_MS = 3_000L
     /** How long the end of a call of the iPhone stays on the screen. */
     private const val PHONE_ENDED_MS = 3_000L
+    /** Until a call without a number counts as withheld. */
+    private const val NUMBER_MS = 1_500L
     private const val WORK_TICK_MS = 250L
     private const val TAKEN_MS = 5_000L
     private const val RAIN_CHECK_MS = 30_000L
@@ -564,6 +580,17 @@ object EchoMuseRuntime {
     private fun changeNoticeApps(change: NoticeApps.() -> Unit) {
         noticeApps.change()
         _state.update { it.copy(noticeApps = noticeApps.all()) }
+        updateAppIcons()
+    }
+
+    private val appIcons = AppIcons(
+        dir = { appContext?.let { File(it.filesDir, AppIcons.FOLDER) } },
+        country = { java.util.Locale.getDefault().country.ifEmpty { "US" } },
+        changed = { icons -> _state.update { it.copy(appIcons = icons) } },
+    )
+
+    private fun updateAppIcons() {
+        scope.launch { appIcons.update { noticeApps.all().map { it.id } } }
     }
 
     fun setNoticeApp(id: String, choice: NoticeChoice) {
@@ -707,13 +734,73 @@ object EchoMuseRuntime {
 
     internal fun closeDial() = _state.update { it.copy(dial = null) }
 
-    private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null) } }
+    private val phoneEndedOver = Runnable { _state.update { it.copy(phoneEnded = null, phonePhoto = it.phonePhoto.takeIf { _ -> it.phone != null }) } }
+
+    /** Finds out whose number it is, for a call and for the card that starts one. */
+    internal val numberCheck = NumberCheck(
+        scope,
+        enabled = { _state.value.checksNumbers },
+        records = NumberRecords({ storeDir?.let { File(it.parentFile, "number-records") } }, KeystoreSealer("number-records")),
+        texts = { appContext?.let(::NumberTexts) },
+        familiar = { key ->
+            val book = phoneBook
+            NumberCheck.familiar(key, book?.contacts(), book?.name(key).orEmpty(), iphoneData?.calls().orEmpty().filter { it.kind == PastCall.Kind.OUTGOING }.map { it.raw })
+        },
+        owner = { _state.value.pairedOwnerKey },
+        send = { owner, id, number, thread ->
+            val link = activeControlLink.get()?.takeIf { it.ownerKey == owner && it.session.isReadyAndOpen }?.session
+            link?.sendChat(sf(R.string.number_request, "Whose phone number is %3\$s? Search the web and answer with %1\$s, request_id %2\$s.", NumberCheck.COMMAND, id, number), sessionId = thread)
+            link != null
+        },
+        page = { webPictures.page(it) },
+    )
+    private var callerJob: Job? = null
+
+    fun setChecksNumbers(enabled: Boolean) {
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putBoolean("check_numbers", enabled)?.apply()
+        _state.update { it.copy(checksNumbers = enabled) }
+    }
+
+    fun clearNumberRecords() {
+        scope.launch { numberCheck.clear() }
+    }
+
+    /** For the card that starts a call. Its answers come on the main thread. */
+    private fun checkDial(number: String, then: (CallerCheck) -> Unit): () -> Unit {
+        val job = scope.launch(Dispatchers.Main) { numberCheck.about(number, outgoing = true).collect { then(it) } }
+        return { job.cancel() }
+    }
+
+    /** For a call that the user makes, the card before it has already asked. */
+    private fun checkCaller(call: PhoneCall?, before: PhoneCall?) {
+        if (call != null && before != null && call.number == before.number) return
+        callerJob?.cancel()
+        if (call == null) return
+        callerJob = scope.launch {
+            // The number can come a moment after the call.
+            if (call.number.isEmpty()) delay(NUMBER_MS)
+            val ringing = call.stage == PhoneCall.Stage.RINGING
+            numberCheck.about(call.number, outgoing = !ringing, ask = ringing).collect { check ->
+                _state.update { if (it.phone != null && it.phone.number == call.number) it.copy(caller = check) else it }
+            }
+        }
+    }
+
+    private fun findPhoto(number: String) {
+        scope.launch {
+            val photo = phoneBook?.photo(number) ?: return@launch
+            _state.update { if (it.phone?.number == number) it.copy(phonePhoto = photo) else it }
+        }
+    }
 
     private fun phoneChanged(call: PhoneCall?) {
         if (call != null) dialingUntil = 0L
         val before = _state.getAndUpdate {
-            it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number })
+            it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number },
+                phonePhoto = it.phonePhoto.takeIf { _ -> call == null || call.number == it.phone?.number })
         }.phone
+        checkCaller(call, before)
+        if (call != null && call.number != before?.number) findPhoto(call.number)
         mainHandler.removeCallbacks(phoneEndedOver)
         if (call == null) mainHandler.postDelayed(phoneEndedOver, PHONE_ENDED_MS)
         if (call == null || before != null) return
@@ -743,9 +830,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play`: MP3 on this VM, also in calls.
 - In a call, "show me" or "見せて" means on this screen, even if not named.
-- Calls show chat cards and image links. Post web pictures as full original image cards. Use `echo_muse.display.draw_url` only if you cannot post a card. Never send a picture twice.
+- Calls show chat cards and images. Post web pictures as original image cards, then call `${MusePictures.CAPTION_COMMAND}`. If you cannot, use `echo_muse.display.draw_url`. Never send one twice.
 - Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`.
-- Image file on this VM: `echo_muse.display.draw_file`.
+- Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
@@ -786,10 +873,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
                 _state.update {
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
+                        checksNumbers = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("check_numbers", false),
                         readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
                         noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
                         noticeApps = noticeApps.all())
                 }
+                updateAppIcons()
                 setOngoingSoundFrom(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("ongoing_sound_from", RoomNoise.ONGOING_FROM_RMS))
                 setQuietSeconds(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("quiet_seconds", _state.value.quietSeconds))
                 LastLux.load(ctx)
@@ -799,7 +888,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 startDisasters(ctx)
                 BluetoothMusic.start(ctx)
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins)
+                // Read before a call or a card needs them.
+                if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins, ::checkDial)
                 val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })
@@ -1560,7 +1651,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             "phone_ended" -> phoneChanged(null)
             "iphone_notice" -> {
-                val sample = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm."))
+                val sample = PhoneNotice(0, "LINE", s(R.string.phone_sample_name, "Hanako Yamada"), s(R.string.iphone_sample_text, "I'll be there around 6 pm."), app = "jp.naver.line")
                 noticeTurns.add(sample)
             }
             "iphone_ringing" -> _state.update {
@@ -1650,9 +1741,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 // It can be that of a sample. A real one is still among the cards.
                 if (_state.value.cardArrived) standbyDeck?.putAway()
             }
-            "picture" -> _state.update {
-                it.copy(callPhase = CallPhase.SPEAKING, callPicture = appContext?.getDrawable(R.drawable.lake))
+            "picture" -> previewPhotos().firstOrNull()?.let { photo ->
+                photo.album = listOf(photo)
+                _state.update { it.copy(callPhase = CallPhase.SPEAKING, callPicture = photo) }
             }
+            // On the standby screen, where the buttons work without a call.
+            "pictures" -> previewPhotos().firstOrNull()?.let { standbyDeck?.arrive(it, atNight = true) }
             "working", "working_long" -> _state.update {
                 val question = s(R.string.preview_user_line, "What's on for today?")
                 val emoji = "\uD83D\uDC40"
@@ -1709,6 +1803,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
+    /** One photo in three shapes: wide, upright and square. */
+    private fun previewPhotos(): List<PhotoPicture> {
+        val ctx = appContext ?: return emptyList()
+        val lake = (ctx.getDrawable(R.drawable.lake) as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return emptyList()
+        val side = minOf(lake.width, lake.height)
+        val photos = listOf(lake.width * 3 / 4 to lake.height, side / 2 to side, side to side).map { (width, height) ->
+            val part = android.graphics.Bitmap.createBitmap(lake, (lake.width - width) / 2, (lake.height - height) / 2, width, height)
+            PhotoPicture.of(ctx, android.graphics.drawable.BitmapDrawable(ctx.resources, part), s(R.string.preview_photo_caption, "A lake in the evening"))
+        }
+        PhotoCards.together(photos)
+        return photos
+    }
+
     private suspend fun browse(view: String, show: (Drawable) -> Boolean) {
         cardGroups.firstOrNull { it.has(view) }?.browse(view, show)
     }
@@ -1725,7 +1832,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val pressed = _state.value.let { it.callPicture ?: it.standbyCard }
                 val show = { panel: Drawable ->
                     val callGen = activeCallGen
-                    !isActive || callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
+                    !isActive || panel is PhotoCard && callPictures?.choose(panel) == true || callGen != 0L && showPicture(callGen, panel, fromChat = false, sound = false)
                 }
                 browse(view) { show(it) || standbyDeck?.follow(pressed, it) == true }
             } catch (e: CommandFailure) {
@@ -1768,6 +1875,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         deck.hold()
         // Some cards take a moment, and another one can come by itself meanwhile.
         val pressed = _state.value.standbyCard
+        PhotoCards.touch(pressed)
         if (view == null) return
         browseJob?.cancel()
         browseJob = scope.launch {
@@ -2658,13 +2766,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     private fun startCards(center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
         val rain = RainWatch(radar)
-        val groups = listOf(deviceScreen, iphoneCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
+        val groups = listOf(deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
         cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
             groups.flatMap { it.cards(kinds) }.sortedBy { it.kind }
         }, SystemClock::elapsedRealtime)
         standbyDeck = deck
         scope.launch { deck.run() }
+        scope.launch { PhotoCards.goOn(_state.map { it.standbyCard }) { next, from -> deck.open(next, from) } }
         scope.launch {
             // Nothing is read at night or during a call.
             state.map { st ->
@@ -3198,6 +3307,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 if (baseDir != null) AvatarSync.clearCache(baseDir)
             }
             noticeVoices.clear()
+            clearNumberRecords()
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3398,10 +3508,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         pictures = ChatPictures(
             threadId = threadId,
             load = { picture ->
-                noticeImages[picture.key] ?: run {
+                val loaded = noticeImages[picture.key] ?: run {
                     val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
                     MusePictures.load(link, webPictures, picture)
                 }
+                ChatPictures.Loaded(withContext(Dispatchers.Default) { photo(loaded.picture, picture.caption) }, loaded.content)
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
@@ -3642,6 +3753,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         false
     }
 
+    /** A picture that Muse shows, as a card. */
+    private fun photo(picture: Drawable, caption: String): Drawable = appContext?.let { PhotoPicture.of(it, picture, caption) } ?: picture
+
     private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
         _state.update {
@@ -3681,8 +3795,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         )
         return listOf(
             session.soundPlayCommand(player),
-            MusePictures.command(session) { beginPicture(ownerKey) },
-            MusePictures.urlCommand(webPictures) { beginPicture(ownerKey) },
+            MusePictures.command(session, ::photo) { beginPicture(ownerKey) },
+            MusePictures.urlCommand(webPictures, ::photo) { beginPicture(ownerKey) },
+            MusePictures.captionCommand { words ->
+                allowed()
+                if (activeCallGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
+                callPictures?.caption(words) ?: 0
+            },
             Slides.command(session, ::allowed, ::currentSlides),
             Slides.guide(::allowed),
             motions.command(session, ownerKey),
@@ -3756,7 +3875,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         ) { showPanel(ownerKey, it) } + iphoneHistory.command(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             inCall = { activeCallGen != 0L && activeCallOwnerKey == ownerKey },
-        ) { showPanel(ownerKey, it) } + callPreparer.command(
+        ) { showPanel(ownerKey, it) } + numberCheck.command(
+            ownerKey, allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) + callPreparer.command(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             call = { synchronized(callLock) { if (activeCallOwnerKey == ownerKey) activeCallGen else 0L } },
         ) + deviceLog.command(
@@ -3837,6 +3958,7 @@ class EchoMuseService : Service() {
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
         writer.println(EchoMuseRuntime.noticeVoiceReport())
         writer.println(EchoMuseRuntime.noticeAppsReport())
+        writer.println(EchoMuseRuntime.numberCheck.report())
     }
 
     companion object {

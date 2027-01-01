@@ -7,10 +7,12 @@ import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.AppIconSet
 import jp.nuits.echomuse.service.NoticeApp
 import jp.nuits.echomuse.service.NoticeChoice
 
@@ -25,6 +27,7 @@ internal class NoticeAppsPanel(
     private val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(context).apply { isScrollbarFadingEnabled = false; addView(rows, MATCH_PARENT, WRAP_CONTENT) }
     private var shown: List<NoticeApp>? = null
+    private var icons = AppIconSet()
 
     init {
         visibility = GONE
@@ -44,14 +47,15 @@ internal class NoticeAppsPanel(
     }
 
     /** [reads] is the switch for all apps. Without it, those to read are only shown. */
-    fun render(apps: List<NoticeApp>, reads: Boolean) {
+    fun render(apps: List<NoticeApp>, reads: Boolean, icons: AppIconSet = AppIconSet()) {
         if (visibility != VISIBLE) return
         note.setText(if (reads) R.string.notice_apps_note else R.string.notice_apps_note_silent)
         // The rows stay where they are while the user chooses, even if a notification arrives.
         val order = shown?.map { it.id }.orEmpty()
         val sorted = apps.sortedBy { app -> order.indexOf(app.id).let { if (it < 0) Int.MAX_VALUE else it } }
-        if (sorted == shown) return
+        if (sorted == shown && icons === this.icons) return
         shown = sorted
+        this.icons = icons
         rows.removeAllViews()
         for (app in sorted) rows.addView(row(app), LinearLayout.LayoutParams(MATCH_PARENT, 60).apply { bottomMargin = 8 })
     }
@@ -59,7 +63,8 @@ internal class NoticeAppsPanel(
     private fun row(app: NoticeApp) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         background = fill(0xFF253555.toInt(), 14f)
-        setPadding(18, 0, 10, 0)
+        setPadding(12, 0, 10, 0)
+        addView(ImageView(context).apply { setImageDrawable(AppIcon(context, icons[app.id])) }, LinearLayout.LayoutParams(44, 44).apply { marginEnd = 14 })
         addView(context.text(22, true).apply { text = app.name.ifEmpty { app.id } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         for ((choice, name) in names) {
             addView(button(name) { choose(app.id, choice) }.apply {

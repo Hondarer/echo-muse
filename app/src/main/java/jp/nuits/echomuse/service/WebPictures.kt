@@ -21,6 +21,7 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.UnknownHostException
+import java.nio.charset.Charset
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -31,7 +32,7 @@ import kotlin.coroutines.resumeWithException
  */
 internal class WebPictures(private val get: suspend (HttpUrl, Int) -> Reply = ::request) {
     /** [location] is set for a redirect only. [cut] means that the body was longer than the limit. */
-    class Reply(val status: Int, val location: String?, val html: Boolean, val body: ByteArray, val cut: Boolean)
+    class Reply(val status: Int, val location: String?, val html: Boolean, val body: ByteArray, val cut: Boolean, val charset: Charset? = null)
 
     /** The bytes of an image, or of the preview image that a web page names. */
     suspend fun load(address: String): ByteArray = try {
@@ -53,16 +54,31 @@ internal class WebPictures(private val get: suspend (HttpUrl, Int) -> Reply = ::
         throw CommandFailure("download_failed", "Could not download the image")
     }
 
+    /** The address and the source of a web page, after its redirects. Only its start if it is long. */
+    suspend fun page(address: String): Pair<HttpUrl, String> {
+        val start = httpsUrl(address) ?: throw CommandFailure("bad_params", "Provide an https:// address")
+        try {
+            // Nothing but a page is of use, so the rest is not read.
+            val (url, reply) = follow(start, maxBytes = 1)
+            if (!reply.html) throw CommandFailure("not_page", "The address does not lead to a web page")
+            return url to reply.body.toString(reply.charset ?: PageText.charset(reply.body))
+        } catch (_: BlockedAddress) {
+            throw CommandFailure("blocked_address", "The address does not lead to a public web server")
+        } catch (_: IOException) {
+            throw CommandFailure("download_failed", "Could not read the page")
+        }
+    }
+
     private fun image(reply: Reply): ByteArray {
         if (reply.cut) throw CommandFailure("too_large", "The image exceeds 4 MiB")
         return reply.body
     }
 
-    private suspend fun follow(start: HttpUrl): Pair<HttpUrl, Reply> {
+    private suspend fun follow(start: HttpUrl, maxBytes: Int = MusePictures.MAX_BYTES): Pair<HttpUrl, Reply> {
         var url = start
         repeat(MAX_REDIRECTS + 1) {
             WebAddress.checkLiteral(url.host)
-            val reply = get(url, MusePictures.MAX_BYTES)
+            val reply = get(url, maxBytes)
             if (reply.location == null) {
                 if (reply.status !in 200..299) {
                     throw CommandFailure("download_failed", "The web server returned HTTP ${reply.status}")
@@ -139,7 +155,7 @@ internal class WebPictures(private val get: suspend (HttpUrl, Int) -> Reply = ::
             if (location != null || !response.isSuccessful) return Reply(response.code, location, html, ByteArray(0), false)
             val limit = if (html) MAX_PAGE_BYTES else maxBytes
             val (body, cut) = readUpTo(response.body?.byteStream() ?: ByteArray(0).inputStream(), limit)
-            return Reply(response.code, null, html, body, cut)
+            return Reply(response.code, null, html, body, cut, type?.charset())
         }
 
         fun readUpTo(input: InputStream, limit: Int): Pair<ByteArray, Boolean> {

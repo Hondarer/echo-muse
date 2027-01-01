@@ -10,6 +10,7 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.service.MusePictures
+import jp.nuits.echomuse.service.PhotoCards
 
 /** The pictures and cards of the call screen. They change at once, and only follow the finger back to the card above. It has the room for the shadow around it. */
 @SuppressLint("ViewConstructor")
@@ -74,6 +75,7 @@ internal class CallCards(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             slide.settle()
             back.forget()
+            if (inside(event.x, event.y)) PhotoCards.touch(shown)
         }
         return super.dispatchTouchEvent(event)
     }

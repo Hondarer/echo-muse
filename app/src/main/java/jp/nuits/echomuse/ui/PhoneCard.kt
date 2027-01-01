@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -22,6 +23,7 @@ import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.TrackProgress
+import jp.nuits.echomuse.ui.ContactPhoto.Companion.besides
 
 /**
  * A call of the iPhone in the size and place of the cards of the standby screen. It covers whatever is there, comes and goes at once,
@@ -40,10 +42,14 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
     private val keypad = page()
     private val over = page()
 
-    private val country = context.text(26, true).apply { gravity = Gravity.CENTER; setPadding(20, 0, 20, 0) }
+    private val country = context.text(26, true).apply { gravity = Gravity.CENTER }
     private val caller = title(54)
     private val below = title(28, bold = false)
     private val detail = title(20, bold = false)
+
+    private val ringingPhoto = ContactPhoto(context)
+    private val talkingPhoto = ContactPhoto(context)
+    private val overPhoto = ContactPhoto(context)
 
     private val state = title(21, MINT, align = Gravity.START)
     private val time = title(26, bold = false, align = Gravity.END)
@@ -65,12 +71,14 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         background = fill(DisasterPanel.TILE, 12f)
     }
 
+    private val overTitle = title(24, MINT).apply { setText(R.string.phone_ended) }
     private val lastName = title(50)
     private val lasted = title(28, bold = false)
 
     private var call: PhoneCall? = null
     private var ended: PhoneEnded? = null
     private var check: CallerCheck? = null
+    private var photo: Bitmap? = null
     private var keypadOpen = false
     private val tick = Runnable { follow() }
 
@@ -80,7 +88,8 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         setWillNotDraw(false)
         visibility = GONE
 
-        ringing.put(title(21, MINT).apply { setText(R.string.phone_ringing) }, 20, 14, 700, 32)
+        ringing.put(title(21, MINT, align = Gravity.START).apply { setText(R.string.phone_ringing) }, 20, 16, 500, 32)
+        ringing.put(ringingPhoto, PHOTO_X, 78, PHOTO, PHOTO)
         ringing.addView(country, LayoutParams(LayoutParams.WRAP_CONTENT, 42, Gravity.CENTER_HORIZONTAL).apply { topMargin = 52 })
         ringing.addView(caller)
         ringing.addView(below)
@@ -90,8 +99,9 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
 
         talking.put(state, 20, 16, 500, 32)
         talking.put(time, 520, 16, 200, 32)
-        talking.put(other, 20, 62, 700, 66)
-        talking.put(under, 20, 130, 700, 36)
+        talking.put(talkingPhoto, PHOTO_X, 58, 116, 116)
+        talking.addView(other)
+        talking.addView(under)
         talking.put(mute, 83, 192, 132, 56)
         talking.put(keys, 227, 192, 132, 56)
         talking.put(volume, 371, 192, 286, 56)
@@ -111,14 +121,13 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
                 372 + i % 3 * 118, 28 + i / 3 * 80, 106, 68)
         }
 
-        over.put(title(24, MINT).apply { setText(R.string.phone_ended) }, 20, 82, 700, 40)
-        over.put(lastName, 20, 130, 700, 70)
-        over.put(lasted, 20, 206, 700, 44)
+        over.put(overPhoto, PHOTO_X, 86, PHOTO, PHOTO)
+        for (line in listOf(overTitle, lastName, lasted)) over.addView(line)
     }
 
-    /** Without a [new] call, [ended] is the one before it, for a moment. [check] tells more about a caller who is not in the contacts. */
-    fun show(new: PhoneCall?, ended: PhoneEnded? = null, check: CallerCheck? = null) {
-        if (new == call && ended == this.ended && check == this.check) return
+    /** Without a [new] call, [ended] is the one before it, for a moment. [check] tells more about a caller who is not in the contacts, and [photo] is of one who is. */
+    fun show(new: PhoneCall?, ended: PhoneEnded? = null, check: CallerCheck? = null, photo: Bitmap? = null) {
+        if (new == call && ended == this.ended && check == this.check && photo === this.photo) return
         val before = call
         if (new == null || new.stage == PhoneCall.Stage.RINGING || before == null || before.number != new.number) {
             keypadOpen = false
@@ -127,6 +136,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         call = new
         this.ended = ended.takeIf { new == null }
         this.check = check
+        this.photo = photo
         render()
     }
 
@@ -151,6 +161,10 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         for (each in listOf(ringing, talking, keypad, over)) each.visibility = if (each === page) VISIBLE else GONE
         if (now == null) {
             if (last == null) return follow()
+            overPhoto.photo = photo
+            overTitle.line(PHOTO, 82, 40)
+            lastName.line(PHOTO, 130, 70)
+            lasted.line(PHOTO, 206, 44)
             lastName.text = named(last.name, last.number)
             lasted.text = context.getString(R.string.phone_length, TrackProgress.text(last.ms))
         } else if (page === ringing) {
@@ -168,12 +182,19 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         val from = about?.country.orEmpty()
         country.visibility = if (from.isEmpty()) GONE else VISIBLE
         country.text = from
-        val edge = if (about?.unusual == true) ORANGE else Color.WHITE
-        country.setTextColor(edge)
-        country.background = fill(Color.TRANSPARENT, 21f, edge, 3)
-        val down = if (from.isEmpty()) 0 else 32
-        caller.at(20, 66 + down, 700, 66)
-        below.at(20, 142 + down, 700, 38)
+        // Who is in the contacts may well call from abroad.
+        country.setTextColor(if (about?.unusual == true && now.name.isEmpty()) ORANGE else Color.WHITE)
+        ringingPhoto.photo = photo
+        val beside = photo != null
+        (country.layoutParams as LayoutParams).apply {
+            gravity = if (beside) Gravity.START else Gravity.CENTER_HORIZONTAL
+            leftMargin = if (beside) PHOTO_X + PHOTO + PHOTO_GAP else 0
+            topMargin = if (beside) 70 else 52
+        }
+        val down = if (from.isEmpty()) 0 else if (beside) 22 else 32
+        // Next to the photo, the two lines stand at its middle.
+        caller.line(PHOTO, (if (beside) 100 else 66) + down, 66)
+        below.line(PHOTO, (if (beside) 170 else 142) + down, 38)
         detail.at(20, 180 + down, 700, 30)
         caller.text = named(now.name, now.number)
         second(below, now)
@@ -198,6 +219,9 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
             now.soundHere -> R.string.phone_active
             else -> R.string.phone_on_iphone
         })
+        talkingPhoto.photo = photo
+        other.line(116, 62, 66)
+        under.line(116, 130, 36)
         other.text = named(now.name, now.number)
         keypadName.text = other.text
         second(under, now)
@@ -334,6 +358,13 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
 
     private fun View.at(x: Int, y: Int, w: Int, h: Int) { layoutParams = LayoutParams(w, h).apply { leftMargin = x; topMargin = y } }
 
+    /** Across the card, or next to a photo that is [wide]. */
+    private fun TextView.line(wide: Int, y: Int, h: Int) {
+        besides(photo != null)
+        val x = if (photo == null) 20 else PHOTO_X + wide + PHOTO_GAP
+        at(x, y, 720 - x, h)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val edge = ROOM.toFloat()
         area.set(edge, edge, width - edge, height - edge)
@@ -349,6 +380,10 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
     companion object {
         /** Around the card, for its shadow. */
         const val ROOM = CallPictureView.ROOM
+        /** Above the left end of the buttons. */
+        private const val PHOTO_X = 83
+        private const val PHOTO = 160
+        private const val PHOTO_GAP = 28
         private const val KEYS = "123456789*0#"
         private const val GREEN = 0xFF2E9E5B.toInt()
         private const val RED = 0xFFC9414B.toInt()

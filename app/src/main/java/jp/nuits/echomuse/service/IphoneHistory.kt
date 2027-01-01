@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.graphics.drawable.Drawable
+import jp.nuits.echomuse.phone.NumberFinding
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.phone.PhoneMessage
@@ -26,6 +27,8 @@ internal class IphoneHistory(
     private val content: (IphoneList?) -> IphoneContent,
     private val draw: (IphoneView, IphoneContent) -> Drawable,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    /** What was found about a number that is not in the contacts. */
+    private val about: (PastCall) -> NumberFinding? = { null },
 ) {
     private enum class Kind(val id: String, val list: IphoneList?) {
         NOTICES("notices", IphoneList.NOTICES), CALLS("calls", IphoneList.CALLS), MISSED("missed_calls", IphoneList.CALLS),
@@ -91,6 +94,7 @@ internal class IphoneHistory(
         val notes = listOfNotNull(
             "The lists have only what reached this device: notifications of the last 24 hours since the app started, without the apps that the user turned off, and calls and messages only while the iPhone is connected. " +
                 "So if nothing is found, say that this device has none, and never that none came.",
+            "about_number is what a search found about the number. A caller can fake a number, so never say that a call was safe.".takeIf { found[IphoneList.CALLS].orEmpty().any { it.facts.has("about_number") } },
             "Nothing has from in it. The name can be written in another way, so call this again without from before you answer.".takeIf { from.isNotEmpty() && found.values.all { it.isEmpty() } },
         )
         return result.put("note", notes.joinToString(" "))
@@ -107,7 +111,12 @@ internal class IphoneHistory(
     }
 
     private fun item(call: PastCall) =
-        Item(call.time, listOf(call.name, call.number), JSONObject().put("name", call.name.ifEmpty { call.number }.ifEmpty { "unknown" }).put("kind", call.kind.name.lowercase()))
+        Item(call.time, listOf(call.name, call.number), JSONObject().put("name", call.name.ifEmpty { call.number }.ifEmpty { "unknown" }).put("kind", call.kind.name.lowercase())
+            .put("about_number", about(call)?.let(::facts)))
+
+    private fun facts(found: NumberFinding) = JSONObject().put("owner", found.organization.ifEmpty { "unknown" }).put("owner_confirmed_on_its_page", found.published)
+        .put("sites_with_reports_of_unwanted_calls", found.reports).put("checked", TIME.format(Instant.ofEpochMilli(found.checkedMs).atZone(zone())))
+        .put("sources", JSONArray(found.sources))
 
     private fun item(message: PhoneMessage) =
         Item(message.time, listOf(message.sender), JSONObject().put("from", message.sender).put("text", message.text.short()))

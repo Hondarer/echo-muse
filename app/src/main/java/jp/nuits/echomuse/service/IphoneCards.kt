@@ -18,6 +18,10 @@ internal class IphoneContent(
     val connected: Boolean, val notices: List<PastNotice>, val calls: List<PastCall>, val messages: List<PhoneMessage>, val now: Instant = Instant.now(),
     /** This device can make calls with the iPhone. */
     val calling: Boolean = false,
+    /** What is known about the number of a call without a name, for its row. */
+    val about: (PastCall) -> String = { "" },
+    /** Only for the screen. */
+    val icons: AppIconSet = AppIconSet(),
 ) {
     /** The missed calls of the last day. */
     val missed get() = calls.filter { it.kind == PastCall.Kind.MISSED && it.time > now.minus(Duration.ofDays(1)) }
@@ -68,6 +72,9 @@ internal class IphoneCards(
         val summary = if (CardKind.IPHONE in wanted && !content.empty) listOf(StandbyCard(CardKind.IPHONE) { draw(IphoneView.Summary, content) }) else emptyList()
         return summary + IphoneList.entries.filter { it.card in wanted && content.items(it).isNotEmpty() }.map { StandbyCard(it.card) { draw(IphoneView.Page(it, 0), content) } }
     }
+
+    /** The summary, which leads to all the others. Not on the main thread. */
+    fun summary(): Drawable = draw(IphoneView.Summary, content(null))
 
     override fun has(view: String) = view.startsWith(VIEW)
 

@@ -381,3 +381,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## 16. `libphonenumber`
+
+- **Repository**: <https://github.com/google/libphonenumber>, read through its Python port [`python-phonenumbers`](https://github.com/daviddrysdale/python-phonenumbers) 9.0.46
+- **Used in**: `assets/phone/areas-jp.tsv`, which holds the names of the places of Japanese area codes, and the calling codes of countries in `NumberOrigin.kt`. Both were put into another form.
+- **License**: Apache License 2.0, Copyright (C) The Libphonenumber Authors (the license text is referred to in section 2)

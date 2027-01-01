@@ -305,6 +305,7 @@ class MainActivity : Activity() {
     private lateinit var wakePausesSwitch: android.widget.Switch
     private lateinit var holdsMicSwitch: android.widget.Switch
     private lateinit var readsIphoneSwitch: android.widget.Switch
+    private lateinit var checksNumbersSwitch: android.widget.Switch
     private lateinit var wakeWordButton: TextView
     private lateinit var chatButton: TextView
     private lateinit var chatLabel: TextView
@@ -419,6 +420,8 @@ class MainActivity : Activity() {
         private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
         private const val TALK_ROOM_BESIDE_CARD = 124f
+        /** The circle of the button for the calls beside a card. */
+        private const val CARD_AUTO_CALL = 40
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
@@ -982,12 +985,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         panel.addView(cardMic)
-        // At the lower right of the avatar, on both sides of the screen. It is in front of the ring and covers a little of its edge.
+        // At the lower right of the avatar, on both sides of the screen. Its circle is small enough to keep the same distance
+        // to the ring of a notice and to the button below. A touch counts as far around it as on the other round buttons.
         cardAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }.apply {
-            setPadding(12, 0, 12, 0)
             visibility = View.GONE
         }
-        muse.place(cardAutoCallBtn, 185, 184, 50, 50)
+        muse.place(cardAutoCallBtn, 192, 191, 54, 54)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
@@ -999,13 +1002,11 @@ class MainActivity : Activity() {
             StandbyChange.Part(standbyNightBtn, standbyNightBtn),
             StandbyChange.Part(gear, gear),
             StandbyChange.Part(cardMic, micState, StandbyChange.Anchor.ICON) { if (it === cardMic) 30f else 25f },
-            StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { it.width.toFloat() },
+            StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { if (it === cardAutoCallBtn) CARD_AUTO_CALL.toFloat() else 54f },
         ), card = listOf(deckRoom), plain = listOf(lower, chatLabel, pinnedNoticeView))
         placePortrait = { card ->
-            val drop = if (!talkHidden) 0 else if (card) 46 else 35
-            for ((view, top) in listOf(portrait to 0, cardAutoCallBtn to 184)) {
-                view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply { topMargin = top + drop }
-            }
+            // Beside a card, the avatar has the same place as in a call and for a picture, with or without the button.
+            portrait.layoutParams = (portrait.layoutParams as FrameLayout.LayoutParams).apply { topMargin = if (talkHidden && !card) 35 else 0 }
         }
         arrangeStandby = { card ->
             fun View.at(x: Int, y: Int, w: Int, h: Int) {
@@ -1551,7 +1552,7 @@ class MainActivity : Activity() {
         // Without the part of the system for it, the rows for the connection are missing.
         val reaches = EchoMuseRuntime.phoneReach != null
         val notices = if (reaches) 2 else 0
-        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 3)
+        val iphone = group(R.string.settings_group_iphone, R.drawable.ic_phone, rows = notices + 5)
         phoneReachSwitch = settingSwitch(R.string.settings_row_phone_reach, EchoMuseRuntime::setPhoneReach)
         if (reaches) iphone.row(R.string.settings_row_phone_reach, 0).addView(phoneReachSwitch, 80, SETTINGS_ROW)
         phoneMusicButton = if (!reaches) null
@@ -1572,6 +1573,12 @@ class MainActivity : Activity() {
             noticeAppsPanel.open()
             renderSettings(EchoMuseRuntime.state.value)
         }.apply { maxWidth = 446 } // Room for two digits each.
+        checksNumbersSwitch = settingSwitch(R.string.settings_row_check_numbers, EchoMuseRuntime::setChecksNumbers)
+        iphone.row(R.string.settings_row_check_numbers, notices + 3).apply {
+            explained(getString(R.string.settings_check_numbers_help))
+            addView(checksNumbersSwitch, 80, SETTINGS_ROW)
+        }
+        iphone.row(R.string.settings_row_number_records, notices + 4).option(getString(R.string.settings_special_delete)) { confirmClearNumbers() }.apply { minWidth = 104 }
         iphoneGroup = iphone
         val weather = group(R.string.settings_group_weather, R.drawable.ic_cloud, rows = 7)
         weatherSwitch = settingSwitch(R.string.settings_row_weather, EchoMuseRuntime::setWeatherEnabled)
@@ -2093,6 +2100,15 @@ class MainActivity : Activity() {
             .showChatDialog()
     }
 
+    private fun confirmClearNumbers() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.settings_row_number_records))
+            .setMessage(getString(R.string.dialog_number_records_body))
+            .setPositiveButton(getString(R.string.settings_special_delete)) { _, _ -> EchoMuseRuntime.clearNumberRecords() }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
     private fun confirmMotions() {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.settings_row_motions))
@@ -2369,7 +2385,7 @@ class MainActivity : Activity() {
             placePortrait(besideCard)
         }
         standbyDeck.show(card, fade = watched)
-        standbyDeck.showPhone(st.phone, st.phoneEnded, st.caller)
+        standbyDeck.showPhone(st.phone, st.phoneEnded, st.caller, st.phonePhoto)
         val label = when (val selected = st.chats?.selected) {
             ChatTargets.MAIN -> getString(R.string.app_name)
             null -> getString(R.string.standby_chat_load_error)
@@ -2427,9 +2443,11 @@ class MainActivity : Activity() {
                 if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26, if (starts) mint else RESTING)
                 else button.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
             }
-            for ((button, radius) in listOf(standbyAutoCallBtn to 27f, cardAutoCallBtn to 25f)) {
-                button.background = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
-            }
+            fun circle(radius: Float) = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
+            standbyAutoCallBtn.background = circle(27f)
+            cardAutoCallBtn.background = InsetDrawable(circle(CARD_AUTO_CALL / 2f), (54 - CARD_AUTO_CALL) / 2)
+            // The background brought its own.
+            cardAutoCallBtn.setPadding(14, 0, 14, 0)
             standbyAutoCallBtn.contentDescription = getString(when {
                 !st.autoCalls -> R.string.cd_auto_calls_off
                 starts -> R.string.cd_auto_calls_on
@@ -2522,8 +2540,8 @@ class MainActivity : Activity() {
         val waiting = notices.firstOrNull()
         // While the user reads one, the others wait as well. The user has just asked for the talk, so they also wait behind it.
         val iphone = st.iphoneNotice.takeIf { st.noCall }
-        iphoneCard.show(iphone)
-        standbyDeck.showIphone(iphone)
+        iphoneCard.show(iphone, st.appIcons)
+        standbyDeck.showIphone(iphone, st.appIcons)
         // They come back when the time of the one from the iPhone is over.
         val talk = st.talk.takeIf { iphone == null }
         val notice = waiting.takeIf { st.openNotice == null && st.talk == null && iphone == null }
@@ -2829,7 +2847,8 @@ class MainActivity : Activity() {
         wakePausesSwitch.isChecked = st.wakePausesForSounds
         holdsMicSwitch.isChecked = st.holdsMicInReply
         readsIphoneSwitch.isChecked = st.readsIphone
-        noticeAppsPanel.render(st.noticeApps, st.readsIphone)
+        checksNumbersSwitch.isChecked = st.checksNumbers
+        noticeAppsPanel.render(st.noticeApps, st.readsIphone, st.appIcons)
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone

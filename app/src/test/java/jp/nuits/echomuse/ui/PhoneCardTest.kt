@@ -25,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -113,12 +114,52 @@ class PhoneCardTest {
         card.show(ring, check = CallerCheck("イギリスの番号", unusual = true, verdict = "迷惑電話の報告あり (2 サイト)", tone = CallerCheck.Tone.WARNING, detail = "自動音声の勧誘という報告"))
         assertEquals(before, answer())
         assertEquals(listOf("iPhone に着信", "イギリスの番号", "050-0000-0000", "迷惑電話の報告あり (2 サイト)", "自動音声の勧誘という報告"), texts())
+        assertEquals(0xFFFFB454.toInt(), (find("イギリスの番号") as TextView).currentTextColor)
         // Nobody looks up who is in the contacts.
-        card.show(ring.copy(name = "見本 太郎"), check = CallerCheck("イギリスの番号", verdict = "不明", detail = "初めての着信"))
+        card.show(ring.copy(name = "見本 太郎"), check = CallerCheck("イギリスの番号", unusual = true, verdict = "不明", detail = "初めての着信"))
+        assertEquals(0xFFFFFFFF.toInt(), (find("イギリスの番号") as TextView).currentTextColor)
         assertEquals(listOf("iPhone に着信", "イギリスの番号", "見本 太郎", "050-0000-0000"), texts())
         // Withheld.
         card.show(ring.copy(number = ""))
         assertEquals(listOf("iPhone に着信", activity.getString(R.string.phone_unknown)), texts())
+    }
+
+    private fun save(name: String) {
+        val out = System.getenv("DIAL_OUT") ?: return
+        card.sized(CARD_WIDTH, CARD_HEIGHT)
+        val shot = Bitmap.createBitmap(CARD_WIDTH, CARD_HEIGHT, Bitmap.Config.ARGB_8888)
+        card.draw(Canvas(shot))
+        File(out, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun thePhotoOfAContactDoesNotMoveTheButtons() {
+        val face = SamplePhoto.of(300, 400)
+        val known = ring.copy(name = "見本 太郎")
+        fun photo() = card.shown().filterIsInstance<ContactPhoto>().singleOrNull()?.photo
+        fun place(name: String) = card.sized(CARD_WIDTH, CARD_HEIGHT).let { find(name).let { it.left to it.top } }
+        card.show(known)
+        assertEquals(null, photo())
+        val answer = place("応答")
+        val state = place("iPhone に着信")
+        save("ring-plain")
+        card.show(known, photo = face)
+        assertEquals(face, photo())
+        assertEquals(answer, place("応答"))
+        save("ring-photo")
+        card.show(known, check = CallerCheck("イギリスの番号"), photo = face)
+        save("ring-photo-abroad")
+        card.show(talk)
+        val end = place("終了")
+        assertEquals("both stand at the top left", state, place("通話中"))
+        card.show(talk, photo = face)
+        assertEquals(face, photo())
+        assertEquals(end, place("終了"))
+        save("talk-photo")
+        card.show(null, PhoneEnded("見本 太郎", "", 201_000), photo = face)
+        assertEquals(face, photo())
+        save("over-photo")
+        card.show(ring)
+        assertEquals(null, photo())
     }
 
     private fun screen(st: EchoMuseUiState): Bitmap {

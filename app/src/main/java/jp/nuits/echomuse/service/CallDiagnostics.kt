@@ -12,11 +12,11 @@ internal object CallDiagnostics {
     private val httpStatus = Regex("http_\\d{3}")
     private val operations = MediaControls.descriptions.keys + setOf(
         PhoneSpeaker.STATUS, PhoneSpeaker.SET,
-        "control", "call", "device.guide", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", CallCard.COMMAND, Slides.SHOW, Slides.GUIDE, "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND,
+        "control", "call", "device.guide", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", CallCard.COMMAND, Slides.SHOW, Slides.GUIDE, "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND, MusePictures.CAPTION_COMMAND,
         "echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.switch", "echo_muse.chat.create", DeviceScreen.COMMAND, "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, ContinuedTalks.HAND_OVER, ContinuedTalks.READ, ContinuedTalks.OPERATION, DeviceLog.COMMAND, NightMode.STATUS, NightMode.SET,
-        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, IphoneCards.COMMAND, IphoneHistory.COMMAND, CallPreparer.COMMAND, MuseReactions.COMMAND,
+        StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, IphoneCards.COMMAND, IphoneHistory.COMMAND, NumberCheck.COMMAND, CallPreparer.COMMAND, MuseReactions.COMMAND,
         Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION, ToolNews.OPERATION, StartSound.OPERATION, NoticeVoice.OPERATION, StartSound.SCREEN,
     )
     private val events = setOf(

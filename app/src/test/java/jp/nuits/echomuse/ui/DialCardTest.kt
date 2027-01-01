@@ -12,6 +12,7 @@ import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import jp.nuits.echomuse.phone.CallerCheck
 import jp.nuits.echomuse.phone.Dial
 import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.phone.KanaIndex
@@ -38,6 +39,11 @@ import java.time.Instant
 class DialCardTest {
     private val dialed = mutableListOf<String>()
     private var closed = 0
+    private val checked = mutableListOf<String>()
+    private var tell: (CallerCheck) -> Unit = {}
+    private var stopped = 0
+    private val photographed = mutableListOf<String>()
+    private var give: (Bitmap?) -> Unit = {}
     private val people = List(3) { listOf(
         PhoneContact("見本 太郎", "090-0000-0000", "携帯", "みほん たろう"), PhoneContact("見本 太郎", "03-0000-0000", "自宅", "みほん たろう"), PhoneContact("和田見本", "03-0000-0001", "勤務先", "わだ"),
         PhoneContact("Sample", "03-0000-0002", "代表", ""),
@@ -46,7 +52,13 @@ class DialCardTest {
         override var ready = true
         override fun dial(number: String) = true.also { dialed += number }
         override fun name(number: String, then: (String) -> Unit) = then(if (number == "0900000000") "見本 太郎" else "")
+        override fun photo(number: String, then: (Bitmap?) -> Unit) { photographed += number; give = then }
         override fun contacts(then: (List<PhoneContact>) -> Unit) = then(people)
+        override fun check(number: String, then: (CallerCheck) -> Unit): () -> Unit {
+            checked += number
+            tell = then
+            return { stopped++ }
+        }
     }
     private val card = DialCard(Robolectric.buildActivity(Activity::class.java).setup().get(), { actions }) { closed++ }.also {
         (it.context as Activity).setContentView(it, FrameLayout.LayoutParams(WIDTH, HEIGHT))
@@ -106,7 +118,7 @@ class DialCardTest {
         save("else")
         open(Dial.To("見本 太郎", "117", byMuse = true, said = "見本太郎さん"))
         assertTrue(texts().toString(), "117" in texts())
-        assertFalse("海外の番号です" in texts())
+        assertTrue("a contact is not looked up", checked.isEmpty())
     }
 
     @Test fun onlyHoldingTheButtonCalls() {
@@ -159,8 +171,14 @@ class DialCardTest {
         idle(1_100)
         assertFalse("iPhone とつながっていません" in texts())
         open(Dial.To("", "+442079460000"))
-        assertTrue(texts().toString(), "海外の番号です" in texts())
+        assertTrue(texts().toString(), texts().containsAll(listOf("イギリスの番号", "高い通話料がかかることがあります")))
         save("abroad")
+        for ((number, country) in listOf("01012125550100" to "アメリカ・カナダなどの番号", "+9990000000" to "国不明の番号")) {
+            open(Dial.To("", number))
+            assertTrue(texts().toString(), country in texts())
+        }
+        open(Dial.To("", "+81300000000"))
+        assertFalse(texts().toString(), texts().any { it.endsWith("の番号") })
     }
 
     @Test fun aNumberThatWasEnteredOrIsInTheContacts() {
@@ -168,9 +186,14 @@ class DialCardTest {
         type("0900000000")
         assertTrue("見本 太郎" in texts())
         save("keypad")
+        assertFalse("no call from here", canCall())
+        next()
+        assertTrue(texts().toString(), "見本 太郎" in texts())
         idle(1_100)
-        touch(1_100, 175f, 303f)
+        touch(1_100, X, Y)
         assertEquals(listOf("0900000000"), dialed)
+        assertTrue(card.back())
+        assertTrue("back where it was entered", "次へ" in texts())
         open(null)
         open(Dial.Keypad)
         assertFalse("nothing is left of it", "0900000000" in texts())
@@ -196,6 +219,93 @@ class DialCardTest {
         assertEquals(0, closed)
         assertTrue(card.back())
         assertEquals(1, closed)
+    }
+
+    @Test fun looksUpOnlyAWholeNumberThatIsNotInTheContacts() {
+        open(Dial.Keypad)
+        type("0312345678")
+        assertTrue("not while it is entered", checked.isEmpty())
+        next()
+        assertEquals(listOf("0312345678"), checked)
+        tell(CallerCheck(verdict = "調べています…", detail = "東京周辺の固定電話"))
+        arrange()
+        assertTrue(texts().toString(), texts().containsAll(listOf("調べています…", "東京周辺の固定電話")))
+        save("asking")
+        tell(CallerCheck(verdict = "迷惑電話の報告あり (2 サイト)", tone = CallerCheck.Tone.WARNING, detail = "自動音声の勧誘という報告"))
+        arrange()
+        save("warned")
+        idle(1_100)
+        touch(1_100, X, Y)
+        assertEquals("a warning does not stop the call", listOf("0312345678"), dialed)
+        val before = stopped
+        assertTrue(card.back())
+        assertEquals(before + 1, stopped)
+        tell(CallerCheck(verdict = "遅れて届いた結果"))
+        assertFalse("遅れて届いた結果" in texts())
+        open(PastCall("", "03-1234-5678", PastCall.Kind.MISSED, Instant.now(), "0312345678").let { Dial.To("", it.raw, it) })
+        assertEquals(2, checked.size)
+        tell(CallerCheck(verdict = "見本商店の番号として公表", tone = CallerCheck.Tone.KNOWN, detail = "東京周辺の固定電話"))
+        arrange()
+        assertTrue(texts().toString(), texts().any { "不在着信" in it })
+        save("published")
+        open(Dial.To("", "+12025550100", byMuse = true, said = "見本商会"))
+        tell(CallerCheck(verdict = "不明 ・ 手がかりが見つかりません"))
+        arrange()
+        save("abroad-said")
+        open(someone)
+        assertEquals(3, checked.size)
+    }
+
+    /** It lies partly over the button for calling. */
+    @Test fun touchingNextAgainAndAgainNeverCalls() {
+        for (times in listOf(2, 10)) {
+            open(null)
+            open(Dial.Keypad)
+            type("0900000000")
+            repeat(times) { touch(80, 270f, 300f); idle(100) }
+            assertTrue(canCall())
+            assertTrue("$times", dialed.isEmpty())
+        }
+        open(null)
+        open(Dial.Keypad)
+        type("0900000000")
+        touch(80, 270f, 300f)
+        touch(3_000, 270f, 300f)
+        assertTrue(canCall())
+        assertTrue("the finger went on", dialed.isEmpty())
+    }
+
+    private fun canCall() = card.shown().any { it is HoldButton }
+
+    @Test fun showsThePhotoOfAContactOnly() {
+        fun photo() = card.shown().filterIsInstance<ContactPhoto>().singleOrNull()?.photo
+        open(Dial.To("", "0312345678"))
+        assertTrue(photographed.isEmpty())
+        open(someone)
+        assertEquals(listOf("0900000000"), photographed)
+        assertEquals(null, photo())
+        val late = give
+        val face = SamplePhoto.of(300, 400)
+        give(face)
+        arrange()
+        assertEquals(face, photo())
+        assertTrue(texts().toString(), "見本 太郎" in texts())
+        save("photo")
+        open(someone.copy(past = null))
+        assertEquals("it is not of the next one", null, photo())
+        late(face)
+        assertEquals(null, photo())
+        give(face)
+        arrange()
+        save("photo-short")
+        give(null)
+        assertEquals(null, photo())
+    }
+
+    private fun next() {
+        card.shown().first { (it as? TextView)?.text == "次へ" }.performClick()
+        idle(400)
+        arrange()
     }
 
     @Test fun thePagesMoveLikeCards() {

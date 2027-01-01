@@ -839,7 +839,7 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         // The rain can have any color, so the source needs a ground of its own.
         val source = paint(12f, false, SOFT)
         val length = source.measureText(s(R.string.rain_credit))
-        drawRect(WIDTH - length - 14, HEIGHT - 22f, WIDTH.toFloat(), HEIGHT.toFloat(), fill(0xB0191919.toInt()))
+        drawRect(WIDTH - length - 14, HEIGHT - 22f, WIDTH.toFloat(), HEIGHT.toFloat(), fill(SHADE))
         drawText(s(R.string.rain_credit), WIDTH - length - 7, HEIGHT - 7f, source)
         if (rain == null || frame == null) {
             below(region.shortName(japanese), 313f)
@@ -1092,6 +1092,10 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
         const val POSITION_GAP = 16
         /** Level with the lower edge of the buttons, the number looks too low. */
         const val POSITION_LIFT = 5
+        /** The ground for letters on a map of the rain or a photo, which can have any color. */
+        const val SHADE = 0xB0191919.toInt()
+        /** Of letters on a photo. */
+        const val TEXT_SHADOW = 0xC0000000.toInt()
         /** A button that leads nowhere now, and its arrow. */
         const val OFF = 0x0DFFFFFF
         const val OFF_ARROW = 0xFF656565.toInt()
@@ -1249,8 +1253,9 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
          * The number of a card, such as 1 / 10, left of the buttons that go through the cards.
          * What is seen of it ends a little above [bottom], the lower edge of the buttons, whatever the height of a line is in the fonts of the device.
          */
-        fun Canvas.position(value: String, right: Float, bottom: Float) {
-            val font = paint(18f, false, SOFT)
+        fun Canvas.position(value: String, right: Float, bottom: Float, onPhoto: Boolean = false) {
+            val font = paint(18f, false, if (onPhoto) Color.WHITE else SOFT)
+            if (onPhoto) font.setShadowLayer(3f, 0f, 1f, TEXT_SHADOW)
             val seen = Rect().also { font.getTextBounds(value, 0, value.length, it) }
             drawText(value, right - font.measureText(value), bottom - POSITION_LIFT - seen.bottom, font)
         }

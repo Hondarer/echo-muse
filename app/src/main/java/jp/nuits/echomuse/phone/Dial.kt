@@ -1,5 +1,7 @@
 package jp.nuits.echomuse.phone
 
+import android.graphics.Bitmap
+
 /** What the card for calling somebody opens with. */
 sealed interface Dial {
     /** The user enters a number or looks into the contacts. */
@@ -25,7 +27,11 @@ internal interface DialActions {
     /** Returns false if it does not even try. */
     fun dial(number: String): Boolean
     fun name(number: String, then: (String) -> Unit)
+    /** Null for somebody without a photo in the contacts. */
+    fun photo(number: String, then: (Bitmap?) -> Unit)
     fun contacts(then: (List<PhoneContact>) -> Unit)
+    /** What is known about a number that is not in the contacts. More can follow until the returned function is called. */
+    fun check(number: String, then: (CallerCheck) -> Unit): () -> Unit
 }
 
 /** Which numbers this device calls. */
