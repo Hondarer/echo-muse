@@ -21,6 +21,8 @@ import jp.nuits.echomuse.service.PhotoCards
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.arrow
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.position
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.TEXT_SHADOW
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -99,15 +101,14 @@ internal class PhotoPicture private constructor(private val context: Context, st
             drawRoundRect(button, 12f, 12f, fill(if (there) DisasterPanel.BUTTON else DisasterPanel.OFF))
             arrow(button.centerX(), button.centerY(), right, if (there) Color.WHITE else DisasterPanel.OFF_ARROW)
         }
-        val font = paint(18f, false, DisasterPanel.SOFT)
-        val place = context.getString(R.string.photo_position, album.indexOf(this@PhotoPicture) + 1, album.size)
-        drawText(place, EDGE + (POSITION - font.measureText(place)) / 2, button(true).centerY() + 6, font)
+        val first = button(false)
+        position(context.getString(R.string.photo_position, album.indexOf(this@PhotoPicture) + 1, album.size), first.left - DisasterPanel.POSITION_GAP, first.bottom, onPhoto = true)
         return ground.right
     }
 
     /** Like the source of the rain map, but larger, because it is there to be read. */
     private fun Canvas.caption(left: Float) {
-        val font = paint(CAPTION, false)
+        val font = paint(CAPTION, false).apply { setShadowLayer(3f, 0f, 1f, TEXT_SHADOW) }
         val shown = TextUtils.ellipsize(caption, font, WIDTH - left - 3 * PAD, TextUtils.TruncateAt.END).toString()
         drawRect(WIDTH - font.measureText(shown) - 2 * PAD, HEIGHT - CAPTION_GROUND, WIDTH, HEIGHT, fill(SHADE))
         drawText(shown, WIDTH - PAD - font.measureText(shown), HEIGHT - 9, font)
@@ -123,8 +124,8 @@ internal class PhotoPicture private constructor(private val context: Context, st
         private const val CAPTION = 20f
         private const val CAPTION_GROUND = 32f
         private const val PAD = 10f
-        /** A photo can have any color, so what is written on it needs a ground of its own. It is that of the source of the rain map. */
-        private const val SHADE = 0xB0191919.toInt()
+        /** A photo can have any color, so what is written on it needs a ground of its own. The photo is still seen in it, so the letters have a shadow as well. */
+        private const val SHADE = 0x80191919.toInt()
         /** In pixels of the card. */
         private const val BLUR = 32f
         /** So much smaller is the blurred image, which has no details. */
