@@ -54,6 +54,37 @@ class QuakeMapTest {
         }
     }
 
+    private fun early(latitude: Double?, longitude: Double?, cancelled: Boolean = false) =
+        panel.early(EarlyWarning("e", now, now, "近く", latitude, longitude, "10km", 7.0, Shaking.FOUR, emptyMap(), cancelled), iwata, "none", areas)
+
+    @Test fun theMapOfAnEarlyWarningIsAsCloseAsThatOfAVolcano() {
+        // Off the coast nearby, off Kushiro and off Okinawa.
+        for ((latitude, longitude) in listOf(34.418 to 138.951, 42.9 to 144.4, 26.2 to 127.7)) {
+            val frame = MapFrame.around(iwata.latitude, iwata.longitude, listOf(latitude to longitude), 430f, 480f)
+            val map = MapView(Canvas(), DisasterPanel.EARLY_MAP, frame.latitude, frame.longitude, frame.degrees, 960, 480)
+            val screen = early(latitude, longitude)
+            assertEquals(map.x(longitude), screen.x, .01f)
+            assertEquals(map.y(latitude), screen.y, .01f)
+            assertEquals(map.pixelsPerKm, screen.pixelsPerKm, 1e-4f)
+        }
+    }
+
+    @Test fun theMapOfAnEarlyWarningHasTheGrayOfTheCards() {
+        for (cancelled in listOf(false, true)) {
+            val picture = early(34.418, 138.951, cancelled).picture
+            val bitmap = Bitmap.createBitmap(960, 480, Bitmap.Config.ARGB_8888).also { picture.setBounds(0, 0, 960, 480); picture.draw(Canvas(it)) }
+            val colors = (530 until 960 step 5).flatMap { x -> (0 until 480 step 5).map { bitmap.getPixel(x, it) } }.groupingBy { it }.eachCount()
+            assertEquals(setOf(DisasterPanel.SEA, DisasterPanel.LAND), colors.entries.sortedByDescending { it.value }.take(2).map { it.key }.toSet())
+        }
+    }
+
+    @Test fun withoutAnEpicenterTheUserIsInTheMiddleOfTheMap() {
+        val screen = early(null, null)
+        assertEquals(745f, screen.x, .01f)
+        assertEquals(240f, screen.y, .01f)
+        assertEquals(0f, screen.pixelsPerKm)
+    }
+
     @Test fun theWayToTheEpicenterIsTheShorterOne() {
         assertEquals(204.0, MapFrame.shortWay(-156.0, 137.851), 1e-6)
         assertEquals(122.9, MapFrame.shortWay(122.9, 137.851), 1e-6)
