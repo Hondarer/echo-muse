@@ -420,6 +420,8 @@ class MainActivity : Activity() {
         private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
         private const val TALK_ROOM_BESIDE_CARD = 124f
+        /** The circle of the button for the calls beside a card. */
+        private const val CARD_AUTO_CALL = 40
         private const val SETTINGS_ROW = 52
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
@@ -983,12 +985,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         panel.addView(cardMic)
-        // At the lower right of the avatar, on both sides of the screen. It is in front of the ring and covers a little of its edge.
+        // At the lower right of the avatar, on both sides of the screen. Its circle is small enough to keep the same distance
+        // to the ring of a notice and to the button below. A touch counts as far around it as on the other round buttons.
         cardAutoCallBtn = roundButton(R.drawable.ic_auto_call, getString(R.string.cd_auto_calls_on)) { EchoMuseRuntime.toggleAutoCalls() }.apply {
-            setPadding(12, 0, 12, 0)
             visibility = View.GONE
         }
-        muse.place(cardAutoCallBtn, 185, 184, 50, 50)
+        muse.place(cardAutoCallBtn, 192, 191, 54, 54)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
@@ -1000,13 +1002,11 @@ class MainActivity : Activity() {
             StandbyChange.Part(standbyNightBtn, standbyNightBtn),
             StandbyChange.Part(gear, gear),
             StandbyChange.Part(cardMic, micState, StandbyChange.Anchor.ICON) { if (it === cardMic) 30f else 25f },
-            StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { it.width.toFloat() },
+            StandbyChange.Part(cardAutoCallBtn, standbyAutoCallBtn) { if (it === cardAutoCallBtn) CARD_AUTO_CALL.toFloat() else 54f },
         ), card = listOf(deckRoom), plain = listOf(lower, chatLabel, pinnedNoticeView))
         placePortrait = { card ->
-            val drop = if (!talkHidden) 0 else if (card) 46 else 35
-            for ((view, top) in listOf(portrait to 0, cardAutoCallBtn to 184)) {
-                view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply { topMargin = top + drop }
-            }
+            // Beside a card, the avatar has the same place as in a call and for a picture, with or without the button.
+            portrait.layoutParams = (portrait.layoutParams as FrameLayout.LayoutParams).apply { topMargin = if (talkHidden && !card) 35 else 0 }
         }
         arrangeStandby = { card ->
             fun View.at(x: Int, y: Int, w: Int, h: Int) {
@@ -2443,9 +2443,11 @@ class MainActivity : Activity() {
                 if (st.autoCalls) button.icon(R.drawable.ic_auto_call, 26, if (starts) mint else RESTING)
                 else button.icon(R.drawable.ic_auto_call_off, 26, 0xFFFFCF87.toInt())
             }
-            for ((button, radius) in listOf(standbyAutoCallBtn to 27f, cardAutoCallBtn to 25f)) {
-                button.background = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
-            }
+            fun circle(radius: Float) = if (st.autoCalls) roundedBg(0x12FFFFFF, radius, 0x2BFFFFFF, 1) else roundedBg(0x22FFCF87, radius, 0x99FFCF87.toInt(), 1)
+            standbyAutoCallBtn.background = circle(27f)
+            cardAutoCallBtn.background = InsetDrawable(circle(CARD_AUTO_CALL / 2f), (54 - CARD_AUTO_CALL) / 2)
+            // The background brought its own.
+            cardAutoCallBtn.setPadding(14, 0, 14, 0)
             standbyAutoCallBtn.contentDescription = getString(when {
                 !st.autoCalls -> R.string.cd_auto_calls_off
                 starts -> R.string.cd_auto_calls_on
