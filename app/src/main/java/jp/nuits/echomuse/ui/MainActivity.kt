@@ -191,7 +191,7 @@ class StageVisualizerView(context: android.content.Context) : View(context) {
 class MainActivity : Activity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var clockJob: Job? = null
-    private var blinkJob: Job? = null
+    /** Its state flips once per pass of [clockJob], so the colon is on for one second and off for the next. */
     private val colon = ColonSpan()
     /** The clocks that could not be seen when [colon] changed, so they still have to be drawn again. */
     private val staleClocks = mutableSetOf<TextView>()
@@ -487,7 +487,7 @@ class MainActivity : Activity() {
         }
         clockJob = uiScope.launch {
             while (isActive) {
-                updateClockText()
+                updateClockText(blink = true)
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
                 if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
@@ -516,14 +516,11 @@ class MainActivity : Activity() {
         super.onStart()
         started = true
         tellStandby()
-        blinkColon()
     }
 
     override fun onStop() {
         started = false
         tellStandby()
-        blinkJob?.cancel()
-        blinkJob = null
         showColon(true)
         super.onStop()
     }
@@ -2345,7 +2342,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun updateClockText() {
+    private fun updateClockText(blink: Boolean = false) {
         if (!::clockTextView.isInitialized) return
         val now = LocalDateTime.now()
         val timeText = TIME_FMT.format(now)
@@ -2360,19 +2357,8 @@ class MainActivity : Activity() {
             dateTextView.text = dateText
             callDate.text = dateText
         }
-    }
-
-    /** The colon follows the wall clock. Each wait is measured from it again, so that it neither drifts nor keeps a wrong state after the time is set. */
-    private fun blinkColon() {
-        blinkJob?.cancel()
-        blinkJob = uiScope.launch {
-            var phase = ClockBlink.at(System.currentTimeMillis())
-            while (isActive) {
-                showColon(phase.on)
-                delay(phase.nextMs)
-                phase = ClockBlink.after(phase.on, System.currentTimeMillis())
-            }
-        }
+        // After the text, so that a new minute and the new state of the colon are drawn in one frame.
+        if (blink && started) showColon(!colon.on)
     }
 
     private fun showColon(on: Boolean) {
