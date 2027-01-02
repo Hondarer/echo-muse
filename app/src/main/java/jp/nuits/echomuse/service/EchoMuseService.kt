@@ -915,7 +915,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
 - `echo_muse.audio.set_volume` (`.get_volume` first) and `echo_muse.display.set_brightness`: 0-100%.
-- For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it or a song or playlist, or on no_active_media_session.
+- For music, use `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて": `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it or a song or playlist, or on no_active_media_session.
 - On permission_required, ask the user to allow access and come back. On permission_pending, do not claim success: the device retries once and shows the result."""
 
     fun initialize(context: Context) {
