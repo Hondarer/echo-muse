@@ -838,7 +838,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`. ピン止め: `.pin`, also outside calls. Kept slides: `.list`.
 - Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
-- `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
+- `${AutoCalls.STATUS}` and `.set`: 自動会話. `.start`: call the user yourself.
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100%.
@@ -2006,11 +2006,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         closeSoundPlayer()
 
         if (!isCallGenActive(callGen)) return false
-        CallDiagnostics.record("call", if (briefing is DisasterBriefing) "briefing" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
+        CallDiagnostics.record("call", if (briefing is DisasterBriefing) "briefing" else if (briefing is MuseBriefing) "muse" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
         appContext?.let(CallVolume::matchVoice)
-        // A report or a notice has had a chime of its own.
-        if (briefing !is DisasterBriefing && !forNotices) EarconPlayer.playWakeChime()
+        // A report, a notice or Muse has had a chime of its own.
+        if (briefing?.byDevice != true && !forNotices) EarconPlayer.playWakeChime()
 
         val limitMs = _state.value.callLimitMinutes * 60_000L
         _state.update { s ->
@@ -3700,8 +3700,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         load = replyLoader(briefing.operation, ownerKey, vmId),
         play = replyPlayer(events, input),
         // From here on, the panel belongs to the call, which removes it like any other picture.
-        heard = { if (briefing is TalkBriefing) talks.begins(briefing.talk.id) else disasters?.dismiss() },
-        first = museFirst(briefing.operation, byDevice = briefing is DisasterBriefing, events, input, stopCall),
+        heard = {
+            when (briefing) {
+                is TalkBriefing -> talks.begins(briefing.talk.id)
+                is DisasterBriefing -> disasters?.dismiss()
+            }
+        },
+        first = museFirst(briefing.operation, byDevice = briefing.byDevice, events, input, stopCall),
     )
 
     private class TalkBriefing(val talk: ContinuedTalk, text: String) : CallBriefing(text, ContinuedTalks.OPERATION)
@@ -3715,11 +3720,21 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     /** The user touched the card, so Muse begins with the talk at once. */
     fun continueTalk() {
         val talk = talks.waiting ?: return
-        val briefing = TalkBriefing(talk, talkRequest(talk))
+        callWith(TalkBriefing(talk, talkRequest(talk)))
+    }
+
+    private val museCalls = MuseCalls(
+        { _state.value }, { isCallActive }, { room.quiet(SystemClock.elapsedRealtime()) }, { announcer.chime() },
+        call = { topic ->
+            callWith(MuseBriefing(sf(R.string.muse_call_request, " not something the user said. You asked for this call to talk about the following. Begin now, in at most three short sentences.\n\n%1\$s", topic)))
+        },
+    )
+
+    private fun callWith(briefing: CallBriefing): Boolean {
         // Muse prepares the first words while the call connects, but only if there is a call.
         val early = scope.async(start = CoroutineStart.LAZY) { prepareBriefing(briefing) }
         briefing.early = early
-        if (startVoiceCall(briefing = briefing)) early.start() else early.cancel()
+        return startVoiceCall(briefing = briefing).also { if (it) early.start() else early.cancel() }
     }
 
     fun closeTalk() {
@@ -3892,6 +3907,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
             set = ::setAutoCalls,
+        ) + museCalls.command(
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
         ) + NightMode.commands(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },

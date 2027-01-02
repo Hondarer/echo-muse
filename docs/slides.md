@@ -90,7 +90,7 @@ A kept slide is in one of two states. At most 20 are pinned, and together there 
 - If Muse sends the same new slide again within 5 minutes, there is no second one. Any other command can be repeated as well.
 - What is on the screen or on its way to Muse is a copy in memory, so it stays whole if the slide is deleted meanwhile. A pinned slide that ends while it is shown stays to the end of its turn.
 
-A new slide that is pinned appears at once with the sound of a picture, and then takes its turns (`CardArrival.pinned`). It never starts a call.
+A new slide that is pinned appears at once with the sound of a picture, and then takes its turns (`CardArrival.pinned`). It never starts a call. If Muse wants to talk as well, it has [`echo_muse.auto_call.start`](muse-protocol-scope.md#calls-that-the-device-starts-echo_museauto_call).
 
 - In night mode it makes no sound and only takes its turn after it. During a call, a phone call, a report on a disaster or while the settings are open, it waits for the end, at most 30 minutes. Of several, the last one appears.
 - While the cards are off, it appears once. `takes_turns` and `note` tell Muse so.

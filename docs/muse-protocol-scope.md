@@ -293,7 +293,8 @@ The device starts calls by itself for new notices, news flashes and earthquakes 
 - With `night_mode`, the most severe reports still start a call, as described under disaster information.
 - The speech bubble on the button is mint once all conditions for a notice have held for 3 seconds, gray while something prevents a call, and yellow with a line through it when it is turned off. In night mode it is gray, although a strong earthquake can still start a call. Other reports on disasters do not depend on the sound in the room.
 - `echo_muse.auto_call.set` takes `enabled` (true or false) and returns the same as the status. Its description asks Muse to use it only when the user asks.
-- `device.guide` names both commands. Results are listed by `dumpsys activity service` under the names of the commands.
+- `echo_muse.auto_call.start` lets Muse start a call by itself, with what it wants to talk about in `topic`. It needs no card. The conditions are those of a notice. If one is not met, `started` is false, and `blocked_by` has the reasons above, or `in_call`, `notice_first` (the device is about to read a notice), `call_starting` or `unavailable`. Otherwise the chime of a notice sounds, and Muse speaks first. The device hands `topic` back to it in the chat, because the call is not the turn in which Muse used the command. To show a card, Muse uses `echo_muse.slide.open` or `.show` in the call. The implementation is in [MuseCalls.kt](../app/src/main/java/jp/nuits/echomuse/service/MuseCalls.kt).
+- `device.guide` names these commands. Results are listed by `dumpsys activity service` under the names of the commands.
 
 ## Night mode (`echo_muse.night_mode.*`)
 

@@ -93,7 +93,7 @@ class DeviceControlsTest {
                 "echo_muse.talk.hand_over",
                 "echo_muse.talk.read",
                 "echo_muse.auto_call.status",
-                "echo_muse.auto_call.set",
+                "echo_muse.auto_call.set", "echo_muse.auto_call.start",
                 "echo_muse.night_mode.status",
                 "echo_muse.night_mode.set",
                 "echo_muse.log.read",
