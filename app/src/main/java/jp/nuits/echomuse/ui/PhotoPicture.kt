@@ -114,7 +114,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
         val font = paint(CAPTION, false).apply { setShadowLayer(3f, 0f, 1f, TEXT_SHADOW) }
         val shown = TextUtils.ellipsize(caption, font, WIDTH - left - 3 * PAD, TextUtils.TruncateAt.END).toString()
         drawRect(WIDTH - font.measureText(shown) - 2 * PAD, HEIGHT - CAPTION_GROUND, WIDTH, HEIGHT, fill(SHADE))
-        drawText(shown, WIDTH - PAD - font.measureText(shown), HEIGHT - 8, font)
+        drawText(shown, WIDTH - PAD - font.measureText(shown), HEIGHT - 7, font)
     }
 
     companion object {
@@ -124,9 +124,9 @@ internal class PhotoPicture private constructor(private val context: Context, st
         /** The room for the position, such as 1 / 8. */
         private const val POSITION = 64f
         private const val GROUND = 56f
-        private const val CAPTION = 18f
-        private const val CAPTION_GROUND = 29f
-        private const val PAD = 10f
+        private const val CAPTION = 14f
+        private const val CAPTION_GROUND = 24f
+        private const val PAD = 8f
         /** In pixels of the card. */
         private const val BLUR = 32f
         /** So much smaller is the blurred image, which has no details. */
