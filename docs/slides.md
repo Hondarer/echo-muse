@@ -101,7 +101,7 @@ A new slide that is pinned appears at once with the sound of a picture, and then
 - Outside a call, a slide that the user has seen before appears without a sound in its turn.
 - In a call, each slide that Muse pins appears at once with the sound of a picture, also one that was made before, and not again after the call. If it is on the screen already, only the pin with its time and the sound come. If it still waits for its turn, it gets the pin there and makes its usual sound. It keeps the order and the 8 seconds of the other slides, so the time of silence counts as for them. If too many wait, a new one comes after the call.
 - `show` with `pin` pins a slide and shows it with its pin from the start, with one sound. If it cannot be pinned, for example because 20 are, it is shown all the same, without a pin, with `pinned` false and the reason in `pin_problem`.
-- A button with a pin stands where other cards have the one to go back, and the title moves to its right. It leads to a page where the user can hold a button to take the card off. The time at which the slide was made is at the upper right. If the line is too long then, its words get smaller. In a call a pinned slide looks the same, also one that `open` shows, and changes at once when Muse pins it or takes it off. The button does nothing there, because its page would take the place of the slides that Muse talks about. The user can simply say so.
+- A button with a pin stands where other cards have the one to go back, and the title moves to its right. It leads to a page where the user can hold a button to take the card off. Every slide has the time at which it was made at the upper right, pinned or not. If the title and the detail would reach it, they get smaller. In a call a pinned slide looks the same, also one that `open` shows, and changes at once when Muse pins it or takes it off. The button does nothing there, because its page would take the place of the slides that Muse talks about. The user can simply say so.
 
 In **Settings → Standby cards → Kept cards**, the user has all of them (`KeptCardsPanel`) and can pin one, take it off, set it back to 32 hours and delete it, with the same `SlideStore`. Deleting asks first, because it cannot be undone. With 20 pinned, the buttons to pin another one are off and a line above tells why. The rows keep their places while the list is open. Muse cannot delete slides.
 
@@ -115,7 +115,7 @@ The look is that of [cards.md](cards.md): 740 x 364 pixels, its title, tiles and
 Slides for the screen of this device, 740 x 364 pixels, seen from 1 to 2 m away. You give the content, the device chooses sizes, colors and places in its theme.
 
 slide = {"title", "detail"?, "parts": [one or two parts, side by side], "left_percent"?: 30-70}
-- title: up to 24 Japanese characters. detail: a few words beside it, such as the date, unit or source.
+- title: up to 24 Japanese characters. detail: a few words beside it, such as the unit or source. The device writes the time at which you make the slide at the upper right, so do not repeat it in title or detail, and no "as of" (時点). Write a date only if the facts are of another time, such as yesterday's closing price.
 - Every part can have "title". It then stands in a box, which suits two things to compare.
 
 Parts:
@@ -135,7 +135,7 @@ drawing: begin with <svg viewBox='0 0 700 288'> (342 wide in half a slide). Only
 
 How to write:
 - One message for each slide. Say the details aloud and write only the key words, without full stops.
-- Use real numbers only, with their source or date in detail. Never make them up.
+- Use real numbers only, with their source in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
 - To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. For a new slide in a call, give show "pin":true. Otherwise pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. In a call, the slide then appears at once. At most 20 are pinned. Use "replace_oldest":true only if the user wants the oldest one to go then. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.

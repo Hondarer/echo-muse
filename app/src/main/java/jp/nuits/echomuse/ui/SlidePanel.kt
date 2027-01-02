@@ -12,6 +12,7 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.BUTTON
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL_GAP
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.EDGE
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEAD
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEIGHT
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.TILE
@@ -21,10 +22,12 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.line
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
+import jp.nuits.echomuse.R
 import org.json.JSONObject
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -46,17 +49,33 @@ internal val SERIES = listOf(0xFF1FA898.toInt(), 0xFFD9822B.toInt(), 0xFF7F8CF0.
 
 /** Draws a slide that Muse describes with data. */
 internal class SlidePanel(private val resources: Resources, private val now: ZonedDateTime = ZonedDateTime.now(), private val image: (String) -> Bitmap? = { null }) {
-    /** [heading] draws the line with the title and the detail in another way. It ends at [TOP]. */
-    fun draw(slide: JSONObject, heading: (Canvas.() -> Unit)? = null): Bitmap = try {
+    /** [button] is drawn where other cards have the one to go back. The title then begins beside it. */
+    fun draw(slide: JSONObject, button: (Canvas.() -> Unit)? = null): Bitmap = try {
         checkSlide(slide)
-        render(slide, heading)
+        render(slide, button)
     } catch (problem: SlideProblem) {
         throw problem
     } catch (_: Exception) {
         throw SlideProblem("slide", "Check the fields and simplify the slide.")
     }
 
-    private fun render(slide: JSONObject, heading: (Canvas.() -> Unit)?): Bitmap {
+    /** The title, the detail and the time for which the slide is drawn. The words get smaller if they would reach the time. The line ends at [TOP]. */
+    fun Canvas.heading(slide: JSONObject, button: (Canvas.() -> Unit)?) {
+        val title = slide.getString("title")
+        val detail = slide.optString("detail")
+        val time = resources.getString(R.string.slide_as_of, TIME.format(now))
+        val timeLeft = WIDTH - EDGE - paint(AS_OF, false).measureText(time)
+        val left = if (button == null) EDGE else HEAD
+        val titleWidth = paint(TITLE, true).measureText(title)
+        val all = titleWidth + if (detail.isEmpty()) 0f else DETAIL_GAP + paint(DETAIL, false).measureText(detail)
+        val fit = minOf(1f, (timeLeft - TIME_GAP - left) / all)
+        button?.invoke(this)
+        text(title, left, 44f, TITLE * fit, bold = true)
+        if (detail.isNotEmpty()) text(detail, left + (titleWidth + DETAIL_GAP) * fit, 44f, DETAIL * fit, SOFT)
+        text(time, timeLeft, 44f, AS_OF, SOFT)
+    }
+
+    private fun render(slide: JSONObject, button: (Canvas.() -> Unit)?): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val title = slide.getString("title")
@@ -65,12 +84,11 @@ internal class SlidePanel(private val resources: Resources, private val now: Zon
         val room = WIDTH - 2 * EDGE
         val wide = font.measureText(title)
         if (wide > room) throw SlideProblem("title", "The title is too long. Keep about ${font.breakText(title, true, room, null)} characters.")
-        if (heading != null) canvas.heading() else canvas.text(title, EDGE, 44f, TITLE, bold = true)
         if (detail.isNotEmpty()) {
             val left = EDGE + wide + DETAIL_GAP
             if (paint(DETAIL, false).measureText(detail) > WIDTH - EDGE - left) throw SlideProblem("detail", "The title and the detail do not fit into one line. Shorten one of them.")
-            if (heading == null) canvas.text(detail, left, 44f, DETAIL, SOFT)
         }
+        canvas.heading(slide, button)
         val parts = slide.getJSONArray("parts")
         val share = slide.optInt("left_percent", 50) / 100f
         // Measure both lists before drawing either, so their text has the same size.
@@ -396,6 +414,9 @@ internal class SlidePanel(private val resources: Resources, private val now: Zon
     companion object {
         /** Where the line with the title ends. */
         const val TOP = 62f
+        private const val AS_OF = 15f
+        private const val TIME_GAP = 16f
+        private val TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
         private const val BOTTOM = 350f
         private const val GAP = 16f
         private const val LEAD = 1.35f

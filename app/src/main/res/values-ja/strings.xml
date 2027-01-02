@@ -561,7 +561,7 @@
     <string name="cd_standby_card">待ち受けのカード</string>
     <string name="pinned_title">ピン止めしたカード</string>
     <string name="cards_pinned">ピン止めしてから 32 時間</string>
-    <string name="pinned_as_of">%1$s 時点</string>
+    <string name="slide_as_of">%1$s 時点</string>
     <string name="pinned_made">作成</string>
     <string name="pinned_until">ピン止めの期限</string>
     <string name="pinned_hold">長押しでピン止めを外す</string>

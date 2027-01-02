@@ -102,7 +102,7 @@ internal class Slides(
         const val TEXT = """Slides for the screen of this device, 740 x 364 pixels, seen from 1 to 2 m away. You give the content, the device chooses sizes, colors and places in its theme.
 
 slide = {"title", "detail"?, "parts": [one or two parts, side by side], "left_percent"?: 30-70}
-- title: up to 24 Japanese characters. detail: a few words beside it, such as the date, unit or source.
+- title: up to 24 Japanese characters. detail: a few words beside it, such as the unit or source. The device writes the time at which you make the slide at the upper right, so do not repeat it in title or detail, and no "as of" (時点). Write a date only if the facts are of another time, such as yesterday's closing price.
 - Every part can have "title". It then stands in a box, which suits two things to compare.
 
 Parts:
@@ -122,7 +122,7 @@ drawing: begin with <svg viewBox='0 0 700 288'> (342 wide in half a slide). Only
 
 How to write:
 - One message for each slide. Say the details aloud and write only the key words, without full stops.
-- Use real numbers only, with their source or date in detail. Never make them up.
+- Use real numbers only, with their source in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
 - To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. For a new slide in a call, give show "pin":true. Otherwise pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. In a call, the slide then appears at once. At most 20 are pinned. Use "replace_oldest":true only if the user wants the oldest one to go then. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.

@@ -20,8 +20,6 @@ import jp.nuits.echomuse.service.Slides
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_X
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_Y
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL_GAP
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.EDGE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEAD
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEIGHT
@@ -32,7 +30,6 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.WIDTH
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.backButton
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.button
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,35 +58,28 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
     private fun picture(draw: Canvas.() -> Unit): Bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also { Canvas(it).draw() }
 
     /** Draws a slide again as of the time at which it was made. If that is not possible, it gets its kept picture, of which only the line with the title can change. */
-    private fun drawn(entry: SlideEntry, content: SlideContent, heading: (Canvas.() -> Unit)? = null): Bitmap = try {
-        val at = content.drawnAt?.let(ZonedDateTime::parse) ?: entry.madeAt.atZone(ZoneId.systemDefault())
-        SlidePanel(context.resources, at) { path -> content.images[path]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.draw(JSONObject(content.slide), heading)
-    } catch (_: Exception) {
-        CallDiagnostics.record(SlideStore.OPERATION, "not_redrawn")
-        picture {
-            val below = Rect(0, if (heading == null) 0 else SlidePanel.TOP.toInt(), WIDTH, HEIGHT)
-            drawBitmap(KeptSlides.bitmap(content), below, below, null)
-            heading?.invoke(this)
+    private fun drawn(entry: SlideEntry, content: SlideContent, button: (Canvas.() -> Unit)? = null): Bitmap {
+        val slide = JSONObject(content.slide)
+        val at = content.drawnAt?.let { runCatching { ZonedDateTime.parse(it) }.getOrNull() } ?: entry.madeAt.atZone(ZoneId.systemDefault())
+        val panel = SlidePanel(context.resources, at) { path -> content.images[path]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+        return try {
+            panel.draw(slide, button)
+        } catch (_: SlideProblem) {
+            CallDiagnostics.record(SlideStore.OPERATION, "not_redrawn")
+            picture {
+                val below = Rect(0, SlidePanel.TOP.toInt(), WIDTH, HEIGHT)
+                drawBitmap(KeptSlides.bitmap(content), below, below, null)
+                with(panel) { heading(slide, button) }
+            }
         }
     }
 
     /** A pinned one has the button where other cards have the one to go back, and its title beside that. */
     override fun card(entry: SlideEntry, content: SlideContent, inCall: Boolean): SlidePicture {
         if (entry.until == null) return KeptPicture(context, drawn(entry, content), entry, content, emptyList())
-        val slide = JSONObject(content.slide)
-        val title = slide.getString("title")
-        val detail = slide.optString("detail")
-        val time = context.getString(R.string.pinned_as_of, TIME.format(local(entry.madeAt)))
-        val timeLeft = WIDTH - EDGE - paint(AS_OF, false).measureText(time)
-        val titleWidth = paint(TITLE, true).measureText(title)
-        val all = titleWidth + if (detail.isEmpty()) 0f else DETAIL_GAP + paint(DETAIL, false).measureText(detail)
-        val fit = minOf(1f, (timeLeft - TIME_GAP - HEAD) / all)
         val bitmap = drawn(entry, content) {
             button(BACK_X, BACK_Y)
             icon(BACK_X - ICON / 2f, BACK_Y - ICON / 2f, ICON)
-            text(title, HEAD, 44f, TITLE * fit, bold = true)
-            if (detail.isNotEmpty()) text(detail, HEAD + (titleWidth + DETAIL_GAP) * fit, 44f, DETAIL * fit, SOFT)
-            text(time, timeLeft, 44f, AS_OF, SOFT)
         }
         return KeptPicture(context, bitmap, entry, content, if (inCall) emptyList() else listOf(RectF(0f, 0f, HEAD, SlidePanel.TOP + 6) to KeptSlides.VIEW + entry.id + KeptSlides.OFF))
     }
@@ -124,8 +114,6 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
 
     companion object {
         private const val ICON = 24
-        private const val AS_OF = 15f
-        private const val TIME_GAP = 16f
         private val TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
         /** Where the button to take it off lies on the page. */
         val HOLD = RectF(190f, 246f, 550f, 318f)

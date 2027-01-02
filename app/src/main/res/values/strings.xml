@@ -562,7 +562,7 @@
     <string name="cd_standby_card">Card on the standby screen</string>
     <string name="pinned_title">Pinned cards</string>
     <string name="cards_pinned">For 32 hours after they are pinned</string>
-    <string name="pinned_as_of">As of %1$s</string>
+    <string name="slide_as_of">As of %1$s</string>
     <string name="pinned_made">Made</string>
     <string name="pinned_until">Pinned until</string>
     <string name="pinned_hold">Hold to take it off</string>

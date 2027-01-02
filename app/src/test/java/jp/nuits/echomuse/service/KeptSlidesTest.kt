@@ -335,6 +335,21 @@ class KeptSlidesTest {
         drawn().let { (card, kept) -> assertTrue(card.sameAs(kept)) }
     }
 
+    @Test fun aLongTitleEndsBeforeTheTime() {
+        val title = "今週のエネルギー利用量のまとめと見通し"
+        val long = runBlocking { Slides.make(app.resources, slide(REAL).put("title", title).put("detail", "家族 4 人")) { error("No image") }.picture!! }
+        kept.keep(long)
+        pin("id" to long.id)
+        val (entry, content) = store.read("me", long.id)!!
+        for (card in listOf(KeptSlides.bitmap(content), PinPanel(app).card(entry, content).bitmap)) {
+            // Right before the time, which is about 96 wide, nothing is drawn.
+            val columns = (600 until 625).filter { x -> (10 until 60).all { y -> card.getPixel(x, y) ushr 24 == 0 } }
+            assertTrue("free: $columns", columns.size >= 12)
+            assertTrue((625 until 720).any { x -> (10 until 60).any { y -> card.getPixel(x, y) ushr 24 != 0 } })
+        }
+        System.getenv("DEVICE_OUT")?.let { out -> File(out, "slide-long.png").outputStream().use { KeptSlides.bitmap(content).let { b -> Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888).also { c -> android.graphics.Canvas(c).run { drawColor(0xFF212121.toInt()); drawBitmap(b, 0f, 0f, null) } } }.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
     private class Call(resources: android.content.res.Resources, kept: KeptSlides, private val here: Boolean) {
         val shown = mutableListOf<SlidePicture>()
         val redrawn = mutableListOf<Pair<SlidePicture, Boolean>>()
