@@ -40,6 +40,9 @@ internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, privat
     /** The user pressed a part of [card], and this one opens for that. Not a strong reference, because a card is large. */
     fun openedFrom(card: Drawable) { from = WeakReference(card) }
 
+    /** Whether the user pressed something for this card. */
+    val wasPressedFor get() = from != null
+
     /** Whether this card opened because the user pressed a part of [card]. */
     fun pressedOn(card: Drawable?) = card != null && from?.get() === card
 

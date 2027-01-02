@@ -14,8 +14,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.CallLog
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Instant
 
 /** A message (SMS or iMessage) that the iPhone passed on. */
@@ -76,6 +81,17 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
     /** Reading the contacts and calls can take seconds. */
     private val worker by lazy { Handler(HandlerThread("iphone-data").apply { start() }.looper) }
     @Volatile private var known: List<PastCall>? = null
+    /** What Android had copied when it was last looked at. */
+    private var copy: List<PastCall>? = null
+    /** Read from the iPhone after Android had copied them, so they are newer. */
+    private var fetched: List<PastCall>? = null
+    /** When the iPhone told the calls. Those that ended here can be newer. */
+    @Volatile var callsAt: Instant? = null
+        private set
+    @Volatile private var address: String? = null
+    private val plan = RefreshPlan()
+    private val reading = Mutex()
+    @Volatile private var lastRead = "never"
     private val ended = EndedCalls()
     private var watching = false
     private val callWatcher = object : ContentObserver(null) {
@@ -103,7 +119,9 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
     }
 
     /** The iPhone came or went. It refuses until the user allows it there, so it is asked a few times. On the main thread. */
-    fun follow(connected: Boolean) {
+    fun follow(address: String?) {
+        this.address = address
+        val connected = address != null
         if (this.connected == connected) return
         this.connected = connected
         if (!connected) box.clear()
@@ -173,8 +191,52 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
     /** A call has ended here. On any thread. */
     fun add(call: PastCall) = ended.add(call.copy(number = CallerNumber.of(call.raw)))
 
+    /**
+     * Reads only the calls from the iPhone, unless they are no older than [age] in ms, a call is going on ([busy]), or it has just failed.
+     * The old ones stay until the new ones are complete. Returns when it is done.
+     */
+    suspend fun refresh(age: Long, busy: () -> Boolean) = reading.withLock {
+        val phone = address ?: return@withLock
+        if (busy() || !plan.due(age, SystemClock.elapsedRealtime())) return@withLock
+        withContext(Dispatchers.IO) {
+            val start = SystemClock.elapsedRealtime()
+            val asked = Instant.now()
+            val calls = runCatching { CallLists.read(phone) }
+            val now = SystemClock.elapsedRealtime()
+            lastRead = calls.fold({ "${it.size} calls" }, { "failed (${it.javaClass.simpleName})" }) + " in ${now - start}[ms]"
+            Log.i(TAG, "reading the calls: $lastRead")
+            calls.onFailure { plan.failed(now) }.onSuccess {
+                // It may have gone meanwhile, and another one come.
+                if (address == phone) take(it, asked, now)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun take(calls: List<PastCall>, asked: Instant, now: Long) {
+        plan.done(now)
+        fetched = calls
+        callsAt = asked
+        // The iPhone may need a moment to note a call.
+        ended.drop(asked.minusMillis(NOTED_MS))
+        readCalls()
+    }
+
+    /** The calls from the iPhone itself, until Android copies them anew or removes them because the iPhone has gone. */
+    private fun latest(): List<PastCall>? {
+        val now = copied() ?: return fetched
+        if (now != copy) {
+            copy = now
+            fetched = null
+            callsAt = Instant.now().takeIf { now.isNotEmpty() }
+            if (now.isNotEmpty()) plan.done(SystemClock.elapsedRealtime())
+        }
+        return fetched ?: now
+    }
+
     /** Android copies the calls without the names, so those come from the contacts. */
-    private fun readCalls(): List<PastCall> = copied()?.map { call ->
+    @Synchronized
+    private fun readCalls(): List<PastCall> = latest()?.map { call ->
         call.copy(name = call.name.ifEmpty { phoneBook.name(CallerNumber.real(call.number)) }, number = CallerNumber.of(call.number), raw = CallerNumber.real(call.number))
     }?.also {
         if (it.isEmpty() && !known.isNullOrEmpty()) ended.clear()
@@ -199,12 +261,13 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
 
     /** For dumpsys, from what was read before, as that runs on the main thread. It holds no names, numbers or messages. */
     fun report(): String = "iPhone data: ${if (ready()) "set up" else "not set up"}, connected=$connected, " +
-        "contacts=${phoneBook.report()}, calls=${known?.let { all -> "${all.size} (${all.count { it.name.isNotEmpty() }} with a name)" } ?: "not read yet"}, messages=${box.messages.size}, " +
+        "contacts=${phoneBook.report()}, calls=${known?.let { all -> "${all.size} (${all.count { it.name.isNotEmpty() }} with a name)" } ?: "not read yet"}, read again: $lastRead, messages=${box.messages.size}, " +
         "may receive messages=${may(Manifest.permission.RECEIVE_SMS)}"
 
     companion object {
         private const val TAG = "EchoMusePhone"
         private const val MAX_CALLS = 50
+        private const val NOTED_MS = 8_000L
         /** Hidden in the public SDK: names and extras of BluetoothMapClient. */
         private const val MESSAGE = "android.bluetooth.mapmce.profile.action.MESSAGE_RECEIVED"
         private const val EXTRA = "android.bluetooth.mapmce.profile.extra"

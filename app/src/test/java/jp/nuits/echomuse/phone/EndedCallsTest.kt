@@ -48,6 +48,31 @@ class EndedCallsTest {
         assertEquals(listOf(old), ended.with(listOf(old)))
     }
 
+    @Test fun whatTheIphoneHasToldIsNotNeededTwice() {
+        val ended = EndedCalls()
+        ended.add(past("1", Kind.INCOMING, 1), at(100))
+        ended.add(past("2", Kind.INCOMING, 300), at(400))
+        ended.drop(at(200))
+        assertEquals(listOf("2"), ended.with(emptyList()).map { it.raw })
+    }
+
+    @Test fun aMissedCallInTwoListsCountsOnce() {
+        val missed = past("1", Kind.MISSED, 5)
+        val answered = past("2", Kind.INCOMING, 9)
+        assertEquals(listOf(answered, missed), CallLists.joined(listOf(listOf(missed), listOf(missed.copy(kind = Kind.INCOMING), answered), emptyList())))
+    }
+
+    @Test fun readsAgainOnlyWhenItIsTime() {
+        val plan = RefreshPlan()
+        assertTrue(plan.due(60_000, 0))
+        plan.done(0)
+        assertFalse(plan.due(60_000, 59_000))
+        assertTrue("after a call", plan.due(5_000, 10_000))
+        plan.failed(100_000)
+        assertFalse(plan.due(300_000, 140_000))
+        assertTrue(plan.due(60_000, 160_000))
+    }
+
     @Test fun doesNotPrintTheNumber() {
         assertFalse("052" in live("a", PhoneCall.ACTIVE).toString())
     }

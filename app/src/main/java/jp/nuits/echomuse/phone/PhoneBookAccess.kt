@@ -21,8 +21,10 @@ internal class PhoneBookAccess(input: InputStream, private val output: OutputStr
     private var connection = ByteArray(0)
     private class Answer(val code: Int, val headers: Map<Int, ByteArray>)
 
-    fun open() {
-        send(CONNECT, byteArrayOf(0x10, 0, (MAX_PACKET shr 8).toByte(), MAX_PACKET.toByte()) + header(TARGET, SERVICE))
+    /** With [features], it also says what it can do, as a phone with version 1.2 of the profile may want. */
+    fun open(features: Int? = null) {
+        send(CONNECT, byteArrayOf(0x10, 0, (MAX_PACKET shr 8).toByte(), MAX_PACKET.toByte()) + header(TARGET, SERVICE) +
+            (features?.let { header(PARAMETERS, byteArrayOf(0x10, 4) + ByteArray(4) { i -> (it shr (24 - 8 * i)).toByte() }) } ?: ByteArray(0)))
         val answer = receive(fixed = 4)
         if (answer.code != OK) throw IOException("the phone refused: ${answer.code.toString(16)}")
         connection = answer.headers[CONNECTION]?.let { byteArrayOf(CONNECTION.toByte()) + it } ?: ByteArray(0)
@@ -98,7 +100,7 @@ internal class PhoneBookAccess(input: InputStream, private val output: OutputStr
         private const val PARAMETERS = 0x4C
         private const val CONNECTION = 0xCB
         private const val MAX_PACKET = 0x2000
-        private const val MAX_LIST = 1_000_000
+        private const val MAX_LIST = 16_000_000
         private val SERVICE = "796135f0f0c511d809660800200c9a66".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }
 }

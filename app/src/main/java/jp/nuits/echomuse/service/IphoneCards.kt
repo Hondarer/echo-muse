@@ -22,6 +22,8 @@ internal class IphoneContent(
     val about: (PastCall) -> String = { "" },
     /** Only for the screen. */
     val icons: AppIconSet = AppIconSet(),
+    /** When the iPhone told the calls, or null if that is unknown. */
+    val callsAt: Instant? = null,
 ) {
     /** The missed calls of the last day. */
     val missed get() = calls.filter { it.kind == PastCall.Kind.MISSED && it.time > now.minus(Duration.ofDays(1)) }
@@ -48,6 +50,16 @@ internal sealed interface IphoneView {
 
     /** The whole text of the item [at] the time in milliseconds, opened from the list at [offset]. */
     data class Item(override val list: IphoneList, val offset: Int, val at: Long) : IphoneView
+}
+
+/** A card about the iPhone that is on the screen. */
+internal interface IphoneCard {
+    /** What it shows, scrolled as it is now. */
+    val view: IphoneView
+    /** The calls that it was drawn with. */
+    val calls: List<PastCall>
+    /** The finger has let the list go, but it still moves. */
+    val moving: Boolean
 }
 
 /** The pages. The [id] is part of the names of the views, so it has no underscore. */

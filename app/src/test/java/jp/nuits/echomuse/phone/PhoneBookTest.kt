@@ -171,7 +171,7 @@ class PhoneBookTest {
         allow()
         Contacts.people = emptyList()
         val data = IphoneData(app, PhoneBook(app))
-        data.follow(true)
+        data.follow("00:00:00:00:00:01")
         val worker = shadowOf(ShadowLooper.getAllLoopers().single { it.thread.name == "iphone-data" })
         fun asked(ms: Long): List<Boolean> {
             // It runs on its own thread, so what was just posted has to begin before the clock moves on.
@@ -185,7 +185,7 @@ class PhoneBookTest {
         Contacts.people = listOf("09000000009" to "Yui")
         app.contentResolver.notifyChange(ContactsContract.AUTHORITY_URI, null)
         assertEquals(listOf(false, true, false, false), asked(240_000))
-        data.follow(false)
+        data.follow(null)
         assertEquals(4, asked(2_000_000).size)
     }
 }

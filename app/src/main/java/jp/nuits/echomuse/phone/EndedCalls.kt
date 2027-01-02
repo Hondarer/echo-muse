@@ -36,14 +36,18 @@ internal class CallWatch {
 }
 
 /**
- * The calls that ended here. Android copies the history of the iPhone only when it connects, so they are missing there until the next time.
+ * The calls that ended here. Android copies the history of the iPhone only when it connects, so they are missing there until [CallLists] reads it.
  * Only in memory.
  */
 internal class EndedCalls {
-    private var kept = emptyList<PastCall>()
+    private var kept = emptyList<Pair<PastCall, Instant>>()
 
     @Synchronized
-    fun add(call: PastCall) { kept = (kept + call).takeLast(MAX) }
+    fun add(call: PastCall, now: Instant = Instant.now()) { kept = (kept + (call to now)).takeLast(MAX) }
+
+    /** The iPhone has told all calls until [time], so those that ended before that are not needed any more. */
+    @Synchronized
+    fun drop(time: Instant) { kept = kept.filter { it.second > time } }
 
     /** Android removes its copy once the iPhone is gone, and these go with it. */
     @Synchronized
@@ -51,7 +55,7 @@ internal class EndedCalls {
 
     /** Together with the [copied] ones, newest first and each once. The contacts can arrive after a call, so [name] finds who it was only now. */
     fun with(copied: List<PastCall>, name: (String) -> String = { "" }): List<PastCall> {
-        val missing = synchronized(this) { kept }.filter { call -> copied.none { same(it, call) } }
+        val missing = synchronized(this) { kept }.map { it.first }.filter { call -> copied.none { same(it, call) } }
         if (missing.isEmpty()) return copied
         return (missing.map { it.copy(name = name(it.raw)) } + copied).sortedByDescending { it.time }.take(MAX)
     }
