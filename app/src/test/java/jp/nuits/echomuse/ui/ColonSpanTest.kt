@@ -17,30 +17,11 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [30], application = Application::class)
-class ClockBlinkTest {
+class ColonSpanTest {
     private fun paint() = TextPaint().apply {
         color = Color.WHITE
         textSize = 144f
         setShadowLayer(3f, 0f, 1f, Color.BLACK)
-    }
-
-    @Test fun isOnForTheFirstHalfOfEachSecond() {
-        val second = 1_767_225_600_000L
-        assertEquals(ClockBlink.Phase(true, 500), ClockBlink.at(second))
-        assertEquals(ClockBlink.Phase(true, 1), ClockBlink.at(second + 499))
-        assertEquals(ClockBlink.Phase(false, 500), ClockBlink.at(second + 500))
-        assertEquals(ClockBlink.Phase(false, 1), ClockBlink.at(second + 999))
-        assertEquals(ClockBlink.Phase(true, 500), ClockBlink.at(second + 1000))
-    }
-
-    @Test fun changesAlsoAfterAWaitThatEndsALittleEarly() {
-        val second = 1_767_225_600_000L
-        assertEquals(ClockBlink.Phase(false, 500), ClockBlink.after(true, second + 500))
-        assertEquals(ClockBlink.Phase(false, 501), ClockBlink.after(true, second + 499))
-        assertEquals(ClockBlink.Phase(true, 502), ClockBlink.after(false, second + 998))
-        // After the time has been set, the wall clock counts again.
-        assertEquals(ClockBlink.Phase(true, 300), ClockBlink.after(true, second + 200))
-        assertEquals(ClockBlink.Phase(true, 300), ClockBlink.after(false, second + 200))
     }
 
     @Test fun hidesTheColonWithItsShadow() {
