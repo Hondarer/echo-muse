@@ -54,6 +54,7 @@ internal class ReplyClock {
 /**
  * The pictures of one reply. They share the time Muse speaks equally, because nothing tells which one it speaks about.
  * Pictures that are left when Muse has finished follow at a steady pace, and the last one stays.
+ * A slide that Muse wrote and a photo take time to look at, so each stays for at least [CARD_MS] even if Muse is faster.
  */
 internal class PictureSlides(private val clock: () -> Long) {
     private val pictures = mutableListOf<Drawable>()
@@ -68,6 +69,10 @@ internal class PictureSlides(private val clock: () -> Long) {
 
     val size get() = pictures.size
     val current: Drawable? get() = pictures.getOrNull(index)
+    /** Those that have not had their turn. */
+    val left: List<Drawable> get() = pictures.drop(index + 1)
+    /** Whether the user should still have time to look at the shown slide or photo. */
+    val fresh get() = current.let { it is SlidePicture || it is PhotoCard } && clock() - changedMs < CARD_MS
 
     fun start(first: Drawable, reply: ReplyProgress) {
         pictures.clear()
@@ -102,6 +107,7 @@ internal class PictureSlides(private val clock: () -> Long) {
     fun next(reply: ReplyProgress): Drawable? {
         if (pictures.size < 2) return null
         if (reply.working) worked = true
+        if (fresh) return null
         if (reply.speaking && reply.number != number) {
             number = reply.number
             skippedMs = 0
@@ -142,6 +148,7 @@ internal class PictureSlides(private val clock: () -> Long) {
 
     private companion object {
         const val MIN_MS = 3_000L
+        const val CARD_MS = 8_000L
         /** For each picture, while the length of the reply is unknown. Muse took 25 s to talk about three. */
         const val USUAL_MS = 8_000L
         const val AFTER_MS = 4_000L

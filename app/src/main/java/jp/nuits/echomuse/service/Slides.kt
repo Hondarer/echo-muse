@@ -106,7 +106,7 @@ drawing: begin with <svg viewBox='0 0 700 288'> (342 wide in half a slide). Only
 How to write:
 - One message for each slide. Say the details aloud and write only the key words, without full stops.
 - Use real numbers only, with their source or date in detail. Never make them up.
-- Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak.
+- Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}"""

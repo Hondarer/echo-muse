@@ -2193,7 +2193,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         Log.i(TAG, "Silence countdown: $seconds")
                     }
                 }
-                val silence = CallSilence(CallSilenceTimer(CallSilence.CONFIG, countdown), FirstWait(countdown))
+                // The time of silence counts from when the user has seen all photos and cards, and is still longer after a question.
+                val silence = CallSilence(CallSilenceTimer(CallSilence.CONFIG, { callPictures?.unseen == true }, countdown), FirstWait(countdown))
                 // Set for each connection of the call, before Muse can say anything.
                 var reading: NoticeReading? = null
                 val events = CallCoordinator(
