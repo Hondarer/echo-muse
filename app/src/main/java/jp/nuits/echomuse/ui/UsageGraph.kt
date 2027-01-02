@@ -23,10 +23,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** How long an allowance lasts until it starts again. */
-internal enum class UsagePeriod(val key: String, val start: (ZonedDateTime) -> ZonedDateTime) {
-    FIVE_HOURS("5h", { it.minusHours(5) }),
-    WEEK("week", { it.minusWeeks(1) }),
-    MONTH("month", { it.minusMonths(1) });
+internal enum class UsagePeriod(val key: String, val longest: Duration, val start: (ZonedDateTime) -> ZonedDateTime) {
+    FIVE_HOURS("5h", Duration.ofHours(5), { it.minusHours(5) }),
+    WEEK("week", Duration.ofDays(7), { it.minusWeeks(1) }),
+    MONTH("month", Duration.ofDays(31), { it.minusMonths(1) });
 
     companion object {
         val keys = entries.joinToString(", ") { it.key }
@@ -58,6 +58,12 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
         /** 100 only if nothing is left. */
         fun percent(value: Double) = if (value < 100) value.roundToInt().coerceAtMost(99) else value.roundToInt()
 
+        /** What Muse can do about a missing target, or null if none is missing. */
+        fun hint(rows: List<Usage>): String? = rows.filter { it.target == null }.takeIf { it.isNotEmpty() }?.let { missing ->
+            "No target line for ${missing.joinToString(", ") { it.name }}, because resets is missing. " +
+                "If you know the next reset, even as \"in about 29 days\", send the slide once more with resets as a date and time. Otherwise leave it."
+        }
+
         /** All allowances of a slide that [checkSlide] has accepted. */
         fun of(slide: JSONObject, now: ZonedDateTime): List<Usage> {
             val parts = slide.getJSONArray("parts")
@@ -79,7 +85,8 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
             val resets = if (item.isNull("resets")) null else time(item.getString("resets"), now, "$at.resets")
             if (resets != null) {
                 if (resets < now - SLACK) throw SlideProblem("$at.resets", "This time is over. Get the present usage, or leave resets out.")
-                if (period.start(resets) > now + SLACK) throw SlideProblem("$at.resets", "This is more than one period (${period.key}) ahead. Check resets and period.")
+                // "In 30 days" can be more than a month of February.
+                if (resets > now + period.longest + SLACK) throw SlideProblem("$at.resets", "This is more than one period (${period.key}) ahead. Check resets and period.")
             }
             return Usage(item.getString("name"), period, used / limit * 100, if (item.has("limit")) amount(used, limit, item.optString("unit")) else null, resets, now)
         }
@@ -125,7 +132,7 @@ internal class UsageGraph(private val resources: Resources) {
         if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(SlideColors.of(row.level, at)))
 
         if (row.target != null) {
-            val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 2)
+            val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 3)
             mark(x, bar.top - 1, bar.bottom + 1)
         }
         // The name tells the period.
@@ -134,8 +141,8 @@ internal class UsageGraph(private val resources: Resources) {
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
         val left = x.roundToInt().toFloat()
-        drawRect(left - 1, top, left + 2, bottom, fill(BACKGROUND))
-        drawRect(left, top, left + 1, bottom, fill(Color.WHITE))
+        drawRect(left - 1, top, left + 3, bottom, fill(BACKGROUND))
+        drawRect(left, top, left + 2, bottom, fill(Color.WHITE))
     }
 
     private fun Canvas.end(value: String, right: Float, y: Float, size: Float, bold: Boolean, color: Int): Float {

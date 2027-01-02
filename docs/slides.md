@@ -45,9 +45,9 @@ Muse sees only `device_error: unknown` for a `CommandFailure`. So whatever is wr
 
 - Services tell it differently: as used or as left, in percent or as an amount. The device turns all into the percentage used.
 - `period` is `5h`, `week` or `month`. The period starts that long before `resets`. A month is a calendar month, so it has 28 to 31 days.
-- The target is the share of the period that is over, which is where even use would be now. With a reset on Monday at 6:00, it is 72% on Saturday at 7:21. Without `resets` there is no target.
-- The bar is teal up to the target, yellow above it, and red from 100%. The thin white line is the target. Neither its percentage nor the period is written on the slide, so Muse puts the period in the name. The corners of the bar have a radius of 1 px. The text is 14 to 19 px, smaller than on other slides.
-- A `resets` that is over, or more than one period ahead, is refused. 5 minutes are allowed for clocks that differ.
+- The target is the share of the period that is over, which is where even use would be now. With a reset on Monday at 6:00, it is 72% on Saturday at 7:21. Without `resets` there is no target, and `hint` in the result tells Muse for which names, and to send the slide again if it can work out the time.
+- The bar is teal up to the target, yellow above it, and red from 100%. The white line, 2 px wide, is the target. Neither its percentage nor the period is written on the slide, so Muse puts the period in the name. The corners of the bar have a radius of 1 px. The text is 14 to 19 px, smaller than on other slides.
+- A `resets` that is over, or more than one period ahead, is refused. 5 minutes are allowed for clocks that differ. A month can be 31 days ahead, because Muse may only know "in about 30 days".
 - The target counts for the moment the slide is drawn, and does not move on the standby screen, because the usage does not either.
 - The result and the `facts` have `usage`, a list of `name`, `used_percent` and `target_percent` (null without a reset), so that Muse says what the slide shows.
 
@@ -79,7 +79,7 @@ Parts:
 - {"type":"table","columns":[..5],"rows":[[..]..6],"mark"?:column from 1}
 - {"type":"bars","unit"?,"items":[{"name","value"}..7],"mark"?:item from 1} to compare amounts.
 - {"type":"line","labels":[..31],"series":[{"name","values"}..3],"unit"?,"from"?} for a course over time. null is a gap.
-- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). resets is the next reset with its date, such as "2027-01-04T06:00" in local time; leave it out if unknown. The device shows all as used and marks the target, which is even use up to now. Its answer has the percentages.
+- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). The device shows all as used and, for 5h, week and month alike, draws a line at the target, which is even use up to now. The line needs resets, so always give it: the next reset with its date, such as "2027-01-04T06:00" in local time. If the service only says "in about 29 days", work out the date. Leave resets out only if nothing tells it. The answer has the percentages.
 - {"type":"image","path"} an image on this VM. It fills its half, so the edges can be cut off.
 - {"type":"drawing","svg"} only for what no other part can show, such as how something works.
 
