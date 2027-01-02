@@ -342,7 +342,7 @@ With the calls of the iPhone set up ([phone-calls.md](phone-calls.md)), Muse can
 
 ## Volume and screen brightness
 
-`echo_muse.audio.set_volume` and `echo_muse.display.set_brightness` take an integer from 0 to 100 in `percent`. `echo_muse.audio.get_volume` takes no arguments and changes nothing.
+`echo_muse.audio.set_volume` and `echo_muse.display.set_brightness` take an integer from 0 to 100 in `percent`. `echo_muse.audio.get_volume` takes no arguments and changes nothing. [volume.md](volume.md) (in Japanese) shows in a diagram which volume each sound goes through.
 
 - The volume of Echo Muse is the loudness of Muse's voice, notices and chimes, the same in and out of a call. It is a percent of the music stream's volume curve: the position is `percent × max / 100` steps, and the curve is linear in dB between steps. It changes only on the Echo, with the volume keys and `set_volume`. A phone sets only the music and is never told about changes of the Echo.
 - The music passes four stages in this order, always:
