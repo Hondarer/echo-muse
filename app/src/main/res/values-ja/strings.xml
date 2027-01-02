@@ -642,6 +642,7 @@
     <string name="notice_opening_many">返事の最初に、「お知らせが %1$d 件あるよ」のように、件数を伝えてください。</string>
     <string name="notice_opening_one">返事の最初に、「お知らせがあるよ」のように、お知らせがあることを伝えてください。1 件だけなので、件数は言わないでください。</string>
     <string name="tools_news">利用者が話した内容ではありません。端末のアプリが更新され、端末のツール (echo_muse. で始まるコマンド) が変わりました。%1$s\nこのチャットで前に読んだ一覧と説明は、古くなっています。今すぐ、この Echo Show のツールの一覧と説明を読み直し、これからは新しいほうを使ってください。ツールを試しに動かすことはしないでください。返事は「確認しました」だけにしてください。</string>
+    <string name="tools_news_guide">このチャットで前に %1$s を動かして読んだ本文も、古くなっています。今ではなく、次にスライドを作る直前に %1$s をもう一度動かして、読み直してください。</string>
     <string name="tools_added">追加</string>
     <string name="tools_changed">変更</string>
     <string name="tools_removed">削除</string>
