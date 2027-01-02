@@ -67,7 +67,7 @@ function Get-Loudness([int]$channel) {
     return [double]::Parse($found[$found.Count - 1].Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
 }
 
-$places = @('C:\echo-unlock\platform-tools\adb.exe')
+$places = @('D:\echo-unlock\platform-tools\adb.exe', 'C:\echo-unlock\platform-tools\adb.exe')
 if ($env:LOCALAPPDATA) { $places += "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" }
 $script:AdbExe = Find-Program $(if ($AdbPath) { $AdbPath } else { $env:ADB }) 'adb' $places
 if (-not $script:AdbExe) { throw 'adb was not found. Give its path with -AdbPath, or set the ADB environment variable to it.' }
@@ -99,6 +99,7 @@ try {
         Start-Sleep -Milliseconds 100
         # There are no keys to read when the input is not a console.
         if (-not $asked -and -not [Console]::IsInputRedirected -and [Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Enter') {
+            Write-Host 'Stopping recording...'
             $null = Invoke-Adb shell -n 'pkill -INT screenrecord'
             $asked = $true
         }
@@ -106,6 +107,7 @@ try {
     $recorder.WaitForExit()
     if ($recorder.ExitCode -ne 0) { throw 'The screen could not be recorded.' }
 
+    Write-Host 'Pulling video and sound...'
     $said = Invoke-Sound 'stop'
     if ($said -notmatch 'start_ms=(\d+)') { throw "Echo Muse did not say when the sound began: $said" }
     $soundStart = [long]$Matches[1]
