@@ -250,6 +250,7 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
 
     /** Waits until Android has let go of the contacts, which takes about a second after the helper has asked for it. */
     @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
     private fun free(): Boolean {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: return false
         repeat(FREE_TRIES) {
