@@ -76,6 +76,7 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
     /** Reading the contacts and calls can take seconds. */
     private val worker by lazy { Handler(HandlerThread("iphone-data").apply { start() }.looper) }
     @Volatile private var known: List<PastCall>? = null
+    private val ended = EndedCalls()
     private var watching = false
     private val callWatcher = object : ContentObserver(null) {
         override fun onChange(selfChange: Boolean) = changed()
@@ -167,12 +168,18 @@ internal class IphoneData(private val context: Context, private val phoneBook: P
     private fun may(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     /** The newest calls first. They are kept in memory and read again after a change, so a card opens at once. Not on the main thread. */
-    fun calls(): List<PastCall> = known ?: readCalls()
+    fun calls(): List<PastCall> = ended.with(known ?: readCalls(), phoneBook::name)
+
+    /** A call has ended here. On any thread. */
+    fun add(call: PastCall) = ended.add(call.copy(number = CallerNumber.of(call.raw)))
 
     /** Android copies the calls without the names, so those come from the contacts. */
     private fun readCalls(): List<PastCall> = copied()?.map { call ->
         call.copy(name = call.name.ifEmpty { phoneBook.name(CallerNumber.real(call.number)) }, number = CallerNumber.of(call.number), raw = CallerNumber.real(call.number))
-    }?.also { known = it }.orEmpty()
+    }?.also {
+        if (it.isEmpty() && !known.isNullOrEmpty()) ended.clear()
+        known = it
+    }.orEmpty()
 
     @SuppressLint("MissingPermission")
     private fun copied(): List<PastCall>? = if (!may(Manifest.permission.READ_CALL_LOG)) null else runCatching {

@@ -25,9 +25,11 @@ data class PhoneCall(
 
         /** States of BluetoothHeadsetClientCall. */
         const val ACTIVE = 0
+        const val HELD = 1
         const val DIALING = 2
         const val ALERTING = 3
         const val INCOMING = 4
+        const val ENDED = 7
 
         /**
          * Which of the calls to show, by their [states], or null without one. A second call that comes in, or one on

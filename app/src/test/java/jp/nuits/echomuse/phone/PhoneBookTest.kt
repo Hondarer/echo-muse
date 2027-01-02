@@ -143,6 +143,16 @@ class PhoneBookTest {
         assertEquals(4, Contacts.asked)
     }
 
+    @Test fun aCallThatEndedHereIsInTheHistoryAtOnce() {
+        allow()
+        val data = IphoneData(app, PhoneBook(app))
+        val copied = data.calls()
+        val number = copied.first { it.name == "Aoi" }.raw
+        data.add(PastCall("", number, PastCall.Kind.INCOMING, java.time.Instant.ofEpochSecond(1_000), number))
+        assertEquals(copied.size + 1, data.calls().size)
+        assertEquals("Aoi" to PastCall.Kind.INCOMING, data.calls().first().let { it.name to it.kind })
+    }
+
     @Test fun callsGetTheirNamesFromTheContacts() {
         allow()
         val data = IphoneData(app, PhoneBook(app))

@@ -532,7 +532,7 @@ object EchoMuseRuntime {
     private val onPhone: Boolean
         get() = _state.value.phone != null
 
-    internal var iphoneData: IphoneData? = null
+    @Volatile internal var iphoneData: IphoneData? = null
         private set
     private const val PHONE_MUSIC_MS = 12_000L
     private val phoneMusicMutex = Mutex()
@@ -890,7 +890,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
                 // Read before a call or a card needs them.
                 if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins, ::checkDial)
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, { iphoneData?.add(it) }, ::dialBegins, ::checkDial)
                 val data = IphoneData(ctx, phoneBook).also { it.start() }
                 iphoneData = data
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })
