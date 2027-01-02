@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.os.Handler
 import android.os.Looper
 import jp.nuits.echomuse.service.CallVolume.Curve
 import jp.nuits.echomuse.service.CallVolume.Saved
@@ -77,7 +76,7 @@ class CallVolumeTest {
             val saved = at(v, phoneStep(step))
             val db = music.dbAt(v) + music.db(step) - music.db(15) - boost
             assertEquals("$boost $v $step", music.nearest(db), CallVolume.step(saved, boost, music))
-            assertEquals("$boost $v $step", CallVolume.step(saved, boost, music), CallVolume.output(saved, boost, 25, parked = false, music))
+            assertEquals("$boost $v $step", CallVolume.step(saved, boost, music), CallVolume.output(saved, boost, 25, music))
         }
         // At 100% on the phone, the music is the difference below Echo Muse.
         for (boost in listOf(0f, 12f, 20f)) assertEquals(music.nearest(music.dbAt(60f) - boost), CallVolume.step(at(60f), boost, music))
@@ -114,65 +113,58 @@ class CallVolumeTest {
     @Test fun theOutputDependsOnlyOnTheState() {
         val saved = at(60f, phoneStep(12))
         val m = CallVolume.step(saved, 12f, music)
-        assertEquals(m, CallVolume.output(saved, 12f, 25, parked = false, music))
-        assertEquals(CallVolume.lowered(m, 25), CallVolume.output(saved.copy(inCall = true), 12f, 25, parked = false, music))
-        assertEquals(CallVolume.lowered(m, 60), CallVolume.output(saved.copy(inCall = true), 12f, 60, parked = false, music))
-        // Parked, it is the phone's own step, also in a call and with a silent Echo Muse.
-        for (inCall in listOf(false, true)) for (v in listOf(0f, 60f)) {
-            assertEquals(12, CallVolume.output(saved.copy(v = v, inCall = inCall), 12f, 25, parked = true, music))
-        }
-        assertEquals(0, CallVolume.output(saved.copy(silent = true), 12f, 25, parked = true, music))
-        assertEquals(1, CallVolume.output(saved.copy(p = 1f), 12f, 25, parked = true, music))
+        assertEquals(m, CallVolume.output(saved, 12f, 25, music))
+        assertEquals(CallVolume.lowered(m, 25), CallVolume.output(saved.copy(inCall = true), 12f, 25, music))
+        assertEquals(CallVolume.lowered(m, 60), CallVolume.output(saved.copy(inCall = true), 12f, 60, music))
         // The written step does not count.
-        assertEquals(m, CallVolume.output(saved.copy(written = 3), 12f, 25, parked = false, music))
+        assertEquals(m, CallVolume.output(saved.copy(written = 3), 12f, 25, music))
     }
 
     @Test fun aStepNextToTheWrittenOneFarFromThePhonesIsAKey() {
         val saved = at(60f)
-        assertFalse(CallVolume.fromPhone(saved, 10, parked = false, max = 15))
-        assertFalse(CallVolume.fromPhone(saved, 8, parked = false, max = 15))
-        assertTrue(CallVolume.fromPhone(saved, 11, parked = false, max = 15))
-        assertTrue(CallVolume.fromPhone(saved, 7, parked = false, max = 15))
+        assertFalse(CallVolume.fromPhone(saved, 10, max = 15))
+        assertFalse(CallVolume.fromPhone(saved, 8, max = 15))
+        assertTrue(CallVolume.fromPhone(saved, 11, max = 15))
+        assertTrue(CallVolume.fromPhone(saved, 7, max = 15))
         // Near the phone's own step, it is the phone.
-        assertTrue(CallVolume.fromPhone(saved.copy(written = 13), 14, parked = false, max = 15))
-        assertTrue(CallVolume.fromPhone(saved.copy(written = 13, p = phoneStep(13)), 12, parked = false, max = 15))
-        assertTrue(CallVolume.fromPhone(saved, 10, parked = true, max = 15))
+        assertTrue(CallVolume.fromPhone(saved.copy(written = 13), 14, max = 15))
+        assertTrue(CallVolume.fromPhone(saved.copy(written = 13, p = phoneStep(13)), 12, max = 15))
         // 0 is silence, and after it the step that it left is no phone.
-        assertFalse(CallVolume.fromPhone(saved, 0, parked = false, max = 15))
-        assertFalse(CallVolume.fromPhone(saved.copy(silent = true, before = 9, written = 0), 9, parked = false, max = 15))
-        assertTrue(CallVolume.fromPhone(saved.copy(silent = true, before = 9, written = 0), 1, parked = false, max = 15))
+        assertFalse(CallVolume.fromPhone(saved, 0, max = 15))
+        assertFalse(CallVolume.fromPhone(saved.copy(silent = true, before = 9, written = 0), 9, max = 15))
+        assertTrue(CallVolume.fromPhone(saved.copy(silent = true, before = 9, written = 0), 1, max = 15))
     }
 
     @Test fun aKeyMovesTheMusicByOneStep() {
         for (boost in listOf(0f, 12f)) for (inCall in listOf(false, true)) {
             var saved = at(60f, phoneStep(12)).copy(inCall = inCall)
             val m = CallVolume.step(saved, boost, music)
-            saved = saved.copy(written = CallVolume.output(saved, boost, 50, parked = false, music))
-            val down = CallVolume.foreign(saved, saved.written - 1, zeroSent = false, parked = false, boost, music)
+            saved = saved.copy(written = CallVolume.output(saved, boost, 50, music))
+            val down = CallVolume.foreign(saved, saved.written - 1, zeroSent = false, boost, music)
             assertEquals("$boost $inCall", m - 1, CallVolume.step(down, boost, music))
             assertEquals(music.db(m - 1), CallVolume.musicDb(60f, down.p, boost, music), 0.001f)
-            val up = CallVolume.foreign(saved, saved.written + 1, zeroSent = false, parked = false, boost, music)
+            val up = CallVolume.foreign(saved, saved.written + 1, zeroSent = false, boost, music)
             assertEquals("$boost $inCall", m + 1, CallVolume.step(up, boost, music))
         }
         // The phone is at its maximum.
         val top = at(60f)
-        assertEquals(100f, CallVolume.foreign(top, 10, zeroSent = false, parked = false, 0f, music).p, 0f)
+        assertEquals(100f, CallVolume.foreign(top, 10, zeroSent = false, 0f, music).p, 0f)
         // A silent Echo Muse keeps the phone's volume.
         val silent = Saved(0f, 50f, written = 0)
-        assertEquals(silent, CallVolume.foreign(silent, 1, zeroSent = false, parked = false, 0f, music))
+        assertEquals(silent, CallVolume.foreign(silent, 1, zeroSent = false, 0f, music))
     }
 
     @Test fun zeroIsAMuteUnlessThePhoneSentIt() {
         val saved = at(60f)
-        assertEquals(saved.copy(silent = true, before = 9), CallVolume.foreign(saved, 0, zeroSent = false, parked = false, 0f, music))
-        assertEquals(saved.copy(silent = true, before = -1), CallVolume.foreign(saved, 0, zeroSent = true, parked = false, 0f, music))
+        assertEquals(saved.copy(silent = true, before = 9), CallVolume.foreign(saved, 0, zeroSent = false, 0f, music))
+        assertEquals(saved.copy(silent = true, before = -1), CallVolume.foreign(saved, 0, zeroSent = true, 0f, music))
         // A key down from the first step.
         val low = saved.copy(written = 1)
-        assertEquals(low.copy(silent = true, before = 1), CallVolume.foreign(low, 0, zeroSent = true, parked = false, 0f, music))
+        assertEquals(low.copy(silent = true, before = 1), CallVolume.foreign(low, 0, zeroSent = true, 0f, music))
         // Unmuted at the step it left, the phone's volume stays. Another step is the phone's.
         val muted = saved.copy(silent = true, before = 9, written = 0)
-        assertEquals(muted.copy(silent = false), CallVolume.foreign(muted, 9, zeroSent = false, parked = false, 0f, music))
-        assertEquals(muted.copy(silent = false, p = phoneStep(4)), CallVolume.foreign(muted, 4, zeroSent = false, parked = false, 0f, music))
+        assertEquals(muted.copy(silent = false), CallVolume.foreign(muted, 9, zeroSent = false, 0f, music))
+        assertEquals(muted.copy(silent = false, p = phoneStep(4)), CallVolume.foreign(muted, 4, zeroSent = false, 0f, music))
     }
 
     @Test fun aKeyGoesToTheNextMusicStep() {
@@ -304,7 +296,6 @@ class CallVolumeTest {
                 saveNewPairing(SavedPairing("test", "refresh", "device", "", "", "", "", 0, "none", "gadget-123abc", pairingId = "owner"))
             }
             handler = DeviceCommandHandler(MutableStateFlow(EchoMuseUiState()), { store }, { ctx }, { closed++ })
-            CallVolume.watch(ctx, Handler(Looper.getMainLooper()))
             upgrade(9)
         }
 
@@ -429,24 +420,18 @@ class CallVolumeTest {
             after("mute $on")
         }
 
-        private fun linked(on: Boolean?) {
-            CallVolume.linked(ctx, on)
-            after("linked $on")
-        }
-
-        private fun plays(on: Boolean) {
-            CallVolume.phonePlays(ctx, on)
-            after("plays $on")
-        }
-
-        private fun others(on: Boolean) {
-            CallVolume.othersPlay(ctx, on)
-            after("others $on")
-        }
-
         private fun pass(ms: Long) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+            idle(ms)
             after("$ms ms")
+        }
+
+        /** Time passes, and Android announces nothing. */
+        private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+        /** Android announces the music at the step that it has, as a change of another stream does. */
+        private fun announced() {
+            CallVolume.volumeChanged(ctx)
+            after("announced")
         }
 
         /** The step of the music, 0 while muted. */
@@ -465,8 +450,8 @@ class CallVolumeTest {
         )
 
         /** The step that the state gives. */
-        private fun computed(parked: Boolean = false) =
-            CallVolume.output(saved(), CallVolume.voiceBoost, CallVolume.musicPercent, parked, curve)
+        private fun computed() =
+            CallVolume.output(saved(), CallVolume.voiceBoost, CallVolume.musicPercent, curve)
 
         private fun phoneStep(step: Int) = 100f * step / 15
 
@@ -609,8 +594,6 @@ class CallVolumeTest {
             mute(false)
             same("unmuted")
             phone(12)
-            plays(true)
-            same("music starts")
             begin()
             same("call")
             phone(5)
@@ -618,11 +601,6 @@ class CallVolumeTest {
             same("phone in the call")
             hold(12)
             same("held")
-            linked(false)
-            same("parked")
-            linked(true)
-            pass(MusicPark.SETTLE_MS)
-            same("unparked")
             percentage(60)
             end()
             same("end")
@@ -734,12 +712,14 @@ class CallVolumeTest {
                 phone(11)
                 assertEquals(computed(), stream)
                 hold(12)
-                // The end of the call writes it over again. Without one, it stays for a while.
+                // The end of the call writes it over again. Without one, it stays until the next change.
                 if (inCall) end()
                 assertEquals(if (inCall) computed() else 12, stream)
-                pass(CallVolume.REPEAT_MS - 1)
+                pass(CallVolume.REPEAT_MS)
                 assertEquals(if (inCall) computed() else 12, stream)
-                pass(1)
+                // Seen again later, the same step counts anew.
+                idle(1)
+                announced()
                 assertEquals(computed(), stream)
                 hold(12)
                 assertEquals(60, get().percent())
@@ -775,8 +755,7 @@ class CallVolumeTest {
         @Test fun theLimitCountsAnewAfterAnyOtherChange() {
             val changes = listOf<Pair<String, () -> Unit>>(
                 "volume" to { setAndGet(50) }, "level" to { level(25) }, "percentage" to { percentage(50) },
-                "music starts" to { plays(true) }, "call begins" to { begin() }, "call ends" to { end() },
-                "parked" to { linked(false) },
+                "key" to { key(up = true) }, "call begins" to { begin() }, "call ends" to { end() },
             )
             for ((what, change) in changes) {
                 upgrade(9)
@@ -784,24 +763,9 @@ class CallVolumeTest {
                 if (what == "call ends") begin()
                 hold(12)
                 change()
-                if (what == "parked") {
-                    linked(true)
-                    pass(MusicPark.SETTLE_MS)
-                }
                 assertEquals(what, computed(), stream)
                 hold(12)
             }
-        }
-
-        @Test fun musicThatStartsWritesTheMusicAgain() {
-            setAndGet(60)
-            begin()
-            audio.setStreamVolume(music, 12, 0)
-            plays(true)
-            assertEquals(2, stream)
-            assertEquals(phoneStep(12), p, 0.001f)
-            plays(false)
-            assertEquals(2, stream)
         }
 
         @Test fun aKeyOutsideTheScreenMovesTheMusicByOneStep() {
@@ -922,87 +886,6 @@ class CallVolumeTest {
             phone(9)
             assertEquals(100f, p, 0f)
             assertEquals(9, stream)
-        }
-
-        @Test fun withoutAPhoneTheMusicWaitsAtThePhonesOwnStep() {
-            setAndGet(60)
-            phone(12)
-            assertEquals(6, stream)
-            linked(false)
-            assertEquals(12, stream)
-            begin()
-            assertEquals(12, stream)
-            assertFalse(get().lowering())
-            end()
-            // A phone that connects learns the step first.
-            linked(true)
-            assertEquals(12, stream)
-            pass(MusicPark.SETTLE_MS - 1)
-            assertEquals(12, stream)
-            pass(1)
-            assertEquals(6, stream)
-            // It goes away.
-            linked(false)
-            assertEquals(12, stream)
-            // It plays at once.
-            linked(true)
-            plays(true)
-            assertEquals(6, stream)
-            plays(false)
-            linked(false)
-            // It sends a volume at once.
-            linked(true)
-            phone(10)
-            assertEquals(phoneStep(10), p, 0.001f)
-            assertEquals(4, stream)
-            assertEquals(60, get().percent())
-        }
-
-        @Test fun aKeyWhileParkedMovesThePhonesVolumeByOneStep() {
-            setAndGet(60)
-            linked(false)
-            assertEquals(15, stream)
-            androidKey(up = false)
-            assertEquals(14, stream)
-            assertEquals(phoneStep(14), p, 0.001f)
-            linked(true)
-            pass(MusicPark.SETTLE_MS)
-            assertEquals(8, stream)
-        }
-
-        @Test fun otherMusicHereIsNotParked() {
-            setAndGet(60)
-            phone(12)
-            linked(false)
-            others(true)
-            assertEquals(6, stream)
-            others(false)
-            pass(MusicPark.LOCAL_MS - 1)
-            assertEquals(6, stream)
-            pass(1)
-            assertEquals(12, stream)
-            // A phone that goes while something plays here.
-            linked(true)
-            pass(MusicPark.SETTLE_MS)
-            others(true)
-            linked(false)
-            assertEquals(6, stream)
-            others(false)
-            pass(MusicPark.LOCAL_MS)
-            assertEquals(12, stream)
-        }
-
-        @Test fun aPhoneThereAtTheStartIsNotParked() {
-            setAndGet(60)
-            phone(12)
-            linked(null)
-            assertEquals(6, stream)
-            linked(true)
-            assertEquals(6, stream)
-            // A restart does not know the connection.
-            linked(false)
-            restart()
-            assertEquals(6, stream)
         }
 
         @Test fun keysChangeEchoMuseInAndOutOfACall() {

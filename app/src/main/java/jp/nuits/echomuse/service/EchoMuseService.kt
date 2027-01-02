@@ -14,13 +14,11 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
-import android.media.AudioPlaybackConfiguration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Looper
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -951,13 +949,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
-    /**
-     * Writes the computed music over every step that the app did not write. The receiver has a thread of its own, so
-     * that the screen cannot delay that. The connection of the phone and what plays decide whether the music is parked.
-     */
+    /** Writes the computed music over every step that the app did not write. */
     private fun watchMusicVolume(ctx: Context) {
-        val handler = Handler(HandlerThread("music-volume").apply { start() }.looper)
-        CallVolume.watch(ctx, handler)
         val volumeChanged = "android.media.VOLUME_CHANGED_ACTION"
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -971,16 +964,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         // Both actions are hidden. Only the system can send them. Muting alone may send only the second.
         val filter = IntentFilter(volumeChanged)
         filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
-        ctx.registerReceiver(receiver, filter, null, handler)
-        val audio = ctx.getSystemService(AudioManager::class.java)
-        fun others(configs: List<AudioPlaybackConfiguration>) =
-            CallVolume.othersPlay(ctx, configs.any { it.audioAttributes.volumeControlStream == AudioManager.STREAM_MUSIC })
-        audio?.registerAudioPlaybackCallback(object : AudioManager.AudioPlaybackCallback() {
-            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = others(configs)
-        }, handler)
-        handler.post { audio?.let { others(it.activePlaybackConfigurations) } }
-        scope.launch { BluetoothMusic.linked.collect { linked -> handler.post { CallVolume.linked(ctx, linked) } } }
-        scope.launch { BluetoothMusic.phonePlays.collect { plays -> handler.post { CallVolume.phonePlays(ctx, plays) } } }
+        ctx.registerReceiver(receiver, filter)
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()

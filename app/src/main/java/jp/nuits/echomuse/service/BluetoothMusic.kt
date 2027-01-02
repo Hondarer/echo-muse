@@ -201,67 +201,9 @@ internal class MusicLink {
 }
 
 /**
- * Whether the music waits at the phone's own step. The Bluetooth stack tells a phone that connects the current step,
- * and its slider must not take the lowered one. So the music waits while no phone is connected for music and nothing
- * plays on the music stream here, and until a phone that has just connected has learned it.
- */
-internal class MusicPark {
-    /** Null before it is known, and then not parked. A phone that is there at the start knows its step already. */
-    private var linked: Boolean? = null
-    private var connectedAt: Long? = null
-    private var phonePlays = false
-    private var local = false
-    private var localEndedAt: Long? = null
-
-    fun follow(linked: Boolean?, now: Long) {
-        connectedAt = if (linked == true && this.linked == false && !phonePlays) now else connectedAt.takeIf { linked == true }
-        this.linked = linked
-    }
-
-    /** Music from the phone ends the wait at once. Returns whether the phone has just started to play. */
-    fun phone(plays: Boolean): Boolean {
-        val started = plays && !phonePlays
-        phonePlays = plays
-        if (plays) connectedAt = null
-        return started
-    }
-
-    /** Whether something else plays on the music stream here. */
-    fun local(plays: Boolean, now: Long) {
-        if (local && !plays) localEndedAt = now
-        local = plays
-    }
-
-    /** The connected phone has sent a volume, so it knows its own. Returns whether that ends a wait. */
-    fun phoneVolume(): Boolean {
-        if (linked != true || connectedAt == null) return false
-        connectedAt = null
-        return true
-    }
-
-    fun parked(now: Long): Boolean = when {
-        local || localEndedAt?.let { now - it < LOCAL_MS } == true -> false
-        linked == false -> true
-        else -> connectedAt?.let { now - it < SETTLE_MS } == true
-    }
-
-    /** How long until [parked] can change by time alone, or null. */
-    fun nextMs(now: Long): Long? =
-        listOfNotNull(connectedAt?.plus(SETTLE_MS), localEndedAt?.plus(LOCAL_MS)).map { it - now }.filter { it > 0 }.minOrNull()
-
-    companion object {
-        /** How long a phone that connects takes to learn the step. */
-        const val SETTLE_MS = 3_000L
-
-        /** Other sounds can follow each other with a gap. */
-        const val LOCAL_MS = 2_000L
-    }
-}
-
-/**
  * Music that a phone plays through this device over Bluetooth. The Bluetooth app of LineageOS publishes the
  * phone's player as a media browser service, so no notification access is needed to show and control it.
- * Everything here runs on the main thread, except [phone], [isHere], [isLinked] and the flows.
+ * Everything here runs on the main thread, except [phone], [isHere] and [isLinked].
  */
 @SuppressLint("StaticFieldLeak") // Holds the application context only.
 internal object BluetoothMusic {
@@ -287,16 +229,9 @@ internal object BluetoothMusic {
     private val place = SoundPlace()
     private val link = MusicLink()
 
-    /** Whether the phone is connected for its music, or null before that is known. */
-    private val _linked = MutableStateFlow<Boolean?>(null)
-    val linked: StateFlow<Boolean?> = _linked
-
-    /** Whether the phone says that it plays, before it is known where that sounds. */
-    private val _phonePlays = MutableStateFlow(false)
-    val phonePlays: StateFlow<Boolean> = _phonePlays
-
     /** Whether the phone is connected for its music. Safe on any thread. */
-    val isLinked get() = _linked.value == true
+    @Volatile var isLinked = false
+        private set
 
     private val coverLoader by lazy { Executors.newSingleThreadExecutor() }
     private val slot = CoverSlot<Bitmap>()
@@ -395,14 +330,13 @@ internal object BluetoothMusic {
         val metadata = controller?.metadata
         val state = controller?.playbackState
         main.removeCallbacks(listen)
-        _phonePlays.value = NowPlaying.isPlaying(state?.state)
-        val linkState = link.state(isConnected(state?.state), SystemClock.elapsedRealtime())
-        if (linkState == MusicLink.State.BREAK) {
+        val linked = link.state(isConnected(state?.state), SystemClock.elapsedRealtime())
+        if (linked == MusicLink.State.BREAK) {
             main.postDelayed(listen, MusicLink.BREAK_MS)
             return
         }
-        if (_linked.value != (linkState == MusicLink.State.ON)) {
-            _linked.value = linkState == MusicLink.State.ON
+        if (isLinked != (linked == MusicLink.State.ON)) {
+            isLinked = !isLinked
             Log.i(TAG, "the phone is ${if (isLinked) "connected" else "not connected"} for its music")
         }
         findPlace(state?.state)
