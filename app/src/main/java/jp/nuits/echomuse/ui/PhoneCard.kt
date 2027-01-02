@@ -80,6 +80,9 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
     private var check: CallerCheck? = null
     private var photo: Bitmap? = null
     private var keypadOpen = false
+    private val slide = CardSlide {}
+    /** From the keypad back to the call. */
+    private val swipe = Swipe(context, { _, _ -> hold() }, slide::drag, slide::release)
     private val tick = Runnable { follow() }
 
     init {
@@ -108,14 +111,13 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         talking.put(quieter, 371, 192, 64, 56)
         talking.put(louder, 593, 192, 64, 56)
         talking.put(move, 83, 270, 276, 66)
-        talking.put(end(), 371, 270, 286, 66)
+        talking.put(button(27) { actions()?.hangUp() }.apply { setText(R.string.phone_hang_up); background = fill(RED, 33f) }, 371, 270, 286, 66)
 
-        keypad.put(BackButton(context, onCard = true) { keypadOpen = false; render() }, 0, 0, BackButton.WIDTH, BackButton.HEIGHT)
+        keypad.put(BackButton(context, onCard = true) { back() }, 0, 0, BackButton.WIDTH, BackButton.HEIGHT)
         keypad.put(title(DisasterPanel.TITLE.toInt(), align = Gravity.START).apply { setText(R.string.phone_keypad) }, DisasterPanel.HEAD.toInt(), 14, 170, 40)
         keypad.put(keypadTime, 230, 14, 100, 40)
-        keypad.put(keypadName, 20, 80, 310, 50)
-        keypad.put(pressed, 20, 146, 310, 62)
-        keypad.put(end(), 55, 270, 240, 66)
+        keypad.put(keypadName, 20, 118, 310, 50)
+        keypad.put(pressed, 20, 184, 310, 62)
         KEYS.forEachIndexed { i, key ->
             keypad.put(button(32) { press(key) }.apply { text = key.toString(); background = fill(DisasterPanel.BUTTON, 12f) },
                 372 + i % 3 * 118, 28 + i / 3 * 80, 106, 68)
@@ -130,6 +132,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         if (new == call && ended == this.ended && check == this.check && photo === this.photo) return
         val before = call
         if (new == null || new.stage == PhoneCall.Stage.RINGING || before == null || before.number != new.number) {
+            slide.settle()
             keypadOpen = false
             pressed.text = ""
         }
@@ -143,8 +146,18 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
     /** The user goes back. Returns false if there is nothing to go back from. */
     fun back(): Boolean {
         if (visibility != VISIBLE || !keypadOpen) return false
+        slide.settle()
         keypadOpen = false
         render()
+        return true
+    }
+
+    private fun hold(): Boolean {
+        if (!keypadOpen) return false
+        slide.hold(keypad, talking, forward = false) {
+            if (it) keypadOpen = false
+            render()
+        }
         return true
     }
 
@@ -158,7 +171,7 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
             keypadOpen -> keypad
             else -> talking
         }
-        for (each in listOf(ringing, talking, keypad, over)) each.visibility = if (each === page) VISIBLE else GONE
+        for (each in listOf(ringing, talking, keypad, over)) each.visibility = if (each === page || each === slide.old || each === slide.new) VISIBLE else GONE
         if (now == null) {
             if (last == null) return follow()
             overPhoto.photo = photo
@@ -352,8 +365,6 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         }
     }
 
-    private fun end() = button(27) { actions()?.hangUp() }.apply { setText(R.string.phone_hang_up); background = fill(RED, 33f) }
-
     private fun FrameLayout.put(view: View, x: Int, y: Int, w: Int, h: Int) = addView(view, LayoutParams(w, h).apply { leftMargin = x; topMargin = y })
 
     private fun View.at(x: Int, y: Int, w: Int, h: Int) { layoutParams = LayoutParams(w, h).apply { leftMargin = x; topMargin = y } }
@@ -373,9 +384,20 @@ internal class PhoneCard(context: Context, private val actions: () -> PhoneActio
         raised.light(canvas, area)
     }
 
+    /** What the user touches is always at its place. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) slide.settle()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
+
     /** Nothing behind it should get a touch. */
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent) = true
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        swipe.touch(event)
+        return true
+    }
 
     companion object {
         /** Around the card, for its shadow. */
