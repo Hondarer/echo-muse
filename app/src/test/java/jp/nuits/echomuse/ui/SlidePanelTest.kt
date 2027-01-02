@@ -33,10 +33,15 @@ class SlidePanelTest {
         }
     }
 
-    @Test fun fitsFourUsagesOnlyWithoutABox() {
-        fun part(title: String) = """{"type":"usage",$title"items":[${List(4) { """{"name":"a","used":120,"period":"month","resets":"2027-01-15T00:00"}""" }.joinToString()}]}"""
-        panel.draw(JSONObject("""{"title":"a","parts":[${part("")}]}"""))
-        assertEquals("parts[0].items", problem(part(""""title":"b",""")).at)
+    @Test fun fitsEightUsagesWithAndWithoutABox() {
+        val long = """{"name":"re:Invent ボーナス","used":6798.26,"limit":10000,"unit":" credits","period":"once","expires":"2028-11-28T23:59"}"""
+        fun part(title: String, count: Int, item: String = long) = """{"type":"usage",$title"items":[${List(count) { item }.joinToString()}]}"""
+        for (title in listOf("", """"title":"b",""")) {
+            for (count in 1..8) panel.draw(JSONObject("""{"title":"a","parts":[${part(title, count)}]}"""))
+            panel.draw(JSONObject("""{"title":"a","parts":[${part(title, 4)},${part(title, 4)}]}"""))
+            for (parts in listOf(part(title, 9), part(title, 5) + "," + part(title, 1))) assertEquals("parts[0].items", problem(parts).at)
+            assertEquals("parts[0].items[0].unit", problem(part(title, 8, long.replace("credits", "とても長い単位の名前".repeat(3)))).at)
+        }
     }
 
     private fun problem(parts: String) = assertThrows(SlideProblem::class.java) { panel.draw(JSONObject("""{"title":"見本","parts":[$parts]}""")) }.also { println("${it.at}: ${it.message}") }
