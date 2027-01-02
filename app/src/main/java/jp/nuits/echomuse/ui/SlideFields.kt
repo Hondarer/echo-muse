@@ -63,7 +63,9 @@ internal fun checkSlide(slide: JSONObject) {
             "text" -> part.opt("text").words("$at.text")
             "image" -> part.opt("path").words("$at.path")
             "drawing" -> part.opt("svg").words("$at.svg")
-            "usage" -> part.opt("items").array("$at.items", 4).each("$at.items") { value, path ->
+            "usage" -> part.opt("items").also {
+                if (it is JSONArray && it.length() > 4) problem("$at.items", "4 fit in a part. Put the others into a second part or another slide. Do not add them up.")
+            }.array("$at.items", 4).each("$at.items") { value, path ->
                 val item = value.fields(path)
                 item.opt("name").words("$path.name")
                 val period = UsagePeriod.of(item.opt("period").words("$path.period")) ?: problem("$path.period", "Use one of: ${UsagePeriod.keys}.")

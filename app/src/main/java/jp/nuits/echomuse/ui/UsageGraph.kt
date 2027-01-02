@@ -154,22 +154,27 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
 
 /** Draws the allowances of all services in the same way: a bar of what is used, and a mark where even use would be now. */
 internal class UsageGraph(private val resources: Resources) {
-    fun draw(canvas: Canvas, rows: List<Usage>, box: RectF, now: ZonedDateTime, at: String) {
-        if (rows.size * ROW > box.height()) throw SlideProblem("$at.items", "Only ${(box.height() / ROW).toInt()} items fit here. Use the other half, or make two slides.")
+    fun draw(canvas: Canvas, rows: List<Usage>, room: RectF, now: ZonedDateTime, at: String) {
+        // Four in a box with a title are a little closer together, and use some of its margin.
+        val tight = rows.size * ROW > room.height()
+        val box = if (tight) RectF(room.left, room.top - MARGIN, room.right, room.bottom + MARGIN) else room
+        val height = if (tight) TIGHT else ROW
+        if (rows.size * height > box.height()) throw SlideProblem("$at.items", "Only ${(box.height() / TIGHT).toInt()} items fit here. Use the other half, or make two slides.")
         val step = minOf(box.height() / rows.size, MOST)
         val top = box.top + (box.height() - step * rows.size) / 2
-        rows.forEachIndexed { i, row -> canvas.row(row, RectF(box.left, 0f, box.right, ROW).apply { offset(0f, top + step * i + (step - ROW) / 2) }, now, "$at.items[$i]") }
+        rows.forEachIndexed { i, row -> canvas.row(row, RectF(box.left, 0f, box.right, height).apply { offset(0f, top + step * i + (step - height) / 2) }, now, "$at.items[$i]", tight) }
     }
 
-    private fun Canvas.row(row: Usage, box: RectF, now: ZonedDateTime, at: String) {
+    private fun Canvas.row(row: Usage, box: RectF, now: ZonedDateTime, at: String, tight: Boolean) {
+        val line = box.top + if (tight) 15 else 17
         // An amount beside it already tells that this is what is used, and the name needs the room.
         val share = if (row.amount != null) "${Usage.percent(row.used)}%" else resources.getString(R.string.usage_used, Usage.percent(row.used))
-        var right = end(share, box.right, box.top + 17, 19f, true, Color.WHITE)
-        if (row.amount != null) right = end(row.amount, right - 8, box.top + 17, SMALL, false, SOFT)
-        start(row.name, box.left, box.top + 17, 17f, true, Color.WHITE, right - 12 - box.left, "$at.name")
+        var right = end(share, box.right, line, 19f, true, Color.WHITE)
+        if (row.amount != null) right = end(row.amount, right - 8, line, SMALL, false, SOFT)
+        start(row.name, box.left, line, 17f, true, Color.WHITE, right - 12 - box.left, "$at.name")
 
         // On whole pixels, so that the thin mark is sharp.
-        val bar = RectF(box.left, (box.top + 25).roundToInt().toFloat(), box.right, (box.top + 37).roundToInt().toFloat())
+        val bar = RectF(box.left, (line + if (tight) 6 else 8).roundToInt().toFloat(), box.right, (line + if (tight) 16 else 20).roundToInt().toFloat())
         drawRoundRect(bar, ROUND, ROUND, fill(BUTTON))
         // At least a little, so that it differs from none.
         if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(row.color))
@@ -184,7 +189,7 @@ internal class UsageGraph(private val resources: Resources) {
             row.end == null -> ""
             else -> resources.getString(if (row.period == UsagePeriod.ONCE) R.string.usage_expires else R.string.usage_resets, moment(row.end, now))
         }
-        drawText(note, box.left, box.top + 53, paint(SMALL, false, SOFT))
+        drawText(note, box.left, line + if (tight) 31 else 36, paint(SMALL, false, SOFT))
     }
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
@@ -218,6 +223,8 @@ internal class UsageGraph(private val resources: Resources) {
 
     private companion object {
         const val ROW = 58f
+        const val TIGHT = 52f
+        const val MARGIN = 5f
         const val MOST = 80f
         const val ROUND = 1f
         /** Smaller than the text of other slides, because the bars matter most. */

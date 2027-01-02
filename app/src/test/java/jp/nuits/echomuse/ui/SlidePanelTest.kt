@@ -33,10 +33,14 @@ class SlidePanelTest {
         }
     }
 
-    @Test fun fitsFourUsagesOnlyWithoutABox() {
-        fun part(title: String) = """{"type":"usage",$title"items":[${List(4) { """{"name":"a","used":120,"period":"month","resets":"2027-01-15T00:00"}""" }.joinToString()}]}"""
-        panel.draw(JSONObject("""{"title":"a","parts":[${part("")}]}"""))
-        assertEquals("parts[0].items", problem(part(""""title":"b",""")).at)
+    @Test fun fitsFourUsagesAlsoInABox() {
+        fun part(title: String, count: Int = 4) = """{"type":"usage",$title"items":[${List(count) { """{"name":"a","used":120,"period":"month","resets":"2027-01-15T00:00"}""" }.joinToString()}]}"""
+        for (title in listOf("", """"title":"b",""")) {
+            panel.draw(JSONObject("""{"title":"a","parts":[${part(title)},${part(title)}]}"""))
+            val five = problem(part(title, 5))
+            assertEquals("parts[0].items", five.at)
+            assertTrue("second part" in five.message!!)
+        }
     }
 
     private fun problem(parts: String) = assertThrows(SlideProblem::class.java) { panel.draw(JSONObject("""{"title":"見本","parts":[$parts]}""")) }.also { println("${it.at}: ${it.message}") }
