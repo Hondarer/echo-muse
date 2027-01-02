@@ -69,7 +69,9 @@ internal class StandbyDeckView(
     private val slide = CardSlide { frame.visibility = if (it) VISIBLE else GONE }
     private var dialed: Dial? = null
     private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
-    private val swipe = Swipe(context, { x, y -> x >= 0 && x < WIDTH && y >= TOP && y < TOP + MusePictures.HEIGHT && back?.begin() == true }, { back?.move(it) }, { back?.end(it) })
+    /** The finger went down on the card and not on the row below it. */
+    private var onCard = false
+    private val swipe = Swipe(context, { _, _ -> onCard && back?.begin() == true }, { back?.move(it) }, { back?.end(it) }) { onCard && back?.next() == true }
     val glass = CardGlass()
     private var shown: Drawable? = null
     private var upper = false
@@ -252,6 +254,7 @@ internal class StandbyDeckView(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             slide.settle()
             back?.forget()
+            onCard = event.x >= 0 && event.x < WIDTH && event.y >= TOP && event.y < TOP + MusePictures.HEIGHT
         }
         return super.dispatchTouchEvent(event)
     }
