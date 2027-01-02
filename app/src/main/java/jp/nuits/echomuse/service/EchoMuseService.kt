@@ -907,11 +907,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
-                CallVolume.recover(ctx)
                 setCallMusicPercent(
                     ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
                 )
                 setVoiceBoost(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0))
+                CallVolume.recover(ctx)
+                // The voice stream may have any volume from before. The boost is known by now.
+                CallVolume.followMusic(ctx)
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
@@ -955,13 +957,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
-    /** Keeps the music low when it starts during a call. */
+    /** Keeps the music low when it starts during a call, and Muse's voice as loud as the music outside one. */
     private fun watchMusicVolume(ctx: Context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = CallVolume.volumeChanged(ctx)
         }
-        // AudioManager.VOLUME_CHANGED_ACTION is hidden. Only the system can send it.
-        ctx.registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        // Both actions are hidden. Only the system can send them. Muting alone may send only the second.
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
+        ctx.registerReceiver(receiver, filter)
         scope.launch {
             BluetoothMusic.state.map { it?.playing == true }.distinctUntilChanged().collect { playing ->
                 if (playing) CallVolume.musicStarted(ctx)

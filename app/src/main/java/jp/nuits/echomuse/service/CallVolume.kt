@@ -58,6 +58,12 @@ internal object CallVolume {
     /** Makes Muse quieter while an alarm sounds. */
     @Volatile var hushed = false
 
+    /** The music that the voice was last matched to: its level and whether it is muted. */
+    private var matchedTo: Pair<Int, Boolean>? = null
+
+    /** An iPhone call is talked here. Its card sets the voice stream itself. */
+    private var phoneHere = false
+
     /** Rounding alone never silences the music. */
     internal fun lowered(level: Int, percent: Int): Int =
         if (level == 0 || percent == 0) 0 else (level * percent / 100.0).roundToInt().coerceAtLeast(1)
@@ -137,6 +143,8 @@ internal object CallVolume {
         prefs(ctx).edit().clear().apply()
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
         levelAfterCall(audio.getStreamVolume(MUSIC), last)?.let { set(audio, MUSIC, it) }
+        // The music may keep the volume of the phone.
+        followMusic(ctx)
     }
 
     /** The volume may change shortly before or after this. */
@@ -150,7 +158,7 @@ internal object CallVolume {
     /** Lowers music that started during a call, or takes a change on the phone as the chosen volume. */
     @Synchronized
     fun volumeChanged(ctx: Context) {
-        val last = ducked ?: return
+        val last = ducked ?: return followMusic(ctx)
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
         val justStarted = musicStartedAt?.let { SystemClock.elapsedRealtime() - it < START_MS } == true
         val current = audio.getStreamVolume(MUSIC)
@@ -197,7 +205,12 @@ internal object CallVolume {
     /** Sets the volume that the user hears Muse at, and the music after the call. */
     @Synchronized
     fun setLevel(ctx: Context, audio: AudioManager, level: Int) {
-        if (ducked == null) set(audio, MUSIC, level) else lower(ctx, audio, level)
+        if (ducked == null) {
+            set(audio, MUSIC, level)
+            followMusic(ctx)
+        } else {
+            lower(ctx, audio, level)
+        }
     }
 
     /** A volume key during a call. Returns the new volume in percent, or null outside a call. */
@@ -241,9 +254,11 @@ internal object CallVolume {
     @Synchronized
     fun matchVoice(ctx: Context) {
         val audio = ctx.getSystemService(AudioManager::class.java) ?: return
-        val level = level(audio)
+        val music = music(audio)
+        matchedTo = music
+        val (level, muted) = music
         val percent = readingPercent
-        if (level == 0 || percent == 0 || ducked == null && audio.isStreamMute(MUSIC)) {
+        if (level == 0 || percent == 0 || muted) {
             matchedGain = 0f
             return
         }
@@ -262,6 +277,44 @@ internal object CallVolume {
         }
         set(audio, VOICE, index)
         matchedGain = gain
+    }
+
+    /** The music as [matchVoice] follows it. During a call, only the chosen level counts. */
+    private fun music(audio: AudioManager) = level(audio) to (ducked == null && audio.isStreamMute(MUSIC))
+
+    /**
+     * Matches the voice again if the music changed since the last match. A change of the voice stream alone does
+     * not count, so that its own broadcast does not match again. Not while an iPhone call is talked here.
+     */
+    @Synchronized
+    fun followMusic(ctx: Context) {
+        if (phoneHere) return
+        val audio = ctx.getSystemService(AudioManager::class.java) ?: return
+        if (music(audio) != matchedTo) matchVoice(ctx)
+    }
+
+    /** An iPhone call is talked here from now on. Its volume is left to the call. */
+    @Synchronized
+    fun phoneBegins() {
+        phoneHere = true
+    }
+
+    /**
+     * Matches the voice after an iPhone call talked here, as the voice stream still has the call's volume.
+     * Returns false if there was none.
+     */
+    @Synchronized
+    fun phoneEnds(ctx: Context): Boolean {
+        if (!phoneHere) return false
+        phoneHere = false
+        matchVoice(ctx)
+        return true
+    }
+
+    /** Android may restore its own volume shortly after an iPhone call. Nothing while the next one is talked here. */
+    @Synchronized
+    fun afterPhone(ctx: Context) {
+        if (!phoneHere) matchVoice(ctx)
     }
 
     private fun lower(ctx: Context, audio: AudioManager, level: Int, withVoice: Boolean = true) {

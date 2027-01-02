@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -145,6 +146,8 @@ class CallVolumeTest {
         }
 
         @After fun tearDown() {
+            CallVolume.phoneEnds(ctx)
+            CallVolume.endReading(ctx)
             CallVolume.end(ctx)
             dir.deleteRecursively()
         }
@@ -180,6 +183,106 @@ class CallVolumeTest {
         private fun JSONObject.percent() = getInt("percent")
         private fun JSONObject.musicPercent() = getInt("music_percent")
         private fun JSONObject.lowering() = getBoolean("call_lowering_music")
+
+        private val voiceCall = AudioManager.STREAM_VOICE_CALL
+
+        /** What Muse's sounds play at: the voice stream and the gain of the voice tracks. */
+        private val voice get() = audio.getStreamVolume(voiceCall) to CallVolume.voiceGain
+
+        /** A voice volume that no match gives now, as an iPhone call or Android may set it. */
+        private fun otherVoice(): Int {
+            val now = audio.getStreamVolume(voiceCall)
+            val other = if (now == audio.getStreamMaxVolume(voiceCall)) audio.getStreamMinVolume(voiceCall) else now + 1
+            audio.setStreamVolume(voiceCall, other, 0)
+            return other
+        }
+
+        /** A sound begins, as a notice without a volume of its own does. The voice is what a new match gives. */
+        private fun assertMatched(message: String) {
+            CallVolume.beginReading(ctx, null)
+            val now = voice
+            CallVolume.matchVoice(ctx)
+            assertEquals(message, voice, now)
+        }
+
+        @Test fun theVoiceFollowsTheMusicOutsideACall() {
+            setAndGet(60)
+            CallVolume.matchVoice(ctx)
+            val loud = voice
+            setAndGet(20)
+            assertMatched("set_volume")
+            assertNotEquals(loud, voice)
+            phone(9) // A key.
+            assertMatched("key")
+            assertEquals(loud, voice)
+            shadowOf(audio).setIsStreamMute(music, true)
+            CallVolume.volumeChanged(ctx)
+            assertMatched("mute")
+            assertEquals(0f, CallVolume.voiceGain)
+            shadowOf(audio).setIsStreamMute(music, false)
+            CallVolume.volumeChanged(ctx)
+            assertMatched("unmute")
+            assertEquals(loud, voice)
+        }
+
+        @Test fun aChangeOfTheVoiceAloneDoesNotMatchAgain() {
+            setAndGet(60)
+            CallVolume.matchVoice(ctx)
+            val other = otherVoice()
+            CallVolume.volumeChanged(ctx)
+            assertEquals(other, audio.getStreamVolume(voiceCall))
+        }
+
+        @Test fun aReadingKeepsItsVolumeWhileTheMusicChanges() {
+            setAndGet(60)
+            CallVolume.beginReading(ctx, 30)
+            val reading = voice
+            phone(3)
+            setAndGet(100)
+            assertEquals(reading, voice)
+            CallVolume.endReading(ctx)
+            val now = voice
+            CallVolume.matchVoice(ctx)
+            assertEquals(voice, now)
+        }
+
+        @Test fun anIphoneCallKeepsItsVolumeAndItsEndMatches() {
+            setAndGet(60)
+            CallVolume.matchVoice(ctx)
+            val loud = voice
+            CallVolume.phoneBegins()
+            val other = otherVoice() // The card of the call.
+            CallVolume.volumeChanged(ctx)
+            setAndGet(20)
+            phone(5)
+            CallVolume.beginReading(ctx, null)
+            assertEquals(other, audio.getStreamVolume(voiceCall))
+            assertTrue(CallVolume.phoneEnds(ctx))
+            assertMatched("end")
+            // The same music as before the call still matches the voice, as it has the call's volume.
+            phone(9)
+            CallVolume.phoneBegins()
+            otherVoice()
+            assertTrue(CallVolume.phoneEnds(ctx))
+            assertEquals(loud, voice)
+            // Without a call, or again after its end, nothing happens.
+            assertFalse(CallVolume.phoneEnds(ctx))
+        }
+
+        @Test fun matchesLateAfterAnIphoneCallUnlessTheNextOneBegan() {
+            setAndGet(60)
+            CallVolume.matchVoice(ctx)
+            val loud = voice
+            CallVolume.phoneBegins()
+            CallVolume.phoneEnds(ctx)
+            otherVoice() // Android restores its own volume.
+            CallVolume.afterPhone(ctx)
+            assertEquals(loud, voice)
+            CallVolume.phoneBegins()
+            val other = otherVoice()
+            CallVolume.afterPhone(ctx)
+            assertEquals(other, audio.getStreamVolume(voiceCall))
+        }
 
         @Test fun withoutACall() {
             val volume = setAndGet(60)

@@ -24,6 +24,7 @@ internal class EchoPhone private constructor(
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
     private val level = Runnable { CallVolume.matchVoice(context) }
+    private val afterCall = Runnable { CallVolume.afterPhone(context) }
     private var call: PhoneCall? = null
     @Volatile private var lastSound = "none"
 
@@ -70,6 +71,9 @@ internal class EchoPhone private constructor(
         call = next?.copy(muted = voice.muted, since = PhoneCall.since(call, next, System.nanoTime() / 1_000_000))
         if (PhoneCall.talksHere(next)) {
             if (!voice.running) {
+                // The late match of a call just before would override this one.
+                main.removeCallbacks(afterCall)
+                CallVolume.phoneBegins()
                 voice.start()
                 level.run()
                 // Android sets the call volume to what the iPhone last had, also shortly after the answer.
@@ -78,6 +82,8 @@ internal class EchoPhone private constructor(
         } else {
             main.removeCallbacks(level)
             voice.stop()
+            // The voice stream has the call's volume, and Android may set it once more shortly after.
+            if (CallVolume.phoneEnds(context)) main.postDelayed(afterCall, AFTER_PHONE_MS)
         }
         onChange(call)
     }
