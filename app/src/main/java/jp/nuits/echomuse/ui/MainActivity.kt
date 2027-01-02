@@ -322,8 +322,8 @@ class MainActivity : Activity() {
     private lateinit var sensitivityNote: TextView
     private lateinit var callMusicBar: SeekBar
     private lateinit var callMusicValue: TextView
-    private lateinit var voiceBoostBar: SeekBar
-    private lateinit var voiceBoostValue: TextView
+    private lateinit var musicLevelBar: SeekBar
+    private lateinit var musicLevelValue: TextView
     private lateinit var transparencyBar: SeekBar
     private lateinit var transparencyValue: TextView
     private lateinit var backgroundValue: TextView
@@ -1415,20 +1415,15 @@ class MainActivity : Activity() {
                 callMusicBar = bar
                 callMusicValue = value
             }
-        conversation.row(R.string.settings_row_voice_boost, 4).apply {
-            // The Japanese name is a little wider than the room beside the slider.
-            (getChildAt(0) as TextView).apply {
-                maxLines = 1
-                setAutoSizeTextTypeUniformWithConfiguration(16, 22, 1, TypedValue.COMPLEX_UNIT_PX)
+        conversation.row(R.string.settings_row_music_level, 4).apply {
+            explained(getString(R.string.settings_music_level_help))
+            slider(R.string.settings_row_music_level, CallVolume.MUSIC_LEVELS.lastIndex, 1, EchoMuseRuntime::playVoiceSample) {
+                EchoMuseRuntime.setMusicLevel(CallVolume.MUSIC_LEVELS[it])
+            }.let { (bar, value) ->
+                musicLevelBar = bar
+                musicLevelValue = value
             }
         }
-            .slider(
-                R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
-                EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
-            ).let { (bar, value) ->
-                voiceBoostBar = bar
-                voiceBoostValue = value
-            }
         val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, rows = 3)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
@@ -2983,8 +2978,8 @@ class MainActivity : Activity() {
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
         callMusicBar.progress = st.callMusicPercent / 5
         callMusicValue.text = getString(R.string.settings_transparency_percent, st.callMusicPercent)
-        voiceBoostBar.progress = st.voiceBoost / 2
-        voiceBoostValue.text = if (st.voiceBoost == 0) getString(R.string.settings_voice_boost_none) else getString(R.string.settings_voice_boost_db, st.voiceBoost)
+        musicLevelBar.progress = CallVolume.MUSIC_LEVELS.indexOf(st.musicLevel)
+        musicLevelValue.text = getString(R.string.settings_transparency_percent, st.musicLevel)
         transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
         transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         val background = st.standbyBackground

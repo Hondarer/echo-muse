@@ -448,7 +448,6 @@ object EchoMuseRuntime {
     /** Connecting comes before the time that [CallLimit] gives a call. */
     private const val CONNECT_MS = 60_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
-    const val MAX_VOICE_BOOST = 20
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
     private const val CALL_AVATAR_SYNC_INTERVAL_MS = 2_000L
 
@@ -907,10 +906,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 setCallMusicPercent(
                     ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
                 )
-                val boost = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0).coerceIn(0, MAX_VOICE_BOOST)
-                CallVolume.voiceBoost = boost
-                _state.update { it.copy(voiceBoost = boost) }
-                CallVolume.recover(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE))?.let { ratio -> _state.update { it.copy(noticeRatio = ratio) } }
+                val (level, ratio) = CallVolume.start(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE))
+                _state.update { it.copy(musicLevel = level, noticeRatio = ratio ?: it.noticeRatio) }
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
@@ -1052,14 +1049,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         earlyWarnings?.dismiss()
     }
 
-    /** How much quieter the music is than Echo Muse. The music changes at once, also during a call. */
-    fun setVoiceBoost(db: Int) {
-        val value = db.coerceIn(0, MAX_VOICE_BOOST)
-        if (_state.value.voiceBoost == value) return
+    /** How loud the music is, in percent of Echo Muse. The music changes at once, also during a call. */
+    fun setMusicLevel(percent: Int) {
+        if (percent !in CallVolume.MUSIC_LEVELS || _state.value.musicLevel == percent) return
         val ctx = appContext ?: return
-        CallVolume.changeBoost(ctx, value)
-        ctx.getSharedPreferences("call", Context.MODE_PRIVATE).edit().putInt("voice_boost", value).apply()
-        _state.update { it.copy(voiceBoost = value) }
+        CallVolume.changeMusicLevel(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE), percent)
+        _state.update { it.copy(musicLevel = percent) }
     }
 
     /** Lets the user hear the volume of Muse's voice while choosing it. */
@@ -3856,13 +3851,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             Command(
                 name = "echo_muse.audio.get_volume",
                 description = "Get the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
-                    "The music follows it, a set difference below and lower in a call. music_percent is the music now. A phone changes only the music. " +
+                    "The phone's sound over Bluetooth, mostly music, follows it at a set level below and lower in a call. " +
+                    "music_percent is that sound now. A phone changes only its own sound. An iPhone call has a volume of its own. " +
                     "Read it before a relative change such as \"a little louder\", then call echo_muse.audio.set_volume. $PRIORITY",
             ) { params -> invokeGuarded("echo_muse.audio.get_volume", params) },
             Command(
                 name = "echo_muse.audio.set_volume",
                 description = "Set the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
-                    "The music follows it, a set difference below and lower in a call. A phone changes only the music. Zero silences both. " +
+                    "The phone's sound over Bluetooth, mostly music, follows it at a set level below and lower in a call. " +
+                    "A phone changes only its own sound. Zero silences both. " +
                     "For a relative change such as \"a little louder\", read echo_muse.audio.get_volume first. $PRIORITY",
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },

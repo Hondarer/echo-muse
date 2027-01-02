@@ -151,8 +151,8 @@ data class EchoMuseUiState(
     val remoteCameraEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
-    /** How much quieter the music is than Echo Muse: Muse's voice, the notices and the chimes. In dB, see [CallVolume]. */
-    val voiceBoost: Int = 0,
+    /** How loud the music is, in percent of the sound pressure of Echo Muse: Muse's voice, the notices and the chimes. See [CallVolume]. */
+    val musicLevel: Int = CallVolume.DEFAULT_MUSIC_LEVEL,
     /** Transparency of the white avatar background in percent. 0 keeps the original white. */
     val avatarTransparency: Int = 100,
     /** Standby background, see BackgroundPictures. Empty shows the built-in scenery. */

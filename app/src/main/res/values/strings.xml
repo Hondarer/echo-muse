@@ -626,10 +626,9 @@
     <string name="cd_music_next">Next track</string>
     <string name="preview_music_title">When the Snow Melts</string>
     <string name="preview_music_artist">Birch Orchestra</string>
-    <string name="settings_row_call_music">Music volume during calls</string>
-    <string name="settings_row_voice_boost">Music quieter than Muse</string>
-    <string name="settings_voice_boost_db">−%1$d dB</string>
-    <string name="settings_voice_boost_none">0 dB</string>
+    <string name="settings_row_call_music">Bluetooth volume in calls</string>
+    <string name="settings_row_music_level">Bluetooth volume</string>
+    <string name="settings_music_level_help" formatted="false">Muse is 100% (not iPhone calls)</string>
     <string name="call_volume">Volume %1$d%%</string>
     <string name="notice_heading">Message from %1$s</string>
     <string name="notice_confirm">OK</string>

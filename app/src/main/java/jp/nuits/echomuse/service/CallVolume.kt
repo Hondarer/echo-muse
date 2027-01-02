@@ -11,6 +11,7 @@ import android.util.Log
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -41,6 +42,9 @@ internal object CallVolume {
     /** The notifications are read at up to this share of the volume of Echo Muse, in percent, in steps of [NOTICE_RATIO_STEP]. */
     const val MAX_NOTICE_RATIO = 200
     const val NOTICE_RATIO_STEP = 10
+    /** The choices of the music level: its sound pressure in percent of Echo Muse's. */
+    val MUSIC_LEVELS = listOf(10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100)
+    const val DEFAULT_MUSIC_LEVEL = 100
     private const val HUSH = 0.15f
     /**
      * How often the phone may send the same step again before the music stays there for [REPEAT_MS]. A slow finger on
@@ -102,20 +106,20 @@ internal object CallVolume {
         if (level == 0 || percent == 0) 0 else (level * percent / 100.0).roundToInt().coerceAtLeast(1)
 
     /** The music in dB: the volume of Echo Muse, less what the phone took from its maximum, and [boost] dB less. */
-    internal fun musicDb(v: Float, p: Float, boost: Int, music: Curve) = music.dbAt(v) + music.dbAt(p) - music.db(music.max) - boost
+    internal fun musicDb(v: Float, p: Float, boost: Float, music: Curve) = music.dbAt(v) + music.dbAt(p) - music.db(music.max) - boost
 
     /** The volume of the phone at which the music is [db] loud. At most 100. */
-    internal fun phoneFor(db: Float, v: Float, boost: Int, music: Curve) = music.percentOf(db - music.dbAt(v) + music.db(music.max) + boost)
+    internal fun phoneFor(db: Float, v: Float, boost: Float, music: Curve) = music.percentOf(db - music.dbAt(v) + music.db(music.max) + boost)
 
     /** The music step outside a call. */
-    internal fun step(saved: Saved, boost: Int, music: Curve): Int =
+    internal fun step(saved: Saved, boost: Float, music: Curve): Int =
         if (saved.v == 0f || saved.silent) 0 else music.nearest(musicDb(saved.v, saved.p, boost, music))
 
     /**
      * The step to write. While [parked], it is the phone's own, as a phone that connects learns the step from the
      * Bluetooth stack.
      */
-    internal fun output(saved: Saved, boost: Int, percent: Int, parked: Boolean, music: Curve): Int = when {
+    internal fun output(saved: Saved, boost: Float, percent: Int, parked: Boolean, music: Curve): Int = when {
         parked -> if (saved.silent) 0 else (saved.p * music.max / 100f).roundToInt().coerceIn(1, music.max)
         saved.inCall -> lowered(step(saved, boost, music), percent)
         else -> step(saved, boost, music)
@@ -136,7 +140,7 @@ internal object CallVolume {
      * What the step [s] that the app did not write changes. [zeroSent] is whether Android announced a volume of 0
      * for the music, which a mute does not.
      */
-    internal fun foreign(saved: Saved, s: Int, zeroSent: Boolean, parked: Boolean, boost: Int, music: Curve): Saved = when {
+    internal fun foreign(saved: Saved, s: Int, zeroSent: Boolean, parked: Boolean, boost: Float, music: Curve): Saved = when {
         // A mute, or a key down from the first step, comes back at the step that it left.
         s == 0 -> saved.copy(silent = true, before = if (zeroSent && saved.written != 1) -1 else saved.written)
         fromPhone(saved, s, parked, music.max) -> saved.copy(p = 100f * s / music.max, silent = false)
@@ -160,21 +164,21 @@ internal object CallVolume {
      * Takes over the version that kept what the phone changed as [t] dB and the music outside a call as [m]. The
      * music stays as loud unless the phone's volume would be above 100.
      */
-    internal fun migrated(v: Float, t: Float, silent: Boolean, m: Int, boost: Int, music: Curve): Saved {
+    internal fun migrated(v: Float, t: Float, silent: Boolean, m: Int, boost: Float, music: Curve): Saved {
         val p = if (m > 0 && v > 0f) phoneFor(music.db(m), v, boost, music) else music.percentOf(music.db(music.max) + t)
         return Saved(v, p, silent, before = -1, written = m)
     }
 
     /** The first volume after an upgrade from a version in which Muse was [boost] dB louder than the music at [step]. */
-    internal fun upgraded(step: Int, boost: Int, music: Curve): Saved {
+    internal fun upgraded(step: Int, boost: Float, music: Curve): Saved {
         if (step == 0) return Saved(0f, written = 0)
         val v = music.percentOf(music.db(step) + boost)
         return Saved(v, phoneFor(music.db(step), v, boost, music), written = step)
     }
 
     /** An own notification volume after an upgrade, as loud as before. */
-    internal fun upgradedNotice(percent: Int, boost: Int, music: Curve): Int =
-        if (percent <= 0 || boost == 0) percent else music.percentOf(music.dbAt(percent.toFloat()) + boost).roundToInt()
+    internal fun upgradedNotice(percent: Int, boost: Float, music: Curve): Int =
+        if (percent <= 0 || boost == 0f) percent else music.percentOf(music.dbAt(percent.toFloat()) + boost).roundToInt()
 
     /**
      * The share of the volume of Echo Muse that an own notification volume [own] becomes, at the volume [v]. A silent
@@ -186,6 +190,12 @@ internal object CallVolume {
         val base = if (v > 0f) v else lastV?.takeIf { it > 0f } ?: 100f
         return ((own * 100f / base / NOTICE_RATIO_STEP).roundToInt() * NOTICE_RATIO_STEP).coerceIn(NOTICE_RATIO_STEP, MAX_NOTICE_RATIO)
     }
+
+    /** How much quieter the music is than Echo Muse at [level] percent, in dB. */
+    internal fun levelDb(level: Int) = (20 * log10(100.0 / level)).toFloat()
+
+    /** The music level nearest in dB to [db], a difference that the versions before kept. */
+    internal fun levelFor(db: Float) = MUSIC_LEVELS.minBy { abs(levelDb(it) - db) }
 
     /** The quietest step of [voice] that reaches [target] dB, and the gain that takes away the excess. */
     internal fun voiceLevel(target: Float, voice: Curve): Pair<Int, Float> {
@@ -214,8 +224,8 @@ internal object CallVolume {
     @Volatile var musicPercent = DEFAULT_PERCENT
         private set
 
-    /** How much quieter the music is than Echo Muse, in dB. Set at the start, and then by [changeBoost]. */
-    @Volatile var voiceBoost = 0
+    /** How much quieter the music is than Echo Muse, in dB. Set by [start] and [changeMusicLevel]. */
+    @Volatile var voiceBoost = 0f
 
     /** Volume of each voice track. The steps of the voice stream alone are too coarse. */
     val voiceGain get() = matchedGain * if (hushed) HUSH else 1f
@@ -230,6 +240,25 @@ internal object CallVolume {
 
     /** An iPhone call is talked here. Its card sets the voice stream itself. */
     private var phoneHere = false
+
+    /**
+     * At the start of the app, after [musicPercent]: the music level kept in [call], and then [recover]. Returns the
+     * level and what [recover] returns.
+     *
+     * The versions before kept how many dB quieter the music was, as voice_boost. [recover] takes that in exactly, and
+     * then the music moves to the nearest level as with the setting. Only then music_level replaces it, once.
+     */
+    @Synchronized
+    fun start(ctx: Context, call: SharedPreferences): Pair<Int, Int?> {
+        // The versions before allowed 0 to 20.
+        val old = if (call.contains("music_level")) null else call.getInt("voice_boost", 0).coerceIn(0, 20)
+        val level = old?.let { levelFor(it.toFloat()) }
+            ?: call.getInt("music_level", DEFAULT_MUSIC_LEVEL).takeIf { it in MUSIC_LEVELS } ?: DEFAULT_MUSIC_LEVEL
+        voiceBoost = old?.toFloat() ?: levelDb(level)
+        val ratio = recover(ctx, call)
+        if (old != null) changeMusicLevel(ctx, call, level)
+        return level to ratio
+    }
 
     /**
      * At the start of the app, after [voiceBoost] and [musicPercent]: takes a change while the app was away as it would
@@ -318,14 +347,21 @@ internal object CallVolume {
         return next.roundToInt()
     }
 
-    /** Changes how much quieter the music is. The volume of Echo Muse and the phone's stay. */
+    /**
+     * Changes how loud the music is to [level] percent of Echo Muse, and keeps it in [call] instead of the difference
+     * of the versions before. The volume of Echo Muse and the phone's stay. Before [recover], it is only kept for it.
+     */
     @Synchronized
-    fun changeBoost(ctx: Context, db: Int) {
-        if (db == voiceBoost) return
-        change(ctx) {
-            voiceBoost = db
-            it
+    fun changeMusicLevel(ctx: Context, call: SharedPreferences, level: Int) {
+        val db = levelDb(level)
+        if (db != voiceBoost) {
+            if (saved == null) voiceBoost = db
+            else change(ctx) {
+                voiceBoost = db
+                it
+            }
         }
+        call.edit().putInt("music_level", level).remove("voice_boost").apply()
     }
 
     /** Changes how much of its volume the music keeps during a call. Before [recover], it is only kept for it. */
