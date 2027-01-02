@@ -624,10 +624,9 @@
     <string name="cd_music_next">次の曲</string>
     <string name="preview_music_title">雪がとけたら会いに行く</string>
     <string name="preview_music_artist">白樺オーケストラ</string>
-    <string name="settings_row_call_music">通話中の音楽の音量</string>
-    <string name="settings_row_voice_boost">音楽を Muse より小さくする</string>
-    <string name="settings_voice_boost_db">−%1$d dB</string>
-    <string name="settings_voice_boost_none">0 dB</string>
+    <string name="settings_row_call_music">通話中の Bluetooth の音量</string>
+    <string name="settings_row_music_level">Bluetooth の音量</string>
+    <string name="settings_music_level_help" formatted="false">Muse を 100% として (iPhone 通話は別)</string>
     <string name="call_volume">音量 %1$d%%</string>
     <string name="notice_heading">%1$s からのお知らせ</string>
     <string name="notice_confirm">確認</string>
@@ -958,8 +957,9 @@
     <string name="settings_row_read_iphone">通知を声で読み上げる</string>
     <string name="settings_read_iphone_help">自動会話がONで、静かなときだけ。判定は共通</string>
     <string name="settings_row_notice_volume">通知の読み上げの音量</string>
-    <string name="settings_notice_volume_same">今は会話と同じ大きさ</string>
-    <string name="settings_notice_volume_own">本体の音量とは別</string>
+    <string name="settings_notice_volume_same">もふことの会話と同じ大きさ</string>
+    <string name="settings_notice_volume_off">読み上げない</string>
+    <string name="settings_notice_volume_share">もふことの会話の %1$d%% の大きさ</string>
     <string name="notice_volume_sample">通知は、この大きさで読み上げます。</string>
     <string name="settings_row_notice_apps">アプリごとの通知</string>
     <string name="notice_app_read">読み上げる</string>

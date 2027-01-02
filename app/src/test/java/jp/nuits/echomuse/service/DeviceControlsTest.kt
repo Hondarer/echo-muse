@@ -239,12 +239,13 @@ class DeviceControlsTest {
         val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
         fun description(name: String) = field.get(tools.getValue(name)) as String
         assertTrue(description("echo_muse.audio.set_volume").contains("read echo_muse.audio.get_volume first"))
-        assertTrue(description("echo_muse.audio.get_volume").contains("music_percent is the music now"))
-        // Both tell the volume of Echo Muse, which a phone does not change.
+        assertTrue(description("echo_muse.audio.get_volume").contains("music_percent is that sound now"))
+        // Both tell the volume of Echo Muse, which a phone does not change, and that the sound over Bluetooth follows it.
         for (name in listOf("echo_muse.audio.get_volume", "echo_muse.audio.set_volume")) {
             assertTrue(name, description(name).contains("Echo Muse's own sounds in percent"))
             assertTrue(name, description(name).contains("the same in and out of a call"))
-            assertTrue(name, description(name).contains("A phone changes only the music"))
+            assertTrue(name, description(name).contains("A phone changes only its own sound"))
+            assertTrue(name, description(name).contains("The phone's sound over Bluetooth, mostly music, follows it"))
         }
         assertTrue(requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide).contains("`echo_muse.audio.set_volume` (`.get_volume` first)"))
     }

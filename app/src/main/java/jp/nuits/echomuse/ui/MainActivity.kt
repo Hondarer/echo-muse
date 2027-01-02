@@ -322,8 +322,8 @@ class MainActivity : Activity() {
     private lateinit var sensitivityNote: TextView
     private lateinit var callMusicBar: SeekBar
     private lateinit var callMusicValue: TextView
-    private lateinit var voiceBoostBar: SeekBar
-    private lateinit var voiceBoostValue: TextView
+    private lateinit var musicLevelBar: SeekBar
+    private lateinit var musicLevelValue: TextView
     private lateinit var transparencyBar: SeekBar
     private lateinit var transparencyValue: TextView
     private lateinit var backgroundValue: TextView
@@ -1415,20 +1415,15 @@ class MainActivity : Activity() {
                 callMusicBar = bar
                 callMusicValue = value
             }
-        conversation.row(R.string.settings_row_voice_boost, 4).apply {
-            // The Japanese name is a little wider than the room beside the slider.
-            (getChildAt(0) as TextView).apply {
-                maxLines = 1
-                setAutoSizeTextTypeUniformWithConfiguration(16, 22, 1, TypedValue.COMPLEX_UNIT_PX)
+        conversation.row(R.string.settings_row_music_level, 4).apply {
+            explained(getString(R.string.settings_music_level_help))
+            slider(R.string.settings_row_music_level, CallVolume.MUSIC_LEVELS.lastIndex, 1, EchoMuseRuntime::playVoiceSample) {
+                EchoMuseRuntime.setMusicLevel(CallVolume.MUSIC_LEVELS[it])
+            }.let { (bar, value) ->
+                musicLevelBar = bar
+                musicLevelValue = value
             }
         }
-            .slider(
-                R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
-                EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
-            ).let { (bar, value) ->
-                voiceBoostBar = bar
-                voiceBoostValue = value
-            }
         val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, rows = 3)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
@@ -1609,7 +1604,7 @@ class MainActivity : Activity() {
         }
         noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
             noticeVolumeNote = explained("")
-            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+            slider(R.string.settings_row_notice_volume, CallVolume.MAX_NOTICE_RATIO, CallVolume.NOTICE_RATIO_STEP, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeRatio).let { (bar, value) ->
                 noticeVolumeBar = bar
                 noticeVolumeValue = value
             }
@@ -2925,11 +2920,14 @@ class MainActivity : Activity() {
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone
-        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
         // While the user drags it, the bar is ahead of this.
-        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
-        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
-        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = st.noticeRatio / CallVolume.NOTICE_RATIO_STEP
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, st.noticeRatio)
+        noticeVolumeNote.text = when (st.noticeRatio) {
+            100 -> getString(R.string.settings_notice_volume_same)
+            0 -> getString(R.string.settings_notice_volume_off)
+            else -> getString(R.string.settings_notice_volume_share, st.noticeRatio)
+        }
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
@@ -2980,8 +2978,8 @@ class MainActivity : Activity() {
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
         callMusicBar.progress = st.callMusicPercent / 5
         callMusicValue.text = getString(R.string.settings_transparency_percent, st.callMusicPercent)
-        voiceBoostBar.progress = st.voiceBoost / 2
-        voiceBoostValue.text = if (st.voiceBoost == 0) getString(R.string.settings_voice_boost_none) else getString(R.string.settings_voice_boost_db, st.voiceBoost)
+        musicLevelBar.progress = CallVolume.MUSIC_LEVELS.indexOf(st.musicLevel)
+        musicLevelValue.text = getString(R.string.settings_transparency_percent, st.musicLevel)
         transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
         transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         val background = st.standbyBackground
