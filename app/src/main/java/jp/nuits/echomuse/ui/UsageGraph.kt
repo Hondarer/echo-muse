@@ -120,9 +120,9 @@ internal class UsageGraph(private val resources: Resources) {
 
         // On whole pixels, so that the thin mark is sharp.
         val bar = RectF(box.left, (box.top + 25).roundToInt().toFloat(), box.right, (box.top + 37).roundToInt().toFloat())
-        drawRect(bar, fill(BUTTON))
+        drawRoundRect(bar, ROUND, ROUND, fill(BUTTON))
         // At least a little, so that it differs from none.
-        if (row.used > 0) drawRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, fill(SlideColors.of(row.level, at)))
+        if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(SlideColors.of(row.level, at)))
 
         if (row.target != null) {
             val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 2)
@@ -159,6 +159,7 @@ internal class UsageGraph(private val resources: Resources) {
     private companion object {
         const val ROW = 58f
         const val MOST = 80f
+        const val ROUND = 1f
         /** Smaller than the text of other slides, because the bars matter most. */
         const val SMALL = 14f
     }
