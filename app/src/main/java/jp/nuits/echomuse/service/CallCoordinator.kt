@@ -17,6 +17,8 @@ internal class CallCoordinator(
     private val pictureLoading: () -> Boolean = { false },
     /** The user said goodbye and Muse has answered. */
     private val farewell: () -> Unit = {},
+    /** Muse asked to end the call, and its last words are over. */
+    private val museEnded: () -> Unit = {},
     /** An emoji appeared after what the user said. */
     private val reactionShown: () -> Unit = {},
     /** Muse went off to work, which the screen shows, or still works. */
@@ -39,6 +41,8 @@ internal class CallCoordinator(
     /** The text of a reply in a video call grows until its voice is almost over. */
     @Volatile private var videoReplyOpen = false
     private val goodbye = CallFarewell()
+    /** Muse has said its last words with the microphone closed, see [spokeLast]. */
+    @Volatile private var closing = false
     /** Only for video calls, which do not report what they hear. */
     private val voice = UserVoice()
     /** When a voice call last told something about what the user says, and whether the user is still talking. */
@@ -138,6 +142,15 @@ internal class CallCoordinator(
         val works = working || videoWorkMs != null
         if (active() && (voice.overdue(clock(), works) || speechOverdue(works))) stopWaiting("no_text_in_time")
         workSounds.tick(workIsSilent, talks)
+        // No levels arrive while the microphone is closed.
+        if (closing && active()) ends(speech.audible || announcing)
+    }
+
+    /** Ends the call if the goodbye or the end that Muse asked for is due. Returns whether it did. */
+    private fun ends(speaking: Boolean, busy: Boolean = false): Boolean {
+        if (!goodbye.ended(speaking, clock(), busy)) return false
+        if (goodbye.byMuse) museEnded() else farewell()
+        return true
     }
 
     /** Whether what the microphone hears now can be meant for Muse. */
@@ -148,7 +161,14 @@ internal class CallCoordinator(
      * It takes the place of these words, so what Muse does not take for a request leaves the screen again.
      */
     fun onUserSpeech(speech: UserSpeech) {
-        if (!active() || !connected || !hearsUser) return
+        if (!active() || !connected) return
+        // What the user begins after Muse asked to end the call can keep it open. Its text counts even after Muse has answered.
+        when (speech) {
+            is UserSpeech.Started -> if (hearsUser) goodbye.began(speech.item)
+            is UserSpeech.Text -> goodbye.said(speech.item, speech.text)
+            else -> Unit
+        }
+        if (!hearsUser) return
         heardAt = clock()
         val changed = when (speech) {
             is UserSpeech.Started -> {
@@ -190,6 +210,8 @@ internal class CallCoordinator(
         if (voice.talks && !transcript.waits) voice.understood()
         if (!voice.hear(rms, clock(), music = _state.value.music?.playing == true)) return
         CallTimeline.record("user talks after ${voice.soundMs}ms of sound")
+        // Video calls tell no items, so the next line of the chat is what the user says now.
+        goodbye.began(null)
         if (transcript.waitForText()) showTranscript()
     }
 
@@ -298,8 +320,17 @@ internal class CallCoordinator(
         if (goodbye.heard(line.text, clock())) CallDiagnostics.record("call", "farewell_heard")
     }
 
-    /** Ends the call after Muse's next words. */
-    fun leave() = goodbye.leave(clock())
+    /** Ends the call after Muse's next words. With [byMuse], Muse wants to end it itself and it waits while Muse works. */
+    fun leave(byMuse: Boolean = false) = goodbye.leave(clock(), byMuse)
+
+    /**
+     * Muse has said its last words in a call in which the microphone stays closed. The screen keeps them, and the call ends
+     * [CallFarewell.LINGER_MS] later by [tickWork]. Call it before the end of [announcing].
+     */
+    fun spokeLast() {
+        goodbye.spoke(clock())
+        closing = true
+    }
 
     /** What the user said in a video call. */
     fun onVideoUserLine(line: UserLine) {
@@ -378,7 +409,8 @@ internal class CallCoordinator(
         // What was prepared is heard now. The screen goes straight to it.
         if (on) preparing = false
         if (on) stopWaiting("not_listening")
-        updateCall { it.inPhase(if (on) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
+        // The call is about to end, so the user is not asked to talk again.
+        updateCall { it.inPhase(if (on || goodbye.answered) CallPhase.SPEAKING else CallPhase.LISTENING).copy(micRms = 0) }
         recordPhase()
     }
 
@@ -484,10 +516,7 @@ internal class CallCoordinator(
                 silenceTimer.hear(ev.micRms, clock())
                 // Muse can end the call itself, too, but works on something first at times.
                 // The library's speaking also goes on for a moment after the last sound.
-                if (goodbye.ended(speech.audible || announcing || ev.speaking && responseOpen, clock())) {
-                    farewell()
-                    return
-                }
+                if (ends(speech.audible || announcing || ev.speaking && responseOpen, busy = working || responseOpen)) return
             }
             is VoiceCallEvent.AudioChunk -> if (!drops(null) && speech.accept(ev.pcm)) stopped = false
             is VoiceCallEvent.PlaybackFlushed -> {
@@ -531,10 +560,7 @@ internal class CallCoordinator(
                 // A longer pause inside an unfinished reply still looks like its end.
                 // Microphone levels keep arriving during the pause and end the hold.
                 val now = clock()
-                if (goodbye.ended(speaking || announcing, now)) {
-                    farewell()
-                    return
-                }
+                if (ends(speaking || announcing, busy = videoWorkMs != null || videoReplyOpen)) return
                 if (speaking) replyClock.sound(now)
                 if (speaking && pictureTurns.videoReply(now)) removePicture(picture)
                 if (speaking || announcing) videoSpokeMs = now

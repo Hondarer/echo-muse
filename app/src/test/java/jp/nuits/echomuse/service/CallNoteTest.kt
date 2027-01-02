@@ -52,6 +52,7 @@ class CallNoteTest {
         assertEquals(CallEnd.BUTTON, CallEnd.of("user_hangup"))
         assertEquals(CallEnd.BUTTON, CallEnd.of("back_button"))
         assertEquals(CallEnd.TALK, CallEnd.of("farewell"))
+        assertEquals(CallEnd.TALK, CallEnd.of("muse_end"))
         assertEquals(CallEnd.BROKEN, CallEnd.of("input_overflow"))
         for (reason in listOf("idle_timeout", "overall_timeout")) assertEquals(CallEnd.TIMEOUT, CallEnd.ofFinished(reason))
         for (reason in listOf("remote_end", "remote_stop", "farewell")) assertEquals(CallEnd.TALK, CallEnd.ofFinished(reason))

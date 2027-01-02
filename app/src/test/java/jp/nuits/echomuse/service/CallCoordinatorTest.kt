@@ -14,10 +14,11 @@ class CallCoordinatorTest {
     private var active = true
     private var chimes = 0
     private var farewells = 0
+    private var museEnds = 0
     private var reactions = 0
     private var now = 0L
     private val events = CallCoordinator(state, { active }, CallSilence(CallSilenceTimer {}), { now }, farewell = { farewells++ },
-        reactionShown = { reactions++ }) { chimes++ }
+        museEnded = { museEnds++ }, reactionShown = { reactions++ }) { chimes++ }
 
     private val speaker = object : VoicePcmSink {
         override val queueCapacityBytes = 1920 * 8
@@ -530,6 +531,81 @@ class CallCoordinatorTest {
         events.onUserLine(UserLine("b", "あ、待って"))
         events.onChosenReaction("😊")
         quiet(20_000)
+        assertEquals(0, farewells)
+    }
+
+    @Test fun museEndsAVoiceCallOnlyAfterItsWorkAndWords() {
+        send(VoiceCallEvent.Ready, VoiceCallEvent.WorkingChanged(true), VoiceCallEvent.ResponseStarted("r"))
+        now = 1_000
+        events.leave(byMuse = true)
+        quiet(CallFarewell.NO_REPLY_MS)
+        assertEquals("Muse still works on its last words", 0, museEnds)
+        say("r", ms = 0)
+        send(VoiceCallEvent.ResponseDone("r", "completed"))
+        quiet(CallFarewell.LINGER_MS + 100)
+        assertEquals("Muse still works", 0, museEnds)
+        send(VoiceCallEvent.WorkingChanged(false))
+        quiet(1)
+        assertEquals(1, museEnds)
+        assertEquals(0, farewells)
+    }
+
+    @Test fun whatTheUserBeginsAfterMuseAskedToEndKeepsAVoiceCallOpen() {
+        connect()
+        events.leave(byMuse = true)
+        starts("a")
+        now += 500
+        sink.writePcm(sound)
+        level(speaking = true)
+        quiet(CallFarewell.LINGER_MS + 1_000)
+        assertEquals("The text is still to come", 0, museEnds)
+        ends("a", "あ、もう一つ")
+        quiet(CallFarewell.NO_REPLY_MS)
+        quiet(CallFarewell.HOLD_MS)
+        assertEquals(0, museEnds)
+    }
+
+    @Test fun theLateTextOfWhatCameBeforeDoesNotKeepTheEndOfMuse() {
+        connect()
+        starts("a")
+        says("a", "じゃあ")
+        events.leave(byMuse = true)
+        ends("a", "じゃあお願い")
+        events.onUserLine(UserLine("1", "じゃあお願い"))
+        now += 500
+        sink.writePcm(sound)
+        level(speaking = true)
+        quiet(39)
+        level(speaking = true)
+        quiet(CallFarewell.LINGER_MS - 1)
+        assertEquals(0, museEnds)
+        repeat(2) { quiet(1) }
+        assertEquals(1, museEnds)
+        assertEquals(0, farewells)
+    }
+
+    @Test fun wordsWithTheMicrophoneClosedEndTheCallWithoutLevels() {
+        events.opening(true)
+        events.preparing(true)
+        events.quiet(true)
+        send(VoiceCallEvent.Ready)
+        assertEquals(CallPhase.THINKING, phase)
+        now = 1_000
+        events.announcing(true)
+        now = 4_000
+        events.spokeLast()
+        events.announcing(false)
+        assertEquals("never asks the user to talk", CallPhase.SPEAKING, phase)
+        send(VoiceCallEvent.WorkingChanged(true))
+        events.tickWork(false)
+        assertEquals(CallPhase.SPEAKING, phase)
+        now += CallFarewell.LINGER_MS - 1
+        events.tickWork(false)
+        assertEquals(0, museEnds)
+        now += 1
+        events.tickWork(false)
+        assertEquals(1, museEnds)
+        assertEquals(0, chimes)
         assertEquals(0, farewells)
     }
 

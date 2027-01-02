@@ -15,14 +15,14 @@ internal object CallDiagnostics {
         "control", "call", "device.guide", "echo_muse.audio.get_volume", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", CallCard.COMMAND, Slides.SHOW, Slides.GUIDE, "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND, MusePictures.CAPTION_COMMAND,
         "echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.switch", "echo_muse.chat.create", DeviceScreen.COMMAND, "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
-        NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, MuseCalls.START, CallReport.OPERATION, ContinuedTalks.HAND_OVER, ContinuedTalks.READ, ContinuedTalks.OPERATION, DeviceLog.COMMAND, NightMode.STATUS, NightMode.SET,
+        NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, MuseCalls.START, MuseEnd.COMMAND, CallReport.OPERATION, ContinuedTalks.HAND_OVER, ContinuedTalks.READ, ContinuedTalks.OPERATION, DeviceLog.COMMAND, NightMode.STATUS, NightMode.SET,
         StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, IphoneCards.COMMAND, IphoneHistory.COMMAND, NumberCheck.COMMAND, CallPreparer.COMMAND, MuseReactions.COMMAND,
         Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, SlideStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION, ToolNews.OPERATION, StartSound.OPERATION, NoticeVoice.OPERATION, StartSound.SCREEN,
     )
     private val events = setOf(
         "registered", "wake", "manual", "muse", "briefing", "notice", "voice_ready", "video_ready", "no_speech", "idle_timeout",
         "user_hangup", "back_button", "remote_stop", "remote_end", "overall_timeout", "input_overflow",
-        "farewell", "completed", "farewell_heard",
+        "farewell", "completed", "farewell_heard", "muse_end",
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",

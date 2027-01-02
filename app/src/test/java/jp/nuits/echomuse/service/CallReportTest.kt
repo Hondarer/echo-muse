@@ -31,6 +31,7 @@ class CallReportTest {
     @Test fun everyReasonHasAMeaning() {
         for ((reason, result) in mapOf(
             "user_hangup" to "user_hung_up", "back_button" to "user_hung_up", "farewell" to "ended_by_talking", "remote_end" to "ended_by_muse",
+            "muse_end" to "ended_by_muse",
             "idle_timeout" to "silence", "overall_timeout" to "time_limit", "media_lost" to "connection_lost", "failed" to "connection_lost",
         )) {
             assertEquals(result, CallReport.resultOf(reason, userSpoke = true, museSpoke = true))

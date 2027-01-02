@@ -1,12 +1,14 @@
 package jp.nuits.echomuse.service
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -124,10 +126,16 @@ internal class MuseFirst(
     private val preparing: (Boolean) -> Unit,
     /** Plays the ready sound. */
     private val ready: () -> Unit,
+    /** Whether Muse ends the call with its first words. Then the microphone stays closed, and there is no ready sound. */
+    private val museEnd: MuseEnd? = null,
 ) {
     /** Muse has its words ready, or took too long. Whichever is first counts. */
     private val decided = AtomicBoolean()
     private var ended = false
+
+    init {
+        museEnd?.opens()
+    }
 
     /** Returns false if the user has been told to talk in the meantime. */
     fun begins() = decided.compareAndSet(false, true)
@@ -154,10 +162,14 @@ internal class MuseFirst(
         end()
     }
 
-    /** From now on, the user talks with the call. */
+    /** From now on, the user talks with the call, unless the call ends with Muse's first words. */
     fun end() {
         if (ended) return
         ended = true
+        if (museEnd?.opened() == false) {
+            CallDiagnostics.record(operation, "closed")
+            return
+        }
         preparing(false)
         ready()
     }
@@ -167,5 +179,39 @@ internal class MuseFirst(
         const val LIMIT_MS = 15_000L
         /** In a call that the device started, nobody waits to talk, and Muse may show something first. */
         const val DEVICE_LIMIT_MS = 30_000L
+    }
+}
+
+/** Plays a reply that the device has loaded, with the microphone closed. */
+internal class ReplyPlayer(
+    private val events: CallCoordinator,
+    /** Closes or opens the microphone. */
+    private val mute: (Boolean) -> Unit,
+    /** Returns whether the words were played to their end. */
+    private val speak: suspend (MuseSpeech.Clip) -> Boolean,
+    /** Whether Muse ends the call with these words. Then the microphone never opens again. */
+    private val museEnd: MuseEnd? = null,
+    /** How long the room echoes the voice. */
+    private val echoMs: Long = 0L,
+    private val played: (MuseSpeech.Clip) -> Unit = {},
+) {
+    suspend fun play(reply: ReplyLine, voice: MuseSpeech.Clip) {
+        mute(true)
+        events.announcing(true)
+        var whole = false
+        try {
+            events.onAnnouncement(reply)
+            whole = speak(voice)
+        } finally {
+            withContext(NonCancellable) { delay(echoMs) }
+            // Words that the user stopped or that were cut off do not end the call.
+            if (whole && museEnd?.spoken() == true) events.spokeLast()
+            else {
+                museEnd?.opened()
+                mute(false)
+            }
+            events.announcing(false)
+            played(voice)
+        }
     }
 }
