@@ -24,6 +24,7 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
 import org.json.JSONObject
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.time.ZonedDateTime
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -44,7 +45,7 @@ internal object SlideColors {
 internal val SERIES = listOf(0xFF1FA898.toInt(), 0xFFD9822B.toInt(), 0xFF7F8CF0.toInt())
 
 /** Draws a slide that Muse describes with data. */
-internal class SlidePanel(private val resources: Resources, private val image: (String) -> Bitmap? = { null }) {
+internal class SlidePanel(private val resources: Resources, private val now: ZonedDateTime = ZonedDateTime.now(), private val image: (String) -> Bitmap? = { null }) {
     fun draw(slide: JSONObject): Bitmap = try {
         checkSlide(slide)
         render(slide)
@@ -104,9 +105,10 @@ internal class SlidePanel(private val resources: Resources, private val image: (
         "table" -> table(part, box, at)
         "bars" -> bars(part, box, at)
         "line" -> curve(part, box, at)
+        "usage" -> UsageGraph(resources).draw(this, Usage.of(part, at, now), box, now, at)
         "image" -> picture(part, box, at)
         "drawing" -> SlideDrawing.draw(this, part.optString("svg"), box, "$at.svg")
-        else -> throw SlideProblem("$at.type", "Unknown type \"${kind.take(40)}\". Use text, list, steps, numbers, table, bars, line, image or drawing.")
+        else -> throw SlideProblem("$at.type", "Unknown type \"${kind.take(40)}\". Use text, list, steps, numbers, table, bars, line, usage, image or drawing.")
     }
 
     /** Breaks as Japanese does, and Latin words as a whole. */

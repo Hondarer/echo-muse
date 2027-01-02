@@ -14,7 +14,7 @@ internal class CallTimer(context: Context) : TextView(context) {
     private val tick = Runnable { update() }
 
     init {
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f) // Like the kind of the call beside it.
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, SIZE)
         includeFontPadding = false
         maxLines = 1
     }
@@ -51,6 +51,8 @@ internal class CallTimer(context: Context) : TextView(context) {
     }
 
     companion object {
+        /** Also of the kind of the call beside it. Both fit to the left of the captions below a card. */
+        const val SIZE = 16.2f
         const val NORMAL = 0xFFB4C1DF.toInt()
         const val LATE = 0xFFFFA24A.toInt()
         const val LAST = 0xFFFF5A5A.toInt()

@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.ui.SlidePanel
 import jp.nuits.echomuse.ui.SlideProblem
+import jp.nuits.echomuse.ui.Usage
 import jp.nuits.echomuse.ui.checkSlide
 import jp.nuits.muse.protocol.Command
 import jp.nuits.muse.protocol.JsonType
@@ -16,11 +17,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.ZonedDateTime
 
-internal class SlidePicture(resources: Resources, bitmap: Bitmap, private val slide: JSONObject) :
+internal class SlidePicture(resources: Resources, bitmap: Bitmap, private val slide: JSONObject, private val usage: JSONArray?) :
     PagePicture(resources, bitmap, emptyList()) {
-    override fun facts(japanese: Boolean) = JSONObject().put("type", "slide").put("slide", slide)
+    override fun facts(japanese: Boolean) = JSONObject().put("type", "slide").put("slide", slide).put("usage", usage)
 }
 
 /** One call owns the pictures, including while an image is still loading. */
@@ -57,10 +60,15 @@ internal class Slides(private val resources: Resources, private val showPanel: (
                     throw SlideProblem(at, "Check the VM path and image. Use at most 4 MiB and 50 megapixels.")
                 }
             }
-            val picture = SlidePicture(resources, SlidePanel(resources, images::get).draw(slide), slide)
+            val now = ZonedDateTime.now()
+            val bitmap = SlidePanel(resources, now, images::get).draw(slide)
+            // Muse then speaks of the same targets that the slide shows.
+            val rows = Usage.of(slide, now)
+            val usage = rows.map { it.facts() }.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }
+            val picture = SlidePicture(resources, bitmap, slide, usage)
             if (!showPanel(picture)) return@withLock refused("too_many")
             recent = (recent + picture).takeLast(LIMIT)
-            JSONObject().put("shown", true)
+            JSONObject().put("shown", true).put("usage", usage).put("hint", Usage.hint(rows))
         } catch (e: CancellationException) {
             throw e
         } catch (e: SlideProblem) {
@@ -87,6 +95,7 @@ Parts:
 - {"type":"table","columns":[..5],"rows":[[..]..6],"mark"?:column from 1}
 - {"type":"bars","unit"?,"items":[{"name","value"}..7],"mark"?:item from 1} to compare amounts.
 - {"type":"line","labels":[..31],"series":[{"name","values"}..3],"unit"?,"from"?} for a course over time. null is a gap.
+- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). The device shows all as used and, for 5h, week and month alike, draws a line at the target, which is even use up to now. The line needs resets, so always give it: the next reset with its date, such as "2027-01-04T06:00" in local time. If the service only says "in about 29 days", work out the date. Leave resets out only if nothing tells it. The answer has the percentages.
 - {"type":"image","path"} an image on this VM. It fills its half, so the edges can be cut off.
 - {"type":"drawing","svg"} only for what no other part can show, such as how something works.
 

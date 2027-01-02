@@ -14,22 +14,29 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.ZonedDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "ja-rJP-w960dp-h480dp-land-mdpi", application = android.app.Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SlidePanelTest {
     private val resources = RuntimeEnvironment.getApplication().resources
-    private val panel = SlidePanel(resources) { if (it.endsWith("lake.jpg")) BitmapFactory.decodeResource(resources, R.drawable.lake) else null }
+    private val panel = SlidePanel(resources, ZonedDateTime.parse("2027-01-02T07:21+09:00[Asia/Tokyo]")) { if (it.endsWith("lake.jpg")) BitmapFactory.decodeResource(resources, R.drawable.lake) else null }
 
     @Test fun drawsTheSamples() {
         val samples = File("src/test/resources/slides").listFiles()!!.sorted()
-        assertEquals(8, samples.size)
+        assertEquals(9, samples.size)
         for (file in samples) {
             val picture = panel.draw(JSONObject(file.readText()))
             assertEquals(740 to 364, picture.width to picture.height)
             System.getenv("SLIDE_OUT")?.let { out -> File(out, file.nameWithoutExtension + ".png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         }
+    }
+
+    @Test fun fitsFourUsagesOnlyWithoutABox() {
+        fun part(title: String) = """{"type":"usage",$title"items":[${List(4) { """{"name":"a","used":120,"period":"month","resets":"2027-01-15T00:00"}""" }.joinToString()}]}"""
+        panel.draw(JSONObject("""{"title":"a","parts":[${part("")}]}"""))
+        assertEquals("parts[0].items", problem(part(""""title":"b",""")).at)
     }
 
     private fun problem(parts: String) = assertThrows(SlideProblem::class.java) { panel.draw(JSONObject("""{"title":"見本","parts":[$parts]}""")) }.also { println("${it.at}: ${it.message}") }
@@ -70,6 +77,16 @@ class SlidePanelTest {
             """{"type":"bars","items":[{"name":"a","value":"2"}]}""" to ".items[0].value",
             """{"type":"bars","items":[{"name":"a","value":-1}]}""" to ".items[0].value",
             """{"type":"image","path":true}""" to ".path",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"day"}]}""" to ".items[0].period",
+            """{"type":"usage","items":[{"name":"a","period":"week"}]}""" to ".items[0]",
+            """{"type":"usage","items":[{"name":"a","used":1,"left":99,"period":"week"}]}""" to ".items[0]",
+            """{"type":"usage","items":[{"name":"a","left":101,"period":"week"}]}""" to ".items[0].left",
+            """{"type":"usage","items":[{"name":"a","used":1,"limit":0,"period":"week"}]}""" to ".items[0].limit",
+            """{"type":"usage","items":[{"name":"a","used":1e9,"period":"week"}]}""" to ".items[0].used",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"week","resets":"月曜"}]}""" to ".items[0].resets",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"week","resets":"2027-01-01T06:00"}]}""" to ".items[0].resets",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"5h","resets":"2027-01-02T13:00"}]}""" to ".items[0].resets",
+            """{"type":"usage","items":[{"name":"${"長い名前".repeat(12)}","used":1,"period":"week"}]}""" to ".items[0].name",
             """{"type":"drawing","svg":{}}""" to ".svg",
         )
         for ((part, path) in cases) assertEquals("parts[0]$path", problem(part).at)

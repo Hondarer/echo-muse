@@ -54,6 +54,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.BaseAdapter
@@ -233,6 +234,8 @@ class MainActivity : Activity() {
     private var poster: Poster? = null
     private var posterJob: Job? = null
     private val rest = RestTimer()
+    /** The same for the settings, which a forgotten touch must not leave open. */
+    private val settingsRest = RestTimer()
     /** The clip asked for with adb that has had its turn, and the end of that turn. */
     private var shownOrder: Motion? = null
     private var orderUntil = 0L
@@ -249,6 +252,8 @@ class MainActivity : Activity() {
     private lateinit var stageVisualizer: StageVisualizerView
     private lateinit var captionScrollView: ScrollView
     private lateinit var captionBubbles: CaptionBubbles
+    /** A picture or a card is on the call screen, with the captions below it. */
+    private var callPictureShown = false
     private lateinit var callCards: CallCards
     private lateinit var callCameraView: CallCameraView
     private lateinit var cameraSwitch: android.widget.Switch
@@ -382,6 +387,8 @@ class MainActivity : Activity() {
     private lateinit var standbyBesideCard: List<View>
     /** What the standby screen has only without a card. */
     private lateinit var standbyWithoutCard: List<View>
+    /** The weather, the music and the notices below the large clock. */
+    private lateinit var standbyLower: View
     /** Moves the parts of the standby screen to their places without a card or beside it. */
     private lateinit var arrangeStandby: (Boolean) -> Unit
     private lateinit var placePortrait: (Boolean) -> Unit
@@ -416,6 +423,10 @@ class MainActivity : Activity() {
         private const val SCENERY_WIDTH = CardGlass.WIDTH
         private const val NOTE_LINES = 3
         private const val SCENERY_HEIGHT = CardGlass.HEIGHT
+        /** The size of the captions below a card, as a part of the usual one. */
+        private const val SMALL_CAPTIONS = .8f
+        /** The width of what is to the left of them. */
+        private const val BESIDE_CAPTIONS = 176
         /** What the icon and the margins leave of the 272 px button. */
         private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
@@ -431,6 +442,7 @@ class MainActivity : Activity() {
         private const val SLEEP_AFTER_MS = 20 * 60_000L
         /** Between two tracks, some phones stop for a moment. */
         private const val MUSIC_GAP_MS = 5_000L
+        private const val SETTINGS_REST_MS = 2 * 60_000L
         private const val FADE_MS = 300L
         /** A clip for the camera that starts later than this skips ahead. */
         private const val ACT_LATE_MS = 250L
@@ -468,6 +480,7 @@ class MainActivity : Activity() {
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
                 if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
+                leaveIdleSettings(EchoMuseRuntime.state.value, SystemClock.elapsedRealtime())
                 if (!standbyChange.running) walk.tick(standbyContainer.isShown && !phoneShown && hasWindowFocus() && settingsOverlay.visibility != View.VISIBLE,
                     EchoMuseRuntime.state.value.nightDimEnabled)
                 delay(1000L)
@@ -793,6 +806,7 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        settingsRest.restart()
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             walk.touch(true)
             rest.restart()
@@ -992,6 +1006,7 @@ class MainActivity : Activity() {
         }
         muse.place(cardAutoCallBtn, 192, 191, 54, 54)
         walk = StandbyMotion(panel, standbyScenery, shade, standbyPictureShade, muse, clock, listOf(gear, standbyNightBtn, standbyAutoCallBtn, cardMic, brand), standbyDeck)
+        standbyLower = lower
         standbyWithoutCard = listOf(lower, brand, pinnedNoticeView, standbyAutoCallBtn)
         standbyBesideCard = listOf(standbyDeck, cardMic, cardAutoCallBtn)
         val textSize = { view: View -> (view as TextView).textSize }
@@ -1071,16 +1086,17 @@ class MainActivity : Activity() {
             maxLines = 1
         }
         place(callDate, 15, 69, 212, 26)
-        // The kind of the call and its time, just below the state.
+        // The kind of the call and its time, at the bottom of the screen, so that a state of two lines fits above it.
         val callInfo = LinearLayout(context) // Aligns the baselines, as long as its gravity is at the top.
         callMode = label("", 18).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, CallTimer.SIZE)
             setTextColor(CallTimer.NORMAL)
             maxLines = 1
         }
         callInfo.addView(callMode)
         callTimer = CallTimer(context)
         callInfo.addView(callTimer, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = 12 })
-        place(callInfo, 15, 428, 445, 24)
+        place(callInfo, 15, 448, 445, 24)
         val orb = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             gradientType = GradientDrawable.RADIAL_GRADIENT
@@ -1134,8 +1150,6 @@ class MainActivity : Activity() {
         stageVisualizer = StageVisualizerView(context).apply { background = orb }
         callBodyFrame.addView(stageVisualizer, MATCH_PARENT, MATCH_PARENT)
         callHeaderText = label("", 23, true).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(mint)
         }
@@ -1148,12 +1162,17 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled = false
             // Lets a hint stand in the middle.
             isFillViewport = true
+            setFadingEdgeLength(20)
+            pivotX = 0f
+            pivotY = 0f
             setOnTouchListener { v, ev ->
                 // A touch at the bottom leaves nothing newer to jump to.
                 if (ev.action != MotionEvent.ACTION_CANCEL && v.canScrollVertically(1)) {
                     userScrolledUp = true
                     v.isVerticalScrollBarEnabled = true
-                    jumpLatestBtn.visibility = View.VISIBLE
+                    // It would cover the card.
+                    jumpLatestBtn.visibility = if (callPictureShown) View.GONE else View.VISIBLE
+                    captionBubbles.room = null
                     scheduleAutoScrollResume()
                 }
                 false
@@ -1162,14 +1181,15 @@ class MainActivity : Activity() {
             setOnScrollChangeListener { v, _, _, _, _ ->
                 if (userScrolledUp && !v.canScrollVertically(1)) followCaptions()
             }
-            captionBubbles = CaptionBubbles(context).apply {
-                // Some room at the top while the captions are short. Later it scrolls away with the first bubble.
-                setPadding(0, 16, 0, 0)
+            // At once, as the captions change their place and size when a card comes or goes.
+            addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if (bottom - top != oldBottom - oldTop && !userScrolledUp) scrollTo(0, captionBubbles.height)
             }
+            captionBubbles = CaptionBubbles(context)
             addView(captionBubbles, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        // From the top edge of the screen. The last bubble ends 12 px above the buttons.
-        place(captionScrollView, 302, 0, 642, 392)
+        // Behind the cards, so that their shadow falls on it.
+        place(captionScrollView, 0, 0, 0, 0)
         callCards = CallCards(context, EchoMuseRuntime::openDashboard, EchoMuseRuntime.cardAbove, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
         val room = CallPictureView.ROOM
         place(callCards, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
@@ -1210,8 +1230,26 @@ class MainActivity : Activity() {
         arrangeCall(picture = false)
     }
 
-    /** The avatar is just above the state of the call. A picture takes the place of the captions and needs more room, so the avatar shrinks. */
+    /** The avatar is just above the state of the call. A picture takes the place of the captions and needs more room, so the avatar and the captions shrink. */
     private fun arrangeCall(picture: Boolean) {
+        callPictureShown = picture
+        captionScrollView.scaleX = if (picture) SMALL_CAPTIONS else 1f
+        captionScrollView.scaleY = captionScrollView.scaleX
+        captionScrollView.layoutParams = (if (picture) FrameLayout.LayoutParams((586 / SMALL_CAPTIONS).toInt(), (91 / SMALL_CAPTIONS).toInt()) else FrameLayout.LayoutParams(642, 392)).apply {
+            // Below the card, between the state and the buttons, or from the top edge of the screen. There the last bubble ends 12 px above the buttons.
+            if (picture) setMargins(206, 382, 0, 0) else setMargins(302, 0, 0, 0)
+        }
+        captionScrollView.isVerticalFadingEdgeEnabled = picture
+        captionBubbles.low = picture
+        // Some room at the top while the captions are short. Later it scrolls away with the first bubble.
+        captionBubbles.setPadding(0, if (picture) 0 else 16, 0, 0)
+        // Beside the captions, a long state gets two lines. The first one has the same place as a single one.
+        callHeaderText.gravity = Gravity.START or if (picture) Gravity.TOP else Gravity.CENTER_VERTICAL
+        callHeaderText.maxLines = if (picture) 2 else 1
+        callHeaderText.setTextSize(TypedValue.COMPLEX_UNIT_PX, if (picture) 18f else 23f)
+        callHeaderText.layoutParams = (if (picture) FrameLayout.LayoutParams(BESIDE_CAPTIONS, 58) else FrameLayout.LayoutParams(445, 46)).apply {
+            setMargins(15, if (picture) 390 else 386, 0, 0)
+        }
         val size = if (picture) 150 else 234
         val centerX = if (picture) 107 else 147
         val centerY = if (picture) 291 else 249
@@ -1643,6 +1681,22 @@ class MainActivity : Activity() {
         if (raised) sensitivityNote.text = getString(R.string.settings_sensitivity_raised, formatThreshold((now * 100).roundToInt()))
     }
 
+    private fun closeSettings() {
+        chatDialog?.dismiss()
+        settingsOverlay.visibility = View.GONE
+        EchoMuseRuntime.endWakeTuning()
+    }
+
+    /**
+     * Goes back to the standby screen from the settings and all that they open, [SETTINGS_REST_MS] after the last touch.
+     * The time does not run during a test of the wake word, while the user can type, or under a screen of Android.
+     */
+    private fun leaveIdleSettings(st: EchoMuseUiState, now: Long) {
+        val busy = settingsOverlay.visibility != View.VISIBLE || !resumed || st.wakeTest?.running == true ||
+            chatDialog?.currentFocus is EditText
+        if (settingsRest.rested(now, emptySet(), astir = busy) >= SETTINGS_REST_MS) closeSettings()
+    }
+
     private fun openSettings() {
         backgroundPicker.visibility = View.GONE
         regionPicker.visibility = View.GONE
@@ -2066,6 +2120,15 @@ class MainActivity : Activity() {
 
     private fun AlertDialog.Builder.showChatDialog() {
         chatDialog = show().apply {
+            // A dialog has a window of its own, so its touches do not come to the activity.
+            val window = window!!
+            val inner = window.callback
+            window.callback = object : Window.Callback by inner {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    settingsRest.restart()
+                    return inner.dispatchTouchEvent(event)
+                }
+            }
             getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(mint)
             getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE)
             getButton(AlertDialog.BUTTON_NEUTRAL).setTextColor(mint)
@@ -2261,6 +2324,7 @@ class MainActivity : Activity() {
         userScrolledUp = false
         captionScrollView.isVerticalScrollBarEnabled = false
         jumpLatestBtn.visibility = View.GONE
+        captionBubbles.room = if (callPictureShown) captionScrollView.layoutParams.height - captionScrollView.paddingBottom else null
     }
 
     private fun scheduleAutoScrollResume() {
@@ -2280,9 +2344,7 @@ class MainActivity : Activity() {
         val stage = st.effectiveStage
         // A call that comes in is not hidden by the settings. The user can still open them during it.
         if (stage != ScreenStage.STANDBY || !st.isPaired || st.phone != null && !phoneOn) {
-            chatDialog?.dismiss()
-            settingsOverlay.visibility = View.GONE
-            if (st.wakeTuning) EchoMuseRuntime.endWakeTuning()
+            closeSettings()
         }
         if (stage != lastRenderedStage) {
             lastRenderedStage = stage
@@ -2466,6 +2528,8 @@ class MainActivity : Activity() {
         val note = noteLines(st.pinnedNotice).ifEmpty { if (!st.linkConnected) st.linkStatusText else "" }
         pinnedNoticeView.text = note
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
+        // It keeps its content, which is there again as soon as the avatar wakes up or the night mode ends.
+        if (!besideCard) standbyLower.visibility = if (st.showsLowerRow(shownKind(st))) View.VISIBLE else View.INVISIBLE
         if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
@@ -2554,10 +2618,13 @@ class MainActivity : Activity() {
         // A connection problem has a ring of its own.
         val ring = waiting != null && st.errorSeverity == ErrorSeverity.NONE
         noticeRing.visibility = if (ring) View.VISIBLE else View.GONE
-        noticeRing.showNotice(ring)
+        noticeRing.showNotice(ring, quiet = st.sleepsAtNight(shownKind(st)))
         standbyRing.showMusic(waiting == null && st.errorSeverity == ErrorSeverity.NONE && st.music?.playing == true)
         standbyRims.forEach { it.visibility = if (ring) View.INVISIBLE else View.VISIBLE }
     }
+
+    /** Null for the official clip. */
+    private fun shownKind(st: EchoMuseUiState) = motion?.takeIf { it in st.standbyMotions }?.kind
 
     private fun closeNotice() {
         val notice = EchoMuseRuntime.state.value.standbyNotices.firstOrNull() ?: return
@@ -2566,7 +2633,7 @@ class MainActivity : Activity() {
 
     /**
      * Picks another standby clip at random. Music has clips of its own. After a while
-     * without a call, a touch or news, the avatar falls asleep. It stays awake while music plays,
+     * without a call, a touch or news, the avatar falls asleep. In night mode, a notice of Muse is no news. It stays awake while music plays,
      * a sound goes on in the room, or a card of news, a warning or a notification of the iPhone is on the screen, and the time starts again at the end of it.
      */
     private fun changeMotion(st: EchoMuseUiState) {
@@ -2577,7 +2644,7 @@ class MainActivity : Activity() {
             chooseReturn(st, now)
             return
         }
-        val rested = rest.rested(now, st.standbyNotices.mapTo(mutableSetOf()) { it.id }.apply { st.talk?.let { add(it.id) } },
+        val rested = rest.rested(now, st.stirringNotices, quiet = st.quietNotices,
             astir = st.music?.playing == true || EchoMuseRuntime.soundGoesOn || st.showsNews || st.iphoneStirs || st.phoneCard)
         if (st.music?.playing == true) musicAt = now
         val kind = Motion.wanted(
@@ -2641,7 +2708,6 @@ class MainActivity : Activity() {
         callMode.text = when {
             st.callPhase == CallPhase.IDLE -> ""
             !st.videoCallEnabled -> getString(R.string.call_mode_voice)
-            st.liveVideoActive -> getString(R.string.call_mode_video_live)
             else -> getString(R.string.call_mode_video)
         }
         callTimer.show(st.callTalkSince, st.thisCallLimitMs)
@@ -2651,7 +2717,7 @@ class MainActivity : Activity() {
         callHangup.visibility = if (st.remoteCamera) View.GONE else View.VISIBLE
         val countdown = st.callPhase == CallPhase.LISTENING && st.hangupSeconds > 0
         callHeaderText.setTextColor(MuseRingView.textColor(st.callPhase, countdown, st.listensMuted))
-        callHeaderText.text = when (st.callPhase) {
+        val state = when (st.callPhase) {
             CallPhase.CONNECTING -> getString(R.string.call_phase_connecting)
             CallPhase.WAKING_VM -> getString(R.string.call_phase_waking)
             CallPhase.LISTENING -> when {
@@ -2719,6 +2785,7 @@ class MainActivity : Activity() {
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed }, st.dial != null)
+        callHeaderText.text = if (callPictureShown) wrapWords(state, BESIDE_CAPTIONS.toFloat(), callHeaderText.paint::measureText) else state
         bargeInBtn.visibility = if (st.canInterrupt) View.VISIBLE else View.GONE
     }
 
@@ -2727,11 +2794,10 @@ class MainActivity : Activity() {
         callCameraView.show(shot)
         callCards.show(picture, hidden = shot != null)
         val covered = picture != null || shot != null || dials
-        if (covered == (captionScrollView.visibility != View.VISIBLE)) return
+        if (covered == callPictureShown) return
         arrangeCall(covered)
-        captionScrollView.visibility = if (covered) View.INVISIBLE else View.VISIBLE
         followCaptions()
-        if (!covered) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
+        captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun renderSetup(st: EchoMuseUiState) {

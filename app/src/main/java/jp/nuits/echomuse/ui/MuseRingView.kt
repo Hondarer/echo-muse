@@ -23,6 +23,9 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
     private var countdownEnd = 0L
     private var muted = false
     private var notice = false
+    /** The color of a waiting notice. */
+    internal var noticeColor = COUNTDOWN
+        private set
     var music = false
         private set
     private var glow = 0f
@@ -37,8 +40,9 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         invalidate()
     }
 
-    /** Fades slowly in and out while a notice of Muse waits. */
-    fun showNotice(waiting: Boolean) {
+    /** Fades slowly in and out while a notice of Muse waits. [quiet] makes it gray. */
+    fun showNotice(waiting: Boolean, quiet: Boolean) {
+        noticeColor = if (quiet) GRAY else COUNTDOWN
         if (notice == waiting) return
         notice = waiting
         phaseStart = SystemClock.uptimeMillis()
@@ -80,7 +84,7 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         val now = SystemClock.uptimeMillis()
         val t = (now - phaseStart) / 1000.0
         if (notice) {
-            drawRings(canvas, COUNTDOWN, wave(t, NOTICE_SECONDS, 0.35))
+            drawRings(canvas, noticeColor, wave(t, NOTICE_SECONDS, 0.35))
             postInvalidateDelayed(FRAME_MS)
             return
         }
@@ -180,8 +184,8 @@ internal class MuseRingView(context: Context, private val rim: Int, margin: Int 
         private const val NOTICE_SECONDS = 3.6
         private const val COUNTDOWN_MS = 5000f
 
-        /** While the user cannot talk: before the call is connected, and with the microphone off. */
-        private const val GRAY = 0x9CA3AF
+        /** While the user cannot talk: before the call is connected, and with the microphone off. Also for a notice while the avatar sleeps at night. */
+        internal const val GRAY = 0x9CA3AF
         private const val LISTENING = 0x00D4FF
         private const val THINKING = 0xA78BFA
         private const val THINKING_SWEEP = 0xC4B5FD

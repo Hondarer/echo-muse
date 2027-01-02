@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,14 +75,23 @@ class ToolNewsTest {
         assertEquals(2, sent.size)
     }
 
+    @Test fun asksToReadAGuideAgainOnlyIfItCanBeOld() {
+        fun changes(added: String? = null, changed: String? = null) = ToolNews.Changes(listOfNotNull(added), listOfNotNull(changed), emptyList())
+        assertTrue(changes(changed = "guide").outdates("guide"))
+        assertTrue(none.outdates("guide"))
+        assertFalse(changes(added = "guide").outdates("guide"))
+        assertFalse(changes(changed = "other").outdates("guide"))
+    }
+
     @Test fun noticesNewWordsAndParameters() {
-        fun of(description: String = "Read.", parameter: String = "Length.", guide: String = "Guide") = ToolNews.of(
-            listOf(Command("echo_muse.test", description, optional = mapOf("seconds" to Parameter(JsonType.INTEGER, parameter))) { JSONObject() }), guide,
+        fun of(description: String = "Read.", parameter: String = "Length.", guide: String = "Guide", text: String = "Text") = ToolNews.of(
+            listOf(Command("echo_muse.test", description, optional = mapOf("seconds" to Parameter(JsonType.INTEGER, parameter))) { JSONObject() }), guide, mapOf("echo_muse.test" to text),
         )
         assertEquals(of(), of())
         assertEquals(setOf("echo_muse.test", "device.guide"), of().keys)
         assertNotEquals(of()["echo_muse.test"], of(description = "Write.")["echo_muse.test"])
         assertNotEquals(of()["echo_muse.test"], of(parameter = "Width.")["echo_muse.test"])
+        assertNotEquals(of()["echo_muse.test"], of(text = "Other")["echo_muse.test"])
         assertNotEquals(of()["device.guide"], of(guide = "Other")["device.guide"])
     }
 }

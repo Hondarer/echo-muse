@@ -96,7 +96,6 @@
     <string name="call_barge_in">割り込む</string>
     <string name="call_hangup">終了</string>
     <string name="call_mode_voice">音声通話</string>
-    <string name="call_mode_video_live">映像通話  •  LIVE</string>
     <string name="call_mode_video">映像通話</string>
     <string name="call_phase_connecting">接続中</string>
     <string name="call_phase_waking">起動しています（通常5〜15秒）</string>
@@ -642,6 +641,7 @@
     <string name="notice_opening_many">返事の最初に、「お知らせが %1$d 件あるよ」のように、件数を伝えてください。</string>
     <string name="notice_opening_one">返事の最初に、「お知らせがあるよ」のように、お知らせがあることを伝えてください。1 件だけなので、件数は言わないでください。</string>
     <string name="tools_news">利用者が話した内容ではありません。端末のアプリが更新され、端末のツール (echo_muse. で始まるコマンド) が変わりました。%1$s\nこのチャットで前に読んだ一覧と説明は、古くなっています。今すぐ、この Echo Show のツールの一覧と説明を読み直し、これからは新しいほうを使ってください。ツールを試しに動かすことはしないでください。返事は「確認しました」だけにしてください。</string>
+    <string name="tools_news_guide">このチャットで前に %1$s を動かして読んだ本文も、古くなっています。今ではなく、次にスライドを作る直前に %1$s をもう一度動かして、読み直してください。</string>
     <string name="tools_added">追加</string>
     <string name="tools_changed">変更</string>
     <string name="tools_removed">削除</string>
@@ -978,19 +978,19 @@
     <string name="iphone_connected">iPhone とつながっています</string>
     <string name="iphone_not_connected">iPhone とつながっていません</string>
     <string name="iphone_notices">通知</string>
-    <string name="iphone_none">なし</string>
+    <string name="iphone_none">ありません</string>
     <string name="iphone_notice_count">24 時間で %1$d 件</string>
     <string name="iphone_missed_count">不在着信 %1$d 件</string>
     <string name="iphone_message_count">%1$d 件</string>
     <string name="iphone_clear">通知を消す</string>
-    <string name="iphone_no_notices">この 24 時間に届いた通知はありません。「対象外」のアプリの通知は残りません。</string>
+    <string name="iphone_no_notices">この 24 時間に届いた通知はありません。</string>
     <string name="iphone_calls">通話</string>
     <string name="iphone_messages">メッセージ</string>
     <string name="iphone_incoming">着信</string>
     <string name="iphone_outgoing">発信</string>
     <string name="iphone_missed">不在着信</string>
-    <string name="iphone_no_calls">まだありません。iPhone の Bluetooth の設定で、この機器の「連絡先を同期」をオンにします。</string>
-    <string name="iphone_no_messages">まだありません。iPhone の Bluetooth の設定で、この機器の「メッセージの通知を表示」をオンにします。</string>
+    <string name="iphone_no_calls">通話はありません。</string>
+    <string name="iphone_no_messages">メッセージはありません。</string>
     <string name="settings_row_hold_mic">返事の合間もマイクを閉じておく</string>
     <string name="settings_note_hold_mic">音声通話だけ。次の通話から変わります</string>
     <string name="settings_row_wake_pauses">音が鳴る間は呼びかけを検出しない</string>
@@ -1032,4 +1032,6 @@
     <string name="number_9110">警察相談専用電話</string>
     <string name="number_9910">道路緊急ダイヤル</string>
     <string name="number_short">短い番号のため、調べません</string>
+    <string name="usage_used">%1$d%% 使用</string>
+    <string name="usage_resets">%1$s リセット</string>
 </resources>

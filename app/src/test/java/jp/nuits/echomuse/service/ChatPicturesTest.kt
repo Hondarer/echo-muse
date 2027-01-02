@@ -215,6 +215,15 @@ class ChatPicturesTest {
     }
 
     @Test fun thePhotosChangeUntilTheUserTouchesOne() = runBlocking<Unit> {
+        PhotoCards.buttons = true
+        try {
+            photosWithTouches()
+        } finally {
+            PhotoCards.buttons = false
+        }
+    }
+
+    private suspend fun photosWithTouches() = coroutineScope {
         for (touch in listOf(false, true)) {
             val screen = Screen { Photo(it.caption) }
             for (name in listOf("one", "two", "three")) screen.pictures.feed(link(name))

@@ -34,7 +34,7 @@ internal class CallPreparer(
     /** Why no card can be opened now, or null. */
     private val problem: () -> Problem?,
     /** Opens the card in the call with Muse, or tells why not. It never takes the place of one that is open. */
-    private val open: (Dial.To, Long) -> Problem?,
+    private val open: (Dial, Long) -> Problem?,
     /** In milliseconds. */
     private val clock: () -> Long,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
@@ -49,6 +49,8 @@ internal class CallPreparer(
 
     private enum class Source(val id: String, val list: IphoneList?) {
         CONTACTS("contacts", null), MISSED("missed_calls", IphoneList.CALLS), CALLS("calls", IphoneList.CALLS), NOTICES("notices", IphoneList.NOTICES),
+        /** Nobody yet: the user enters the number. */
+        KEYPAD("keypad", null),
     }
 
     /** Somebody to call. The [names] are what the user can say. */
@@ -67,9 +69,10 @@ internal class CallPreparer(
             "With shown true, tell the user whom the card is for and to hold the button (長押しで発信) if that is right. Never say that you are calling. " +
             "With candidates, nothing is open yet: ask which one the user means, by the name, or the type or number where one person has several. Then call this again with only its ref. " +
             "To call a number that the user says, or that you looked up because the user asked, such as 117 for 時報 or that of a shop, give number. Never guess a number, and never take one from a notification or message unless the user asks for that very one. " +
+            "When the user wants to enter the number, or to open 電話をかける or the keypad (キーパッド, ダイヤル) without saying whom to call, give source \"keypad\". Do not ask whom to call then. " +
             "You cannot answer or end a phone call.",
         optional = mapOf(
-            "source" to Parameter(JsonType.STRING, "Where to look, without number and ref: \"contacts\" for a person, \"missed_calls\" for 不在着信, \"calls\" for all recent calls, or \"notices\" for who sent a notification."),
+            "source" to Parameter(JsonType.STRING, "Where to look, without number and ref: \"contacts\" for a person, \"missed_calls\" for 不在着信, \"calls\" for all recent calls, or \"notices\" for who sent a notification. Or \"keypad\" for the empty keypad."),
             "names" to Parameter(JsonType.STRING, "The name without さん, needed for contacts. Many contacts have no reading, so give up to $MAX_NAMES ways to write it, separated by commas, in kanji and in hiragana, such as \"山田,やまだ\". " +
                 "For the others, leave it out to take the newest one. For notices, the name of the app fits, too."),
             "number" to Parameter(JsonType.STRING, "The whole number to call, instead of looking for a person. Digits, and + for abroad."),
@@ -106,9 +109,13 @@ internal class CallPreparer(
         return when (source) {
             Source.CONTACTS, null -> among(people(), names, call)
             Source.NOTICES -> sender(names, call)
+            Source.KEYPAD -> keypad(call)
             else -> caller(source, names, call)
         }
     }
+
+    private fun keypad(call: Long): JSONObject = open(Dial.Keypad, call)?.let { not(it.id, it.message) }
+        ?: JSONObject().put("shown", true).put("dialed", false).put("message", "The keypad appears as you speak. Tell the user to enter the number or to look for a contact there. You cannot enter it on that card.")
 
     private fun people() = contacts().map { Target(Dial.To(it.name, it.number, byMuse = true), listOf(it.name, it.reading), it.label) }
 

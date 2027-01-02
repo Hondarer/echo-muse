@@ -4,7 +4,7 @@
 
 Echo Muse is an Android smart display app that runs Meta's [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) protocol and the "Hey Muse" wake-word engine natively on the Amazon Echo Show 5 (2nd generation / `C76N8S` / codename `cronos`, LineageOS 18.1). It provides Alexa-style hands-free voice conversations with live captions and the official avatar.
 
-In calls, Muse can show [slides](docs/slides.md) with lists, tables, charts, images and drawings.
+In calls, Muse can show [slides](docs/slides.md) with lists, tables, charts, usage of allowances, images and drawings.
 
 This project is about the joy of building something yourself and making it your own, so no prebuilt APKs are distributed. Once you have built the app from source on your own computer and installed it, you can use the prompts in the [Dev Notes](https://echo-muse.dev/en/notes) or your own customizations to add features by installing over the existing app with the same signing key, without losing your pairing data.
 
@@ -123,7 +123,7 @@ If "Saved pairing data cannot be read" appears after an update, tap "Start re-pa
 
 ## Captions
 
-During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. As soon as the microphone hears you, three moving dots stand on your side until the text of what you said arrives. If none arrives, only the dots go away. While Muse works, such dots stand where its reply will appear. A few key strokes sound as the work begins, and again every 4 seconds. The Enter key sounds just before the reply. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for roughly half of what you say.
+During a call, the captions look like a chat: what you say is in bubbles on the right, and Muse's replies are on the left. As soon as the microphone hears you, three moving dots stand on your side until the text of what you said arrives. If none arrives, only the dots go away. While Muse works, such dots stand where its reply will appear. A few key strokes sound as the work begins, and again every 4 seconds. The Enter key sounds just before the reply. While a picture or a card is on the screen, the captions are smaller and below it, with room for about three lines. Choose the color of your bubbles in **Settings → Display → Color of your bubbles**. An emoji that Muse gives to what you said appears on the lower right edge of its bubble. Muse is asked to do that for roughly half of what you say.
 
 ## Transparent avatar background
 
@@ -149,7 +149,7 @@ C:\echo-unlock\platform-tools\adb.exe push C:\photos\family /sdcard/Pictures/
 Turn on **Settings → Display → Let Muse make new standby clips** to vary how the character moves on the standby screen. This is off by default, because each clip uses some of your Muse allowance.
 
 - Muse makes 3 clips at first, one after the other, and then one a day. The first 3 show the character awake, asleep and enjoying music. The app picks an idea for the pose, the mood and something to hold at random, and does not repeat the main idea of a clip that it still keeps. The look always comes from your avatar. Muse chooses the details and the framing. Up to 40 clips are kept, and new ones replace the oldest.
-- One clip in four shows the character asleep. After 20 minutes on the standby screen, in night mode or not, without a call, a touch or a new notice, only these clips take turns. Any of these wakes the character up, and the 20 minutes start again. So do a news flash, a report on a disaster and an early warning if they appear on the screen; in night mode only the important ones do. A notification of the iPhone that appears on the screen wakes it up as well, but not in night mode. A notice that stays unread does not keep the character awake. The character also stays awake while music plays over Bluetooth or a sound goes on in the room, such as a video, and the 20 minutes start at the end of it. How loud that sound has to be is the same setting as for [calls from Muse](#messages-from-muse-in-a-quiet-room), and the device needs about 15 seconds to notice its start or end. While the microphone is off, only the music counts.
+- One clip in four shows the character asleep. After 20 minutes on the standby screen, in night mode or not, without a call, a touch or a new notice, only these clips take turns. Any of these wakes the character up, and the 20 minutes start again. So do a news flash, a report on a disaster and an early warning if they appear on the screen; in night mode only the important ones do. A notification of the iPhone that appears on the screen wakes it up as well, but not in night mode. The same goes for a notice of Muse: one that arrives in night mode does not wake the character, also not when the night mode ends. A notice that stays unread does not keep the character awake. The character also stays awake while music plays over Bluetooth or a sound goes on in the room, such as a video, and the 20 minutes start at the end of it. How loud that sound has to be is the same setting as for [calls from Muse](#messages-from-muse-in-a-quiet-room), and the device needs about 15 seconds to notice its start or end. While the microphone is off, only the music counts.
 - Another clip in four shows the character enjoying music, in about 8 of 10 cases with headphones or earphones. While a phone plays music over Bluetooth, only these clips take turns, also after 20 minutes. While a paused track is still on the screen, for 2 minutes, the usual clips are shown. Until the first of these clips is there, the usual ones are shown.
 - While the [camera](docs/muse-protocol-scope.md#taking-photos-and-looking-through-the-camera-echo_musecameracapture-echo_musecamerarecord) is turned on, Muse also makes two clips to go with it, right after the first 3: in one the character takes a photo, in the other it films. They play during the countdown and the shot, in calls and for pictures asked for from afar, and the character presses the button at the same moment as the device. They are made once and kept until you change the avatar or its background color. Without them, the character looks as usual. After 3 tries in vain, the app stops asking for that clip.
 - Where the device can take calls of an iPhone, Muse makes two more clips of this sort: one repeats while the iPhone rings, the other one while a call goes on, also when you talk on the iPhone itself.
@@ -187,7 +187,7 @@ Turn on **Settings → Standby cards → Show cards in turn** to show the portal
 - The note of Muse and the music are below the card, with the note always next to the avatar. The weather of the next hours stands in for a missing note or missing music if **Show weather on standby** is on. A message from Muse takes their place until you close it or touch it to read it. The clock and the avatar change sides every 5 to 10 minutes, as without cards.
 - "Explain the card from before" (さっきのカードを説明して) in a call brings back the card, the opened view or the open message that was on the screen when the call started, and Muse explains it. Otherwise Muse takes no notice of the card.
 - Turning off the cards of hazards here only takes them out of the turns. Warnings still open the screen by themselves.
-- In night mode the large clock returns. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
+- In night mode the large clock returns. While the character sleeps then, the weather, the notices and the music below the clock are hidden, except for an incoming call of the iPhone. They return when it wakes up, such as at a touch, or when the night mode ends. Until then, the ring around the character that tells of an unread message is gray. Messages from Muse that arrived in the meantime are still there, and notifications of the iPhone are in their card. While the cards are on, the device reads the rain radar by itself, every 30 minutes on a dry day and every 10 minutes when it rains.
 
 ## Status of the Echo
 
@@ -349,6 +349,10 @@ Touch the message to read all of it in the place of a card, also while the cards
 ## Going on with a talk from the phone
 
 Say "続きは Echo で" to Muse on the phone. Muse hands the gist of the talk over, and the standby screen shows a card. Tap it, and Muse goes on with the talk in a new call. The call on the phone does not move, so end it yourself. This is a prototype, see [docs/muse-protocol-scope.md](docs/muse-protocol-scope.md#going-on-with-a-talk-from-the-phone-echo_musetalkhand_over-echo_musetalkread).
+
+## Return from the settings
+
+The settings and the screens that they open go back to the standby screen 2 minutes after the last touch. A new sensitivity of the wake word that you have not saved is dropped. The time does not run during a test of the wake word, while you enter the name of a chat, or while a screen of Android is in front.
 
 ## Automatic night mode
 

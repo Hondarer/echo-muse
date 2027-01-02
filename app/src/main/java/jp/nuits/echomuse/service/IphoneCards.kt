@@ -103,7 +103,7 @@ internal class IphoneCards(
         COMMAND,
         "Only show on the screen of this device what the user's iPhone passed on: its notifications of the last 24 hours (通知の履歴), its recent calls (通話の履歴) and its messages (メッセージ). " +
             "Call it when the user wants to look at them, for example \"iPhone ポータルを出して\", \"通知の履歴を見せて\" or \"show my messages\". The name need not match exactly: show it also for the まとめ or 一覧 of the iPhone. " +
-            "It returns only whether the card is shown. To answer a question about them, such as \"さっきの通知は何?\" or \"不在着信はある?\", call ${IphoneHistory.COMMAND} instead, and never guess what they say.",
+            "It returns only whether the card is shown. To answer a question about them, such as \"さっきの通知は何?\" or \"不在着信はある?\", call ${IphoneHistory.COMMAND} instead, and never guess what they say. For the keypad (電話をかける), call ${CallPreparer.COMMAND}.",
         optional = mapOf("view" to Parameter(JsonType.STRING, "\"portal\" (default), ${IphoneList.entries.joinToString { "\"${it.id}\"" }}")),
     ) { args ->
         allowed()
