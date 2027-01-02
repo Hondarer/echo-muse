@@ -75,8 +75,14 @@ class CardSlideTest {
     private val above = object : CardAbove {
         override fun load(view: String, show: (Drawable) -> Unit) { if (loads) show(summary) else late = { show(summary) } }
         override fun go(from: Drawable, to: Drawable) = !gone.also { went += to }
-        override fun loadNext(from: Drawable, show: (Drawable?) -> Unit) { if (loads) show(following) else late = { show(following) } }
-        override fun goNext(from: Drawable, to: Drawable) = !gone.also { passed += to }
+        private var onward = false
+        override fun loadBeside(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
+            this.onward = onward
+            // The summary is the first card.
+            val card = if (onward) following else summary.takeIf { it !== from }
+            if (loads) show(card) else late = { show(card) }
+        }
+        override fun goBeside(from: Drawable, to: Drawable) = !gone.also { (if (onward) passed else went) += to }
     }
     private val deck = StandbyDeckView(
         activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, above = above,
@@ -261,7 +267,7 @@ class CardSlideTest {
         if (up) send(MotionEvent.ACTION_UP, 1f)
     }
 
-    @Test fun aSwipeToTheRightLeadsBack() {
+    @Test fun aSwipeToTheRightLeadsToTheCardBefore() {
         deck.show(page)
         val still = screen()
         swipe(deck, 300f, up = false)
@@ -286,7 +292,7 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.RED, ends())
         swipe(deck, 400f)
         idle(400)
-        assertEquals("nothing is above it", 1, went.size)
+        assertEquals("nothing is before it", 1, went.size)
     }
 
     @Test fun aSwipeToTheLeftLeadsToTheNextCard() {
@@ -367,7 +373,9 @@ class CardSlideTest {
         val deck = StandbyDeck(state, { kinds.map { StandbyCard(it) { draw(it) } } }, { 0L })
         fun shown() = state.value.standbyCard!!
         fun open(card: Drawable) = deck.open(card, shown())
-        suspend fun next(): Int? = deck.next(shown())?.let { assertTrue(deck.goNext(shown(), it)); (it as PagePicture).bitmap.getPixel(0, 0) }
+        suspend fun go(onward: Boolean): Int? = deck.beside(shown(), onward)?.let { assertTrue(deck.goBeside(shown(), it)); (it as PagePicture).bitmap.getPixel(0, 0) }
+        suspend fun next() = go(true)
+        suspend fun back() = go(false)
         // A card that stayed after a call has no turn.
         state.update { deck.keep(it, Card(Color.GRAY, 0)) }
         assertEquals(Color.RED, next())
@@ -382,11 +390,22 @@ class CardSlideTest {
         open(draw(CardKind.SUMMARY))
         open(Card(Color.GRAY, 1))
         assertEquals(Color.GREEN, next())
+        // Back in the same order, also over its beginning.
+        assertEquals(listOf(Color.BLUE, Color.RED, Color.YELLOW, Color.GREEN), List(4) { back() })
+        // From a page, to the one before the card that led to it, and not to what the arrow leads to.
+        open(Card(Color.GRAY, 2))
+        assertEquals(Color.BLUE, back())
+        open(draw(CardKind.SUMMARY))
+        assertEquals("it looks the same", Color.YELLOW, back())
+        // From a card without a turn, to the last one that had its turn.
+        deck.arrive(Card(Color.GRAY, 0))
+        assertEquals(Color.YELLOW, back())
         // With only one card, it does not lead on from there, nor from its pages.
         kinds = listOf(CardKind.SUMMARY)
         assertEquals(Color.RED, next())
         open(Card(Color.GRAY, 1))
         assertNull(next())
+        assertNull(back())
         open(Card(Color.MAGENTA, 0))
         assertNull("only its hours have changed", next())
         open(Card(Color.GRAY, 1))
@@ -397,19 +416,21 @@ class CardSlideTest {
         assertEquals(Color.RED, next())
         state.update { deck.keep(it, Card(Color.GRAY, 0)) }
         open(Card(Color.CYAN, 1))
-        assertEquals(Color.RED, next())
+        assertEquals(Color.RED, back())
         kinds = emptyList()
         deck.arrive(Card(Color.GRAY, 0))
         assertNull(next())
+        assertNull(back())
     }
 
-    @Test fun aSwipeToTheLeftDoesNothingInACall() {
+    @Test fun aSwipeDoesNotChangeTheCardInACall() {
         following = Card(Color.GREEN, 0)
         // On the iPhone, whose card covers the one of the standby screen.
         deck.show(summary)
         for (stage in listOf(PhoneCall.Stage.RINGING, PhoneCall.Stage.ACTIVE)) {
             deck.showPhone(PhoneCall(stage, "050-0000-0000"), null, null)
             arrange()
+            swipe(deck, 400f, y = 60f)
             swipe(deck, -400f, x = 600f, y = 60f, up = false)
             assertTrue(deck.all().filterIsInstance<CallPictureView>().all { it.translationX == 0f })
             swipe(deck, -400f, x = 600f, y = 60f)
@@ -429,10 +450,10 @@ class CardSlideTest {
             idle(400)
             assertTrue(still.sameAs(screen()))
         }
-        assertTrue(passed.isEmpty())
+        assertTrue(passed.isEmpty() && went.isEmpty())
     }
 
-    @Test fun afterASwipeToTheLeftOneToTheRightLeadsUpFromTheNewCard() {
+    @Test fun afterASwipeToTheLeftOneToTheRightLeadsBack() {
         // From an opened page to the next one, which has an arrow of its own.
         val first = Card(Color.YELLOW, 1)
         following = page
@@ -445,7 +466,7 @@ class CardSlideTest {
         assertEquals(Color.BLUE to Color.BLUE, ends())
         swipe(deck, 400f)
         deck.show(summary)
-        assertEquals("the portal comes from the left", Color.RED to Color.BLUE, ends())
+        assertEquals("the card before comes from the left", Color.RED to Color.BLUE, ends())
         idle(400)
         assertEquals(listOf<Drawable>(summary), went)
         assertEquals(Color.RED to Color.RED, ends())

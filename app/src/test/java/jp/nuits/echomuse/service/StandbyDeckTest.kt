@@ -129,7 +129,7 @@ class StandbyDeckTest {
 
     private suspend fun swipe(): Boolean {
         val from = state.value.standbyCard!!
-        return deck.next(from)?.let { deck.goNext(from, it) } == true
+        return deck.beside(from, onward = true)?.let { deck.goBeside(from, it) } == true
     }
 
     @Test fun aSwipeLeadsToTheNextCard() = runBlocking {
@@ -180,11 +180,12 @@ class StandbyDeckTest {
             plain.copy(phoneEnded = PhoneEnded("", "", 1)), plain.copy(openNotice = notice),
         )) {
             state.value = plain
-            val to = deck.next(from)!!
+            val to = deck.beside(from, onward = true)!!
             // It begins while the finger is on the card, or was there before.
             state.value = call
-            assertFalse(deck.goNext(from, to))
-            assertNull(deck.next(from))
+            assertFalse(deck.goBeside(from, to))
+            assertNull(deck.beside(from, onward = true))
+            assertNull(deck.beside(from, onward = false))
             assertEquals("summary", shown)
         }
     }
@@ -193,11 +194,11 @@ class StandbyDeckTest {
         assertNull(after(0))
         assertEquals("summary", after(30_000))
         val from = state.value.standbyCard!!
-        val to = deck.next(from)!!
+        val to = deck.beside(from, onward = true)!!
         deck.arrive(Picture("news"))
-        assertFalse(deck.goNext(from, to))
+        assertFalse(deck.goBeside(from, to))
         assertEquals("news", shown)
-        assertNull(deck.next(from))
+        assertNull(deck.beside(from, onward = true))
     }
 
     @Test fun returnsToTheOnlyCard() = runBlocking {

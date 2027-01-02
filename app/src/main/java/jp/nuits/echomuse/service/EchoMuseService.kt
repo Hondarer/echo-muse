@@ -1856,21 +1856,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         override fun go(from: Drawable, to: Drawable): Boolean {
             val st = _state.value
             return when {
-                st.effectiveStage == ScreenStage.STANDBY -> standbyDeck?.goUp(from, to) == true
+                // The call has ended while the finger was on its card.
+                st.effectiveStage == ScreenStage.STANDBY -> standbyDeck?.follow(from, to) == true
                 st.callPicture === from -> activeCallGen.let { it != 0L && showPicture(it, to, fromChat = false, sound = false) }
                 st.callPicture == null && st.alertPanel === from -> true.also { scope.launch { disasters?.goUp(from, to) } }
                 else -> false
             }
         }
 
-        override fun loadNext(from: Drawable, show: (Drawable?) -> Unit) {
-            scope.launch { show(standbyDeck?.next(from)) }
+        override fun loadBeside(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
+            scope.launch { show(standbyDeck?.beside(from, onward)) }
         }
 
-        override fun goNext(from: Drawable, to: Drawable): Boolean {
+        override fun goBeside(from: Drawable, to: Drawable): Boolean {
             // What the user pressed before must not open over it.
             browseJob?.cancel()
-            return standbyDeck?.goNext(from, to) == true
+            return standbyDeck?.goBeside(from, to) == true
         }
     }
 

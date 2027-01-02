@@ -71,7 +71,7 @@ internal class StandbyDeckView(
     private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
     /** The finger went down on the card and not on the row below it. */
     private var onCard = false
-    private val swipe = Swipe(context, { _, _ -> onCard && back?.begin() == true }, { back?.move(it) }, { back?.end(it) }) { onCard && back?.next() == true }
+    private val swipe = Swipe(context, { _, _ -> onCard && back?.beside(onward = false) == true }, { back?.move(it) }, { back?.end(it) }) { onCard && back?.beside(onward = true) == true }
     val glass = CardGlass()
     private var shown: Drawable? = null
     private var upper = false
