@@ -1,15 +1,17 @@
 # Design guide for cards
 
-A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen, opens in a call when Muse calls a command, and leads to other cards when it is touched. This guide says how the cards work now and how to add one.
+A card is a rendered 740 × 364 px image. It appears on the standby screen, opens during a call when Muse invokes a command, and navigates to other cards on touch. This guide describes how cards work and how to add new ones.
 
-## Kinds of cards
+## Card types
 
-| Kind | What it is | Examples |
+Table: Card types and examples
+
+| Type | Description | Examples |
 | --- | --- | --- |
-| Portal | The start of a group. It has one field for each page and no arrow. | 気象・災害情報ポータル, Echo の状態ポータル, iPhone ポータル |
-| Page | One subject in detail. A field of the portal leads to it, and its arrow leads back. It can also take a turn on the standby screen. | 天気, 雨雲レーダー, 地震の情報, アプリのメモリ, 明るさと物音の推移 |
-| Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
-| Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse, the photos of Muse |
+| Portal | Entry point of a group. Contains one tile per page and has no back arrow. | 気象・災害情報ポータル, Echo の状態ポータル, iPhone ポータル |
+| Page | Detailed view for a single subject. Opened from a portal tile, with a back arrow returning to the portal. Can also rotate on the standby screen. | 天気, 雨雲レーダー, 地震の情報, アプリのメモリ, 明るさと物音の推移 |
+| Sub-page | Additional detail behind a page. | 警報・注意報の見通し (behind 警報・注意報) |
+| Standalone card | Belongs to no portal and has no back arrow. | News flashes, messages from Muse, Muse photos |
 
 The groups are `CardGroup`s: `KeptSlides` and `KeptPhotos` for the pinned slides and photos of Muse (see [slides.md](slides.md) and [Pinned photos](#pinned-photos)), `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
 
@@ -102,7 +104,9 @@ The device keeps the photos that Muse shows in `photos.db` (`KeptPhotos`), each 
 - The `id` comes from the pixels. So the same photo keeps its `id` and its pin if Muse shows it again, also from another address.
 - A photo is pinned for 32 hours, for other `hours`, `until` a local time or a date, or `until` "forever" (無期限). The touch on the pin is always for 32 hours.
 
-| What happens | Pinned photo | Earlier photo | Deleted or unknown `id` |
+Table: State transitions for pinned and earlier photos
+
+| Event | Pinned photo | Earlier photo | Deleted or unknown `id` |
 | --- | --- | --- | --- |
 | Muse shows it, in a call or not | Stays pinned as it is | The last to be deleted | Kept as an earlier one |
 | Muse shows it with `pin`, or `photo.pin` | Pinned for the new time from now, or for the same time as before without one. Same turn | Pinned, last turn. With 20 pinned: `limit` | By its `address`, it is loaded and pinned. Otherwise `not_found` |
@@ -156,7 +160,9 @@ These pages come from reports of many forms, so there is no single list.
 
 A row tells what is chosen before the user opens anything.
 
-| What the button does | What it shows | Examples |
+Table: Settings row button styles and labels
+
+| Button action | Display format | Examples |
 | --- | --- | --- |
 | Opens a screen of its own (`opens`) | What is chosen there, and an arrow to the right | 15 / 19 枚 ›, 標準 ›, 東京都千代田区 › |
 | Opens a list to choose from | What is chosen, and ▾ | Hey Muse ▾ |
