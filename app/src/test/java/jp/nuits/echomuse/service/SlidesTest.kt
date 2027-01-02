@@ -81,6 +81,23 @@ class SlidesTest {
         assertFalse(plain.has("usage") || plain.has("hint"))
     }
 
+    @Test fun leavesOutCreditsWithNothingLeft() = runBlocking {
+        fun part(vararg used: Int) = """{"type":"usage","items":[${used.joinToString { """{"name":"n$it","used":$it,"period":"once"}""" }}]}"""
+        fun data(vararg parts: String) = JSONObject("""{"title":"A","parts":[${parts.joinToString()}]}""")
+        val some = slides.show(data(part(100, 40), part(100))) { error("Unused") }
+        assertTrue(some.getBoolean("shown"))
+        assertEquals("""["n100","n100"]""", some.getJSONArray("used_up").toString())
+        assertEquals(1, some.getJSONArray("usage").length())
+        val shown = slides.last!!
+        val parts = shown.facts(true).getJSONObject("slide").getJSONArray("parts")
+        assertEquals(1, parts.length())
+        assertEquals("n40", parts.getJSONObject(0).getJSONArray("items").getJSONObject(0).getString("name"))
+        val none = slides.show(data(part(100))) { error("Unused") }
+        assertFalse(none.getBoolean("shown"))
+        assertEquals("used_up", none.getString("reason"))
+        assertSame(shown, slides.last)
+    }
+
     @Test fun doesNotShowAnImageInTheNextCall() = runBlocking {
         var shown = false
         val first = Slides(resources) { shown = true; true }

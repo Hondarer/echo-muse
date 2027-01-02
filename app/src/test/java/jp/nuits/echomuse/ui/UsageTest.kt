@@ -2,7 +2,9 @@ package jp.nuits.echomuse.ui
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,7 +31,37 @@ class UsageTest {
         assertNull(usage(""""used":1,"period":"5h"""").target)
         assertNull(usage(""""used":1,"period":"5h","resets":null""").target)
         // A period that has just begun, by a clock that is a little ahead.
-        assertEquals(0.0, usage(""""used":0,"period":"5h","resets":"2027-01-02T12:23"""").target!!, .0)
+        assertEquals(0.0, usage(""""used":1,"period":"5h","resets":"2027-01-02T12:23"""").target!!, .0)
+    }
+
+    @Test fun whatOnlyExpiresHasNoTargetAndNoWarningForIt() {
+        for (expires in listOf("", ""","expires":"2027-01-31T23:59"""", ""","expires":"2029-06-30T00:00"""")) {
+            val bonus = usage(""""used":68,"period":"once"$expires""")
+            assertNull(bonus.target)
+            assertEquals(Usage.GRAY, bonus.color)
+            assertNull(Usage.hint(listOf(bonus)))
+        }
+        assertEquals(listOf(false, true), listOf(99, 100).map { usage(""""used":$it,"period":"once"""").gone })
+        assertFalse(usage(""""used":100,"period":"month"""").gone)
+    }
+
+    @Test fun isUnusedOnlyWithoutUseAndReset() {
+        assertTrue(usage(""""left":100,"period":"5h"""").unused)
+        assertFalse(usage(""""used":0.2,"period":"5h"""").unused)
+        assertFalse(usage(""""used":0,"period":"week","resets":"2027-01-04T06:00"""").unused)
+        assertFalse(usage(""""used":0,"period":"once"""").unused)
+        // Provisional times, a whole period from now, some minutes after Muse has looked.
+        for (fields in listOf(""""period":"5h","resets":"2027-01-02T12:10"""", """"period":"week","resets":"2027-01-09T07:21"""", """"period":"month","resets":"2027-02-02T07:20"""")) {
+            val row = usage(""""used":0,$fields""")
+            assertTrue(fields, row.unused)
+            assertNull(row.end)
+            assertNull(row.target)
+            assertNull(Usage.hint(listOf(row)))
+            assertTrue(row.facts().getBoolean("unused"))
+            assertFalse(usage(""""used":1,$fields""").unused)
+        }
+        assertFalse(usage(""""used":0,"period":"5h","resets":"2027-01-02T12:00"""").unused)
+        assertTrue("Never make up" in Usage.hint(listOf(usage(""""used":0,"period":"5h"""")))!!)
     }
 
     @Test fun turnsEveryFormIntoWhatIsUsed() {
@@ -42,8 +74,8 @@ class UsageTest {
     }
 
     @Test fun warnsAboveTheTargetAndAtTheLimit() {
-        fun level(used: Int, reset: String = ""","resets":"2027-01-04T06:00"""") = usage(""""used":$used,"period":"week"$reset""").level
-        assertEquals(listOf("a", "caution", "bad"), listOf(level(71), level(73), level(100)))
-        assertEquals("a", level(90, ""))
+        fun level(used: Int, reset: String = ""","resets":"2027-01-04T06:00"""") = usage(""""used":$used,"period":"week"$reset""").color
+        assertEquals(listOf("a", "caution", "bad").map { SlideColors.of(it, "") }, listOf(level(71), level(73), level(100)))
+        assertEquals(SERIES[0], level(90, ""))
     }
 }
