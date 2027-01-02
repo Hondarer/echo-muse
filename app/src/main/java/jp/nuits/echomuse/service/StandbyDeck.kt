@@ -191,26 +191,30 @@ internal class StandbyDeck(
 
     /**
      * Draws the card whose turn is next for a finger that moves to the left on [from], or the one before if it is not [onward]. On a page that the user opened, they are those beside the card
-     * from which it was opened. Beside a card that has no turn are the last one that came in its turn and the one after that. Null if that would be the present card again, or the one from which the user opened the page.
+     * from which it was opened. Beside a card that has no turn, and the screen without a card, where [from] is null, are the last one that came in its turn and the one after that. Null if that would be the present card again, or the one from which the user opened the page.
      */
-    suspend fun beside(from: Drawable, onward: Boolean): Drawable? {
+    suspend fun beside(from: Drawable?, onward: Boolean): Drawable? {
         val st = state.value
         if (!leadsOn(st, from)) return null
-        val here = current
+        // Whoever has put a card away can go to it again.
+        val here = current.takeIf { from != null }
         // The last one is at the end.
         val order = after(cards(st.cards.kinds)).let { if (onward) it else it.reversed() }
-        return order.filterNot { it.kind == here?.kind && it.name == here.name }
-            .firstNotNullOfOrNull { card -> draw(card)?.takeIf { !looksLike(it, from) }?.let { card to it } }.also { ahead = it }?.second
+        val found = order.filterNot { it.kind == here?.kind && it.name == here.name }
+            .firstNotNullOfOrNull { card -> draw(card)?.takeIf { !looksLike(it, from) }?.let { card to it } }
+        // A newer one has taken its place, and keeps its card.
+        currentCoroutineContext().ensureActive()
+        return found.also { ahead = it }?.second
     }
 
     /** Never in a call with Muse or on the iPhone, also if it has just begun. */
-    private fun leadsOn(st: EchoMuseUiState, from: Drawable) = st.standbyCard === from && shown(st) && front(st) && !st.phoneCard && st.openNotice == null
+    private fun leadsOn(st: EchoMuseUiState, from: Drawable?) = st.standbyCard === from && shown(st) && front(st) && !st.phoneCard && st.openNotice == null
 
     /** The user can have opened the page whose turn is next, or it has just arrived. Nothing would seem to happen then. */
-    private fun looksLike(card: Drawable, other: Drawable) = card is BitmapDrawable && other is BitmapDrawable && card.javaClass == other.javaClass && card.bitmap.sameAs(other.bitmap)
+    private fun looksLike(card: Drawable, other: Drawable?) = card is BitmapDrawable && other is BitmapDrawable && card.javaClass == other.javaClass && card.bitmap.sameAs(other.bitmap)
 
     /** The user went from the card [from] to [to], which [beside] has drawn. It stays as long as one that was opened by hand, and the others follow it. Returns false if another card has come meanwhile. */
-    @Synchronized fun goBeside(from: Drawable, to: Drawable): Boolean {
+    @Synchronized fun goBeside(from: Drawable?, to: Drawable): Boolean {
         val card = ahead?.takeIf { it.second === to }?.first ?: return false
         val st = state.value
         if (!leadsOn(st, from)) return false
@@ -220,27 +224,6 @@ internal class StandbyDeck(
         hold()
         return state.value.standbyCard === to
     }
-
-    /**
-     * The user wants the cards while there is none: the one whose turn is next, or the last one that came in its turn if it is not [onward]. It stays as long as one that was opened by hand.
-     * Returns false if there is none to show, or something else has come meanwhile.
-     */
-    suspend fun enter(onward: Boolean): Boolean {
-        val st = state.value
-        if (!plain(st)) return false
-        val order = after(cards(st.cards.kinds)).let { if (onward) it else it.reversed() }
-        val (card, picture) = order.firstNotNullOfOrNull { card -> draw(card)?.let { card to it } } ?: return false
-        return synchronized(this) {
-            val now = state.value
-            if (!plain(now)) return@synchronized false
-            until = clock()
-            take(card, picture, now.cards)
-            hold()
-            state.value.standbyCard === picture
-        }
-    }
-
-    private fun plain(st: EchoMuseUiState) = st.standbyCard == null && shown(st) && front(st) && !st.phoneCard && st.openNotice == null
 
     /** The user touched the card, so it stays as long as one that was opened by hand, also if the touch opens nothing. */
     fun hold() {

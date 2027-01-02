@@ -72,15 +72,20 @@ class CardSlideTest {
     private val went = mutableListOf<Drawable>()
     private var following: Drawable? = null
     private val passed = mutableListOf<Drawable>()
+    private val asked = mutableListOf<Pair<Drawable?, Boolean>>()
+    private val origins = mutableListOf<Drawable?>()
+    /** There is no card beside the standby screen without a card. */
+    private var noCard = false
     private val beside = object : CardsBeside {
         private var onward = false
-        override fun load(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
+        override fun load(from: Drawable?, onward: Boolean, show: (Drawable?) -> Unit) {
             this.onward = onward
+            asked += from to onward
             // The summary is the first card.
-            val card = if (onward) following else summary.takeIf { it !== from }
+            val card = if (from == null && noCard) null else if (onward) following else summary.takeIf { it !== from }
             if (loads) show(card) else late = { show(card) }
         }
-        override fun go(from: Drawable, to: Drawable) = !gone.also { (if (onward) passed else went) += to }
+        override fun go(from: Drawable?, to: Drawable) = !gone.also { origins += from; (if (onward) passed else went) += to }
     }
     private val deck = StandbyDeckView(
         activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, cards = beside,
@@ -88,6 +93,24 @@ class CardSlideTest {
     private val summary by lazy { Card(Color.RED, 0) }
     private val page by lazy { Card(Color.BLUE, 1) }
 
+    private var plainReady = true
+    private var bringing = true
+    private var holding = true
+    private var plainPressed = 0
+    private val brought = mutableListOf<Pair<Drawable, Int>>()
+    private val dragged = mutableListOf<Float>()
+    private val released = mutableListOf<Boolean>()
+    /** The standby screen without a card, in front of the cards. */
+    private val plain by lazy {
+        PlainStandby(activity, beside, { plainReady }, { card, side -> brought += card to side; bringing }, { dragged += it }, { holding }, { released += it }).also {
+            // A button in it, such as those of the music.
+            it.addView(View(activity).apply { setOnClickListener { plainPressed++ } }, FrameLayout.LayoutParams(200, 100).apply { leftMargin = 500; topMargin = 360 })
+            (deck.parent as FrameLayout).addView(it, FrameLayout.LayoutParams(960, 480))
+            // [StandbyMotion] moves it a little all the time.
+            it.translationX = 4f
+            arrange()
+        }
+    }
     init {
         // Otherwise an animation is at its end at once.
         ShadowChoreographer.setPaused(true)
@@ -472,37 +495,152 @@ class CardSlideTest {
         assertEquals(listOf("up"), pressed)
     }
 
-    @Test fun thePlainScreenLeadsToTheCards() {
-        var ready = true
-        val wanted = mutableListOf<Boolean>()
-        var pressed = 0
-        val plain = PlainStandby(activity, { ready }) { wanted += it }
-        // A button in it, such as those of the music.
-        plain.addView(View(activity).apply { setOnClickListener { pressed++ } }, FrameLayout.LayoutParams(200, 100).apply { leftMargin = 500; topMargin = 360 })
-        (deck.parent as FrameLayout).addView(plain, FrameLayout.LayoutParams(960, 480))
-        plain.translationX = 4f
-        arrange()
+    private fun lift(view: View, x: Float, y: Float) = MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0).let(view::dispatchTouchEvent)
+
+    @Test fun aFingerToTheLeftBringsTheNextCardFromTheRight() {
+        following = page
+        // Over the button, which is not pressed.
+        swipe(plain, -400f, x = 600f, y = 400f, up = false)
+        assertEquals(listOf(null to true), asked)
+        assertEquals(listOf(page to 1), brought)
+        assertEquals("the screen itself stays", 4f, plain.translationX, 0f)
+        assertEquals(0f, dragged.first(), 0f)
+        assertTrue("$dragged", dragged.zipWithNext().all { (before, after) -> before <= after })
+        // It began with the first 40 pixels.
+        assertEquals(360f / MusePictures.WIDTH, dragged.last(), .01f)
+        assertTrue(released.isEmpty())
+        lift(plain, 200f, 400f)
+        assertEquals(listOf(true), released)
+        assertEquals(listOf<Drawable>(page), passed)
+        assertEquals(listOf<Drawable?>(null), origins)
+        idle(300)
+        assertEquals(4f, plain.translationX, 0f)
+        assertEquals(0, plainPressed)
+    }
+
+    @Test fun aFingerToTheRightBringsTheCardBeforeFromTheLeft() {
+        swipe(plain, 300f, x = 600f, up = false)
+        assertEquals(listOf(null to false), asked)
+        assertEquals(listOf(summary to -1), brought)
+        assertEquals("the screen itself stays", 4f, plain.translationX, 0f)
+        assertEquals(270f / MusePictures.WIDTH, dragged.last(), .01f)
+        lift(plain, 900f, 200f)
+        assertEquals(listOf(true), released)
+        assertEquals(listOf<Drawable>(summary), went)
+        assertEquals(listOf<Drawable?>(null), origins)
+    }
+
+    @Test fun theCardGoesBackIfTheFingerDoesNotGoFarOrTheCardIsNotThereAnyMore() {
+        following = page
+        // Too short, and called off.
+        swipe(plain, -100f, x = 600f)
+        assertEquals(listOf(false), released)
+        swipe(plain, -400f, x = 600f, up = false)
+        MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 200f, 200f, 0).let(plain::dispatchTouchEvent)
+        assertEquals(listOf(false, false), released)
+        assertTrue("nothing was decided", passed.isEmpty() && origins.isEmpty())
+        // Another card has come in the last moment.
+        gone = true
+        swipe(plain, -400f, x = 600f)
+        assertEquals(listOf(false, false, false), released)
+        assertEquals(listOf<Drawable?>(null), origins)
+        idle(300)
+        assertEquals(4f, plain.translationX, 0f)
+    }
+
+    @Test fun aCardThatCannotBeShownIsDropped() {
+        following = page
+        bringing = false
+        swipe(plain, -400f, x = 600f)
+        assertEquals(1, brought.size)
+        assertTrue(dragged.isEmpty() && released.isEmpty() && passed.isEmpty())
+        assertEquals(4f, plain.translationX, 0f)
+    }
+
+    @Test fun aCardThatSomethingElseHasTakenBackDoesNotCome() {
+        following = page
+        swipe(plain, -400f, x = 600f, up = false)
+        assertEquals(listOf(page to 1), brought)
+        // As when the microphone is switched off meanwhile: the plain screen is back by itself.
+        holding = false
+        lift(plain, 200f, 400f)
+        assertEquals(listOf(false), released)
+        assertTrue("nothing was decided", passed.isEmpty() && origins.isEmpty())
+    }
+
+    @Test fun withoutACardThePlainScreenGivesWayALittleAndComesBack() {
+        noCard = true
         for ((right, y) in listOf(-400f to 200f, -400f to 400f, 300f to 400f)) {
             swipe(plain, right, x = 600f, y = y, up = false)
             val moved = plain.translationX - 4
             assertTrue("$moved", if (right < 0) moved in -60f..-40f else moved in 30f..60f)
-            MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 600f + right, y, 0).let(plain::dispatchTouchEvent)
+            lift(plain, 600f + right, y)
             idle(300)
             assertEquals(4f, plain.translationX, 0f)
         }
-        assertEquals(listOf(true, true, false), wanted)
-        assertEquals(0, pressed)
-        // Too short, up, and while it is not ready.
-        swipe(plain, -100f, x = 600f)
+        assertEquals(listOf(null to true, null to true, null to false), asked)
+        assertTrue(brought.isEmpty() && dragged.isEmpty() && released.isEmpty() && passed.isEmpty() && went.isEmpty())
+        assertEquals(0, plainPressed)
+    }
+
+    @Test fun aQuickSwipeGoesOnWhenTheCardComesLate() {
+        loads = false
+        following = page
+        swipe(plain, -60f, step = 5, x = 600f, rest = 0)
+        assertTrue(brought.isEmpty() && released.isEmpty())
+        late()
+        idle(100)
+        assertEquals(listOf(page to 1), brought)
+        assertEquals(listOf(true), released)
+        assertEquals(listOf<Drawable>(page), passed)
+        assertEquals(listOf<Drawable?>(null), origins)
+        assertEquals(4f, plain.translationX, 0f)
+    }
+
+    @Test fun aQuickSwipeWithoutACardGivesWayAndComesBackWhenItIsKnown() {
+        loads = false
+        noCard = true
+        swipe(plain, -60f, step = 5, x = 600f, rest = 0)
+        assertEquals("nothing is known yet", 4f, plain.translationX, 0f)
+        late()
+        var peak = 0f
+        repeat(30) {
+            idle(10)
+            peak = minOf(peak, plain.translationX - 4)
+        }
+        assertTrue("$peak", peak < -10f && peak > -30f)
+        assertEquals(4f, plain.translationX, 0f)
+        assertTrue(brought.isEmpty() && released.isEmpty() && passed.isEmpty())
+    }
+
+    @Test fun aLateCardIsForgottenAfterTheTimeOrAnotherTouch() {
+        loads = false
+        following = page
+        for (stop in listOf({ idle(2_000) }, { swipe(plain, 0f, x = 600f) })) {
+            swipe(plain, -60f, step = 5, x = 600f, rest = 0)
+            stop()
+            late()
+            idle(1_000)
+            assertTrue(brought.isEmpty() && dragged.isEmpty() && released.isEmpty() && passed.isEmpty())
+            assertEquals(4f, plain.translationX, 0f)
+        }
+    }
+
+    @Test fun thePlainScreenStillGetsItsTouches() {
+        // A touch presses the button, and a finger that goes up or down, or the screen when it is not ready, leads nowhere.
+        swipe(plain, 0f, x = 600f, y = 400f, step = 2, rest = 0)
+        idle(100)
+        assertEquals(1, plainPressed)
         swipe(plain, 0f, -150f, x = 600f)
-        ready = false
+        assertTrue(asked.isEmpty())
+        plainReady = false
         swipe(plain, -400f, x = 600f)
         idle(300)
-        assertEquals(3, wanted.size)
+        assertTrue(asked.isEmpty() && brought.isEmpty() && released.isEmpty())
         assertEquals(4f, plain.translationX, 0f)
         swipe(plain, 0f, x = 600f, y = 400f, step = 2, rest = 0)
         idle(100)
-        assertEquals(1, pressed)
+        assertEquals(2, plainPressed)
     }
 
     @Test fun afterASwipeToTheLeftOneToTheRightLeadsBack() {

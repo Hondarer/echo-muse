@@ -17,6 +17,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -404,8 +405,10 @@ class MainActivity : Activity() {
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
     private var clockTouched = false
-    /** When the user wanted to go from the screen without a card to the cards. Without any, nothing changes then. */
-    private var cardsWantedMs = 0L
+    /** The card that a finger brings to the screen without one, and the side from which it comes. It is not in the state before the finger has gone. */
+    private var brought: Pair<Drawable, Int>? = null
+    /** The finger has gone back, so the screen without a card is there already. */
+    private var wentBack = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -442,8 +445,6 @@ class MainActivity : Activity() {
         /** The circle of the button for the calls beside a card. */
         private const val CARD_AUTO_CALL = 40
         private const val SETTINGS_ROW = 52
-        /** A card takes a moment to be drawn. */
-        private const val CARDS_MS = 2_000L
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
         /** Diameter of the avatar on the call screen before scaling. */
@@ -883,10 +884,10 @@ class MainActivity : Activity() {
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
-        val panel = PlainStandby(context, { !besideCard && !standbyChange.running && StandbyDeck.shown(EchoMuseRuntime.state.value) }) { onward ->
-            cardsWantedMs = SystemClock.uptimeMillis()
-            EchoMuseRuntime.openCards(onward)
-        }.apply { clipChildren = false }
+        val panel = PlainStandby(
+            context, EchoMuseRuntime.cardsBeside, { !besideCard && !standbyChange.running && StandbyDeck.shown(EchoMuseRuntime.state.value) },
+            ::bringCard, { standbyChange.drag(it) }, { standbyChange.holding }, { standbyChange.release(it) },
+        ).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val openNotice = {
             EchoMuseRuntime.state.value.standbyNotices.firstOrNull()?.let(EchoMuseRuntime::openNotice)
@@ -2481,11 +2482,39 @@ class MainActivity : Activity() {
         return "${words.substring(0, cut).trim()}\n$rest$end"
     }
 
+    /** Shows the [card] that a finger brings from the [side], see [StandbyChange.hold]. Returns false if the screen cannot change now. */
+    private fun bringCard(card: Drawable, side: Int): Boolean {
+        val st = EchoMuseRuntime.state.value
+        if (!canBring(st) || !resumed || !standbyContainer.isShown || !standbyContainer.isLaidOut || settingsOverlay.visibility == View.VISIBLE) return false
+        brought = card to side
+        renderState(st)
+        // Nothing follows the finger, so the card must not stay.
+        return standbyChange.holding.also { if (!it) cardBrought(false) }
+    }
+
+    private fun canBring(st: EchoMuseUiState) = st.effectiveStage == ScreenStage.STANDBY && st.standbyCard == null && StandbyDeck.shown(st) && st.openNotice == null && !st.phoneCard
+
+    /** [arrived] is null if something else has ended the movement. */
+    private fun cardBrought(arrived: Boolean?) {
+        brought = null
+        fun render() {
+            wentBack = arrived != true
+            renderState(EchoMuseRuntime.state.value)
+        }
+        // The state can have changed again meanwhile. Whatever has interrupted it may still be at work, and a render that is running then ends with wentBack false.
+        if (arrived == null) standbyContainer.post(::render) else render()
+    }
+
     private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {
-        val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
+        // Something else has come, and takes the same place.
+        if (brought != null && !canBring(st)) {
+            brought = null
+            standbyChange.release(true)
+        }
+        val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) } ?: brought?.first
         val beside = card != null || st.openNotice != null || st.phoneCard
         val turns = besideCard != beside
-        val quick = clockTouched || SystemClock.uptimeMillis() - cardsWantedMs < CARDS_MS || noticeWasOpen != (st.openNotice != null)
+        val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         val muted = st.hardwareMicMuted
         val silenced = muted && st.errorSeverity == ErrorSeverity.NONE
@@ -2498,7 +2527,7 @@ class MainActivity : Activity() {
         if (turns) {
             clockTouched = false
             // A call comes and goes at once.
-            if (st.phoneCard == phoneShown && resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            if (!(wentBack && besideCard) && st.phoneCard == phoneShown && resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
             talkHidden = hidden
@@ -2595,7 +2624,13 @@ class MainActivity : Activity() {
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
         // It keeps its content, which is there again as soon as the avatar wakes up or the night mode ends.
         if (!besideCard) standbyLower.visibility = if (st.showsLowerRow(shownKind(st))) View.VISIBLE else View.INVISIBLE
-        if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
+        wentBack = false
+        val side = brought?.second
+        if (turns && side != null) {
+            val left = (StandbyMotion.CARD + standbyDeck.translationX).roundToInt()
+            val room = CallPictureView.ROOM
+            standbyChange.hold(Rect(left - room, 0, left + StandbyDeckView.WIDTH + room, 480), side, ::cardBrought)
+        } else if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
