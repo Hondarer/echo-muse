@@ -233,9 +233,10 @@ class KeptPhotosTest {
                 val image = Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).also { card.setBounds(0, 0, 740, 364); card.draw(Canvas(it)) }
                 fun bright(x: Int, y: Int) = Color.luminance(image.getPixel(x, y)) + .05f
                 fun contrast(a: Float, b: Float) = maxOf(a, b) / minOf(a, b)
-                // The pin is easy to tell from its button, and on a bright photo the button from the photo.
-                assertTrue("$name $pinned", contrast((24..42).map { bright(39, it) }.let { if (pinned) it.min() else it.max() }, bright(39, 50)) > 5f)
-                if (name != "lake" && name != "gray") assertTrue("$name $pinned", contrast(bright(39, 56), bright(39, 75)) > 5f)
+                // The pin is easy to tell from its ground, which is that of the caption.
+                val pin = contrast((24..42).maxOf { bright(39, it) }, bright(39, 50))
+                assertTrue("$name $pinned $pin", pin > 2f)
+                if (name != "lake") assertEquals(image.getPixel(738, 345), image.getPixel(39, 50))
                 System.getenv("DEVICE_OUT")?.let { out -> File(out, "photo-$name-$pinned.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
             }
         }

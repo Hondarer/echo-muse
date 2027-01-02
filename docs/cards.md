@@ -76,7 +76,7 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 
 ## The photos of Muse
 
-Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title and no arrow. At the upper left, it has the same pin as a slide, in a dark ring, so that it is visible on a photo of any color. A pinned one takes its turns on the standby screen, after the slides. See [Pinned photos](#pinned-photos).
+Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title and no arrow. At the upper left, it has the same pin as a slide, on the ground of the caption, so that it is visible on a photo of any color. A pinned one takes its turns on the standby screen, after the slides. See [Pinned photos](#pinned-photos).
 
 - All of the photo is there, without a shadow or a line of light of its own. The line of the card lies over it. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
 - The caption of Muse is at the lower right, in 14 px, on the same translucent gray ground as the source of the rain map (`SHADE`). Without a caption, there is nothing.
