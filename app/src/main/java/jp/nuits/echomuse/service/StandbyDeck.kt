@@ -217,6 +217,27 @@ internal class StandbyDeck(
         return state.value.standbyCard === to
     }
 
+    /**
+     * The user wants the cards while there is none: the one whose turn is next, or the last one that came in its turn if it is not [onward]. It stays as long as one that was opened by hand.
+     * Returns false if there is none to show, or something else has come meanwhile.
+     */
+    suspend fun enter(onward: Boolean): Boolean {
+        val st = state.value
+        if (!plain(st)) return false
+        val order = after(cards(st.cards.kinds)).let { if (onward) it else it.reversed() }
+        val (card, picture) = order.firstNotNullOfOrNull { card -> draw(card)?.let { card to it } } ?: return false
+        return synchronized(this) {
+            val now = state.value
+            if (!plain(now)) return@synchronized false
+            until = clock()
+            take(card, picture, now.cards)
+            hold()
+            state.value.standbyCard === picture
+        }
+    }
+
+    private fun plain(st: EchoMuseUiState) = st.standbyCard == null && shown(st) && front(st) && !st.phoneCard && st.openNotice == null
+
     /** The user touched the card, so it stays as long as one that was opened by hand, also if the touch opens nothing. */
     fun hold() {
         val st = state.value

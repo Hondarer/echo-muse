@@ -1854,6 +1854,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
+    /** The user wants to go from the standby screen without a card to the next card, or to the last one that came in its turn. */
+    fun openCards(onward: Boolean) {
+        scope.launch { standbyDeck?.enter(onward) }
+    }
+
     /** The user touched the clock beside a card. */
     fun putCardAway() {
         standbyDeck?.putAway()

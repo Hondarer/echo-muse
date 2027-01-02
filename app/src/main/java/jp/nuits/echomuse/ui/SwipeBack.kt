@@ -1,5 +1,7 @@
 package jp.nuits.echomuse.ui
 
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
@@ -7,6 +9,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.widget.FrameLayout
 import jp.nuits.echomuse.service.MusePictures
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -153,6 +156,59 @@ internal class Swipe(
         const val TAG = "EchoMuseSwipe"
         private const val EDGE = 32f
         private const val RECENT_MS = 100L
+        /** The share of the way of the finger for what only gives way to it. */
+        const val GIVES = .15f
+    }
+}
+
+/**
+ * The standby screen without a card. A finger that moves to a side leads to the cards. They do not follow it, because the whole screen changes for them.
+ * So all gives way a little and comes back, also if there is no card. What only gets a touch works as before, because a finger that moves aside never presses anything.
+ */
+@SuppressLint("ViewConstructor")
+internal class PlainStandby(
+    context: Context,
+    /** Whether this screen is there, and cards could come. */
+    private val ready: () -> Boolean,
+    /** To the next card, or else to the one before. */
+    private val go: (onward: Boolean) -> Unit,
+) : FrameLayout(context) {
+    private val swipe = Swipe(context, { _, _ -> begin(1) }, ::pull, ::end) { begin(-1) }
+    private var side = 1
+    /** [StandbyMotion] moves it a little all the time. */
+    private var place = 0f
+    private var back: ValueAnimator? = null
+
+    private fun begin(side: Int): Boolean {
+        if (!ready()) return false
+        back?.end()
+        animate().cancel()
+        place = translationX
+        this.side = side
+        return true
+    }
+
+    private fun pull(share: Float) {
+        translationX = place + side * share.coerceIn(0f, 1f) * MusePictures.WIDTH * Swipe.GIVES
+    }
+
+    private fun end(far: Boolean) {
+        // The one of the view would stop halfway when a card comes, see [StandbyMotion.stop].
+        back = ValueAnimator.ofFloat(translationX, place).apply {
+            duration = BACK_MS
+            addUpdateListener { translationX = it.animatedValue as Float }
+            start()
+        }
+        if (far) go(side < 0)
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
+
+    @SuppressLint("ClickableViewAccessibility") // The cards also come by themselves.
+    override fun onTouchEvent(event: MotionEvent) = swipe.touch(event)
+
+    private companion object {
+        const val BACK_MS = 200L
     }
 }
 
@@ -239,7 +295,7 @@ internal class CardSwipe(
 
     fun move(share: Float) {
         this.share = share
-        if (held) slide.drag(if (stuck) share * GIVES else share)
+        if (held) slide.drag(if (stuck) share * Swipe.GIVES else share)
     }
 
     fun end(far: Boolean) {
@@ -280,7 +336,5 @@ internal class CardSwipe(
     private companion object {
         /** Later than that, the user does not expect it any more. */
         const val WAIT_MS = 1_500L
-        /** The share of the way of the finger. */
-        const val GIVES = .15f
     }
 }
