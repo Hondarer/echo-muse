@@ -34,7 +34,7 @@ import jp.nuits.echomuse.service.WeatherState
 internal class StandbyDeckView(
     context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
     startTalk: () -> Unit = {}, closeTalk: () -> Unit = {}, closeIphone: () -> Unit = {},
-    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {}, above: CardAbove? = null,
+    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {}, cards: CardsBeside? = null,
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
@@ -68,10 +68,10 @@ internal class StandbyDeckView(
     private val frame = CardFrame(context).apply { visibility = GONE }
     private val slide = CardSlide { frame.visibility = if (it) VISIBLE else GONE }
     private var dialed: Dial? = null
-    private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
+    private val back = cards?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
     /** The finger went down on the card and not on the row below it. */
     private var onCard = false
-    private val swipe = Swipe(context, { _, _ -> onCard && back?.begin() == true }, { back?.move(it) }, { back?.end(it) }) { onCard && back?.next() == true }
+    private val swipe = Swipe(context, { _, _ -> onCard && back?.begin(onward = false) == true }, { back?.move(it) }, { back?.end(it) }) { onCard && back?.begin(onward = true) == true }
     val glass = CardGlass()
     private var shown: Drawable? = null
     private var upper = false

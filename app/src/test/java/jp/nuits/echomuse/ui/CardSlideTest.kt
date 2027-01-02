@@ -72,14 +72,18 @@ class CardSlideTest {
     private val went = mutableListOf<Drawable>()
     private var following: Drawable? = null
     private val passed = mutableListOf<Drawable>()
-    private val above = object : CardAbove {
-        override fun load(view: String, show: (Drawable) -> Unit) { if (loads) show(summary) else late = { show(summary) } }
-        override fun go(from: Drawable, to: Drawable) = !gone.also { went += to }
-        override fun loadNext(from: Drawable, show: (Drawable?) -> Unit) { if (loads) show(following) else late = { show(following) } }
-        override fun goNext(from: Drawable, to: Drawable) = !gone.also { passed += to }
+    private val beside = object : CardsBeside {
+        private var onward = false
+        override fun load(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
+            this.onward = onward
+            // The summary is the first card.
+            val card = if (onward) following else summary.takeIf { it !== from }
+            if (loads) show(card) else late = { show(card) }
+        }
+        override fun go(from: Drawable, to: Drawable) = !gone.also { (if (onward) passed else went) += to }
     }
     private val deck = StandbyDeckView(
-        activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, above = above,
+        activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, cards = beside,
     )
     private val summary by lazy { Card(Color.RED, 0) }
     private val page by lazy { Card(Color.BLUE, 1) }
@@ -261,7 +265,7 @@ class CardSlideTest {
         if (up) send(MotionEvent.ACTION_UP, 1f)
     }
 
-    @Test fun aSwipeToTheRightLeadsBack() {
+    @Test fun aSwipeToTheRightLeadsToTheCardBefore() {
         deck.show(page)
         val still = screen()
         swipe(deck, 300f, up = false)
@@ -286,7 +290,7 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.RED, ends())
         swipe(deck, 400f)
         idle(400)
-        assertEquals("nothing is above it", 1, went.size)
+        assertEquals("nothing is before it", 1, went.size)
     }
 
     @Test fun aSwipeToTheLeftLeadsToTheNextCard() {
@@ -359,30 +363,132 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.RED, ends())
     }
 
-    @Test fun aSwipeDoesNotLeadOnFromAnOpenedPage() = runBlocking {
-        val cards = listOf(CardKind.SUMMARY to 0, CardKind.WARNINGS to 1, CardKind.NEWS to 0).map { (kind, depth) -> StandbyCard(kind) { Card(Color.RED, depth) } }
+    @Test fun aSwipeLeadsOnFromAnOpenedPage() = runBlocking {
+        val colors = mapOf(CardKind.SUMMARY to Color.RED, CardKind.WEATHER to Color.BLUE, CardKind.WARNINGS to Color.GREEN, CardKind.NEWS to Color.YELLOW)
+        fun draw(kind: CardKind) = Card(colors.getValue(kind), kind.level)
+        var kinds = colors.keys.toList()
         val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true, cards = CardSettings(enabled = true, seconds = 10)))
-        val deck = StandbyDeck(state, { cards }, { 0L })
-        suspend fun next() = deck.next(state.value.standbyCard!!)
-        suspend fun turn() {
-            val from = state.value.standbyCard!!
-            assertTrue(deck.goNext(from, deck.next(from)!!))
+        val deck = StandbyDeck(state, { kinds.map { StandbyCard(it) { draw(it) } } }, { 0L })
+        fun shown() = state.value.standbyCard!!
+        fun open(card: Drawable) = deck.open(card, shown())
+        suspend fun go(onward: Boolean): Int? = deck.beside(shown(), onward)?.let { assertTrue(deck.goBeside(shown(), it)); (it as PagePicture).bitmap.getPixel(0, 0) }
+        suspend fun next() = go(true)
+        suspend fun back() = go(false)
+        // A card that stayed after a call has no turn.
+        state.update { deck.keep(it, Card(Color.GRAY, 0)) }
+        assertEquals(Color.RED, next())
+        // The page whose turn is next is there already, so the one after it comes.
+        open(draw(CardKind.WEATHER))
+        assertEquals(Color.GREEN, next())
+        // A page behind the one that took its turn, and the portal above it.
+        open(Card(Color.GRAY, 2))
+        assertEquals(Color.YELLOW, next())
+        assertEquals(Color.RED, next())
+        assertEquals(Color.BLUE, next())
+        open(draw(CardKind.SUMMARY))
+        open(Card(Color.GRAY, 1))
+        assertEquals(Color.GREEN, next())
+        // Back in the same order, also over its beginning.
+        assertEquals(listOf(Color.BLUE, Color.RED, Color.YELLOW, Color.GREEN), List(4) { back() })
+        // From a page, to the one before the card that led to it, and not to what the arrow leads to.
+        open(Card(Color.GRAY, 2))
+        assertEquals(Color.BLUE, back())
+        open(draw(CardKind.SUMMARY))
+        assertEquals("it looks the same", Color.YELLOW, back())
+        // From a card without a turn, to the last one that had its turn.
+        deck.arrive(Card(Color.GRAY, 0))
+        assertEquals(Color.YELLOW, back())
+        // With only one card, it does not lead on from there, nor from its pages.
+        kinds = listOf(CardKind.SUMMARY)
+        assertEquals(Color.RED, next())
+        open(Card(Color.GRAY, 1))
+        assertNull(next())
+        assertNull(back())
+        open(Card(Color.MAGENTA, 0))
+        assertNull("only its hours have changed", next())
+        open(Card(Color.GRAY, 1))
+        open(draw(CardKind.SUMMARY))
+        assertNull(next())
+        // It leads to that card from any other one, also from a page behind that.
+        deck.arrive(Card(Color.GRAY, 0))
+        assertEquals(Color.RED, next())
+        state.update { deck.keep(it, Card(Color.GRAY, 0)) }
+        open(Card(Color.CYAN, 1))
+        assertEquals(Color.RED, back())
+        kinds = emptyList()
+        deck.arrive(Card(Color.GRAY, 0))
+        assertNull(next())
+        assertNull(back())
+    }
+
+    @Test fun aSwipeDoesNotChangeTheCardInACallOfTheIphone() {
+        following = Card(Color.GREEN, 0)
+        // On the iPhone, whose card covers the one of the standby screen.
+        deck.show(summary)
+        for (stage in listOf(PhoneCall.Stage.RINGING, PhoneCall.Stage.ACTIVE)) {
+            deck.showPhone(PhoneCall(stage, "050-0000-0000"), null, null)
+            arrange()
+            swipe(deck, 400f, y = 60f)
+            swipe(deck, -400f, x = 600f, y = 60f, up = false)
+            assertTrue(deck.all().filterIsInstance<CallPictureView>().all { it.translationX == 0f })
+            swipe(deck, -400f, x = 600f, y = 60f)
+            idle(400)
         }
-        state.update { deck.keep(it, Card(Color.RED, 0)) }
-        deck.open(Card(Color.RED, 1), state.value.standbyCard)
-        assertNull(next())
-        deck.open(Card(Color.RED, 0), state.value.standbyCard)
-        turn()
-        // A page that took its turn leads on, but not the one behind it.
-        turn()
-        assertEquals(1, (state.value.standbyCard as PagePicture).depth)
-        deck.open(Card(Color.RED, 2), state.value.standbyCard)
-        assertNull(next())
-        // From the portal above it, it is the user who opens a page.
-        deck.open(Card(Color.RED, 0), state.value.standbyCard)
-        assertTrue(next() != null)
-        deck.open(Card(Color.RED, 1), state.value.standbyCard)
-        assertNull(next())
+        deck.showPhone(null, null, null)
+        assertTrue(passed.isEmpty() && went.isEmpty())
+    }
+
+    @Test fun inACallWithMuseBothDirectionsMove() {
+        val pressed = mutableListOf<String>()
+        val cards = CallCards(activity, { pressed += it }, beside, { actions }) {}
+        val room = CallPictureView.ROOM
+        (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
+        // From the button at the upper left, where a slide has its pin. It presses nothing.
+        cards.show(page, hidden = false)
+        arrange()
+        swipe(cards, 400f, x = room + 40f, y = room + 40f)
+        cards.show(summary, hidden = false)
+        idle(400)
+        assertEquals(listOf<Drawable>(summary), went)
+        assertTrue(pressed.isEmpty())
+        // Nothing is before the first one, nor after the last one.
+        val still = screen()
+        for (right in listOf(400f, -400f)) {
+            swipe(cards, right, x = 450f, up = false)
+            assertFalse(still.sameAs(screen()))
+            MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 450f + right, 200f, 0).let(cards::dispatchTouchEvent)
+            idle(400)
+            assertTrue(still.sameAs(screen()))
+        }
+        following = page
+        swipe(cards, -400f, x = 600f)
+        assertEquals(listOf<Drawable>(page), passed)
+        cards.show(page, hidden = false)
+        idle(400)
+        assertEquals(Color.BLUE to Color.BLUE, ends())
+        // A touch on the same button still presses it.
+        swipe(cards, 0f, x = room + 40f, y = room + 40f, step = 2, rest = 0)
+        idle(400)
+        assertEquals(listOf("up"), pressed)
+    }
+
+    @Test fun afterASwipeToTheLeftOneToTheRightLeadsBack() {
+        // From an opened page to the next one, which has an arrow of its own.
+        val first = Card(Color.YELLOW, 1)
+        following = page
+        deck.show(summary)
+        open(first, summary)
+        idle(400)
+        swipe(deck, -400f, x = 600f)
+        deck.show(page)
+        idle(400)
+        assertEquals(Color.BLUE to Color.BLUE, ends())
+        swipe(deck, 400f)
+        deck.show(summary)
+        assertEquals("the card before comes from the left", Color.RED to Color.BLUE, ends())
+        idle(400)
+        assertEquals(listOf<Drawable>(summary), went)
+        assertEquals(Color.RED to Color.RED, ends())
     }
 
     @Test fun aFifthOfTheWidthOrAFastSwipeIsEnough() {
@@ -420,7 +526,7 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.RED, ends())
     }
 
-    @Test fun aFlickWaitsForTheCardAbove() {
+    @Test fun aFlickWaitsForTheCardBefore() {
         loads = false
         deck.show(page)
         val still = screen()
@@ -539,7 +645,7 @@ class CardSlideTest {
 
     @Test fun inACallOnlyTheSwipeMoves() {
         val pressed = mutableListOf<String>()
-        val cards = CallCards(activity, { pressed += it }, above, { actions }) { closed++ }
+        val cards = CallCards(activity, { pressed += it }, beside, { actions }) { closed++ }
         val room = CallPictureView.ROOM
         (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
         cards.show(page, hidden = false)

@@ -80,6 +80,13 @@ internal class ChatPictures(
     /** A card that is no picture, and waits in the same way. */
     private var heldCard: HeldCard? = null
     private var shown: Group? = null
+    /** Everything that was on the screen in this call, in its order, and where the user is in it. A page that the user opens belongs to the card there. */
+    private val seen = mutableListOf<Loaded>()
+    private var at = -1
+    /** What the user went back to, while it is not the picture whose turn it is. */
+    private var chosen: Drawable? = null
+    /** When the user last went to a picture by hand. */
+    private var chosenMs: Long? = null
     @Volatile private var loadingNext = false
     /** The latest arrival that belongs to these pictures. */
     private var last: Arrival? = null
@@ -148,10 +155,58 @@ internal class ChatPictures(
         }
     }
 
+    /** The call has begun with [picture] on the screen. */
+    fun begin(picture: Drawable?) = synchronized(slides) { if (picture != null) saw(Loaded(picture, System.identityHashCode(picture))) }
+
+    /** What was on the screen in this call after [from], which is there now, or before it if it is not [onward]. After the last one comes the next of the reply that has not had its turn. */
+    fun beside(from: Drawable, onward: Boolean): Drawable? = synchronized(slides) {
+        if (!isShown(from)) null else if (onward) seen.getOrNull(at + 1)?.picture ?: unseenSlides().firstOrNull() else seen.getOrNull(at - 1)?.picture
+    }
+
+    /** The user goes from [from] to [to], which [beside] has found. The others follow after its time. Returns false if something else has come meanwhile. */
+    fun goBeside(from: Drawable, to: Drawable): Boolean = synchronized(slides) {
+        val new = to in unseenSlides()
+        val loaded = (if (new) shown?.pictures?.find { it.loaded.picture === to }?.loaded else seen.find { it.picture === to }) ?: return@synchronized false
+        if (!swap(from, to)) return@synchronized false
+        // One that had its turn already does not change whose turn comes next.
+        chosen = if (new || to === slides.current) null.also { slides.choose(to) } else to
+        chosenMs = clock()
+        unseen = true
+        saw(loaded)
+        true
+    }
+
+    private fun saw(loaded: Loaded) {
+        if (seen.none { it === loaded }) {
+            // Muse can show the same one again.
+            seen.removeAll { it.content == loaded.content || id(it) != null && id(it) == id(loaded) }
+            if (seen.size == MAX_SEEN) seen.removeAt(0)
+            seen += loaded
+        }
+        at = seen.indexOfFirst { it === loaded }
+    }
+
+    private fun id(loaded: Loaded) = loaded.picture.let { (it as? SlidePicture)?.id ?: (it as? PhotoCard)?.id }
+
+    private fun unseenSlides() = slides.left.filter { picture -> seen.none { it.picture === picture } }
+
+    /** What of these pictures should be on the screen. */
+    private fun present() = chosen ?: slides.current
+
+    /** The user has just gone there, so it stays for a while. */
+    private fun looking() = chosenMs?.let { clock() - it < CHOSEN_MS } == true
+
+    /** Whether something follows by itself, or the user has just begun to look at what is there. After going back, only what is new follows. */
+    private fun goesOn() = looking() || if (chosen != null) unseenSlides().isNotEmpty() else slides.fresh || slides.left.isNotEmpty() && !touched()
+
     /** The user goes to [picture] of the same reply. Returns false if the shown one does not belong to it. */
     fun choose(picture: Drawable): Boolean = synchronized(slides) {
-        val current = visible()?.let { slides.current } ?: return@synchronized false
-        slides.choose(picture) && (current === picture || swap(current, picture))
+        val current = visible()?.let { present() } ?: return@synchronized false
+        val loaded = shown?.pictures?.find { it.loaded.picture === picture }?.loaded ?: return@synchronized false
+        (slides.choose(picture) && (current === picture || swap(current, picture))).also {
+            if (it) saw(loaded)
+            if (it) chosen = null
+        }
     }
 
     /** Muse gives words for pictures of the chat by their addresses, before or after they have arrived. Returns how many are there already. */
@@ -187,15 +242,17 @@ internal class ChatPictures(
             it.picture = picture
             return@synchronized false
         }
-        val group = visible() ?: return@synchronized null
-        val loaded = group.find() ?: return@synchronized null
+        // The user can go back to one that has had its turn.
+        val loaded = visible()?.find() ?: seen.lastOrNull { (it.picture as? SlidePicture)?.id == picture.id } ?: return@synchronized null
         val old = loaded.picture
-        val current = old === slides.current
-        // One that has had its turn does not come again by itself.
-        if (!current && old !in slides.left || current && !swap(old, picture)) return@synchronized null
+        val current = isShown(old)
+        if (current && !swap(old, picture)) return@synchronized null
+        val waits = visible() != null && old in slides.left
         loaded.picture = picture
         slides.redraw(old, picture)
-        current
+        if (chosen === old) chosen = picture
+        // It does not come again by itself.
+        if (current || waits) current else null
     }
 
     /** Whether the photo that the device keeps as [id] is shown, or null if it does not wait either. */
@@ -204,7 +261,7 @@ internal class ChatPictures(
         when {
             held?.pictures?.any { it.loaded.picture.same() } == true -> false
             visible() == null -> null
-            slides.current.same() -> true
+            present().same() -> true
             slides.left.any { it.same() } -> false
             else -> null
         }
@@ -219,7 +276,7 @@ internal class ChatPictures(
                     held?.let(::revealInTime)
                     heldCard?.let(::openInTime)
                     if (!soundFirst()) turnPage()
-                    unseen = held != null || heldCard != null || visible() != null && (slides.fresh || slides.left.isNotEmpty() && !touched())
+                    unseen = held != null || heldCard != null || visible() != null && goesOn()
                 }
                 delay(TICK_MS)
             }
@@ -291,7 +348,7 @@ internal class ChatPictures(
         before.turn.working && next.turn == before.turn
 
     /** The next reply can have removed the pictures, or something else replaced them. */
-    private fun visible(): Group? = shown?.takeIf { slides.current?.let(isShown) == true }
+    private fun visible(): Group? = shown?.takeIf { present()?.let(isShown) == true }
 
     /** How many slides of [group] the user has not seen. */
     private fun waitingSlides(group: Group) =
@@ -370,7 +427,7 @@ internal class ChatPictures(
             CallDiagnostics.record(OPERATION, "dropped")
         } else if (group.dueMs == null && !group.cued && !cue.due(if (group.prompt) 0 else group.atMs, clock())) {
             // Muse does not speak about it yet.
-        } else if (slides.fresh && visible()?.let { showsSame(it, group) } == false) {
+        } else if (chosen == null && slides.fresh && visible()?.let { showsSame(it, group) } == false) {
             group.cued = true
         } else if (soundFirst()) {
             // If Muse goes back to work meanwhile, the picture belongs to its next words.
@@ -378,7 +435,7 @@ internal class ChatPictures(
             if (!group.cued) group.dueMs = null
         } else if (!incomplete(group)) {
             held = null
-            reveal(group, visible()?.takeIf { it.turn.number == group.turn.number }?.let { slides.current })
+            reveal(group, visible()?.takeIf { it.turn.number == group.turn.number }?.let { present() })
         }
         tellReplacing()
     }
@@ -389,6 +446,9 @@ internal class ChatPictures(
         val known = before != null && shown?.contents?.contains(first.content) == true
         if (!(if (before == null) show(first.picture) else swap(before, first.picture))) return
         shown = group
+        chosen = null
+        chosenMs = null
+        saw(first)
         slides.start(first.picture, progress())
         slides.arrange(group.pictures.map { it.loaded.picture })
         if (before != null && !known) swapped()
@@ -406,10 +466,12 @@ internal class ChatPictures(
     /** Changes to the next picture of the reply when its time has come. */
     private fun turnPage() {
         if (visible() == null) return
-        val current = slides.current ?: return
-        if (touched()) return
+        val current = present() ?: return
+        if (touched() || looking() || chosen != null && unseenSlides().isEmpty()) return
         val next = slides.next(progress()) ?: return
         if (swap(current, next)) {
+            chosen = null
+            shown?.pictures?.find { it.loaded.picture === next }?.let { saw(it.loaded) }
             CallDiagnostics.record(OPERATION, "shown")
             CallTimeline.record("next picture")
             swapped()
@@ -424,6 +486,10 @@ internal class ChatPictures(
         private const val LOADING_MS = 5_000L
         private const val TICK_MS = 100L
         private const val MAX_TOGETHER = 8
+        /** As long as a slide or a photo that comes by itself. */
+        private const val CHOSEN_MS = 8_000L
+        /** Each takes at least 1 MiB. */
+        private const val MAX_SEEN = 30
     }
 }
 

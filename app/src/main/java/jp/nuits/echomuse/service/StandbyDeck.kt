@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.content.SharedPreferences
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
 import kotlinx.coroutines.CancellationException
@@ -95,11 +96,9 @@ internal class StandbyDeck(
 
     private var last: StandbyCard? = null
     @Volatile private var until = 0L
-    /** The card on the screen if it came in its turn, also after the user has changed something in it. Null for any other one. */
+    /** The card on the screen if it came in its turn, also while the user is on a page that they opened from it. Null for a card that has no turn, and its pages. */
     private var current: StandbyCard? = null
-    /** The least [depth] since a card came by itself. What is deeper is a page that the user opened. */
-    private var base = 0
-    /** What [next] has drawn last. */
+    /** What [beside] has drawn last. */
     @Volatile private var ahead: Pair<StandbyCard, Drawable>? = null
     /** The user has just returned, so the screen without a card comes first. */
     private var returned = true
@@ -166,7 +165,6 @@ internal class StandbyDeck(
         last = card
         until = clock() + settings.seconds * 1_000L
         current = card
-        base = depth(picture)
         state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null, cardArrived = false) else it }
         return true
     }
@@ -191,22 +189,31 @@ internal class StandbyDeck(
     /** How long what is shown still stays. */
     val leftMs get() = until - clock()
 
-    private fun depth(picture: Drawable?) = (picture as? PagePicture)?.depth ?: 0
-
-    /** Draws the card after [from] for a finger that moves to the left. Null on a page that the user opened, and if there is no other card. */
-    suspend fun next(from: Drawable): Drawable? {
+    /**
+     * Draws the card whose turn is next for a finger that moves to the left on [from], or the one before if it is not [onward]. On a page that the user opened, they are those beside the card
+     * from which it was opened. Beside a card that has no turn are the last one that came in its turn and the one after that. Null if that would be the present card again, or the one from which the user opened the page.
+     */
+    suspend fun beside(from: Drawable, onward: Boolean): Drawable? {
         val st = state.value
-        if (st.standbyCard !== from || !shown(st) || depth(from) > base) return null
+        if (!leadsOn(st, from)) return null
         val here = current
-        return after(cards(st.cards.kinds)).filterNot { it.kind == here?.kind && it.name == here.name }
-            .firstNotNullOfOrNull { card -> draw(card)?.let { card to it } }.also { ahead = it }?.second
+        // The last one is at the end.
+        val order = after(cards(st.cards.kinds)).let { if (onward) it else it.reversed() }
+        return order.filterNot { it.kind == here?.kind && it.name == here.name }
+            .firstNotNullOfOrNull { card -> draw(card)?.takeIf { !looksLike(it, from) }?.let { card to it } }.also { ahead = it }?.second
     }
 
-    /** The user went on from the card [from] to [to], which [next] has drawn. It stays as long as one that was opened by hand, and the others follow it. Returns false if another card has come meanwhile. */
-    @Synchronized fun goNext(from: Drawable, to: Drawable): Boolean {
+    /** Never in a call with Muse or on the iPhone, also if it has just begun. */
+    private fun leadsOn(st: EchoMuseUiState, from: Drawable) = st.standbyCard === from && shown(st) && front(st) && !st.phoneCard && st.openNotice == null
+
+    /** The user can have opened the page whose turn is next, or it has just arrived. Nothing would seem to happen then. */
+    private fun looksLike(card: Drawable, other: Drawable) = card is BitmapDrawable && other is BitmapDrawable && card.javaClass == other.javaClass && card.bitmap.sameAs(other.bitmap)
+
+    /** The user went from the card [from] to [to], which [beside] has drawn. It stays as long as one that was opened by hand, and the others follow it. Returns false if another card has come meanwhile. */
+    @Synchronized fun goBeside(from: Drawable, to: Drawable): Boolean {
         val card = ahead?.takeIf { it.second === to }?.first ?: return false
         val st = state.value
-        if (st.standbyCard !== from || st.openNotice != null || !shown(st)) return false
+        if (!leadsOn(st, from)) return false
         ahead = null
         until = clock()
         take(card, to, st.cards)
@@ -225,17 +232,7 @@ internal class StandbyDeck(
     fun open(picture: Drawable, from: Drawable? = null) {
         hold()
         if (from != null) (picture as? PagePicture)?.openedFrom(from)
-        // Above the card that came by itself, there is another one.
-        if (depth(picture) < base) current = null
-        base = minOf(base, depth(picture))
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
-    }
-
-    /** The user went back from the card [from] to [to]. Returns false if another card has come meanwhile. */
-    fun goUp(from: Drawable, to: Drawable): Boolean {
-        if (state.value.standbyCard !== from) return false
-        open(to, from)
-        return true
     }
 
     /** The user wants the screen without a card. It stays as long as whenever they return to it, and then the next card follows. */
@@ -255,14 +252,8 @@ internal class StandbyDeck(
         until = clock() + state.value.cards.restSeconds * 1_000L
         var shown = false
         state.update { st -> fits(st).let { shown = it; if (it) st.copy(standbyCard = picture, cardArrived = true, cardAtNight = atNight) else st } }
-        if (shown) other(picture)
+        if (shown) current = null
         return shown
-    }
-
-    /** A [picture] is there that is not in its turn. */
-    private fun other(picture: Drawable) {
-        current = null
-        base = depth(picture)
     }
 
     /**
@@ -274,7 +265,7 @@ internal class StandbyDeck(
         // A photo opens in the same place, but it is not a card.
         if (picture !is ExplainedPicture) return ended
         until = clock() + ended.cards.restSeconds * 1_000L
-        other(picture)
+        current = null
         return ended.copy(alertPanel = null, standbyCard = picture, openNotice = null, cardArrived = true, cardAtNight = ended.nightDimEnabled)
     }
 

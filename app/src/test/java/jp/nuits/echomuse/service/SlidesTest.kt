@@ -210,6 +210,28 @@ class SlidesTest {
         }
     }
 
+    @Test fun aPinChangesOnASlideThatTheUserWentBackTo() = runBlocking {
+        val talk = Talk()
+        fun drawn(old: SlidePicture) = SlidePicture(resources, old.bitmap, JSONObject("""{"title":"${old.slide.getString("title")} pinned"}"""), null, old.id)
+        val title = { (talk.current as SlidePicture).slide.getString("title") }
+        fun swipe(onward: Boolean) = talk.pictures.beside(talk.current!!, onward)?.let { assertTrue(talk.pictures.goBeside(talk.current!!, it)); title() }
+        for (i in listOf("A", "B")) talk.send(i)
+        val job = launch { talk.pictures.run() }
+        talk.until(20)
+        assertEquals("B", title())
+        assertEquals("A", swipe(onward = false))
+        val a = talk.current as SlidePicture
+        assertEquals(true, talk.pictures.redraw(drawn(a)))
+        assertEquals("A pinned", title())
+        assertEquals("B", swipe(onward = true))
+        // Also while another one is there, and it does not come by itself.
+        assertNull(talk.pictures.redraw(a))
+        assertEquals("B", title())
+        assertEquals("A", swipe(onward = false))
+        assertNull(swipe(onward = false))
+        job.cancel()
+    }
+
     @Test fun aNewDrawingKeepsTheTurnsOfTheSlides() = runBlocking {
         val talk = Talk()
         fun drawn(old: SlidePicture) = SlidePicture(resources, old.bitmap, JSONObject("""{"title":"${old.slide.getString("title")} pinned"}"""), null, old.id)

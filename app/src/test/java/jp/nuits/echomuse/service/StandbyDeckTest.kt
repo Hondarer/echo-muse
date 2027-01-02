@@ -163,7 +163,7 @@ class StandbyDeckTest {
 
     private suspend fun swipe(): Boolean {
         val from = state.value.standbyCard!!
-        return deck.next(from)?.let { deck.goNext(from, it) } == true
+        return deck.beside(from, onward = true)?.let { deck.goBeside(from, it) } == true
     }
 
     @Test fun aSwipeLeadsToTheNextCard() = runBlocking {
@@ -204,15 +204,35 @@ class StandbyDeckTest {
         assertEquals("news", shown)
     }
 
+    @Test fun aSwipeDoesNotLeadOnInACall() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        val plain = state.value
+        val from = plain.standbyCard!!
+        for (call in listOf(
+            plain.copy(callPhase = CallPhase.LISTENING), plain.copy(phone = PhoneCall(PhoneCall.Stage.RINGING)), plain.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)),
+            plain.copy(phoneEnded = PhoneEnded("", "", 1)), plain.copy(openNotice = notice),
+        )) {
+            state.value = plain
+            val to = deck.beside(from, onward = true)!!
+            // It begins while the finger is on the card, or was there before.
+            state.value = call
+            assertFalse(deck.goBeside(from, to))
+            assertNull(deck.beside(from, onward = true))
+            assertNull(deck.beside(from, onward = false))
+            assertEquals("summary", shown)
+        }
+    }
+
     @Test fun aSwipeDoesNotCoverWhatHasComeMeanwhile() = runBlocking {
         assertNull(after(0))
         assertEquals("summary", after(30_000))
         val from = state.value.standbyCard!!
-        val to = deck.next(from)!!
+        val to = deck.beside(from, onward = true)!!
         deck.arrive(Picture("news"))
-        assertFalse(deck.goNext(from, to))
+        assertFalse(deck.goBeside(from, to))
         assertEquals("news", shown)
-        assertNull(deck.next(from))
+        assertNull(deck.beside(from, onward = true))
     }
 
     @Test fun returnsToTheOnlyCard() = runBlocking {
