@@ -10,14 +10,14 @@ internal object CallDiagnostics {
     private const val MAX_RESULTS = 200
     private const val MAX_SHAPE = 1_500
     private val httpStatus = Regex("http_\\d{3}")
-    private val operations = MediaControls.descriptions.keys + setOf(
+    private val operations = MediaControls.descriptions.keys + KeptSlides.COMMANDS + setOf(
         PhoneSpeaker.STATUS, PhoneSpeaker.SET,
         "control", "call", "device.guide", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", CallCard.COMMAND, Slides.SHOW, Slides.GUIDE, "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND, MusePictures.CAPTION_COMMAND,
         "echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.switch", "echo_muse.chat.create", DeviceScreen.COMMAND, "unknown", "chat.events", "chat.work",
         ChatPictures.OPERATION, ChatUserLines.OPERATION, ChatReplyLines.OPERATION, CallCoordinator.PICTURE,
         NoticeAnnouncer.OPERATION, NoticeOffer.OPERATION, "notice.picture", UnreadNotices.LIST, UnreadNotices.MARK_READ, UnreadNotices.LATER, AutoCalls.STATUS, AutoCalls.SET, ContinuedTalks.HAND_OVER, ContinuedTalks.READ, ContinuedTalks.OPERATION, DeviceLog.COMMAND, NightMode.STATUS, NightMode.SET,
         StandbyMotions.COMMAND, BACKGROUND, MuseCamera.CAPTURE, MuseCamera.RECORD, RoomSensors.COMMAND, RoomHistory.COMMAND, IphoneCards.COMMAND, IphoneHistory.COMMAND, NumberCheck.COMMAND, CallPreparer.COMMAND, MuseReactions.COMMAND,
-        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION, ToolNews.OPERATION, StartSound.OPERATION, NoticeVoice.OPERATION, StartSound.SCREEN,
+        Disasters.OPERATION, EarlyWarnings.OPERATION, Disasters.SHOW, Disasters.HISTORY, Disasters.WEATHER, Disasters.NEWS, CardArrival.OPERATION, RainScreen.COMMAND, RainRadar.OPERATION, StandbyDeck.OPERATION, SqliteDisasterStore.OPERATION, SlideStore.OPERATION, AxisLink.OPERATION, BriefingOpening.OPERATION, ToolNews.OPERATION, StartSound.OPERATION, NoticeVoice.OPERATION, StartSound.SCREEN,
     )
     private val events = setOf(
         "registered", "wake", "manual", "briefing", "notice", "voice_ready", "video_ready", "no_speech", "idle_timeout",
@@ -26,7 +26,7 @@ internal object CallDiagnostics {
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
-        "bad_params", "map_received", "no_call", "invalid_slide", "goodbye", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
+        "bad_params", "map_received", "too_many", "used_up", "not_pinned", "no_call", "invalid_slide", "goodbye", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
         "blocked_address", "no_image", "skipped", "reordered", "landscape", "portrait", "square",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",

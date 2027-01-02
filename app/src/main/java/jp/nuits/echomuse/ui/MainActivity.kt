@@ -869,7 +869,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial, EchoMuseRuntime.cardAbove).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial, EchoMuseRuntime.cardAbove, EchoMuseRuntime::unpinCard).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)

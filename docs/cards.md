@@ -11,7 +11,7 @@ A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen,
 | Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
 | Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse, the photos of Muse |
 
-The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
+The groups are `CardGroup`s: `KeptSlides` for the pinned slides of Muse (see [slides.md](slides.md)), `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
 
 ## Choosing the kind
 
@@ -67,7 +67,7 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 - `shown` in `CardKind` tells the user when the card has something to show. Keep it in step with what `cards` of the group does.
 - When the user returns to the screen, it first has no card for twice that time, but at least 30 seconds. A card that the user touches or opens stays for the same time, counted from the last touch.
 - After an opened page comes the card after the last one that came by itself. Opening pages does not change the order.
-- What arrives by itself (`CardArrival`) shows at once, also while the cards are off.
+- What arrives by itself (`CardArrival`), such as a news flash or a slide that Muse pins, shows at once, also while the cards are off.
 - In night mode there are no cards, except for what is important enough to arrive at night and what stays after a call.
 - In a call the same card opens in the call, with the same parts and the same way back.
 - If the user ends the call with the button, or it ends by itself after silence or at the limit for its length, while a card is open in it, the card stays on the standby screen (`StandbyDeck.keep`), at the same place, with all that was chosen in it, its list scrolled as far and still moving, and without a change that can be seen, as long as one that the user opened, also while the cards are off. So does a photo of Muse, but not one of the camera. A card does not stay after a call that ends by talking, because the bubbles have taken its place by then, nor after one that fails.

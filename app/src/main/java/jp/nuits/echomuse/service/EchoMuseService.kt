@@ -127,6 +127,9 @@ import java.io.File
 import jp.nuits.echomuse.ui.NoticeDetail
 import jp.nuits.echomuse.ui.DevicePanel
 import jp.nuits.echomuse.ui.IphoneCardPanel
+import jp.nuits.echomuse.ui.PinPage
+import jp.nuits.echomuse.ui.PinPanel
+import jp.nuits.echomuse.ui.KeptPicture
 import jp.nuits.echomuse.ui.PhotoPicture
 import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
@@ -462,6 +465,7 @@ object EchoMuseRuntime {
     private var disasters: Disasters? = null
     private var rainScreen: RainScreen? = null
     private var standbyDeck: StandbyDeck? = null
+    @Volatile private var keptSlides: KeptSlides? = null
     /** What was on the screen when the present call started. */
     @Volatile private var callCard: CallCard? = null
     @Volatile private var slides: Slides? = null
@@ -823,15 +827,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never speak IDs.
 - When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
-- Changing the destination keeps the live call in its chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one.
+- A new destination counts from the next call. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap.
 - `echo_muse.health`: `sdk_version`. Echo の状態: `${DeviceScreen.COMMAND}`.
-- `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
+- `echo_muse.display.card` puts a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
 - Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play`: MP3 on this VM, also in calls.
-- In a call, "show me" or "見せて" means on this screen, even if not named.
+- In a call, "見せて" ("show me") means on this screen.
 - Calls show chat cards and images. Post web pictures as original image cards, then call `${MusePictures.CAPTION_COMMAND}`. If you cannot, use `echo_muse.display.draw_url`. Never send one twice.
-- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`.
+- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`. ピン止め: `.pin`, also outside calls. Kept slides: `.list`.
 - Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
@@ -839,7 +843,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100%.
 - For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
-- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait. Do not repeat it or claim success. The device then retries once and shows the result."""
+- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait and do not claim success: the device retries once and shows the result."""
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -1869,6 +1873,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         standbyDeck?.putAway()
     }
 
+    /** The user took a pinned card off the standby screen. */
+    fun unpinCard(id: String) {
+        scope.launch {
+            try {
+                keptSlides?.unpin(id)
+            } catch (_: android.database.sqlite.SQLiteException) {
+                CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
+            }
+        }
+    }
+
     /** The user touched the card of the standby screen, on the part that opens [view] or beside all parts. */
     internal fun touchCard(view: String?) {
         val deck = standbyDeck ?: return
@@ -1982,7 +1997,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             // The next card may come while the chime plays, but the user saw this one.
             callCard = CallCard.of(state, briefing?.panel)
             slides = appContext?.let { context ->
-                Slides(context.resources) { panel ->
+                Slides(context.resources, keep = { keptSlides?.keep(it) == true }) { panel ->
                     synchronized(callLock) { isCallGenActive(callGen) && showPanel(pairing.pairingId, panel) }
                 }
             }
@@ -2725,7 +2740,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             later = later,
         )
         disasters = center
-        startCards(center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
+        startCards(ctx, center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
         _state.update {
             it.copy(
@@ -2755,6 +2770,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             actions = object : CardArrival.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
                 override suspend fun chime(sound: DisasterSound) = announcer.chime(sound)
+                override fun pictureSound() = EarconPlayer.playPictureShown().let {}
                 override suspend fun prepare(briefing: DisasterBriefing) = prepareBriefing(briefing)
                 override fun call(briefing: DisasterBriefing) = startVoiceCall(briefing = briefing)
             },
@@ -2765,9 +2781,27 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         startAxis(ctx, center, early, { areas }, { quakeAreas }, { coasts })
     }
 
-    private fun startCards(center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
+    private fun startCards(ctx: Context, center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
+        val pins = KeptSlides(
+            SlideStore(ctx), { _state.value.pairedOwnerKey }, { _state.value },
+            screen = object : KeptSlides.Screen {
+                override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
+                override fun replaced(id: String, card: () -> Drawable?) {
+                    val before = _state.value.standbyCard as? KeptPicture
+                    if (before?.entry?.id != id) return
+                    val new = card() ?: return
+                    _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it }
+                }
+                override fun removed(id: String) {
+                    val shown = _state.value.standbyCard
+                    if (((shown as? KeptPicture)?.entry ?: (shown as? PinPage)?.entry)?.id == id) standbyDeck?.leaveCard()
+                }
+            },
+            draw = PinPanel(ctx),
+        )
+        keptSlides = pins
         val rain = RainWatch(radar)
-        val groups = listOf(deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
+        val groups = listOf(pins, deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
         cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
             groups.flatMap { it.cards(kinds) }.sortedBy { it.kind }
@@ -3313,6 +3347,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             noticeVoices.clear()
             clearNumberRecords()
+            scope.launch { keptSlides?.clear() }
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3815,7 +3850,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val react = callReaction?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } ?: throw MuseReactions.noCall()
                 react(emoji)
             },
-        ) + camera.commands(session) { beginCamera(ownerKey) } + listOf(
+        ) + KeptSlides.commands(session, ::allowed, { keptSlides }, ::currentSlides) + camera.commands(session) { beginCamera(ownerKey) } + listOf(
             Command(
                 name = "echo_muse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",
@@ -3831,7 +3866,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     "It also removes the note when the user ends the call with the button. " +
                     "Leave out weather, which the display already shows. $PRIORITY",
                 required = mapOf(
-                    "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
+                    "text" to Parameter(JsonType.STRING, "Note text to show on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
             ) { params -> invokeGuarded("echo_muse.display.card", params) },
             Command(

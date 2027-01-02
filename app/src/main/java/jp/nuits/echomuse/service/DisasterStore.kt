@@ -2,11 +2,7 @@ package jp.nuits.echomuse.service
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.DefaultDatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteException
-import android.database.sqlite.SQLiteOpenHelper
-import android.util.Log
 import org.json.JSONObject
 import java.time.Duration
 import java.time.Instant
@@ -32,76 +28,20 @@ internal interface DisasterStore {
     fun clearSamples()
 }
 
-/**
- * The device can lose power at any time. The write-ahead log keeps the file whole in that case, and FULL makes
- * each report wait for the storage, so that it is not lost either. There are few reports, so the wait does not matter.
- * If the file is damaged all the same, it is deleted and begun anew.
- */
-internal class SqliteDisasterStore(private val context: Context, private val clock: () -> Instant = Instant::now) : DisasterStore {
-    private var helper: Helper? = null
+/** Keeps the reports in a file of their own, see [KeptDatabase]. */
+internal class SqliteDisasterStore(context: Context, private val clock: () -> Instant = Instant::now) : DisasterStore {
+    private val database = KeptDatabase(context, FILE, VERSION, OPERATION, create = { db ->
+        db.execSQL(
+            "CREATE TABLE reports (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, subject TEXT NOT NULL, kind TEXT NOT NULL, " +
+                "reported INTEGER NOT NULL, strength INTEGER NOT NULL, sample INTEGER NOT NULL, body TEXT NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX reports_subject ON reports (subject, reported)")
+        db.execSQL("CREATE INDEX reports_kind ON reports (kind, reported)")
+    }, opened = ::prune)
 
-    private class Helper(context: Context) : SQLiteOpenHelper(
-        context, FILE, VERSION,
-        SQLiteDatabase.OpenParams.Builder()
-            .addOpenFlags(SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING)
-            .setSynchronousMode("FULL")
-            .setErrorHandler { db ->
-                CallDiagnostics.record(OPERATION, "damaged")
-                // Deletes the files.
-                DefaultDatabaseErrorHandler().onCorruption(db)
-            }
-            .build(),
-    ) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL(
-                "CREATE TABLE reports (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, subject TEXT NOT NULL, kind TEXT NOT NULL, " +
-                    "reported INTEGER NOT NULL, strength INTEGER NOT NULL, sample INTEGER NOT NULL, body TEXT NOT NULL)",
-            )
-            db.execSQL("CREATE INDEX reports_subject ON reports (subject, reported)")
-            db.execSQL("CREATE INDEX reports_kind ON reports (kind, reported)")
-        }
+    private fun <T> use(action: (SQLiteDatabase) -> T): T = database.use(action)
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-    }
-
-    private fun open(): SQLiteDatabase {
-        helper?.let { return it.writableDatabase }
-        var opened = Helper(context)
-        if (!sound(opened)) {
-            CallDiagnostics.record(OPERATION, "damaged")
-            opened.close()
-            context.deleteDatabase(FILE)
-            opened = Helper(context)
-        }
-        helper = opened
-        return opened.writableDatabase.also(::prune)
-    }
-
-    private fun sound(helper: Helper): Boolean = try {
-        helper.writableDatabase.rawQuery("PRAGMA quick_check(1)", null).use { it.moveToFirst() && it.getString(0) == "ok" }
-    } catch (e: SQLiteException) {
-        Log.w(TAG, "Cannot open the disaster reports", e)
-        false
-    }
-
-    /** Damage found later closes and deletes the file as well, so the second attempt starts with an empty one. */
-    @Synchronized
-    private fun <T> use(action: (SQLiteDatabase) -> T): T = try {
-        action(open())
-    } catch (e: SQLiteException) {
-        Log.w(TAG, "Trying the disaster reports again", e)
-        close()
-        action(open())
-    }
-
-    @Synchronized
-    fun close() {
-        try {
-            helper?.close()
-        } catch (_: SQLiteException) {
-        }
-        helper = null
-    }
+    fun close() = database.close()
 
     override fun save(event: DisasterEvent): Boolean = use { db ->
         db.beginTransaction()
@@ -204,7 +144,6 @@ internal class SqliteDisasterStore(private val context: Context, private val clo
     companion object {
         const val OPERATION = "disaster.store"
         const val FILE = "disasters.db"
-        private const val TAG = "EchoMuse"
         private const val VERSION = 1
         private const val QUAKE = "quake"
         private const val WARNINGS = "warnings"

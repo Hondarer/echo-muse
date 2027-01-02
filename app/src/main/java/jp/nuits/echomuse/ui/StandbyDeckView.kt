@@ -34,7 +34,7 @@ import jp.nuits.echomuse.service.WeatherState
 internal class StandbyDeckView(
     context: Context, touch: (String?) -> Unit, openNotice: () -> Unit, closeNotice: () -> Unit, private val detail: NoticeDetail,
     startTalk: () -> Unit = {}, closeTalk: () -> Unit = {}, closeIphone: () -> Unit = {},
-    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {}, above: CardAbove? = null,
+    phone: () -> PhoneActions? = { null }, dial: () -> DialActions? = { null }, closeDial: () -> Unit = {}, above: CardAbove? = null, unpin: (String) -> Unit = {},
 ) : FrameLayout(context) {
     /** The upper one lies on the other and fades in and out. */
     private val pictures = List(2) {
@@ -66,9 +66,14 @@ internal class StandbyDeckView(
     private val phone = PhoneCard(context, phone)
     /** Between the cards of [pictures] and to [dial]. */
     private val frame = CardFrame(context).apply { visibility = GONE }
-    private val slide = CardSlide { frame.visibility = if (it) VISIBLE else GONE }
+    /** On a [PinPage]. While that moves, it is not there. */
+    private val hold = HoldButton(context, context.getString(R.string.pinned_hold)) { (shown as? PinPage)?.let { unpin(it.entry.id) } }.apply { visibility = GONE }
+    private val slide = CardSlide {
+        frame.visibility = if (it) VISIBLE else GONE
+        arrangeHold(moves = it)
+    }
     private var dialed: Dial? = null
-    private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper } }
+    private val back = above?.let { CardSwipe(slide, this.dial, it, ::views) { card -> shown = card; upper = !upper; arrangeHold(moves = false) } }
     private val swipe = Swipe(context, { x, y -> x >= 0 && x < WIDTH && y >= TOP && y < TOP + MusePictures.HEIGHT && back?.begin() == true }, { back?.move(it) }, { back?.end(it) })
     val glass = CardGlass()
     private var shown: Drawable? = null
@@ -90,6 +95,7 @@ internal class StandbyDeckView(
         glass.back(this.phone)
         val room = CallPictureView.ROOM
         for (picture in listOf(frame) + pictures) place(picture, -room, TOP - room, WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
+        PinPanel.HOLD.run { place(hold, left.toInt(), TOP + top.toInt(), width().toInt(), height().toInt()) }
         place(detail, -NoticeDetail.ROOM, TOP - NoticeDetail.ROOM, WIDTH + 2 * NoticeDetail.ROOM, MusePictures.HEIGHT + 2 * NoticeDetail.ROOM)
         place(memo, 0, ROW, MEMO, ROW_HEIGHT)
         place(music, 0, ROW, WIDTH, ROW_HEIGHT)
@@ -105,6 +111,18 @@ internal class StandbyDeckView(
 
     fun show(card: Drawable?) {
         if (shown === card) return
+        change(card)
+        arrangeHold(moves = slide.running)
+    }
+
+    private fun arrangeHold(moves: Boolean) {
+        val wanted = !moves && shown is PinPage
+        if (wanted == (hold.visibility == VISIBLE)) return
+        hold.visibility = if (wanted) VISIBLE else GONE
+        if (wanted) hold.arm()
+    }
+
+    private fun change(card: Drawable?) {
         val before = shown
         slide.settle()
         // Nothing is seen behind an open notice, so the next card is there when it goes.

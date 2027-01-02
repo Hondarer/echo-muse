@@ -559,6 +559,12 @@
     <string name="settings_row_card_seconds">切り替えの間隔</string>
     <string name="settings_card_seconds">%1$d秒</string>
     <string name="cd_standby_card">待ち受けのカード</string>
+    <string name="pinned_title">ピン止めしたカード</string>
+    <string name="cards_pinned">ピン止めしてから 24 時間</string>
+    <string name="pinned_as_of">%1$s 時点</string>
+    <string name="pinned_made">作成</string>
+    <string name="pinned_until">ピン止めの期限</string>
+    <string name="pinned_hold">長押しでピン止めを外す</string>
     <string name="cards_always">いつも</string>
     <string name="cards_rain">雨のときと、1 時間以内に降りそうなとき</string>
     <string name="cards_tsunami">津波注意報以上が発表されている間</string>

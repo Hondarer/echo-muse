@@ -8,6 +8,12 @@ In a call, Muse can show a card of its own making, like a slide of a presentatio
 | --- | --- |
 | `echo_muse.slide.show` | Takes `slide` (object, required), draws it and shows it. |
 | `echo_muse.slide.guide` | Returns `{"guide": "..."}`, the text below. Takes nothing. |
+| `echo_muse.slide.pin` | Pins a kept slide (`id`) or a new one (`slide`) to the standby screen for 24 hours, also outside a call. With neither, the last one made. `replace` is the pinned slide whose turn it takes. |
+| `echo_muse.slide.extend_pin`, `.unpin` | Let a pinned slide stay for 24 hours from now, or take it off. |
+| `echo_muse.slide.list` | Lists the kept slides: `pins`, and `earlier` for the others. |
+| `echo_muse.slide.read` | Returns the JSON of a kept slide. |
+| `echo_muse.slide.open` | In a call, opens a kept slide again and returns its JSON. |
+| `echo_muse.slide.image` | Saves the picture of a kept slide as a PNG on the VM and returns its path, so that Muse can post it in the chat. The device never sends one by itself. |
 
 - The description of `show` is at most 300 bytes, because Muse may cut a longer one (`Command.followsSkillRules` in the SDK): "Show a slide that you write as data (list, steps, table, figures, chart, drawing) on this device in a call. Use it, not a generated image, when a visual helps you explain. Read echo_muse.slide.guide once per chat first. Not for photos."
 - The description of `guide` says to read it before the first slide of a chat.
@@ -56,9 +62,40 @@ Muse sees only `device_error: unknown` for a `CommandFailure`. So whatever is wr
 
 - A slide goes the way of the other panels (`showPanel`), so it appears when Muse speaks about it, and several slides of one reply share the time that Muse speaks. Each stays for at least 8 seconds, like a photo, also if Muse is faster or already sends the next one. The next ones wait and follow in their order, and `show` still answers at once. Only the next turn of the conversation drops the waiting ones. If Muse stops speaking before the last one has had its 8 seconds, the time after which silence ends the call starts only then. Warnings, the card for a phone call and what the user touches do not wait. At most 5 slides wait together. One more is refused with `reason: too_many`.
 - It is an `ExplainedPicture`, so it stays on the standby screen when the user ends the call, as any card does (`StandbyDeck.keep` of #62). It has no parts to touch and no arrow. Its `facts` are `{"type": "slide", "slide": ...}`.
-- The slides of the present call are remembered, the last 5, and are gone when the call ends. Nothing is saved.
+- `last_slide` can be one of the last 5 slides of the present call. All slides are also kept for later, see below.
 - `echo_muse.standby.explain_card` takes an optional `which`: `before_call` for the card that was there when the call started, or `last_slide`. Without it, it is the last slide if there is one in this call, and else the card from before the call. Its description says so, and that 「さっきのカード」 can mean either.
 - An `image` part is loaded with the same checks as `echo_muse.display.draw_file` (`MusePictures.download` and `decode`), before the slide is drawn. A slide has at most 2. If it cannot be loaded, that is a refusal at its `path`.
+
+## Kept and pinned slides
+
+Each slide that was shown or pinned gets an `id` and is kept in `slides.db` with its JSON, its picture and the time at which it was made (`SlideStore`). Pinned slides take turns on the standby screen as the first kind of card (`CardKind.PINNED`), with the time at which they were made, because their content does not change. The reports on disasters have another file, because a damaged file begins anew.
+
+A kept slide is in one of two states. At most 20 are pinned, and together there are at most 50, so at least 30 earlier ones have room.
+
+| What happens | Pinned slide | Earlier slide | Deleted or unknown `id` |
+| --- | --- | --- | --- |
+| `pin` with its `id` | Stays pinned, 24 hours from now, same turn | Becomes pinned, last turn. With 20 pinned: `limit` | `not_found` |
+| `pin` with its `id` and `replace` | As above, and the replaced one becomes an earlier one | Takes the turn of the replaced one, which becomes an earlier one | `not_found` |
+| `replace` names it | Becomes an earlier one and keeps its `id` | `not_pinned` | `not_found` |
+| `extend_pin` | 24 hours from now | `not_pinned` | `not_found` |
+| `unpin`, or the button on the screen | Becomes an earlier one | `not_pinned` | `not_found` |
+| The 24 hours are over | Becomes an earlier one | | |
+| A new slide makes it more than 50 | Never deleted | The one that has been an earlier one for longest is deleted | |
+| `read`, `open`, `image` | Works | Works | `not_found` |
+
+- A slide that stops being pinned counts as the newest of the earlier ones. It is not the next to be deleted, although it was made a day before.
+- Every access is one transaction: first the pinned slides that are over become earlier ones, then it does what was asked for, and last it deletes what is too much. Only a new slide deletes anything. So it makes no difference if the app was off when a time ended.
+- The order is counted and not taken from the clock. If the clock is wrong after a start, a pin can end too early or late, but no slide is lost by that.
+- A new slide that cannot be pinned in the end, because the slide to replace was taken off while it was drawn, is still kept as an earlier one, and the refusal has its `id`.
+- If Muse sends the same new slide again within 5 minutes, there is no second one. Any other command can be repeated as well.
+- What is on the screen or on its way to Muse is a copy in memory, so it stays whole if the slide is deleted meanwhile. A pinned slide that ends while it is shown stays to the end of its turn.
+
+A new slide that is pinned appears at once with the sound of a picture, and then takes its turns (`CardArrival.pinned`). It never starts a call.
+
+- In night mode it makes no sound and only takes its turn after it. During a call, a phone call, a report on a disaster or while the settings are open, it waits for the end, at most 30 minutes. Of several, the last one appears.
+- While the cards are off, it appears once. `takes_turns` and `note` tell Muse so.
+- A slide that the user has seen before, and one with `replace`, appears without a sound in its turn.
+- The time at the lower right of the card leads to a page where the user can hold a button to take it off. In a call there is no such button.
 
 ## Look
 
@@ -92,6 +129,8 @@ How to write:
 - One message for each slide. Say the details aloud and write only the key words, without full stops.
 - Use real numbers only, with their source or date in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
+- The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
+- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 24 hours. Pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring it up to date, pin the new slide with replace, and never a second one on the same subject.
 - On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}

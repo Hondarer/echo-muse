@@ -31,12 +31,13 @@ class StandbyDeckTest {
     }
 
     private val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true, cards = CardSettings(enabled = true, seconds = 10)))
+    private var order = emptyMap<String, Long>()
     private var there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "")
     private var broken = emptySet<CardKind>()
     // The time stands still unless the test moves it on. Waiting for less than a turn takes no real time.
     @Volatile private var now = 0L
     private val deck = StandbyDeck(state, { kinds ->
-        there.filter { it.first in kinds }.map { (kind, name) -> StandbyCard(kind, name) { check(kind !in broken); Picture(kind.key + name) } }
+        there.filter { it.first in kinds }.map { (kind, name) -> StandbyCard(kind, name, order[name] ?: 0) { check(kind !in broken); Picture(kind.key + name) } }
     }, { now })
     private val shown get() = (state.value.standbyCard as Picture?)?.name
 
@@ -66,6 +67,19 @@ class StandbyDeckTest {
         // When the last one is gone, it goes on behind it.
         there = listOf(CardKind.SUMMARY to "", CardKind.NEWS to "")
         assertEquals("news", after(10_000))
+        assertEquals("summary", after(10_000))
+    }
+
+    @Test fun theNextPinnedCardFollowsOneThatIsGone() = runBlocking {
+        order = mapOf("b" to 1, "a" to 2, "c" to 3)
+        there = listOf(CardKind.PINNED to "b", CardKind.PINNED to "a", CardKind.PINNED to "c", CardKind.SUMMARY to "")
+        assertNull(after(0))
+        assertEquals("pinnedb", after(30_000))
+        assertEquals("pinneda", after(10_000))
+        there = listOf(CardKind.PINNED to "b", CardKind.PINNED to "c", CardKind.SUMMARY to "")
+        // The user took it off, so nobody has to wait.
+        deck.leaveCard()
+        assertEquals("pinnedc", after(0))
         assertEquals("summary", after(10_000))
     }
 

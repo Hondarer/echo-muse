@@ -20,6 +20,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [title] is that of the card itself, and [shown] tells when there is something to show. The [key] is saved, so it never changes. Only a card without a parent needs an [icon].
  */
 enum class CardKind(val key: String, val title: Int, val parent: CardKind? = null, val shown: Int = R.string.cards_always, val icon: Int = 0, val startsOn: Boolean = true) {
+    PINNED("pinned", R.string.pinned_title, shown = R.string.cards_pinned, icon = R.drawable.ic_pin),
     SUMMARY("summary", R.string.disaster_summary, icon = R.drawable.ic_cloud),
     WEATHER("weather", R.string.disaster_forecast, SUMMARY),
     RAIN("rain", R.string.rain_title, SUMMARY, R.string.cards_rain),
@@ -79,8 +80,8 @@ data class CardSettings(val enabled: Boolean = false, val seconds: Int = 20, val
     }
 }
 
-/** One card that can be shown now. [name] tells several cards of a kind apart. */
-internal class StandbyCard(val kind: CardKind, val name: String = "", val draw: () -> Drawable)
+/** One card that can be shown now. [name] tells several cards of a kind apart. With an [order], the next one follows also when this one is gone. */
+internal class StandbyCard(val kind: CardKind, val name: String = "", val order: Long = 0, val draw: () -> Drawable)
 
 /** Shows the cards of the standby screen one after another. Whenever the user returns to that screen, it first has no card for a while. */
 internal class StandbyDeck(
@@ -92,7 +93,7 @@ internal class StandbyDeck(
     /** Without [cards], only a notice is there. */
     private data class Turn(val settings: CardSettings, val region: Region?, val cards: Boolean)
 
-    private var last: Pair<CardKind, String>? = null
+    private var last: StandbyCard? = null
     @Volatile private var until = 0L
     /** The user has just returned, so the screen without a card comes first. */
     private var returned = true
@@ -151,7 +152,7 @@ internal class StandbyDeck(
         currentCoroutineContext().ensureActive()
         // Drawing takes a moment, and the user may have touched the card before.
         if (clock() < until) return true
-        last = card.kind to card.name
+        last = card
         until = clock() + settings.seconds * 1_000L
         state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null, cardArrived = false) else it }
         return true
@@ -159,9 +160,9 @@ internal class StandbyDeck(
 
     /** All cards, beginning with the one after the last. If that is gone, with the next kind. */
     private fun after(all: List<StandbyCard>): List<StandbyCard> {
-        val (kind, name) = last ?: return all
-        val at = all.indexOfFirst { it.kind == kind && it.name == name }
-        val next = if (at >= 0) at + 1 else all.indexOfFirst { it.kind > kind }.coerceAtLeast(0)
+        val last = last ?: return all
+        val at = all.indexOfFirst { it.kind == last.kind && it.name == last.name }
+        val next = if (at >= 0) at + 1 else all.indexOfFirst { it.kind > last.kind || it.kind == last.kind && it.order > last.order }.coerceAtLeast(0)
         return all.drop(next) + all.take(next)
     }
 
@@ -235,6 +236,12 @@ internal class StandbyDeck(
         if (pressed == null || state.value.standbyCard !== pressed) return false
         open(picture, pressed)
         return true
+    }
+
+    /** The card on the screen no longer exists, so the next one comes at once, or the screen without one. */
+    fun leaveCard() {
+        until = clock()
+        leave.trySend(Unit)
     }
 
     /** Shows the whole [notice] in the place of a card, also while the cards are off or at night. */

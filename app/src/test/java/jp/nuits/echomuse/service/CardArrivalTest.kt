@@ -39,6 +39,7 @@ class CardArrivalTest {
                 log += "chime"
                 duringChime()
             }
+            override fun pictureSound() { log += "picture sound" }
             override suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice? = null
             override fun call(briefing: DisasterBriefing): Boolean {
                 log += "call ${briefing.text}"
@@ -69,6 +70,35 @@ class CardArrivalTest {
         quiet = true
         state.update { it.copy(autoCalls = false) }
         assertEquals(listOf("card", "news_call no turned_off", "chime"), happens { arrival.arrived(news, flash("a")) })
+    }
+
+    @Test fun aPinnedCardComesWithItsSoundButNeverStartsACall() {
+        assertEquals(listOf("card", "picture sound"), happens { arrival.pinned { ColorDrawable() } })
+        // Of several, the last one shows, with one sound.
+        val last = ColorDrawable()
+        assertEquals(listOf("card", "picture sound"), happens {
+            arrival.pinned { ColorDrawable() }
+            arrival.pinned { last }
+        })
+        assertEquals(true, state.value.standbyCard === last)
+        // It is gone by the time.
+        assertEquals(emptyList<String>(), happens { arrival.pinned { null } })
+        state.update { it.copy(nightDimEnabled = true) }
+        assertEquals(emptyList<String>(), happens { arrival.pinned { ColorDrawable() } })
+    }
+
+    @Test fun aPinnedCardWaitsForTheEndOfTheCallAndGivesWayToTheNews() {
+        state.update { it.copy(callPhase = CallPhase.LISTENING) }
+        assertEquals(emptyList<String>(), happens {
+            arrival.pinned { ColorDrawable() }
+            delay(60)
+            assertEquals(emptyList<String>(), log.toList())
+            log.clear()
+            state.update { it.copy(callPhase = CallPhase.IDLE) }
+            delay(60)
+            assertEquals(listOf("card", "picture sound"), log.toList())
+            log.clear()
+        })
     }
 
     @Test fun nothingHappensAtNight() {

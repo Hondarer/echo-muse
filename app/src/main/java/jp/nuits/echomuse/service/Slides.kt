@@ -3,6 +3,7 @@ package jp.nuits.echomuse.service
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.ui.SlidePanel
 import jp.nuits.echomuse.ui.SlideProblem
@@ -20,68 +21,44 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZonedDateTime
+import java.util.UUID
 
-internal class SlidePicture(resources: Resources, bitmap: Bitmap, private val slide: JSONObject, private val usage: JSONArray?) :
-    PagePicture(resources, bitmap, emptyList()) {
+internal open class SlidePicture(
+    resources: Resources, bitmap: Bitmap, val slide: JSONObject, val usage: JSONArray?,
+    /** Muse names the slide with it. It stays the same if the slide is pinned. */
+    val id: String = UUID.randomUUID().toString().take(8),
+    parts: List<Pair<RectF, String>> = emptyList(),
+) : PagePicture(resources, bitmap, parts) {
     override fun facts(japanese: Boolean) = JSONObject().put("type", "slide").put("slide", slide).put("usage", usage)
 }
 
+/** A slide, or null with the reason in [answer]. */
+internal data class Made(val picture: SlidePicture?, val answer: JSONObject)
+
 /** One call owns the pictures, including while an image is still loading. */
-internal class Slides(private val resources: Resources, private val showPanel: (Drawable) -> Boolean) {
+internal class Slides(
+    private val resources: Resources,
+    /** Gets each new slide, because Muse can still ask for it after the call. Returns false if it could not be kept, and then it has no id for Muse. */
+    private val keep: (SlidePicture) -> Boolean = { true },
+    private val showPanel: (Drawable) -> Boolean,
+) {
     private val order = Mutex()
     @Volatile var recent = emptyList<SlidePicture>()
         private set
     val last get() = recent.lastOrNull()
 
     suspend fun show(slide: JSONObject?, active: () -> Boolean = { true }, load: suspend (String) -> Drawable): JSONObject = order.withLock {
-        try {
-            if (!active()) return@withLock refused("no_call")
-            if (slide == null) throw SlideProblem("slide", "Give a slide object.")
-            checkSlide(slide)
-            val images = mutableMapOf<String, Bitmap>()
-            val parts = slide.getJSONArray("parts")
-            for (i in 0 until parts.length()) {
-                val part = parts.getJSONObject(i)
-                if (part.getString("type") != "image") continue
-                val path = part.getString("path")
-                val at = "parts[$i].path"
-                val raw = MusePictures.rawPath(path) ?: throw SlideProblem(at, "Give a file path on this VM without ..")
-                try {
-                    val picture = load(raw)
-                    if (!active()) return@withLock refused("no_call")
-                    val (width, height) = MusePictures.fit(picture.intrinsicWidth, picture.intrinsicHeight)
-                    images[path] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                        picture.setBounds(0, 0, width, height)
-                        picture.draw(Canvas(it))
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    throw SlideProblem(at, "Check the VM path and image. Use at most 4 MiB and 50 megapixels.")
-                }
-            }
-            val now = ZonedDateTime.now()
-            val all = Usage.of(slide, now)
-            val gone = all.filter { it.gone }.map { it.name }
-            val present = if (gone.isEmpty()) slide else Usage.withoutGone(slide, now)
-                ?: return@withLock refused("used_up").put("used_up", JSONArray(gone)).put("message", "Nothing is left of these, so there is nothing to show. Just say it.")
-            val bitmap = SlidePanel(resources, now, images::get).draw(present)
-            // Muse then speaks of the same targets that the slide shows.
-            val rows = all.filterNot { it.gone }
-            val usage = rows.map { it.facts() }.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }
-            val picture = SlidePicture(resources, bitmap, present, usage)
-            if (!showPanel(picture)) return@withLock refused("too_many")
-            recent = (recent + picture).takeLast(LIMIT)
-            JSONObject().put("shown", true).put("usage", usage).put("hint", Usage.hint(rows))
-                .put("used_up", gone.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: SlideProblem) {
-            refused("invalid_slide").put("at", e.at).put("message", e.message)
-        } catch (_: Exception) {
-            refused("invalid_slide").put("at", "slide").put("message", "Check the slide fields and simplify the slide.")
-        }
+        val (picture, answer) = make(resources, slide, active, load)
+        if (picture == null) return@withLock answer
+        if (!open(picture)) return@withLock refused("too_many")
+        if (!keep(picture)) answer.remove("id")
+        answer.put("shown", true)
     }
+
+    /** Shows one that is there already. Returns false if too many wait. */
+    suspend fun show(picture: SlidePicture): Boolean = order.withLock { open(picture) }
+
+    private fun open(picture: SlidePicture) = showPanel(picture).also { if (it) recent = (recent + picture).takeLast(LIMIT) }
 
     companion object {
         const val LIMIT = 5
@@ -112,9 +89,60 @@ How to write:
 - One message for each slide. Say the details aloud and write only the key words, without full stops.
 - Use real numbers only, with their source or date in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
+- The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
+- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 24 hours. Pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring it up to date, pin the new slide with replace, and never a second one on the same subject.
 - On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}"""
+
+        /** Draws [slide]. [active] tells whether the slide is still wanted while its images load. */
+        suspend fun make(resources: Resources, slide: JSONObject?, active: () -> Boolean = { true }, load: suspend (String) -> Drawable): Made {
+            try {
+                if (!active()) return Made(null, refused("no_call"))
+                if (slide == null) throw SlideProblem("slide", "Give a slide object.")
+                checkSlide(slide)
+                val images = mutableMapOf<String, Bitmap>()
+                val parts = slide.getJSONArray("parts")
+                for (i in 0 until parts.length()) {
+                    val part = parts.getJSONObject(i)
+                    if (part.getString("type") != "image") continue
+                    val path = part.getString("path")
+                    val at = "parts[$i].path"
+                    val raw = MusePictures.rawPath(path) ?: throw SlideProblem(at, "Give a file path on this VM without ..")
+                    try {
+                        val picture = load(raw)
+                        if (!active()) return Made(null, refused("no_call"))
+                        val (width, height) = MusePictures.fit(picture.intrinsicWidth, picture.intrinsicHeight)
+                        images[path] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                            picture.setBounds(0, 0, width, height)
+                            picture.draw(Canvas(it))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        throw SlideProblem(at, "Check the VM path and image. Use at most 4 MiB and 50 megapixels.")
+                    }
+                }
+                val now = ZonedDateTime.now()
+                val all = Usage.of(slide, now)
+                val gone = all.filter { it.gone }.map { it.name }
+                val present = if (gone.isEmpty()) slide else Usage.withoutGone(slide, now)
+                    ?: return Made(null, refused("used_up").put("used_up", JSONArray(gone)).put("message", "Nothing is left of these, so there is nothing to show. Just say it."))
+                val bitmap = SlidePanel(resources, now, images::get).draw(present)
+                // Muse then speaks of the same targets that the slide shows.
+                val rows = all.filterNot { it.gone }
+                val usage = rows.map { it.facts() }.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }
+                val picture = SlidePicture(resources, bitmap, present, usage)
+                return Made(picture, JSONObject().put("id", picture.id).put("usage", usage).put("hint", Usage.hint(rows))
+                    .put("used_up", gone.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SlideProblem) {
+                return Made(null, refused("invalid_slide").put("at", e.at).put("message", e.message))
+            } catch (_: Exception) {
+                return Made(null, refused("invalid_slide").put("at", "slide").put("message", "Check the slide fields and simplify the slide."))
+            }
+        }
 
         private fun refused(reason: String) = JSONObject().put("shown", false).put("reason", reason)
 

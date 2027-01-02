@@ -70,7 +70,8 @@ class DeviceControlsTest {
                 "echo_muse.display.draw_file",
                 "echo_muse.display.draw_url", "echo_muse.display.caption",
                 "echo_muse.slide.show",
-                "echo_muse.slide.guide",
+                "echo_muse.slide.guide", "echo_muse.slide.pin", "echo_muse.slide.list", "echo_muse.slide.read", "echo_muse.slide.extend_pin",
+                "echo_muse.slide.unpin", "echo_muse.slide.open", "echo_muse.slide.image",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",
                 "echo_muse.weather.show",
@@ -117,6 +118,10 @@ class DeviceControlsTest {
         fun description(name: String) = field.get(tools.getValue(name)) as String
         assertTrue(description(Slides.SHOW).toByteArray().size <= 300)
         assertTrue(description(Slides.GUIDE).contains("before the first slide"))
+        for (name in KeptSlides.COMMANDS) {
+            assertTrue(name, description(name).toByteArray().size <= 300)
+            assertEquals("$name ok", CallDiagnostics.message(name, "ok"))
+        }
         val guide = java.io.File("../docs/slides.md").readText().replace("\r\n", "\n")
             .substringAfter("```text\n").substringBefore("\n```")
         assertEquals(guide, Slides.TEXT)

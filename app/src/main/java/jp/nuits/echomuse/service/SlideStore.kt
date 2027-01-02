@@ -1,0 +1,174 @@
+package jp.nuits.echomuse.service
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import java.time.Duration
+import java.time.Instant
+
+/** A slide that Muse has made, without the slide and its picture, which are only read when needed. */
+internal data class SlideEntry(
+    val id: String, val title: String, val madeAt: Instant,
+    /** It is pinned until then (ピン止め), or null if it is one of the earlier slides. */
+    val until: Instant? = null,
+    /** The pinned slides take their turns in this order. Of the earlier slides, the lowest is deleted first. */
+    val position: Long = 0,
+)
+
+/** What a slide shows, with its picture as a PNG file. */
+internal class SlideContent(val slide: String, val usage: String?, val png: ByteArray)
+
+/**
+ * The last slides of Muse. Each one is either pinned or earlier (see docs/slides.md for all changes between the two):
+ * - At most [PINS] are pinned, each for a day. A pinned slide is never deleted.
+ * - With the earlier ones there are at most [MAX]. Only a new slide can delete one: the one that has been an earlier slide for longest, whenever it was made.
+ *
+ * Every access is one transaction that first makes earlier slides of the pinned ones that are over. So nothing depends on when that happens, also if the app did not run meanwhile.
+ * The order is counted and not taken from the clock, which can be wrong for a while after a start.
+ *
+ * The picture is kept as well, because a slide cannot be drawn again later: a reset of its usage may be over, and an image gone from the VM.
+ * The slides have a file of their own, because one that is damaged begins anew, see [KeptDatabase].
+ */
+internal class SlideStore(context: Context, private val clock: () -> Instant = Instant::now) {
+    enum class Result {
+        /** It is pinned for a day from now, whether it was pinned before or not. */
+        PINNED,
+        NOT_FOUND,
+        /** The slide that it should replace is not pinned. */
+        NOT_PINNED,
+        /** There is no room for another pinned slide. */
+        LIMIT,
+    }
+
+    private val database = KeptDatabase(context, FILE, VERSION, OPERATION, create = { db ->
+        db.execSQL(
+            "CREATE TABLE slides (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, title TEXT NOT NULL, slide TEXT NOT NULL, usage TEXT, " +
+                "picture BLOB NOT NULL, made_at INTEGER NOT NULL, until INTEGER, position INTEGER NOT NULL)",
+        )
+    }, opened = {})
+
+    private fun <T> change(owner: String, action: Change.() -> T): T = database.use { db ->
+        db.beginTransaction()
+        try {
+            Change(db, owner, clock().toEpochMilli()).run {
+                settle()
+                action()
+            }.also { db.setTransactionSuccessful() }
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private class Change(val db: SQLiteDatabase, val owner: String, val now: Long) {
+        /** The pinned slides that are over become earlier ones, in the order in which that happened. */
+        fun settle() = entries("until <= $now", "until, position").forEach { leave(it.id) }
+
+        fun entries(where: String, order: String, vararg values: String): List<SlideEntry> =
+            db.rawQuery("SELECT id, title, made_at, until, position FROM slides WHERE owner = ? AND $where ORDER BY $order", arrayOf(owner, *values)).use { rows ->
+                generateSequence {
+                    if (rows.moveToNext()) SlideEntry(rows.getString(0), rows.getString(1), Instant.ofEpochMilli(rows.getLong(2)), if (rows.isNull(3)) null else Instant.ofEpochMilli(rows.getLong(3)), rows.getLong(4)) else null
+                }.toList()
+            }
+
+        fun pinned() = entries("until IS NOT NULL", "position")
+
+        /** Without an [id], the last one that Muse has made. */
+        fun find(id: String): SlideEntry? = (if (id.isEmpty()) entries("1", "number DESC LIMIT 1") else entries("id = ?", "number", id)).firstOrNull()
+
+        fun next(): Long = DatabaseUtils.longForQuery(db, "SELECT COALESCE(MAX(position), 0) + 1 FROM slides", null)
+
+        fun set(id: String, until: Long?, position: Long) {
+            db.update("slides", ContentValues().apply { put("until", until); put("position", position) }, "owner = ? AND id = ?", arrayOf(owner, id))
+        }
+
+        /** It is an earlier slide from now on, and the last of them to be deleted. */
+        fun leave(id: String) = set(id, null, next())
+
+        fun pin(id: String, replaced: String?): Result {
+            val entry = find(id) ?: return Result.NOT_FOUND
+            val before = replaced?.takeIf { it != id }?.let { find(it)?.takeIf { old -> old.until != null } ?: return Result.NOT_PINNED }
+            if (before == null && entry.until == null && pinned().size >= PINS) return Result.LIMIT
+            set(id, now + KEPT.toMillis(), before?.position ?: if (entry.until != null) entry.position else next())
+            before?.let { leave(it.id) }
+            return Result.PINNED
+        }
+
+        fun again(slide: String) = entries("until IS NOT NULL AND slide = ? AND made_at BETWEEN ${now - AGAIN_MS} AND $now", "number DESC", slide).firstOrNull()
+
+        fun trim() = db.execSQL(
+            "DELETE FROM slides WHERE owner = ?1 AND until IS NULL AND number NOT IN (SELECT number FROM slides WHERE owner = ?1 ORDER BY until IS NULL, position DESC LIMIT $MAX)", arrayOf(owner),
+        )
+    }
+
+    /** The pinned slides of [owner] in the order of their turns. */
+    fun pinned(owner: String): List<SlideEntry> = change(owner) { pinned() }
+
+    /** The others. The last one is deleted first. */
+    fun earlier(owner: String): List<SlideEntry> = change(owner) { entries("until IS NULL", "position DESC") }
+
+    /** Without an [id], the last one that Muse has made. */
+    fun find(owner: String, id: String): SlideEntry? = change(owner) { find(id) }
+
+    /** The same with what it shows. Both are from the same moment, and the caller has them also if the slide is deleted after that. */
+    fun read(owner: String, id: String): Pair<SlideEntry, SlideContent>? = change(owner) {
+        find(id)?.let { entry ->
+            db.rawQuery("SELECT slide, usage, picture FROM slides WHERE id = ?", arrayOf(entry.id)).use {
+                it.moveToFirst()
+                entry to SlideContent(it.getString(0), it.getString(1), it.getBlob(2))
+            }
+        }
+    }
+
+    private fun Change.insert(id: String, title: String, content: SlideContent) = db.insertOrThrow("slides", null, ContentValues().apply {
+        put("id", id)
+        put("owner", owner)
+        put("title", title)
+        put("slide", content.slide)
+        put("usage", content.usage)
+        put("picture", content.png)
+        put("made_at", now)
+        put("position", next())
+    })
+
+    /** Whether the same [slide] was pinned a moment ago. */
+    fun isAgain(owner: String, slide: String): Boolean = change(owner) { again(slide) != null }
+
+    /** Keeps a new slide as an earlier one. */
+    fun add(owner: String, id: String, title: String, content: SlideContent) = change(owner) {
+        insert(id, title, content)
+        trim()
+    }
+
+    /**
+     * Keeps a new slide and pins it. If Muse sends the same one again shortly after, as after an answer that got lost, there is no second one. Returns the id under which it is there.
+     * Without room, or if [replaced] is no longer pinned, it is still kept as an earlier one.
+     */
+    fun addPinned(owner: String, id: String, title: String, content: SlideContent, replaced: String? = null): Pair<String, Result> = change(owner) {
+        val same = again(content.slide)
+        if (same != null) return@change same.id to pin(same.id, null)
+        insert(id, title, content)
+        (id to pin(id, replaced)).also { trim() }
+    }
+
+    /** Pins a slide for [KEPT] from now. One that is pinned already keeps its turn. It can take the turn of the pinned slide [replaced], which then is an earlier one. */
+    fun pin(owner: String, id: String, replaced: String? = null): Result = change(owner) { pin(id, replaced) }
+
+    /** Returns false if it is not pinned. */
+    fun unpin(owner: String, id: String): Boolean = change(owner) { (find(id)?.takeIf { id.isNotEmpty() && it.until != null } != null).also { if (it) leave(id) } }
+
+    fun clear() = database.use { db -> db.delete("slides", null, null) }.let {}
+
+    fun close() = database.close()
+
+    companion object {
+        const val OPERATION = "slide.store"
+        const val FILE = "slides.db"
+        const val PINS = 20
+        /** With the pinned ones, so there is always room for 30 others. */
+        const val MAX = 50
+        val KEPT: Duration = Duration.ofHours(24)
+        private const val AGAIN_MS = 5 * 60_000L
+        private const val VERSION = 1
+    }
+}
