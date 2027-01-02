@@ -49,7 +49,7 @@ internal class KeptSlides(
         /** Where the user can take a pinned slide off. */
         fun page(entry: SlideEntry, content: SlideContent): Drawable
         /** The picture as it looks on the gray of the cards. */
-        fun whole(content: SlideContent): ByteArray
+        fun whole(entry: SlideEntry, content: SlideContent): ByteArray
     }
 
     private val order = Mutex()
@@ -96,7 +96,7 @@ internal class KeptSlides(
 
     private fun title(picture: SlidePicture) = picture.slide.getString("title")
 
-    private fun content(picture: SlidePicture) = SlideContent(picture.slide.toString(), picture.usage?.toString(), png(picture.bitmap))
+    private fun content(picture: SlidePicture) = SlideContent(picture.slide.toString(), picture.usage?.toString(), png(picture.bitmap), picture.drawnAt?.toString(), picture.images.mapValues { png(it.value) })
 
     /** Takes note of the slide that had to make room, if that is wanted. */
     private class Room(replaceOldest: Boolean) {
@@ -136,7 +136,7 @@ internal class KeptSlides(
     /** The pinned slides in the order of their turns, then the earlier ones, the newest first. */
     fun all(): List<SlideEntry> = store.pinned(owner()) + store.earlier(owner())
 
-    /** A small picture of a slide, at least [width] pixels wide, or null if it is gone. */
+    /** The kept picture of a slide in a small size, at least [width] pixels wide, or null if it is gone. */
     fun picture(id: String, width: Int): Bitmap? = store.read(owner(), id)?.let { (_, content) ->
         BitmapFactory.decodeByteArray(content.png, 0, content.png.size, BitmapFactory.Options().apply { inSampleSize = (MusePictures.WIDTH / width).coerceAtLeast(1) })
     }
@@ -266,7 +266,7 @@ internal class KeptSlides(
 
     private suspend fun image(id: String, upload: suspend (String, ByteArray) -> String): JSONObject {
         val (entry, content) = store.read(owner(), id) ?: return unknown("saved", id)
-        val path = upload("$DIR${FILE_TIME.format(LocalDateTime.now(zone()))}-${entry.id}.png", draw.whole(content))
+        val path = upload("$DIR${FILE_TIME.format(LocalDateTime.now(zone()))}-${entry.id}.png", draw.whole(entry, content))
         return describe(entry).put("saved", true).put("path", path).put("format", "png").put("width", MusePictures.WIDTH).put("height", MusePictures.HEIGHT)
     }
 

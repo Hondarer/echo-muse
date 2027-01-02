@@ -28,6 +28,8 @@ internal open class SlidePicture(
     /** Muse names the slide with it. It stays the same if the slide is pinned. */
     val id: String = UUID.randomUUID().toString().take(8),
     parts: List<Pair<RectF, String>> = emptyList(),
+    /** What it was drawn for and with, to draw it again in the same way. */
+    val drawnAt: ZonedDateTime? = null, val images: Map<String, Bitmap> = emptyMap(),
 ) : PagePicture(resources, bitmap, parts) {
     override fun facts(japanese: Boolean) = JSONObject().put("type", "slide").put("slide", slide).put("usage", usage)
 }
@@ -57,11 +59,23 @@ internal class Slides(
     suspend fun show(slide: JSONObject?, active: () -> Boolean = { true }, pinned: Pin? = null, load: suspend (String) -> Drawable): JSONObject = order.withLock {
         val (picture, answer) = make(resources, slide, active, load)
         if (picture == null) return@withLock answer
-        if (!open(picture)) return@withLock refused("too_many")
-        val kept = keep(picture)
-        if (!kept) answer.remove("id")
-        // It appears with its own sound, so the pin makes none.
-        if (pinned != null) if (kept) pin(picture, pinned.replaceOldest, answer).forEach { renew(it, sound = false) } else answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
+        if (pinned == null) {
+            if (!open(picture)) return@withLock refused("too_many")
+            if (!keep(picture)) answer.remove("id")
+            return@withLock answer.put("shown", true)
+        }
+        // It has its pin from the start, or none if that was refused.
+        var first: SlidePicture = picture
+        if (keep(picture)) {
+            val changed = pin(picture, pinned.replaceOldest, answer)
+            changed.find { it.id == picture.id }?.let { first = it }
+            changed.filter { it !== first }.forEach { renew(it, sound = false) }
+        } else {
+            answer.remove("id")
+            answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
+        }
+        if (!open(first)) return@withLock answer.put("shown", false).put("reason", "too_many")
+            .put("message", "Too many slides wait. Do not send it again. Open it after these with ${KeptSlides.OPEN} and its id.")
         answer.put("shown", true)
     }
 
@@ -153,7 +167,7 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
                 // Muse then speaks of the same targets that the slide shows.
                 val rows = all.filterNot { it.gone }
                 val usage = rows.map { it.facts() }.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }
-                val picture = SlidePicture(resources, bitmap, present, usage)
+                val picture = SlidePicture(resources, bitmap, present, usage, drawnAt = now, images = images)
                 return Made(picture, JSONObject().put("id", picture.id).put("usage", usage).put("hint", Usage.hint(rows))
                     .put("used_up", gone.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }))
             } catch (e: CancellationException) {

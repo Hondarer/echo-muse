@@ -17,6 +17,8 @@ internal class KeptDatabase(
     /** For the log. */
     private val operation: String,
     private val create: (SQLiteDatabase) -> Unit,
+    /** Brings a file of an earlier version up to date, in one transaction. */
+    private val upgrade: (SQLiteDatabase, from: Int) -> Unit = { _, _ -> },
     /** Runs each time that the file is opened. */
     private val opened: (SQLiteDatabase) -> Unit,
 ) {
@@ -35,7 +37,7 @@ internal class KeptDatabase(
             .build(),
     ) {
         override fun onCreate(db: SQLiteDatabase) = create(db)
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = upgrade(db, oldVersion)
     }
 
     private fun open(): SQLiteDatabase {

@@ -26,7 +26,7 @@ internal object CallDiagnostics {
         "received", "started", "dropped", "ok", "failed", "timeout", "cancelled", "invalid_params",
         "unsupported", "busy", "unpaired", "disconnected", "invalid_chats", "invalid_name", "unknown_chat",
         "duplicate_chat", "confirmation_required", "create_unconfirmed", "vm_changed", "storage_error",
-        "bad_params", "map_received", "too_many", "used_up", "not_pinned", "no_call", "invalid_slide", "goodbye", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
+        "bad_params", "map_received", "too_many", "used_up", "not_pinned", "no_call", "invalid_slide", "not_redrawn", "goodbye", "call_ended", "not_found", "download_failed", "too_large", "not_image", "limit",
         "blocked_address", "no_image", "skipped", "reordered", "landscape", "portrait", "square",
         "silent", "closed", "turn_started", "reply_started", "no_text", "updated", "shown", "shown_late", "held", "removed",
         "requested", "not_sent", "not_delivered", "not_requested", "rejected", "disabled", "storage_low", "unavailable",

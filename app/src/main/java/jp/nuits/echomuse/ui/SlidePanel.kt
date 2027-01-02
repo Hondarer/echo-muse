@@ -46,16 +46,17 @@ internal val SERIES = listOf(0xFF1FA898.toInt(), 0xFFD9822B.toInt(), 0xFF7F8CF0.
 
 /** Draws a slide that Muse describes with data. */
 internal class SlidePanel(private val resources: Resources, private val now: ZonedDateTime = ZonedDateTime.now(), private val image: (String) -> Bitmap? = { null }) {
-    fun draw(slide: JSONObject): Bitmap = try {
+    /** [heading] draws the line with the title and the detail in another way. It ends at [TOP]. */
+    fun draw(slide: JSONObject, heading: (Canvas.() -> Unit)? = null): Bitmap = try {
         checkSlide(slide)
-        render(slide)
+        render(slide, heading)
     } catch (problem: SlideProblem) {
         throw problem
     } catch (_: Exception) {
         throw SlideProblem("slide", "Check the fields and simplify the slide.")
     }
 
-    private fun render(slide: JSONObject): Bitmap {
+    private fun render(slide: JSONObject, heading: (Canvas.() -> Unit)?): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val title = slide.getString("title")
@@ -64,11 +65,11 @@ internal class SlidePanel(private val resources: Resources, private val now: Zon
         val room = WIDTH - 2 * EDGE
         val wide = font.measureText(title)
         if (wide > room) throw SlideProblem("title", "The title is too long. Keep about ${font.breakText(title, true, room, null)} characters.")
-        canvas.text(title, EDGE, 44f, TITLE, bold = true)
+        if (heading != null) canvas.heading() else canvas.text(title, EDGE, 44f, TITLE, bold = true)
         if (detail.isNotEmpty()) {
             val left = EDGE + wide + DETAIL_GAP
             if (paint(DETAIL, false).measureText(detail) > WIDTH - EDGE - left) throw SlideProblem("detail", "The title and the detail do not fit into one line. Shorten one of them.")
-            canvas.text(detail, left, 44f, DETAIL, SOFT)
+            if (heading == null) canvas.text(detail, left, 44f, DETAIL, SOFT)
         }
         val parts = slide.getJSONArray("parts")
         val share = slide.optInt("left_percent", 50) / 100f

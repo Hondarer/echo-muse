@@ -19,7 +19,15 @@ internal data class SlideEntry(
 )
 
 /** What a slide shows, with its picture as a PNG file. */
-internal class SlideContent(val slide: String, val usage: String?, val png: ByteArray)
+internal class SlideContent(
+    val slide: String, val usage: String?,
+    /** As it was drawn at first. */
+    val png: ByteArray,
+    /** The time and zone for which it was drawn, such as for the usage until then. Null for a slide of an earlier version of the app. */
+    val drawnAt: String? = null,
+    /** The images in it by their paths, in the size in which they are drawn. */
+    val images: Map<String, ByteArray> = emptyMap(),
+)
 
 /**
  * The last slides of Muse. Each one is either pinned or earlier (see docs/slides.md for all changes between the two):
@@ -29,7 +37,8 @@ internal class SlideContent(val slide: String, val usage: String?, val png: Byte
  * Every access is one transaction that first makes earlier slides of the pinned ones that are over. So nothing depends on when that happens, also if the app did not run meanwhile.
  * The order is counted and not taken from the clock, which can be wrong for a while after a start.
  *
- * The picture is kept as well, because a slide cannot be drawn again later: a reset of its usage may be over, and an image gone from the VM.
+ * A slide is drawn again each time that it is shown, as of the time at which Muse made it. So its images are kept as well, because they may be gone from the VM.
+ * The picture is for the list in the settings, and for a slide that a later version of the app cannot draw any more.
  * The slides have a file of their own, because one that is damaged begins anew, see [KeptDatabase].
  */
 internal class SlideStore(context: Context, private val clock: () -> Instant = Instant::now) {
@@ -49,7 +58,15 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
             "CREATE TABLE slides (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, title TEXT NOT NULL, slide TEXT NOT NULL, usage TEXT, " +
                 "picture BLOB NOT NULL, made_at INTEGER NOT NULL, until INTEGER, position INTEGER NOT NULL)",
         )
-    }, opened = {})
+        addSources(db)
+    }, upgrade = { db, _ -> addSources(db) }, opened = {})
+
+    /** Since version 2. */
+    private fun addSources(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE slides ADD COLUMN drawn_at TEXT")
+        db.execSQL("CREATE TABLE images (slide TEXT NOT NULL, path TEXT NOT NULL, picture BLOB NOT NULL, PRIMARY KEY (slide, path))")
+        db.execSQL("CREATE TRIGGER images_go AFTER DELETE ON slides BEGIN DELETE FROM images WHERE slide = OLD.id; END")
+    }
 
     private fun <T> change(owner: String, action: Change.() -> T): T = database.use { db ->
         db.beginTransaction()
@@ -128,9 +145,12 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
     /** The same with what it shows. Both are from the same moment, and the caller has them also if the slide is deleted after that. */
     fun read(owner: String, id: String): Pair<SlideEntry, SlideContent>? = change(owner) {
         find(id)?.let { entry ->
-            db.rawQuery("SELECT slide, usage, picture FROM slides WHERE id = ?", arrayOf(entry.id)).use {
+            val images = db.rawQuery("SELECT path, picture FROM images WHERE slide = ?", arrayOf(entry.id)).use { rows ->
+                generateSequence { if (rows.moveToNext()) rows.getString(0) to rows.getBlob(1) else null }.toMap()
+            }
+            db.rawQuery("SELECT slide, usage, picture, drawn_at FROM slides WHERE id = ?", arrayOf(entry.id)).use {
                 it.moveToFirst()
-                entry to SlideContent(it.getString(0), it.getString(1), it.getBlob(2))
+                entry to SlideContent(it.getString(0), it.getString(1), it.getBlob(2), it.getString(3), images)
             }
         }
     }
@@ -140,13 +160,23 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         db.insertOrThrow("slides", null, ContentValues().apply {
             put("id", id)
             put("owner", owner)
-            put("title", title)
-            put("slide", content.slide)
-            put("usage", content.usage)
-            put("picture", content.png)
-            put("made_at", now)
             put("position", next())
+            putAll(values(title, content))
         })
+        addImages(id, content)
+    }
+
+    private fun Change.values(title: String, content: SlideContent) = ContentValues().apply {
+        put("title", title)
+        put("slide", content.slide)
+        put("usage", content.usage)
+        put("picture", content.png)
+        put("drawn_at", content.drawnAt)
+        put("made_at", now)
+    }
+
+    private fun Change.addImages(id: String, content: SlideContent) {
+        for ((path, png) in content.images) db.insertOrThrow("images", null, ContentValues().apply { put("slide", id); put("path", path); put("picture", png) })
     }
 
     /** Whether the same [slide] was pinned a moment ago. */
@@ -181,13 +211,9 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
      */
     fun update(owner: String, id: String, title: String, content: SlideContent): SlideEntry? = change(owner) {
         val entry = find(id)?.takeIf { id.isNotEmpty() } ?: return@change null
-        db.update("slides", ContentValues().apply {
-            put("title", title)
-            put("slide", content.slide)
-            put("usage", content.usage)
-            put("picture", content.png)
-            put("made_at", now)
-        }, "owner = ? AND id = ?", arrayOf(owner, id))
+        db.update("slides", values(title, content), "owner = ? AND id = ?", arrayOf(owner, id))
+        db.delete("images", "slide = ?", arrayOf(id))
+        addImages(id, content)
         if (entry.until != null) pin(id) else leave(id)
         find(id)
     }
@@ -214,6 +240,6 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         /** Longer than a day, so that a slide that is updated once a day stays. */
         val KEPT: Duration = Duration.ofHours(32)
         private const val AGAIN_MS = 5 * 60_000L
-        private const val VERSION = 1
+        private const val VERSION = 2
     }
 }

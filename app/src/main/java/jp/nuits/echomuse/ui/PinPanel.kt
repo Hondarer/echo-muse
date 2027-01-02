@@ -2,17 +2,20 @@ package jp.nuits.echomuse.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.CallDiagnostics
 import jp.nuits.echomuse.service.KeptSlides
 import jp.nuits.echomuse.service.Made
 import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.SlideContent
 import jp.nuits.echomuse.service.SlideEntry
 import jp.nuits.echomuse.service.SlidePicture
+import jp.nuits.echomuse.service.SlideStore
 import jp.nuits.echomuse.service.Slides
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_X
@@ -36,6 +39,7 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /** A slide as it was when Muse made it. A pinned one has that time on it. */
@@ -56,9 +60,22 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
 
     private fun picture(draw: Canvas.() -> Unit): Bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also { Canvas(it).draw() }
 
-    /** Only the line with the title is drawn again, beside the button. What is below it stays as it was. */
+    /** Draws a slide again as of the time at which it was made. If that is not possible, it gets its kept picture, of which only the line with the title can change. */
+    private fun drawn(entry: SlideEntry, content: SlideContent, heading: (Canvas.() -> Unit)? = null): Bitmap = try {
+        val at = content.drawnAt?.let(ZonedDateTime::parse) ?: entry.madeAt.atZone(ZoneId.systemDefault())
+        SlidePanel(context.resources, at) { path -> content.images[path]?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.draw(JSONObject(content.slide), heading)
+    } catch (_: Exception) {
+        CallDiagnostics.record(SlideStore.OPERATION, "not_redrawn")
+        picture {
+            val below = Rect(0, if (heading == null) 0 else SlidePanel.TOP.toInt(), WIDTH, HEIGHT)
+            drawBitmap(KeptSlides.bitmap(content), below, below, null)
+            heading?.invoke(this)
+        }
+    }
+
+    /** A pinned one has the button where other cards have the one to go back, and its title beside that. */
     override fun card(entry: SlideEntry, content: SlideContent, inCall: Boolean): SlidePicture {
-        if (entry.until == null) return KeptPicture(context, KeptSlides.bitmap(content), entry, content, emptyList())
+        if (entry.until == null) return KeptPicture(context, drawn(entry, content), entry, content, emptyList())
         val slide = JSONObject(content.slide)
         val title = slide.getString("title")
         val detail = slide.optString("detail")
@@ -67,9 +84,7 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
         val titleWidth = paint(TITLE, true).measureText(title)
         val all = titleWidth + if (detail.isEmpty()) 0f else DETAIL_GAP + paint(DETAIL, false).measureText(detail)
         val fit = minOf(1f, (timeLeft - TIME_GAP - HEAD) / all)
-        val bitmap = picture {
-            val below = Rect(0, SlidePanel.TOP.toInt(), WIDTH, HEIGHT)
-            drawBitmap(KeptSlides.bitmap(content), below, below, null)
+        val bitmap = drawn(entry, content) {
             button(BACK_X, BACK_Y)
             icon(BACK_X - ICON / 2f, BACK_Y - ICON / 2f, ICON)
             text(title, HEAD, 44f, TITLE * fit, bold = true)
@@ -93,9 +108,9 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
         }
     }, entry, content)
 
-    override fun whole(content: SlideContent): ByteArray = KeptSlides.png(picture {
+    override fun whole(entry: SlideEntry, content: SlideContent): ByteArray = KeptSlides.png(picture {
         drawColor(BACKGROUND)
-        drawBitmap(KeptSlides.bitmap(content), 0f, 0f, null)
+        drawBitmap(drawn(entry, content), 0f, 0f, null)
     })
 
     private fun Canvas.icon(x: Float, y: Float, size: Int) {
