@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
@@ -57,6 +58,10 @@ internal class CallCameraView(
         })
         setOnClickListener { stop() }
     }
+
+    /** The captions are behind the room for the shadow. */
+    override fun dispatchTouchEvent(event: MotionEvent) =
+        (event.actionMasked != MotionEvent.ACTION_DOWN || area.contains(event.x, event.y)) && super.dispatchTouchEvent(event)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)

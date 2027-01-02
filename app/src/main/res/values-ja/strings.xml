@@ -96,7 +96,6 @@
     <string name="call_barge_in">割り込む</string>
     <string name="call_hangup">終了</string>
     <string name="call_mode_voice">音声通話</string>
-    <string name="call_mode_video_live">映像通話  •  LIVE</string>
     <string name="call_mode_video">映像通話</string>
     <string name="call_phase_connecting">接続中</string>
     <string name="call_phase_waking">起動しています（通常5〜15秒）</string>
@@ -104,6 +103,9 @@
     <string name="call_phase_listening">聞いています</string>
     <string name="call_phase_muted">マイクがオフです</string>
     <string name="call_phase_muted_countdown">あと%1$d秒で終了　マイクがオフです</string>
+    <!-- Beside the captions, when a card is on the call screen. -->
+    <string name="call_phase_countdown_lines">あと%1$d秒で終了\n話すと続きます</string>
+    <string name="call_phase_muted_countdown_lines">あと%1$d秒で終了\nマイクがオフです</string>
     <string name="call_phase_thinking">調べています</string>
     <string name="call_phase_preparing">用意しています</string>
     <string name="call_work_responding">応答しています</string>

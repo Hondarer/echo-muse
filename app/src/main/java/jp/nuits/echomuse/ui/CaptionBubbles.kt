@@ -97,8 +97,36 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
     private val dots = Dots(context)
     private val thinking get() = dots.parent != null
 
+    /** Whether a few bubbles stand at the lower edge instead of the upper one. */
+    var low = false
+        set(value) {
+            field = value
+            align()
+        }
+    /** The height of what can be seen of the end. An earlier bubble is hidden if it does not fit as a whole. Null shows all. */
+    var room: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            hideCut()
+        }
+
     init {
         orientation = VERTICAL
+    }
+
+    private fun align() {
+        gravity = if (shown.any { it.plain }) Gravity.CENTER else if (low) Gravity.BOTTOM else Gravity.TOP
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        hideCut()
+    }
+
+    private fun hideCut() {
+        val from = room?.let { height - it } ?: 0
+        for (i in 0 until childCount) getChildAt(i).run { visibility = if (i < childCount - 1 && top < from) INVISIBLE else VISIBLE }
     }
 
     /** [color] is that of the user's bubbles. While Muse is [thinking], moving dots stand where its reply will appear. */
@@ -111,7 +139,7 @@ internal class CaptionBubbles(context: Context) : LinearLayout(context) {
         }
         shown = messages
         val lastOfUser = messages.indexOfLast { it.user && !it.waiting }
-        gravity = if (messages.any { it.plain }) Gravity.CENTER else Gravity.TOP
+        align()
         removeView(dots)
         while (childCount > messages.size) removeViewAt(childCount - 1)
         for ((i, message) in messages.withIndex()) {
