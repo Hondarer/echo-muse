@@ -32,6 +32,17 @@ class UsageTest {
         assertEquals(0.0, usage(""""used":0,"period":"5h","resets":"2027-01-02T12:23"""").target!!, .0)
     }
 
+    @Test fun whatOnlyExpiresHasNoTargetAndNoWarningForIt() {
+        for (expires in listOf("", ""","expires":"2027-01-31T23:59"""", ""","expires":"2029-06-30T00:00"""")) {
+            val bonus = usage(""""used":68,"period":"once"$expires""")
+            assertNull(bonus.target)
+            assertEquals("a", bonus.level)
+            assertNull(Usage.hint(listOf(bonus)))
+        }
+        // Nothing left is still worth a warning.
+        assertEquals("bad", usage(""""used":100,"period":"once"""").level)
+    }
+
     @Test fun turnsEveryFormIntoWhatIsUsed() {
         assertEquals(25.0, usage(""""left":75,"period":"week"""").used, .001)
         val money = usage(""""used":120.5,"limit":500,"unit":"$","period":"week"""")

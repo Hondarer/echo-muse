@@ -25,7 +25,7 @@ class SlidePanelTest {
 
     @Test fun drawsTheSamples() {
         val samples = File("src/test/resources/slides").listFiles()!!.sorted()
-        assertEquals(9, samples.size)
+        assertEquals(10, samples.size)
         for (file in samples) {
             val picture = panel.draw(JSONObject(file.readText()))
             assertEquals(740 to 364, picture.width to picture.height)
@@ -78,6 +78,9 @@ class SlidePanelTest {
             """{"type":"bars","items":[{"name":"a","value":-1}]}""" to ".items[0].value",
             """{"type":"image","path":true}""" to ".path",
             """{"type":"usage","items":[{"name":"a","used":1,"period":"day"}]}""" to ".items[0].period",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"once","resets":"2027-01-31T23:59"}]}""" to ".items[0].resets",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"month","expires":"2027-01-31T23:59"}]}""" to ".items[0].expires",
+            """{"type":"usage","items":[{"name":"a","used":1,"period":"once","expires":"2027-01-01T23:59"}]}""" to ".items[0].expires",
             """{"type":"usage","items":[{"name":"a","period":"week"}]}""" to ".items[0]",
             """{"type":"usage","items":[{"name":"a","used":1,"left":99,"period":"week"}]}""" to ".items[0]",
             """{"type":"usage","items":[{"name":"a","left":101,"period":"week"}]}""" to ".items[0].left",
