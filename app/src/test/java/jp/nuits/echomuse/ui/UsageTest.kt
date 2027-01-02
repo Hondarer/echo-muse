@@ -23,6 +23,9 @@ class UsageTest {
         // February has 28 days: 14 of them are over.
         val february = ZonedDateTime.parse("2027-02-15T00:00+09:00[Asia/Tokyo]")
         assertEquals(50.0, usage(""""used":1,"period":"month","resets":"2027-03-01T00:00"""", february).target!!, .001)
+        // A month of 28 days whose reset is only known as "in 31 days".
+        val late = ZonedDateTime.parse("2027-01-31T00:00+09:00[Asia/Tokyo]")
+        assertEquals(0.0, usage(""""used":1,"period":"month","resets":"2027-03-03T00:00"""", late).target!!, .0)
         assertNull(usage(""""used":1,"period":"5h"""").target)
         assertNull(usage(""""used":1,"period":"5h","resets":null""").target)
         // A period that has just begun, by a clock that is a little ahead.
