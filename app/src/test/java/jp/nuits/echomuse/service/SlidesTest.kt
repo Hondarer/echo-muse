@@ -190,7 +190,7 @@ class SlidesTest {
             show = { place(it) }, isShown = { it === current }, swap = { old, next -> old === current && place(next) },
             progress = { ReplyProgress(1, speaking = now < endMs, spokenMs = minOf(now, endMs), leftMs = 0) }, clock = { now },
         )
-        private val slides = Slides(resources) { pictures.command(ChatPictures.Loaded(it, System.identityHashCode(it))) }
+        val slides = Slides(resources) { pictures.command(ChatPictures.Loaded(it, System.identityHashCode(it))) }
         suspend fun send(title: String) = assertTrue(slides.show(slide(title)) { error("Unused") }.getBoolean("shown"))
         fun post(vararg names: String) = pictures.feed(
             JSONObject("""{"type":"event","event":"delta.presentation","payload":{"message_id":"m1","kind":"image","data":{"images":[${names.joinToString { """{"path":"sandbox://$it.png"}""" }}]}}}"""),
@@ -208,6 +208,23 @@ class SlidesTest {
                 delay(250)
             }
         }
+    }
+
+    @Test fun aNewDrawingKeepsTheTurnsOfTheSlides() = runBlocking {
+        val talk = Talk()
+        fun drawn(old: SlidePicture) = SlidePicture(resources, old.bitmap, JSONObject("""{"title":"${old.slide.getString("title")} pinned"}"""), null, old.id)
+        val job = launch { talk.pictures.run() }
+        talk.send("a")
+        talk.send("b")
+        val (a, b) = talk.slides.recent
+        assertEquals(false, talk.pictures.redraw(drawn(b)))
+        talk.until(4)
+        assertEquals(true, talk.pictures.redraw(drawn(a)))
+        talk.until(20)
+        assertEquals(listOf("a", "a pinned", "b pinned"), talk.shown.map { it.first })
+        // The first one has had its turn.
+        assertNull(talk.pictures.redraw(drawn(a)))
+        job.cancel()
     }
 
     @Test fun eachSlideStaysForEightSecondsAndNoneIsLost() = runBlocking {

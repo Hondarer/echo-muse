@@ -37,7 +37,7 @@ internal class ChatPictures(
 ) {
     data class Turn(val number: Int, val working: Boolean)
     /** [content] is the same for the same picture. */
-    class Loaded(val picture: Drawable, val content: Int)
+    class Loaded(@Volatile var picture: Drawable, val content: Int)
     /** [together] is how many pictures arrived at once. A [prompt] one belongs to what Muse says at that time. */
     private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long, val together: Int, val prompt: Boolean = false)
 
@@ -174,6 +174,24 @@ internal class ChatPictures(
             loaded.content !in current.contents -> hold(group)
         }
         true
+    }
+
+    /** Puts a new drawing of a slide in the place of the one that waits or is shown. Returns whether it is shown, or null if it is neither. */
+    fun redraw(picture: SlidePicture): Boolean? = synchronized(slides) {
+        fun Group.find() = pictures.lastOrNull { (it.loaded.picture as? SlidePicture)?.id == picture.id }?.loaded
+        held?.find()?.let {
+            it.picture = picture
+            return@synchronized false
+        }
+        val group = visible() ?: return@synchronized null
+        val loaded = group.find() ?: return@synchronized null
+        val old = loaded.picture
+        val current = old === slides.current
+        // One that has had its turn does not come again by itself.
+        if (!current && old !in slides.left || current && !swap(old, picture)) return@synchronized null
+        loaded.picture = picture
+        slides.redraw(old, picture)
+        current
     }
 
     /** Runs until cancelled. */

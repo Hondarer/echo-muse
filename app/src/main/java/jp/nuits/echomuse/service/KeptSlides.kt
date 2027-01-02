@@ -44,8 +44,8 @@ internal class KeptSlides(
     interface Drawing {
         /** Draws a slide that Muse sends. The function loads an image from the VM. */
         suspend fun make(slide: JSONObject?, load: suspend (String) -> Drawable): Made
-        /** The slide as it was. A pinned one leads to its [page]. */
-        fun card(entry: SlideEntry, content: SlideContent): SlidePicture
+        /** The slide as it was. A pinned one has a pin, which leads to its [page] unless it is [inCall]. */
+        fun card(entry: SlideEntry, content: SlideContent, inCall: Boolean = false): SlidePicture
         /** Where the user can take a pinned slide off. */
         fun page(entry: SlideEntry, content: SlideContent): Drawable
         /** The picture as it looks on the gray of the cards. */
@@ -98,6 +98,35 @@ internal class KeptSlides(
 
     private fun content(picture: SlidePicture) = SlideContent(picture.slide.toString(), picture.usage?.toString(), png(picture.bitmap))
 
+    /** Takes note of the slide that had to make room, if that is wanted. */
+    private class Room(replaceOldest: Boolean) {
+        var left: SlideEntry? = null
+        val make: ((SlideEntry) -> Unit)? = if (replaceOldest) { entry -> left = entry } else null
+    }
+
+    /** It is no longer pinned, and Muse should know which one it was. */
+    private fun tell(room: Room, answer: JSONObject) = room.left?.let {
+        screen.removed(it.id)
+        answer.put("unpinned", JSONObject().put("id", it.id).put("title", it.title))
+    }
+
+    /** Pins a slide that a call has just shown. Returns the slides whose pin has changed by that, as they look now. Either way, [answer] tells. */
+    fun pinShown(picture: SlidePicture, replaceOldest: Boolean, answer: JSONObject): List<SlidePicture> = try {
+        val room = Room(replaceOldest)
+        val result = store.pin(owner(), picture.id, room.make)
+        tell(room, answer)
+        val told = if (result == SlideStore.Result.PINNED) told(picture.id) else refused(result, picture.id)
+        if (told.getBoolean("pinned")) for (key in listOf("pinned", "pinned_until", "takes_turns", "note")) answer.put(key, told.opt(key))
+        else answer.put("pinned", false).put("pin_problem", told.apply { remove("pinned") })
+        if (result == SlideStore.Result.PINNED) listOfNotNull(room.left?.id, picture.id).mapNotNull(::callCard) else emptyList()
+    } catch (_: SQLiteException) {
+        CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
+        answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
+        emptyList()
+    }
+
+    private fun callCard(id: String) = store.read(owner(), id)?.let { (entry, content) -> draw.card(entry, content, inCall = true) }
+
     /** Takes it off the standby screen, also if its time has just ended there. Returns false if it was not pinned. */
     fun unpin(id: String): Boolean = store.unpin(owner(), id).also { screen.removed(id) }
 
@@ -127,32 +156,37 @@ internal class KeptSlides(
         }
     }
 
-    suspend fun pin(args: JSONObject, load: suspend (String) -> Drawable): JSONObject = order.withLock {
+    suspend fun pin(args: JSONObject, slides: Slides? = null, load: suspend (String) -> Drawable): JSONObject = order.withLock {
         val fresh = args.has("slide")
         if (fresh && args.optString("id").isNotEmpty()) return not("pinned", "invalid_params", "Give either id or slide.")
         var extra = JSONObject()
+        val room = Room(args.optBoolean(REPLACE))
         val (id, result) = if (fresh) {
             // Nothing is drawn or loaded for a slide that cannot be pinned. This is checked again at the end, because drawing takes a while.
             val again = args.optJSONObject("slide")?.let { store.isAgain(owner(), it.toString()) } == true
-            if (!again && store.pinned(owner()).size >= SlideStore.PINS) return refused(SlideStore.Result.LIMIT, "")
+            if (!again && room.make == null && store.pinned(owner()).size >= SlideStore.PINS) return refused(SlideStore.Result.LIMIT, "")
             val made = draw.make(args.optJSONObject("slide"), load)
             extra = made.answer
             val picture = made.picture ?: return extra.apply { remove("shown") }.put("pinned", false)
-            store.addPinned(owner(), picture.id, title(picture), content(picture)).also { (id, _) -> if (id != picture.id) return told(id).put("appears", "in_turn") }
+            store.addPinned(owner(), picture.id, title(picture), content(picture), room.make).also { (id, _) -> if (id != picture.id) return told(id).put("appears", "in_turn") }
         } else {
             val id = store.find(owner(), args.optString("id"))?.id ?: args.optString("id")
-            id to store.pin(owner(), id)
+            id to store.pin(owner(), id, room.make)
         }
         if (result != SlideStore.Result.PINNED) return refused(result, id)
         val st = state()
-        if (fresh) screen.arrived { pinnedCard(id) }
+        room.left?.let { left -> callCard(left.id)?.let { slides?.update(it) } }
+        // In a call, it appears there, and then not again as a new one.
+        val inCall = slides != null && callCard(id)?.let { slides.pinned(it) } == true
+        if (fresh && !inCall) screen.arrived { pinnedCard(id) }
         val appears = when {
+            inCall -> "in_call"
             !fresh -> "in_turn"
             st.nightDimEnabled -> "after_night_mode"
             st.callPhase != CallPhase.IDLE -> "after_call"
             else -> "now"
         }
-        told(id).put("appears", appears).apply { for (key in listOf("usage", "hint", "used_up")) put(key, extra.opt(key)) }
+        told(id).put("appears", appears).apply { for (key in listOf("usage", "hint", "used_up")) put(key, extra.opt(key)) }.also { tell(room, it) }
     }
 
     /** The old content stays if the new one cannot be drawn. */
@@ -163,7 +197,7 @@ internal class KeptSlides(
         val picture = made.picture ?: return (store.find(owner(), id) ?: return unknown("updated", id)).let { told(made.answer.apply { remove("shown") }.put("updated", false), it) }
         // The user can have deleted it meanwhile.
         val entry = store.update(owner(), id, title(picture), content(picture)) ?: return unknown("updated", id)
-        screen.updated(id) { standby -> store.read(owner(), id)?.let { (now, content) -> draw.card(if (standby) now else now.copy(until = null), content) } }
+        screen.updated(id) { standby -> store.read(owner(), id)?.let { (now, content) -> draw.card(now, content, inCall = !standby) } }
         told(JSONObject().put("updated", true), entry).apply { for (key in listOf("usage", "hint", "used_up")) put(key, made.answer.opt(key)) }
     }
 
@@ -177,7 +211,7 @@ internal class KeptSlides(
 
     /** An [id] tells that the new slide is there, only not pinned. */
     private fun refused(result: SlideStore.Result, id: String): JSONObject = when (result) {
-        SlideStore.Result.LIMIT -> not("pinned", "limit", "${SlideStore.PINS} slides are pinned already. Ask the user which one to take off with $UNPIN. To change one that is pinned, use $UPDATE.").also(::listed)
+        SlideStore.Result.LIMIT -> not("pinned", "limit", "${SlideStore.PINS} slides are pinned already. Ask the user which one to take off with $UNPIN, or whether the one that ends first should go ($REPLACE). To change one that is pinned, use $UPDATE.").also(::listed)
         else -> unknown("pinned", id)
     }.apply { if (id.isNotEmpty() && result != SlideStore.Result.NOT_FOUND) put("id", id) }
 
@@ -217,7 +251,7 @@ internal class KeptSlides(
         return told(id)
     }
 
-    private fun take(id: String) = if (unpin(id)) JSONObject().put("removed", true).put("id", id) else notPinned("removed", id)
+    private suspend fun take(id: String, slides: Slides?) = if (unpin(id)) JSONObject().also { callCard(id)?.let { card -> slides?.update(card) } }.put("removed", true).put("id", id) else notPinned("removed", id)
 
     private fun describe(entry: SlideEntry, content: SlideContent) = describe(entry).put("slide", JSONObject(content.slide)).put("usage", content.usage?.let(::JSONArray))
 
@@ -226,8 +260,7 @@ internal class KeptSlides(
     private suspend fun open(id: String, slides: Slides?): JSONObject {
         if (slides == null) return not("shown", "no_call", "Slides open only during a call. Outside one, the pinned slides take their turns on the standby screen.")
         val (entry, content) = store.read(owner(), id) ?: return unknown("shown", id)
-        // The button that leads to the page is only for the standby screen.
-        if (!slides.show(draw.card(entry.copy(until = null), content))) return not("shown", "too_many", "Too many slides wait. Open it after these.")
+        if (!slides.show(draw.card(entry, content, inCall = true))) return not("shown", "too_many", "Too many slides wait. Open it after these.")
         return describe(entry, content).put("shown", true).put("note", "The slide is as it was at made_at.")
     }
 
@@ -241,12 +274,12 @@ internal class KeptSlides(
     suspend fun run(command: String, args: JSONObject, slides: Slides?, load: suspend (String) -> Drawable, upload: suspend (String, ByteArray) -> String): JSONObject {
         val id = args.optString("id")
         return when (command) {
-            PIN -> pin(args, load)
+            PIN -> pin(args, slides, load)
             UPDATE -> update(args, load)
             LIST -> JSONObject().also(::listed).put("room_for_pins", SlideStore.PINS - store.pinned(owner()).size).also(::turns)
             READ -> read(id)
             EXTEND -> extend(id)
-            UNPIN -> take(id)
+            UNPIN -> take(id, slides)
             OPEN -> open(id, slides)
             IMAGE -> image(id, upload)
             else -> throw CommandFailure("unsupported", "unknown command: $command")
@@ -258,6 +291,7 @@ internal class KeptSlides(
         const val VIEW = "pin_"
         /** The end of the name of the page on which the user can take the pin off. */
         const val OFF = "_off"
+        const val REPLACE = "replace_oldest"
         const val PIN = "echo_muse.slide.pin"
         const val UPDATE = "echo_muse.slide.update"
         const val LIST = "echo_muse.slide.list"
@@ -273,6 +307,9 @@ internal class KeptSlides(
         fun png(picture: Bitmap): ByteArray = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
         fun bitmap(content: SlideContent): Bitmap = checkNotNull(BitmapFactory.decodeByteArray(content.png, 0, content.png.size))
+
+        /** For each command that pins. */
+        val replace = Parameter(JsonType.BOOLEAN, "true to take off the pinned slide that ends first if ${SlideStore.PINS} are pinned already. It becomes an earlier slide, and unpinned tells which one it was. If missing, the new pin is refused instead.")
 
         /** [slides] gives those of the present call, or null without one. */
         fun commands(session: LinkSession, allowed: () -> Unit, kept: () -> KeptSlides?, slides: () -> Slides?): List<Command> {
@@ -299,11 +336,12 @@ internal class KeptSlides(
                 }
             return listOf(
                 command(
-                    PIN, "Keep a slide on the standby screen for ${SlideStore.KEPT.toHours()} hours (ピン止め), also outside a call. Give the id of any kept slide, or a new slide, which then appears with a sound. " +
+                    PIN, "Keep a slide on the standby screen for ${SlideStore.KEPT.toHours()} hours (ピン止め), also outside a call. Give the id of any kept slide, or a new slide, which then appears with a sound. In a call, the slide appears at once. " +
                         "With neither, it is the last one made. See echo_muse.slide.guide.",
                     optional = mapOf(
                         "id" to any,
                         "slide" to Parameter(JsonType.OBJECT, "A new slide as described by echo_muse.slide.guide, instead of id."),
+                        REPLACE to replace,
                     ),
                 ),
                 command(

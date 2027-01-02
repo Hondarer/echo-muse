@@ -85,6 +85,12 @@ internal class PictureSlides(private val clock: () -> Long) {
         missed = null
     }
 
+    /** [picture] has a new drawing. Its turn and its time stay. */
+    fun redraw(picture: Drawable, new: Drawable) {
+        val at = pictures.indexOf(picture)
+        if (at >= 0) pictures[at] = new
+    }
+
     /** The user chose [picture]. Returns false if it is not one of these. */
     fun choose(picture: Drawable): Boolean {
         val at = pictures.indexOf(picture)

@@ -392,13 +392,14 @@ internal class SlidePanel(private val resources: Resources, private val now: Zon
         restore()
     }
 
-    private companion object {
+    companion object {
+        /** Where the line with the title ends. */
         const val TOP = 62f
-        const val BOTTOM = 350f
-        const val GAP = 16f
-        const val LEAD = 1.35f
+        private const val BOTTOM = 350f
+        private const val GAP = 16f
+        private const val LEAD = 1.35f
         /** Nothing smaller, so that it can be read from a little away. */
-        val SIZES = listOf(30f, 27f, 24f, 22f, 20f)
-        const val NOT_FIRST = "、。」）)・ー,.!?！？"
+        private val SIZES = listOf(30f, 27f, 24f, 22f, 20f)
+        private const val NOT_FIRST = "、。」）)・ー,.!?！？"
     }
 }

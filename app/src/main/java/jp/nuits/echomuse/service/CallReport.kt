@@ -23,7 +23,7 @@ internal class CallReport(
     /** Only the first [reason] counts. What follows is the connection being closed. */
     @Synchronized
     fun ended(reason: String, userSpoke: Boolean, museSpoke: Boolean) {
-        if (end == null) end = End(resultOf(reason, userSpoke), userSpoke, museSpoke, clock() - start)
+        if (end == null) end = End(resultOf(reason, userSpoke, museSpoke), userSpoke, museSpoke, clock() - start)
     }
 
     @Synchronized
@@ -41,7 +41,8 @@ internal class CallReport(
         const val OPERATION = "auto_call.report"
 
         val MEANINGS = mapOf(
-            "no_answer" to "Nobody answered.",
+            "no_answer" to "You spoke, and nobody answered.",
+            "not_spoken" to "Your first words did not come in time or could not be played, so the user heard only the sounds. This does not tell whether somebody is there.",
             "silence" to "The user talked with you and then said nothing more.",
             "user_hung_up" to "The user ended the call by hand.",
             "ended_by_talking" to "The conversation came to its goodbye.",
@@ -52,14 +53,17 @@ internal class CallReport(
         )
 
         /** [reason] is that of the device or of the library for calls. */
-        fun resultOf(reason: String, userSpoke: Boolean) = when (reason) {
+        fun resultOf(reason: String, userSpoke: Boolean, museSpoke: Boolean) = when (reason) {
             "user_hangup", "back_button" -> "user_hung_up"
             "phone_call" -> "phone_call"
-            "idle_timeout", "no_speech" -> if (userSpoke) "silence" else "no_answer"
-            "overall_timeout" -> if (userSpoke) "time_limit" else "no_answer"
+            "idle_timeout", "no_speech" -> if (userSpoke) "silence" else unanswered(museSpoke)
+            "overall_timeout" -> if (userSpoke) "time_limit" else unanswered(museSpoke)
             "farewell", "completed" -> "ended_by_talking"
             "remote_stop", "remote_end" -> "ended_by_muse"
             else -> "connection_lost"
         }
+
+        /** Without words from Muse there was nothing to answer. */
+        private fun unanswered(museSpoke: Boolean) = if (museSpoke) "no_answer" else "not_spoken"
     }
 }

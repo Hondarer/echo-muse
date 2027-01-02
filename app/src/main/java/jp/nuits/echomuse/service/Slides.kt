@@ -40,18 +40,28 @@ internal class Slides(
     private val resources: Resources,
     /** Gets each new slide, because Muse can still ask for it after the call. Returns false if it could not be kept, and then it has no id for Muse. */
     private val keep: (SlidePicture) -> Boolean = { true },
+    /** Pins a slide that was kept, and adds to the answer how that went. Returns new drawings of the slides whose pin has changed. */
+    private val pin: (SlidePicture, replaceOldest: Boolean, JSONObject) -> List<SlidePicture> = { _, _, _ -> emptyList() },
+    /** Puts a new drawing in the place of the same slide, if that is shown or waits. Returns whether it did. */
+    private val redraw: (SlidePicture, sound: Boolean) -> Boolean = { _, _ -> false },
     private val showPanel: (Drawable) -> Boolean,
 ) {
+    /** A new slide is pinned as well. */
+    class Pin(val replaceOldest: Boolean = false)
+
     private val order = Mutex()
     @Volatile var recent = emptyList<SlidePicture>()
         private set
     val last get() = recent.lastOrNull()
 
-    suspend fun show(slide: JSONObject?, active: () -> Boolean = { true }, load: suspend (String) -> Drawable): JSONObject = order.withLock {
+    suspend fun show(slide: JSONObject?, active: () -> Boolean = { true }, pinned: Pin? = null, load: suspend (String) -> Drawable): JSONObject = order.withLock {
         val (picture, answer) = make(resources, slide, active, load)
         if (picture == null) return@withLock answer
         if (!open(picture)) return@withLock refused("too_many")
-        if (!keep(picture)) answer.remove("id")
+        val kept = keep(picture)
+        if (!kept) answer.remove("id")
+        // It appears with its own sound, so the pin makes none.
+        if (pinned != null) if (kept) pin(picture, pinned.replaceOldest, answer).forEach { renew(it, sound = false) } else answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
         answer.put("shown", true)
     }
 
@@ -59,9 +69,17 @@ internal class Slides(
     suspend fun show(picture: SlidePicture): Boolean = order.withLock { open(picture) }
 
     /** What this call has shown has a new content. */
-    suspend fun update(picture: SlidePicture) = order.withLock { recent = recent.map { if (it.id == picture.id) picture else it } }
+    suspend fun update(picture: SlidePicture) { order.withLock { renew(picture, sound = false) } }
 
-    private fun open(picture: SlidePicture) = showPanel(picture).also { if (it) recent = (recent + picture).takeLast(LIMIT) }
+    /** A slide was pinned. Its pin appears with a sound if it is there, and otherwise the slide does. Returns false if too many wait. */
+    suspend fun pinned(picture: SlidePicture): Boolean = order.withLock { renew(picture, sound = true) || open(picture) }
+
+    private fun renew(picture: SlidePicture, sound: Boolean): Boolean {
+        recent = recent.map { if (it.id == picture.id) picture else it }
+        return redraw(picture, sound)
+    }
+
+    private fun open(picture: SlidePicture) = showPanel(picture).also { if (it) recent = (recent.filter { old -> old.id != picture.id } + picture).takeLast(LIMIT) }
 
     companion object {
         const val LIMIT = 5
@@ -93,7 +111,7 @@ How to write:
 - Use real numbers only, with their source or date in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
-- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. Pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.
+- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. For a new slide in a call, give show "pin":true. Otherwise pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. In a call, the slide then appears at once. At most 20 are pinned. Use "replace_oldest":true only if the user wants the oldest one to go then. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.
 - On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}"""
@@ -154,9 +172,9 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
             answerCommand(GUIDE) { JSONObject().put("guide", TEXT) }
         }
 
-        suspend fun answer(current: () -> Slides?, slide: JSONObject?, load: suspend (String) -> Drawable): JSONObject {
+        suspend fun answer(current: () -> Slides?, slide: JSONObject?, pinned: Pin? = null, load: suspend (String) -> Drawable): JSONObject {
             val call = current() ?: return refused("no_call")
-            val answer = withContext(Dispatchers.Default) { call.show(slide, { current() === call }, load) }
+            val answer = withContext(Dispatchers.Default) { call.show(slide, { current() === call }, pinned, load) }
             return if (current() === call) answer else refused("no_call")
         }
 
@@ -165,9 +183,10 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
             "Show a slide that you write as data (list, steps, table, figures, chart, drawing) on this device in a call. " +
                 "Use it, not a generated image, when a visual helps you explain. Read echo_muse.slide.guide once per chat first. Not for photos.",
             required = mapOf("slide" to Parameter(JsonType.OBJECT, "A slide as described by echo_muse.slide.guide.")),
+            optional = mapOf("pin" to Parameter(JsonType.BOOLEAN, "true to pin it to the standby screen as well (ピン止め), see echo_muse.slide.guide. Not pinned if missing."), KeptSlides.REPLACE to KeptSlides.replace),
         ) { args ->
             allowed()
-            val result = answer(current, args.optJSONObject("slide")) { MusePictures.decode(MusePictures.download(session, it)) }
+            val result = answer(current, args.optJSONObject("slide"), if (args.optBoolean("pin")) Pin(args.optBoolean(KeptSlides.REPLACE)) else null) { MusePictures.decode(MusePictures.download(session, it)) }
             CallDiagnostics.record(SHOW, when (result.optString("reason")) {
                 "no_call" -> "no_call"
                 "used_up" -> "ok"

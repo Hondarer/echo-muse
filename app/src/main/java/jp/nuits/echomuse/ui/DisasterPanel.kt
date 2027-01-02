@@ -1225,9 +1225,14 @@ internal class DisasterPanel(private val context: Context, private val areas: Ma
 
         /** Round like the buttons of the standby screen. */
         fun Canvas.backButton(x: Float, y: Float, color: Int = BUTTON) {
+            button(x, y, color)
+            arrow(x, y, false, Color.WHITE)
+        }
+
+        /** Without what is on it. */
+        fun Canvas.button(x: Float, y: Float, color: Int = BUTTON) {
             drawCircle(x, y, 21f, fill(color))
             drawCircle(x, y, 20.5f, line(0x2BFFFFFF, 1f))
-            arrow(x, y, false, Color.WHITE)
         }
 
         /** The middle of its three corners is at the point. With the middle of its width there, it looks too far to its open side. */

@@ -33,9 +33,11 @@ class CallReportTest {
             "user_hangup" to "user_hung_up", "back_button" to "user_hung_up", "farewell" to "ended_by_talking", "remote_end" to "ended_by_muse",
             "idle_timeout" to "silence", "overall_timeout" to "time_limit", "media_lost" to "connection_lost", "failed" to "connection_lost",
         )) {
-            assertEquals(result, CallReport.resultOf(reason, userSpoke = true))
+            assertEquals(result, CallReport.resultOf(reason, userSpoke = true, museSpoke = true))
             assertTrue(result in CallReport.MEANINGS)
         }
-        assertEquals("no_answer", CallReport.resultOf("overall_timeout", userSpoke = false))
+        assertEquals("no_answer", CallReport.resultOf("overall_timeout", userSpoke = false, museSpoke = true))
+        for (reason in listOf("idle_timeout", "overall_timeout")) assertEquals("not_spoken", CallReport.resultOf(reason, userSpoke = false, museSpoke = false))
+        assertTrue("not_spoken" in CallReport.MEANINGS)
     }
 }

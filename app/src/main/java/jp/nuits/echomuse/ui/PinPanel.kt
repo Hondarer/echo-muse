@@ -3,8 +3,7 @@ package jp.nuits.echomuse.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
@@ -18,7 +17,8 @@ import jp.nuits.echomuse.service.Slides
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_X
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_Y
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.BUTTON
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.DETAIL_GAP
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.EDGE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEAD
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEIGHT
@@ -26,8 +26,8 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.TILE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.TITLE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.WIDTH
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.arrow
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.backButton
+import jp.nuits.echomuse.ui.DisasterPanel.Companion.button
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
@@ -56,23 +56,27 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
 
     private fun picture(draw: Canvas.() -> Unit): Bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also { Canvas(it).draw() }
 
-    /** The slide gets a little smaller, so that the line below it covers nothing. */
-    override fun card(entry: SlideEntry, content: SlideContent): SlidePicture {
+    /** Only the line with the title is drawn again, beside the button. What is below it stays as it was. */
+    override fun card(entry: SlideEntry, content: SlideContent, inCall: Boolean): SlidePicture {
         if (entry.until == null) return KeptPicture(context, KeptSlides.bitmap(content), entry, content, emptyList())
-        val words = context.getString(R.string.pinned_as_of, TIME.format(local(entry.madeAt)))
-        val font = paint(15f, false, SOFT)
-        val button = RectF(WIDTH - EDGE - 62 - font.measureText(words), HEIGHT - 34f, WIDTH - EDGE, HEIGHT - 8f)
+        val slide = JSONObject(content.slide)
+        val title = slide.getString("title")
+        val detail = slide.optString("detail")
+        val time = context.getString(R.string.pinned_as_of, TIME.format(local(entry.madeAt)))
+        val timeLeft = WIDTH - EDGE - paint(AS_OF, false).measureText(time)
+        val titleWidth = paint(TITLE, true).measureText(title)
+        val all = titleWidth + if (detail.isEmpty()) 0f else DETAIL_GAP + paint(DETAIL, false).measureText(detail)
+        val fit = minOf(1f, (timeLeft - TIME_GAP - HEAD) / all)
         val bitmap = picture {
-            val left = (WIDTH - WIDTH * SCALE) / 2
-            drawBitmap(KeptSlides.bitmap(content), null, RectF(left, 0f, WIDTH - left, HEIGHT * SCALE), Paint(Paint.FILTER_BITMAP_FLAG))
-            drawRoundRect(button, 13f, 13f, fill(BUTTON))
-            icon(button.left + 10, button.top + 4, 18)
-            drawText(words, button.left + 33, button.bottom - 7.5f, font)
-            arrow(button.right - 13, button.centerY(), true, Color.WHITE)
+            val below = Rect(0, SlidePanel.TOP.toInt(), WIDTH, HEIGHT)
+            drawBitmap(KeptSlides.bitmap(content), below, below, null)
+            button(BACK_X, BACK_Y)
+            icon(BACK_X - ICON / 2f, BACK_Y - ICON / 2f, ICON)
+            text(title, HEAD, 44f, TITLE * fit, bold = true)
+            if (detail.isNotEmpty()) text(detail, HEAD + (titleWidth + DETAIL_GAP) * fit, 44f, DETAIL * fit, SOFT)
+            text(time, timeLeft, 44f, AS_OF, SOFT)
         }
-        // Larger than what is drawn, for a finger.
-        val touch = RectF(button.left - 20, button.top - 22, WIDTH.toFloat(), HEIGHT.toFloat())
-        return KeptPicture(context, bitmap, entry, content, listOf(touch to KeptSlides.VIEW + entry.id + KeptSlides.OFF))
+        return KeptPicture(context, bitmap, entry, content, if (inCall) emptyList() else listOf(RectF(0f, 0f, HEAD, SlidePanel.TOP + 6) to KeptSlides.VIEW + entry.id + KeptSlides.OFF))
     }
 
     override fun page(entry: SlideEntry, content: SlideContent): Drawable = PinPage(context, picture {
@@ -104,7 +108,9 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
     }
 
     companion object {
-        private const val SCALE = .93f
+        private const val ICON = 24
+        private const val AS_OF = 15f
+        private const val TIME_GAP = 16f
         private val TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
         /** Where the button to take it off lies on the page. */
         val HOLD = RectF(190f, 246f, 550f, 318f)

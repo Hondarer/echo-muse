@@ -95,9 +95,16 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         /** It is an earlier slide from now on, and the last of them to be deleted. */
         fun leave(id: String) = set(id, null, next())
 
-        fun pin(id: String): Result {
+        /** Without room, the pinned slide that ends first becomes an earlier one and goes to [makeRoom]. If that is null, the new one is refused. */
+        fun pin(id: String, makeRoom: ((SlideEntry) -> Unit)? = null): Result {
             val entry = find(id) ?: return Result.NOT_FOUND
-            if (entry.until == null && pinned().size >= PINS) return Result.LIMIT
+            if (entry.until == null && pinned().size >= PINS) {
+                if (makeRoom == null) return Result.LIMIT
+                entries("until IS NOT NULL", "until, position LIMIT 1").single().let {
+                    leave(it.id)
+                    makeRoom(it)
+                }
+            }
             set(id, now + KEPT.toMillis(), if (entry.until != null) entry.position else next())
             return Result.PINNED
         }
@@ -155,15 +162,18 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
      * Keeps a new slide and pins it. If Muse sends the same one again shortly after, as after an answer that got lost, there is no second one. Returns the id under which it is there.
      * Without room, it is still kept as an earlier one.
      */
-    fun addPinned(owner: String, id: String, title: String, content: SlideContent): Pair<String, Result> = change(owner) {
+    fun addPinned(owner: String, id: String, title: String, content: SlideContent, makeRoom: ((SlideEntry) -> Unit)? = null): Pair<String, Result> = change(owner) {
         val same = again(content.slide)
         if (same != null) return@change same.id to pin(same.id)
         insert(id, title, content)
-        (id to pin(id)).also { trim() }
+        (id to pin(id, makeRoom)).also { trim() }
     }
 
-    /** Pins a slide for [KEPT] from now. One that is pinned already keeps its turn. */
-    fun pin(owner: String, id: String): Result = change(owner) { pin(id) }
+    /**
+     * Pins a slide for [KEPT] from now. One that is pinned already keeps its turn.
+     * If there is no room and [makeRoom] is given, the one that ends first is taken off and given to it.
+     */
+    fun pin(owner: String, id: String, makeRoom: ((SlideEntry) -> Unit)? = null): Result = change(owner) { pin(id, makeRoom) }
 
     /**
      * Gives a slide a new content under the same id. A pinned one stays pinned for [KEPT] from now and keeps its turn. An earlier one becomes the last to be deleted.

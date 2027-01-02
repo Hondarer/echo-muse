@@ -2004,7 +2004,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             callCard = CallCard.of(state, briefing?.panel)
             museCall = briefing as? MuseBriefing
             slides = appContext?.let { context ->
-                Slides(context.resources, keep = { keptSlides?.keep(it) == true }) { panel ->
+                Slides(
+                    context.resources, keep = { keptSlides?.keep(it) == true }, 
+                    pin = { picture, replaceOldest, answer -> keptSlides?.pinShown(picture, replaceOldest, answer).orEmpty() },
+                    redraw = { picture, sound -> redrawSlide(callGen, picture, sound) },
+                ) { panel ->
                     synchronized(callLock) { isCallGenActive(callGen) && showPanel(pairing.pairingId, panel) }
                 }
             }
@@ -2860,12 +2864,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     val before = _state.value.standbyCard as? SlidePicture
                     if (before?.id == id) card(true)?.let { new -> _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it } }
                     val slides = slides?.takeIf { activeCallGen != 0L } ?: return
-                    val new = if (slides.recent.any { it.id == id }) card(false) ?: return else return
-                    slides.update(new)
-                    synchronized(callLock) {
-                        val callGen = activeCallGen
-                        if (callGen != 0L && (_state.value.callPicture as? SlidePicture)?.id == id) showPicture(callGen, new, fromChat = false, sound = false)
-                    }
+                    if (slides.recent.any { it.id == id }) card(false)?.let { slides.update(it) }
                 }
                 override fun removed(id: String) {
                     val shown = _state.value.standbyCard
@@ -3875,6 +3874,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             if (pictures == null) showPicture(callGen, loaded.picture, fromChat = false)
             else isCallGenActive(callGen) && pictures.command(loaded)
         }
+    }
+
+    /** Puts a new drawing of a slide in the place of the same one, on the screen or while it waits. Returns false if it is not there. */
+    private fun redrawSlide(callGen: Long, new: SlidePicture, sound: Boolean): Boolean = synchronized(callLock) {
+        if (!isCallGenActive(callGen)) return false
+        val shown = callPictures?.redraw(new) ?: run {
+            // It can be there from before the call, or from before the chat was connected.
+            if ((_state.value.callPicture as? SlidePicture)?.id != new.id) return false
+            showPicture(callGen, new, fromChat = _state.value.callPictureFromChat, sound = false)
+        }
+        // One that waits makes its sound when it appears.
+        if (shown && sound) EarconPlayer.playPictureShown()
+        true
     }
 
     /** Shows a picture that the device has drawn. Returns false without a call, where the facts are useful as well. */

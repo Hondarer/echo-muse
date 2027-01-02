@@ -35,7 +35,7 @@ internal class DeviceLog(
                 "and median and max are levels, where limit and above counts as noise. ongoing=true means a lower sound that went on, such as a television, with a median from ongoing_from on (a setting of the user), and ongoing_ago how many seconds ago it was last there. seconds under quiet_for means that the device had not listened long enough.",
         ),
         CALLS(
-            "The first word after call tells how it started: wake (wake word), manual (tap), notice or briefing (by the device). The later ones tell how it went on and ended: " +
+            "The first word after call tells how it started: wake (wake word), manual (tap), notice or briefing (by the device), muse (by you). The later ones tell how it went on and ended: " +
                 "idle_timeout (nobody spoke), no_speech, farewell or completed (goodbye), user_hangup or back_button (by hand), remote_stop or remote_end (by Muse), overall_timeout (15 minutes), failed.",
         ),
         AUDIO(
