@@ -204,6 +204,36 @@ class StandbyDeckTest {
         assertEquals("news", shown)
     }
 
+    @Test fun aSwipeLeadsFromThePlainScreenToTheCards() = runBlocking {
+        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.NEWS to "")
+        assertNull(after(0))
+        // The screen has just come, so nothing has had its turn.
+        assertTrue(deck.enter(onward = true))
+        assertEquals("summary", after(29_000))
+        assertEquals("weather", after(1_000))
+        deck.putAway()
+        assertNull(after(0))
+        assertTrue(deck.enter(onward = false))
+        assertEquals("the last one is there again", "weather", after(29_000))
+        assertFalse("there is a card", deck.enter(onward = true))
+        deck.putAway()
+        assertTrue(deck.enter(onward = true))
+        assertEquals("news", after(29_000))
+        assertEquals("summary", after(1_000))
+        // Neither without a card, nor at night, in a call, or with the cards off.
+        deck.putAway()
+        val plain = state.value
+        for (st in listOf(
+            plain.copy(nightDimEnabled = true), plain.copy(cards = plain.cards.copy(enabled = false)), plain.copy(callPhase = CallPhase.LISTENING),
+            plain.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)), plain.copy(openNotice = notice), plain.copy(cards = plain.cards.copy(kinds = emptySet())),
+        )) {
+            state.value = st
+            assertFalse(deck.enter(onward = true))
+            assertFalse(deck.enter(onward = false))
+            assertNull(shown)
+        }
+    }
+
     @Test fun aSwipeDoesNotLeadOnInACall() = runBlocking {
         assertNull(after(0))
         assertEquals("summary", after(30_000))

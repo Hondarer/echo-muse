@@ -400,6 +400,8 @@ class MainActivity : Activity() {
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
     private var clockTouched = false
+    /** When the user wanted to go from the screen without a card to the cards. Without any, nothing changes then. */
+    private var cardsWantedMs = 0L
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -436,6 +438,8 @@ class MainActivity : Activity() {
         /** The circle of the button for the calls beside a card. */
         private const val CARD_AUTO_CALL = 40
         private const val SETTINGS_ROW = 52
+        /** A card takes a moment to be drawn. */
+        private const val CARDS_MS = 2_000L
         private const val BACKGROUND_INTERVAL_MS = 5 * 60_000L
         private const val BACKGROUND_RETRY_MS = 60_000L
         /** Diameter of the avatar on the call screen before scaling. */
@@ -866,7 +870,10 @@ class MainActivity : Activity() {
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
-        val panel = FrameLayout(context).apply { clipChildren = false }
+        val panel = PlainStandby(context, { !besideCard && !standbyChange.running && StandbyDeck.shown(EchoMuseRuntime.state.value) }) { onward ->
+            cardsWantedMs = SystemClock.uptimeMillis()
+            EchoMuseRuntime.openCards(onward)
+        }.apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val openNotice = {
             EchoMuseRuntime.state.value.standbyNotices.firstOrNull()?.let(EchoMuseRuntime::openNotice)
@@ -2436,7 +2443,7 @@ class MainActivity : Activity() {
         val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
         val beside = card != null || st.openNotice != null || st.phoneCard
         val turns = besideCard != beside
-        val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
+        val quick = clockTouched || SystemClock.uptimeMillis() - cardsWantedMs < CARDS_MS || noticeWasOpen != (st.openNotice != null)
         noticeWasOpen = st.openNotice != null
         val muted = st.hardwareMicMuted
         val silenced = muted && st.errorSeverity == ErrorSeverity.NONE

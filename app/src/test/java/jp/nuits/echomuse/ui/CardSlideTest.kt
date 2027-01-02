@@ -472,6 +472,39 @@ class CardSlideTest {
         assertEquals(listOf("up"), pressed)
     }
 
+    @Test fun thePlainScreenLeadsToTheCards() {
+        var ready = true
+        val wanted = mutableListOf<Boolean>()
+        var pressed = 0
+        val plain = PlainStandby(activity, { ready }) { wanted += it }
+        // A button in it, such as those of the music.
+        plain.addView(View(activity).apply { setOnClickListener { pressed++ } }, FrameLayout.LayoutParams(200, 100).apply { leftMargin = 500; topMargin = 360 })
+        (deck.parent as FrameLayout).addView(plain, FrameLayout.LayoutParams(960, 480))
+        plain.translationX = 4f
+        arrange()
+        for ((right, y) in listOf(-400f to 200f, -400f to 400f, 300f to 400f)) {
+            swipe(plain, right, x = 600f, y = y, up = false)
+            val moved = plain.translationX - 4
+            assertTrue("$moved", if (right < 0) moved in -60f..-40f else moved in 30f..60f)
+            MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 600f + right, y, 0).let(plain::dispatchTouchEvent)
+            idle(300)
+            assertEquals(4f, plain.translationX, 0f)
+        }
+        assertEquals(listOf(true, true, false), wanted)
+        assertEquals(0, pressed)
+        // Too short, up, and while it is not ready.
+        swipe(plain, -100f, x = 600f)
+        swipe(plain, 0f, -150f, x = 600f)
+        ready = false
+        swipe(plain, -400f, x = 600f)
+        idle(300)
+        assertEquals(3, wanted.size)
+        assertEquals(4f, plain.translationX, 0f)
+        swipe(plain, 0f, x = 600f, y = 400f, step = 2, rest = 0)
+        idle(100)
+        assertEquals(1, pressed)
+    }
+
     @Test fun afterASwipeToTheLeftOneToTheRightLeadsBack() {
         // From an opened page to the next one, which has an arrow of its own.
         val first = Card(Color.YELLOW, 1)
