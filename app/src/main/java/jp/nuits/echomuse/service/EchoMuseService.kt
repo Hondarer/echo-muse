@@ -13,7 +13,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
-import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
@@ -211,10 +210,7 @@ object EchoMuseRuntime {
             }
     }
 
-    private fun isMediaMuted(): Boolean {
-        val audio = appContext?.getSystemService(AudioManager::class.java) ?: return false
-        return CallVolume.muted(audio)
-    }
+    private fun isMediaMuted(): Boolean = appContext?.let(CallVolume::muted) == true
 
     /** The sounds of `sound.play` and of the end of a call, and a moment after them. */
     private val soundEcho = PlaybackEchoGuard()
@@ -774,8 +770,8 @@ object EchoMuseRuntime {
         _state.update { it.copy(noticeVolume = value) }
     }
 
-    /** The volume of the device, in percent. */
-    fun volumePercent() = appContext?.getSystemService(AudioManager::class.java)?.let(CallVolume::percent) ?: 0
+    /** The volume of Echo Muse, in percent. */
+    fun volumePercent() = appContext?.let(CallVolume::percent) ?: 0
 
     private var noticeSampleJob: Job? = null
 
@@ -918,7 +914,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - `${AutoCalls.STATUS}` and `.set`: 自動会話. `.start`: call the user yourself.
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
-- `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100%.
+- `echo_muse.audio.set_volume` (`.get_volume` first) and `echo_muse.display.set_brightness`: 0-100%.
 - For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
 - On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait and do not claim success: the device retries once and shows the result."""
 
@@ -994,11 +990,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
-                CallVolume.recover(ctx)
                 setCallMusicPercent(
                     ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
                 )
-                setVoiceBoost(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0))
+                // The volume needs it to recover. Loading it changes nothing.
+                val boost = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0).coerceIn(0, MAX_VOICE_BOOST)
+                CallVolume.voiceBoost = boost
+                _state.update { it.copy(voiceBoost = boost) }
+                CallVolume.recover(ctx, _state.value.noticeVolume)?.let(::setNoticeVolume)
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
@@ -1042,13 +1041,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
-    /** Keeps the music low when it starts during a call. */
+    /** Takes a change of the music that the app did not make as the phone's, and keeps the music low during a call. */
     private fun watchMusicVolume(ctx: Context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = CallVolume.volumeChanged(ctx)
         }
-        // AudioManager.VOLUME_CHANGED_ACTION is hidden. Only the system can send it.
-        ctx.registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        // Both actions are hidden. Only the system can send them. Muting alone may send only the second.
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
+        ctx.registerReceiver(receiver, filter)
         scope.launch {
             BluetoothMusic.state.map { it?.playing == true }.distinctUntilChanged().collect { playing ->
                 if (playing) CallVolume.musicStarted(ctx)
@@ -1122,17 +1123,19 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         earlyWarnings?.dismiss()
     }
 
+    /** How much quieter the music is than Echo Muse. The music changes at once, also during a call. */
     fun setVoiceBoost(db: Int) {
         val value = db.coerceIn(0, MAX_VOICE_BOOST)
-        CallVolume.voiceBoost = value
         if (_state.value.voiceBoost == value) return
-        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("voice_boost", value)?.apply()
+        val ctx = appContext ?: return
+        CallVolume.changeBoost(ctx, value)
+        ctx.getSharedPreferences("call", Context.MODE_PRIVATE).edit().putInt("voice_boost", value).apply()
         _state.update { it.copy(voiceBoost = value) }
     }
 
     /** Lets the user hear the volume of Muse's voice while choosing it. */
     fun playVoiceSample() {
-        appContext?.let(CallVolume::matchVoice)
+        appContext?.let(CallVolume::follow)
         EarconPlayer.playWakeChime()
     }
 
@@ -2098,7 +2101,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (!isCallGenActive(callGen)) return false
         CallDiagnostics.record("call", if (briefing is DisasterBriefing) "briefing" else if (briefing is MuseBriefing) "muse" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
-        appContext?.let(CallVolume::matchVoice)
+        appContext?.let(CallVolume::follow)
         // A report, a notice or Muse has had a chime of its own.
         if (briefing?.byDevice != true && !forNotices) EarconPlayer.playWakeChime()
 
@@ -4101,8 +4104,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 ),
             ) { params -> invokeGuarded("echo_muse.display.card", params) },
             Command(
+                name = "echo_muse.audio.get_volume",
+                description = "Get the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
+                    "The music follows it, a set difference below and lower in a call. music_percent is the music now. A phone changes only the music. " +
+                    "Read it before a relative change such as \"a little louder\", then call echo_muse.audio.set_volume. $PRIORITY",
+            ) { params -> invokeGuarded("echo_muse.audio.get_volume", params) },
+            Command(
                 name = "echo_muse.audio.set_volume",
-                description = "Set the volume of this Echo Show, also of your voice in a call, to the nearest supported step. Zero mutes playback. $PRIORITY",
+                description = "Set the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
+                    "The music follows it, a set difference below and lower in a call. A phone changes only the music. Zero silences both. " +
+                    "For a relative change such as \"a little louder\", read echo_muse.audio.get_volume first. $PRIORITY",
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },
             Command(
