@@ -77,6 +77,9 @@ internal object AutoCalls {
     /** Whether a notification of the iPhone may be read aloud: when a notice would start a call, so also only while the user lets the device start them. */
     fun mayRead(st: EchoMuseUiState, quiet: Boolean) = noticeBlocks(st, quiet).isEmpty()
 
+    /** Whether the user lets the device read notifications of the iPhone aloud at all. Only then may their text leave it. */
+    fun readsAloud(st: EchoMuseUiState) = st.readsIphone && st.autoCalls && st.noticeRatio != 0
+
     /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(
         "music_playing".takeIf { st.music?.playing == true },
