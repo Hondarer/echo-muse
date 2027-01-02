@@ -4,21 +4,28 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Handler
+import android.os.SystemClock
 import android.util.Log
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
  * The volume of Echo Muse, and the music that follows it.
  *
  * The volume of Echo Muse is how loud Muse's voice, the notices and the chimes are, the same in and out of a call.
  * They play on the voice call stream, with a gain for the steps in between. Only the Echo changes it: its volume
- * keys and set_volume. The music stream is the music, mostly from a phone over Bluetooth. It is [voiceBoost] dB
- * quieter, plus what the phone changed, and lower still during a call. A phone changes only the music, and is never
- * told about the changes here.
+ * keys and set_volume.
+ *
+ * The music stream is the music, mostly from a phone over Bluetooth. It passes four stages in series: the volume that
+ * the phone last asked for, [voiceBoost] dB less, [musicPercent] during a call, and the volume of Echo Muse. Its step
+ * is computed from these alone and written after every change of any of them. A step that the app did not write
+ * changes the phone's volume or mutes, and the computed step is written over it at once. The phone is never told,
+ * so its slider stays where it was.
  *
  * On Android 11, music from a phone over Bluetooth ignores audio focus ducking, so a call lowers the music stream
  * itself. The approach comes from MuseRooms, see THIRD_PARTY_NOTICES.md.
@@ -30,9 +37,13 @@ internal object CallVolume {
     private const val MUSIC = AudioManager.STREAM_MUSIC
     const val DEFAULT_PERCENT = 25
     private const val HUSH = 0.15f
-    private const val MAX_REPEATS = 3
-    /** The volume of Echo Muse that a key raises from after an upgrade with silent music. */
-    private const val FIRST_LOUD = 30f
+    /**
+     * How often the phone may send the same step again before the music stays there for [REPEAT_MS]. A slow finger on
+     * its slider sends about 8 volumes for each step, so only a phone that answers every write gets this far.
+     */
+    const val MAX_REPEATS = 20
+    /** A step sent again later than this counts anew. */
+    const val REPEAT_MS = 5_000L
     private const val TAG = "EchoMuse"
 
     /** The volume of a stream in dB at each step from [first] to [max]. */
@@ -71,38 +82,67 @@ internal object CallVolume {
         }
     }
 
-    /** [level] is the music outside the call, and [lowered] what it has during the call. */
-    internal data class Ducked(val level: Int, val lowered: Int)
-
     /**
-     * What is kept of the volume. [v] is the volume of Echo Muse in percent, and [lastV] the last one above 0.
-     * [t] is what the phone changed in dB, and [silent] whether the music was set to 0 outside the app.
-     * [m] is the music step outside a call.
+     * What is kept of the volume. [v] is the volume of Echo Muse and [p] the volume that the phone last asked for,
+     * both in percent of the music's range. [silent] is whether the music was set to 0 outside the app, and [before]
+     * the step that a mute left, or -1 when the phone set 0. [written] is the step that the app last wrote or read back.
      */
-    internal data class Saved(val v: Float, val lastV: Float, val t: Float, val silent: Boolean, val m: Int)
+    internal data class Saved(
+        val v: Float, val p: Float = 100f, val silent: Boolean = false, val before: Int = -1, val written: Int = -1,
+        val inCall: Boolean = false,
+    )
 
     /** Rounding alone never silences the music. */
     internal fun lowered(level: Int, percent: Int): Int =
         if (level == 0 || percent == 0) 0 else (level * percent / 100.0).roundToInt().coerceAtLeast(1)
 
-    /** The music step for [saved]: [boost] dB below the volume of Echo Muse, plus what the phone changed. */
-    internal fun target(saved: Saved, boost: Int, music: Curve): Int =
-        if (saved.v == 0f || saved.silent) 0 else music.nearest(music.dbAt(saved.v) - boost + saved.t)
+    /** The music in dB: the volume of Echo Muse, less what the phone took from its maximum, and [boost] dB less. */
+    internal fun musicDb(v: Float, p: Float, boost: Int, music: Curve) = music.dbAt(v) + music.dbAt(p) - music.db(music.max) - boost
 
-    /** The volume of Echo Muse set to [v], and the music that follows it. */
-    internal fun withVolume(saved: Saved, v: Float, boost: Int, music: Curve): Saved =
-        saved.copy(v = v, lastV = if (v > 0f) v else saved.lastV).let { it.copy(m = target(it, boost, music)) }
+    /** The volume of the phone at which the music is [db] loud. At most 100. */
+    internal fun phoneFor(db: Float, v: Float, boost: Int, music: Curve) = music.percentOf(db - music.dbAt(v) + music.db(music.max) + boost)
 
-    /** The phone set the music to [step]. It stays there, and the volume of Echo Muse too. */
-    internal fun fromPhone(saved: Saved, step: Int, boost: Int, music: Curve): Saved {
-        if (step == 0) return saved.copy(silent = true, m = 0)
-        val v = if (saved.v > 0f) saved.v else saved.lastV
-        return saved.copy(silent = false, t = music.db(step) - (music.dbAt(v) - boost), m = step)
+    /** The music step outside a call. */
+    internal fun step(saved: Saved, boost: Int, music: Curve): Int =
+        if (saved.v == 0f || saved.silent) 0 else music.nearest(musicDb(saved.v, saved.p, boost, music))
+
+    /**
+     * The step to write. While [parked], it is the phone's own, as a phone that connects learns the step from the
+     * Bluetooth stack.
+     */
+    internal fun output(saved: Saved, boost: Int, percent: Int, parked: Boolean, music: Curve): Int = when {
+        parked -> if (saved.silent) 0 else (saved.p * music.max / 100f).roundToInt().coerceIn(1, music.max)
+        saved.inCall -> lowered(step(saved, boost, music), percent)
+        else -> step(saved, boost, music)
     }
 
-    /** Whether [step] during a call is only the phone rounding the lowered music. */
-    internal fun rounding(step: Int, ducked: Ducked): Boolean =
-        ducked.level != ducked.lowered && abs(step - ducked.lowered) <= 1 && !(step == 0 && ducked.lowered > 0)
+    /**
+     * Whether the step [s] that the app did not write is a volume of the phone. One step away from the written one,
+     * and far from the phone's own, it is a volume key that Android handled outside the app's screen. While parked,
+     * the written step is the phone's own.
+     */
+    internal fun fromPhone(saved: Saved, s: Int, parked: Boolean, max: Int): Boolean = when {
+        s == 0 -> false
+        saved.silent -> s != saved.before
+        else -> parked || abs(s - saved.written) != 1 || abs(s - saved.p * max / 100f) < 1.001f
+    }
+
+    /**
+     * What the step [s] that the app did not write changes. [zeroSent] is whether Android announced a volume of 0
+     * for the music, which a mute does not.
+     */
+    internal fun foreign(saved: Saved, s: Int, zeroSent: Boolean, parked: Boolean, boost: Int, music: Curve): Saved = when {
+        // A mute, or a key down from the first step, comes back at the step that it left.
+        s == 0 -> saved.copy(silent = true, before = if (zeroSent && saved.written != 1) -1 else saved.written)
+        fromPhone(saved, s, parked, music.max) -> saved.copy(p = 100f * s / music.max, silent = false)
+        saved.silent -> saved.copy(silent = false)
+        saved.v == 0f -> saved
+        // A key moves the music outside a call by one step, also during one.
+        else -> {
+            val next = (step(saved, boost, music) + (s - saved.written).sign).coerceIn(1, music.max)
+            saved.copy(p = phoneFor(music.db(next), saved.v, boost, music))
+        }
+    }
 
     /** The volume after a volume key: the next multiple of one music step. */
     internal fun keyed(v: Float, max: Int, up: Boolean): Float {
@@ -111,11 +151,20 @@ internal object CallVolume {
         return next.coerceIn(0f, max.toFloat()) * 100f / max
     }
 
-    /** The first volume after an upgrade, in which Muse was [boost] dB louder than the music at [step]. */
+    /**
+     * Takes over the version that kept what the phone changed as [t] dB and the music outside a call as [m]. The
+     * music stays as loud unless the phone's volume would be above 100.
+     */
+    internal fun migrated(v: Float, t: Float, silent: Boolean, m: Int, boost: Int, music: Curve): Saved {
+        val p = if (m > 0 && v > 0f) phoneFor(music.db(m), v, boost, music) else music.percentOf(music.db(music.max) + t)
+        return Saved(v, p, silent, before = -1, written = m)
+    }
+
+    /** The first volume after an upgrade from a version in which Muse was [boost] dB louder than the music at [step]. */
     internal fun upgraded(step: Int, boost: Int, music: Curve): Saved {
-        if (step == 0) return Saved(0f, FIRST_LOUD, 0f, silent = false, m = 0)
+        if (step == 0) return Saved(0f, written = 0)
         val v = music.percentOf(music.db(step) + boost)
-        return Saved(v, v, music.db(step) - (music.dbAt(v) - boost), silent = false, m = step)
+        return Saved(v, phoneFor(music.db(step), v, boost, music), written = step)
     }
 
     /** An own notification volume after an upgrade, as loud as before. */
@@ -130,19 +179,24 @@ internal object CallVolume {
     }
 
     private var saved: Saved? = null
-    private var ducked: Ducked? = null
-
-    /** The music step read back after the app's own last change. Only another step comes from the phone. */
-    private var seen = -1
-
-    /** The step that the phone last sent during this call, and how often it sent it again since. */
-    private var sent: Int? = null
-    private var repeats = 0
-
     private var curves: Pair<Curve, Curve>? = null
+
+    /** Whether the music waits at the phone's own step. Not known at the start, and then not parked. */
+    private var park = MusicPark()
+    private var parked = false
+    private var timer: Handler? = null
+    private var again: Runnable? = null
+    private var retry: Runnable? = null
+
+    /** The step that the phone sent too often. The music stays there until [retry] or another change. */
+    private var held: Int? = null
+    private var sent: Int? = null
+    private var sentAt = 0L
+    private var repeats = 0
 
     /** How much of its volume the music keeps during a call. 100 leaves it alone, and 0 silences it. */
     @Volatile var musicPercent = DEFAULT_PERCENT
+        private set
 
     /** How much quieter the music is than Echo Muse, in dB. Set at the start, and then by [changeBoost]. */
     @Volatile var voiceBoost = 0
@@ -162,77 +216,41 @@ internal object CallVolume {
     private var phoneHere = false
 
     /**
-     * At the start of the app, after [voiceBoost]: restores the music if the app stopped during a call, and takes
-     * a change while it was away as the phone's. Returns [noticeVolume], converted after an upgrade.
+     * At the start of the app, after [voiceBoost] and [musicPercent]: takes a change while the app was away as it would
+     * have then, in the call if there was one, and writes the music without a call. Returns [noticeVolume], converted
+     * after an upgrade.
      */
     @Synchronized
     fun recover(ctx: Context, noticeVolume: Int?): Int? {
         val audio = audio(ctx) ?: return noticeVolume
-        val prefs = prefs(ctx)
-        val level = prefs.getInt("level", -1)
-        ducked = if (level >= 0) Ducked(level, prefs.getInt("lowered", level)) else null
         saved = null
+        park = MusicPark()
+        parked = false
+        release()
         val upgrade = load(ctx, audio)
-        if (ducked != null) end(ctx) else volumeChanged(ctx)
+        take(ctx, audio, zeroSent = false)
+        saved = state(ctx, audio).copy(inCall = false)
+        write(ctx, audio)
         follow(ctx)
         return if (upgrade && noticeVolume != null) upgradedNotice(noticeVolume, voiceBoost, musicCurve(audio)) else noticeVolume
     }
 
+    /** Also matches the voice, which Android may have changed for the call. */
     @Synchronized
     fun begin(ctx: Context) {
-        val audio = audio(ctx) ?: return
-        if (ducked != null || audio.isVolumeFixed) return
-        var now = state(ctx, audio)
-        val step = music(audio)
-        if (step != seen) now = keep(ctx, fromPhone(now, step, voiceBoost, musicCurve(audio)))
-        sent = null
-        repeats = 0
-        lower(ctx, audio, now.m)
-        follow(ctx)
+        if (call(ctx, true)) follow(ctx)
     }
 
-    /** The music returns to its volume outside the call, or to where the phone set it meanwhile. */
     @Synchronized
     fun end(ctx: Context) {
-        val last = ducked ?: return
-        val audio = audio(ctx) ?: return
-        var now = state(ctx, audio)
-        val step = music(audio)
-        if (step != seen && !rounding(step, last)) now = keep(ctx, fromPhone(now, step, voiceBoost, musicCurve(audio)))
-        setMusic(audio, now.m)
-        ducked = null
-        prefs(ctx).edit().clear().apply()
+        call(ctx, false)
     }
 
-    /** The volume may change shortly before or after this. */
+    /** A step that the app did not write is taken in, and the computed step is written over it at once. */
     @Synchronized
-    fun musicStarted(ctx: Context) {
-        sent = null
-        repeats = 0
-        volumeChanged(ctx)
-    }
-
-    /** A step of the music that the app did not set comes from the phone. In a call, the music is lowered again. */
-    @Synchronized
-    fun volumeChanged(ctx: Context) {
+    fun volumeChanged(ctx: Context, zeroSent: Boolean = false) {
         val audio = audio(ctx) ?: return
-        val now = state(ctx, audio)
-        val step = music(audio)
-        if (step == seen) return
-        val last = ducked
-        if (last == null) {
-            keep(ctx, fromPhone(now, step, voiceBoost, musicCurve(audio)))
-            seen = step
-            return
-        }
-        if (rounding(step, last)) return
-        repeats = if (step == sent) repeats + 1 else 0
-        sent = step
-        val next = keep(ctx, fromPhone(now, step, voiceBoost, musicCurve(audio)))
-        if (repeats <= MAX_REPEATS) return lower(ctx, audio, next.m)
-        // A phone that keeps sending it keeps it until the call ends.
-        duck(ctx, Ducked(next.m, step))
-        seen = step
+        if (take(ctx, audio, zeroSent)) write(ctx, audio)
     }
 
     /** The volume as Muse reads it. [musicPercent] is what the music stream has now. */
@@ -243,12 +261,15 @@ internal object CallVolume {
     /** All at once, so that a change in between cannot mix two volumes. */
     @Synchronized
     fun read(ctx: Context, audio: AudioManager): Reading {
-        val v = state(ctx, audio).v
-        val max = musicCurve(audio).max
-        val last = ducked
+        val now = state(ctx, audio)
+        val curve = musicCurve(audio)
+        val v = now.v
+        val max = curve.max
+        val m = step(now, voiceBoost, curve)
+        val lowering = now.inCall && !parked && !now.silent && held == null && lowered(m, musicPercent) != m
         return Reading(
             v.roundToInt(), if (v == 0f) 0 else (v * max / 100f).roundToInt().coerceAtLeast(1), max, muted = v == 0f,
-            lowering = last != null && last.level != last.lowered, musicPercent = (music(audio) * 100f / max).roundToInt(),
+            lowering = lowering, musicPercent = (music(audio) * 100f / max).roundToInt(),
         )
     }
 
@@ -263,11 +284,7 @@ internal object CallVolume {
     /** Sets the volume of Echo Muse. The music follows it. */
     @Synchronized
     fun setPercent(ctx: Context, percent: Float) {
-        val audio = audio(ctx) ?: return
-        // A change on the phone just before counts, although its broadcast may still be on the way.
-        volumeChanged(ctx)
-        val next = keep(ctx, withVolume(state(ctx, audio), percent, voiceBoost, musicCurve(audio)))
-        applyMusic(ctx, audio, next.m)
+        change(ctx) { it.copy(v = percent) }
         follow(ctx)
     }
 
@@ -282,15 +299,54 @@ internal object CallVolume {
         return next.roundToInt()
     }
 
-    /** Changes how much quieter the music is. The volume of Echo Muse and the phone's change stay. */
+    /** Changes how much quieter the music is. The volume of Echo Muse and the phone's stay. */
     @Synchronized
     fun changeBoost(ctx: Context, db: Int) {
         if (db == voiceBoost) return
-        volumeChanged(ctx)
-        voiceBoost = db
-        val audio = audio(ctx) ?: return
-        val now = state(ctx, audio)
-        applyMusic(ctx, audio, keep(ctx, now.copy(m = target(now, db, musicCurve(audio)))).m)
+        change(ctx) {
+            voiceBoost = db
+            it
+        }
+    }
+
+    /** Changes how much of its volume the music keeps during a call. Before [recover], it is only kept for it. */
+    @Synchronized
+    fun changePercent(ctx: Context, percent: Int) {
+        if (percent == musicPercent) return
+        if (saved == null) musicPercent = percent
+        else change(ctx) {
+            musicPercent = percent
+            it
+        }
+    }
+
+    /** Whether a phone is connected for its music, or null before that is known. */
+    @Synchronized
+    fun linked(ctx: Context, linked: Boolean?) {
+        park.follow(linked, SystemClock.elapsedRealtime())
+        repark(ctx)
+    }
+
+    /** Whether the phone says that it plays. Music that starts lets the phone's steps count anew. */
+    @Synchronized
+    fun phonePlays(ctx: Context, plays: Boolean) {
+        if (park.phone(plays)) change(ctx) { it }
+        repark(ctx)
+    }
+
+    /** Whether something else plays on the music stream here. Muse's own sounds play on the voice stream. */
+    @Synchronized
+    fun othersPlay(ctx: Context, plays: Boolean) {
+        park.local(plays, SystemClock.elapsedRealtime())
+        repark(ctx)
+    }
+
+    /** On [handler], the park looks again when one of its waits is over, and a held step ends. */
+    @Synchronized
+    fun watch(ctx: Context, handler: Handler) {
+        timer = handler
+        again = Runnable { repark(ctx) }
+        retry = Runnable { endHold(ctx) }
     }
 
     /** Gives the voice the volume of a notification until [endReading]. Null keeps the volume of Echo Muse. */
@@ -351,41 +407,116 @@ internal object CallVolume {
         if (!phoneHere) matchVoice(ctx)
     }
 
+    /** Returns whether the call has begun or ended by this. */
+    private fun call(ctx: Context, on: Boolean): Boolean {
+        val audio = audio(ctx) ?: return false
+        if (state(ctx, audio).inCall == on) return false
+        change(ctx) { it.copy(inCall = on) }
+        return true
+    }
+
+    /** Parks or unparks the music when that has changed, and looks again when the next wait is over. */
+    @Synchronized
+    private fun repark(ctx: Context) {
+        val now = SystemClock.elapsedRealtime()
+        again?.let { look ->
+            timer?.removeCallbacks(look)
+            park.nextMs(now)?.let { timer?.postDelayed(look, it) }
+        }
+        val next = park.parked(now)
+        if (next != parked) change(ctx) {
+            parked = next
+            it
+        }
+    }
+
+    /**
+     * A change of the volume of Echo Muse, the difference, the percentage, the call or the park. A step that the app
+     * did not write comes first, as its broadcast may still be on the way. Afterwards, the phone's steps count anew.
+     */
+    private inline fun change(ctx: Context, next: (Saved) -> Saved) {
+        val audio = audio(ctx) ?: return
+        take(ctx, audio, zeroSent = false)
+        saved = next(state(ctx, audio))
+        release()
+        write(ctx, audio)
+    }
+
+    /** Takes in a step of the music that the app did not write. Returns false if there is none. */
+    private fun take(ctx: Context, audio: AudioManager, zeroSent: Boolean): Boolean {
+        val now = state(ctx, audio)
+        val s = music(audio)
+        if (s == now.written) return false
+        val curve = musicCurve(audio)
+        val phone = fromPhone(now, s, parked, curve.max)
+        saved = foreign(now, s, zeroSent, parked, voiceBoost, curve)
+        if (!phone) {
+            release()
+            return true
+        }
+        // The same step again soon counts. After too many, the music stays there.
+        val time = SystemClock.elapsedRealtime()
+        repeats = if (s == sent && time - sentAt <= REPEAT_MS) repeats + 1 else 0
+        sent = s
+        sentAt = time
+        held = s.takeIf { repeats > MAX_REPEATS }
+        if (held != null) retry?.let { timer?.postDelayed(it, REPEAT_MS) }
+        // A phone that sends its volume knows it already.
+        if (park.phoneVolume()) parked = park.parked(time)
+        return true
+    }
+
+    /** Writes the computed step again after a while, so that the music never stays at the phone's step. */
+    @Synchronized
+    internal fun endHold(ctx: Context) {
+        if (held != null) change(ctx) { it }
+    }
+
+    private fun release() {
+        retry?.let { timer?.removeCallbacks(it) }
+        held = null
+        sent = null
+        repeats = 0
+    }
+
+    /** Writes the computed step first, and then keeps the step that Android has, also when it refused. */
+    private fun write(ctx: Context, audio: AudioManager) {
+        val now = state(ctx, audio)
+        set(audio, MUSIC, held ?: output(now, voiceBoost, musicPercent, parked, musicCurve(audio)))
+        keep(ctx, now.copy(written = music(audio)))
+    }
+
     private fun state(ctx: Context, audio: AudioManager): Saved {
         saved?.let { return it }
         load(ctx, audio)
         return checkNotNull(saved)
     }
 
-    /** Reads what is kept, or makes it from the music after an upgrade. Returns whether it did. */
+    /**
+     * Reads what is kept, or takes over what an older version kept. A call that it kept counts until [recover] has
+     * taken in what changed meanwhile. Returns whether the version was one before the volume of Echo Muse.
+     */
     private fun load(ctx: Context, audio: AudioManager): Boolean {
         val kept = volumePrefs(ctx)
+        if (kept.contains("p")) {
+            saved = Saved(
+                kept.getFloat("v", 0f), kept.getFloat("p", 100f), kept.getBoolean("silent", false),
+                kept.getInt("before", -1), kept.getInt("written", -1), kept.getBoolean("in_call", false),
+            )
+            return false
+        }
+        val call = prefs(ctx)
+        val level = call.getInt("level", -1).takeIf { it >= 0 }
         val upgrade = !kept.contains("v")
-        if (upgrade) keep(ctx, upgraded(ducked?.level ?: music(audio), voiceBoost, musicCurve(audio)))
-        else saved = Saved(
-            kept.getFloat("v", 0f), kept.getFloat("last_v", FIRST_LOUD), kept.getFloat("t", 0f),
-            kept.getBoolean("silent", false), kept.getInt("m", 0),
+        val curve = musicCurve(audio)
+        val taken = if (upgrade) upgraded(level ?: music(audio), voiceBoost, curve) else migrated(
+            kept.getFloat("v", 0f), kept.getFloat("t", 0f), kept.getBoolean("silent", false), kept.getInt("m", 0), voiceBoost, curve,
         )
-        seen = ducked?.lowered ?: checkNotNull(saved).m
-        sent = null
-        repeats = 0
+        val next = if (level == null) taken else taken.copy(written = call.getInt("lowered", level), inCall = true)
+        kept.edit().remove("t").remove("m").remove("last_v").apply()
+        call.edit().clear().apply()
+        keep(ctx, next)
         return upgrade
-    }
-
-    private fun applyMusic(ctx: Context, audio: AudioManager, m: Int) =
-        if (ducked != null) lower(ctx, audio, m) else setMusic(audio, m)
-
-    /** Saved before the change, so that an app that stops in between still restores the music. */
-    private fun lower(ctx: Context, audio: AudioManager, m: Int) {
-        val next = Ducked(m, lowered(m, musicPercent))
-        duck(ctx, next)
-        setMusic(audio, next.lowered)
-    }
-
-    /** Also when Android refuses the change, the step read back is the app's own. */
-    private fun setMusic(audio: AudioManager, step: Int) {
-        set(audio, MUSIC, step)
-        seen = music(audio)
     }
 
     /** The music step. A muted stream has none. */
@@ -408,18 +539,13 @@ internal object CallVolume {
         read ?: (Curve.even(1, musicMax) to Curve.even(voiceFirst, voiceMax)).also { Log.w(TAG, "Volume curves unavailable, using even ones") }
     }.also { curves = it }
 
-    private fun keep(ctx: Context, next: Saved): Saved {
-        volumePrefs(ctx).edit().putFloat("v", next.v).putFloat("last_v", next.lastV).putFloat("t", next.t)
-            .putBoolean("silent", next.silent).putInt("m", next.m).apply()
+    private fun keep(ctx: Context, next: Saved) {
+        volumePrefs(ctx).edit().putFloat("v", next.v).putFloat("p", next.p).putBoolean("silent", next.silent)
+            .putInt("before", next.before).putInt("written", next.written).putBoolean("in_call", next.inCall).apply()
         saved = next
-        return next
     }
 
-    private fun duck(ctx: Context, next: Ducked) {
-        prefs(ctx).edit().putInt("level", next.level).putInt("lowered", next.lowered).apply()
-        ducked = next
-    }
-
+    /** Also skips 0 over a muted stream, which would lose the step that Android keeps for its unmute. */
     private fun set(audio: AudioManager, stream: Int, index: Int) {
         if ((if (stream == MUSIC) music(audio) else audio.getStreamVolume(stream)) == index) return
         try {
@@ -431,7 +557,7 @@ internal object CallVolume {
 
     private fun audio(ctx: Context) = ctx.getSystemService(AudioManager::class.java)
 
-    /** Only during a call. [end] clears it. */
+    /** What the version before kept during a call. Only read to take it over. */
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("call_volume", Context.MODE_PRIVATE)
 
     private fun volumePrefs(ctx: Context) = ctx.getSharedPreferences("volume", Context.MODE_PRIVATE)

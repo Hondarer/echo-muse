@@ -110,6 +110,86 @@ class BluetoothMusicTest {
         assertEquals(MusicLink.State.OFF, link.state(player = false, now = 5_500))
     }
 
+    @Test fun theMusicWaitsForAPhoneThatConnects() {
+        val park = MusicPark()
+        // Not known yet.
+        assertFalse(park.parked(0))
+        assertNull(park.nextMs(0))
+        // No phone.
+        park.follow(false, 0)
+        assertTrue(park.parked(0))
+        assertNull(park.nextMs(0))
+        // It connects and learns the step.
+        park.follow(true, 1_000)
+        assertTrue(park.parked(1_000))
+        assertEquals(MusicPark.SETTLE_MS, park.nextMs(1_000))
+        assertTrue(park.parked(3_999))
+        assertFalse(park.parked(4_000))
+        assertNull(park.nextMs(4_000))
+        park.follow(true, 5_000)
+        assertFalse(park.parked(5_000))
+        // It goes away.
+        park.follow(false, 10_000)
+        assertTrue(park.parked(10_000))
+    }
+
+    @Test fun aPhoneThatPlaysOrSendsAVolumeIsNotWaitedFor() {
+        val park = MusicPark()
+        park.follow(false, 0)
+        park.follow(true, 1_000)
+        assertTrue(park.phone(true))
+        assertFalse(park.parked(1_000))
+        assertFalse(park.phone(true))
+        assertFalse(park.phone(false))
+        park.follow(false, 2_000)
+        assertTrue(park.parked(2_000))
+        // A volume while no phone is connected changes nothing.
+        assertFalse(park.phoneVolume())
+        park.follow(true, 3_000)
+        assertTrue(park.phoneVolume())
+        assertFalse(park.parked(3_000))
+        assertFalse(park.phoneVolume())
+        assertNull(park.nextMs(3_000))
+        // A phone that plays as it connects.
+        park.follow(false, 4_000)
+        park.phone(true)
+        park.follow(true, 5_000)
+        assertFalse(park.parked(5_000))
+    }
+
+    @Test fun aPhoneThereAtTheStartIsNotWaitedFor() {
+        val park = MusicPark()
+        park.follow(true, 0)
+        assertFalse(park.parked(0))
+        assertNull(park.nextMs(0))
+    }
+
+    @Test fun otherMusicHereIsNotParked() {
+        val park = MusicPark()
+        park.follow(false, 0)
+        park.local(true, 0)
+        assertFalse(park.parked(0))
+        assertNull(park.nextMs(0))
+        park.local(false, 1_000)
+        assertFalse(park.parked(1_000))
+        assertEquals(MusicPark.LOCAL_MS, park.nextMs(1_000))
+        assertFalse(park.parked(2_999))
+        assertTrue(park.parked(3_000))
+        // With a phone, the end changes nothing.
+        park.follow(true, 4_000)
+        park.local(true, 5_000)
+        park.local(false, 8_000)
+        assertFalse(park.parked(20_000))
+        // A phone that connects meanwhile waits for the rest of its time.
+        park.follow(false, 21_000)
+        park.local(true, 21_000)
+        park.follow(true, 21_500)
+        assertFalse(park.parked(22_000))
+        park.local(false, 22_000)
+        assertTrue(park.parked(24_000))
+        assertFalse(park.parked(24_500))
+    }
+
     @Test fun shortSoundsAndGapsDoNotMoveTheMusic() {
         val place = SoundPlace()
         assertFalse(place.update(playing = true, sound = true, now = 0))

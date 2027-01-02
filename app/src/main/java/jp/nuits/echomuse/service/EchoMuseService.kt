@@ -13,11 +13,14 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Looper
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -903,10 +906,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
+                // The volume needs both to recover. Before that, setting them changes nothing.
                 setCallMusicPercent(
                     ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
                 )
-                // The volume needs it to recover. Loading it changes nothing.
                 val boost = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0).coerceIn(0, MAX_VOICE_BOOST)
                 CallVolume.voiceBoost = boost
                 _state.update { it.copy(voiceBoost = boost) }
@@ -954,20 +957,36 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
-    /** Takes a change of the music that the app did not make as the phone's, and keeps the music low during a call. */
+    /**
+     * Writes the computed music over every step that the app did not write. The receiver has a thread of its own, so
+     * that the screen cannot delay that. The connection of the phone and what plays decide whether the music is parked.
+     */
     private fun watchMusicVolume(ctx: Context) {
+        val handler = Handler(HandlerThread("music-volume").apply { start() }.looper)
+        CallVolume.watch(ctx, handler)
+        val volumeChanged = "android.media.VOLUME_CHANGED_ACTION"
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = CallVolume.volumeChanged(ctx)
-        }
-        // Both actions are hidden. Only the system can send them. Muting alone may send only the second.
-        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
-        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
-        ctx.registerReceiver(receiver, filter)
-        scope.launch {
-            BluetoothMusic.state.map { it?.playing == true }.distinctUntilChanged().collect { playing ->
-                if (playing) CallVolume.musicStarted(ctx)
+            override fun onReceive(context: Context, intent: Intent) {
+                // The phone's 0 sends it. A mute alone does not. The names are hidden.
+                val zero = intent.action == volumeChanged &&
+                    intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == AudioManager.STREAM_MUSIC &&
+                    intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1) == 0
+                CallVolume.volumeChanged(ctx, zero)
             }
         }
+        // Both actions are hidden. Only the system can send them. Muting alone may send only the second.
+        val filter = IntentFilter(volumeChanged)
+        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
+        ctx.registerReceiver(receiver, filter, null, handler)
+        val audio = ctx.getSystemService(AudioManager::class.java)
+        fun others(configs: List<AudioPlaybackConfiguration>) =
+            CallVolume.othersPlay(ctx, configs.any { it.audioAttributes.volumeControlStream == AudioManager.STREAM_MUSIC })
+        audio?.registerAudioPlaybackCallback(object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = others(configs)
+        }, handler)
+        handler.post { audio?.let { others(it.activePlaybackConfigurations) } }
+        scope.launch { BluetoothMusic.linked.collect { linked -> handler.post { CallVolume.linked(ctx, linked) } } }
+        scope.launch { BluetoothMusic.phonePlays.collect { plays -> handler.post { CallVolume.phonePlays(ctx, plays) } } }
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()
@@ -1006,7 +1025,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     fun setCallMusicPercent(percent: Int) {
         val value = percent.coerceIn(0, 100)
-        CallVolume.musicPercent = value
+        appContext?.let { CallVolume.changePercent(it, value) }
         if (_state.value.callMusicPercent == value) return
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("music_percent", value)?.apply()
         _state.update { it.copy(callMusicPercent = value) }
