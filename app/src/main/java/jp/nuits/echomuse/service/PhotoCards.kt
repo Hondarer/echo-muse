@@ -25,6 +25,11 @@ internal interface PhotoCard {
 internal object PhotoCards : CardGroup {
     /** The start of the names of the views, followed by the number of the photo. */
     const val VIEW = "photo_"
+    /**
+     * Whether photos that Muse shows at once have the position, such as 1 / 4, and the buttons to go through them. They were too much on a photo, so they are off.
+     * To have them back, set this to true. Nothing else has to change.
+     */
+    var buttons = false
     private const val NEXT_MS = 8_000L
     private val last = AtomicLong()
     private val photos = mutableMapOf<String, WeakReference<Drawable>>()
@@ -45,8 +50,9 @@ internal object PhotoCards : CardGroup {
         }
     }
 
-    /** The user touched [card], which may be no photo. */
+    /** The user touched [card], which may be no photo. Without the buttons, nothing but the time leads to the next photo, so it goes on. */
     fun touch(card: Drawable?) {
+        if (!buttons) return
         (card as? PhotoCard)?.album?.forEach { it.touched = true }
     }
 
