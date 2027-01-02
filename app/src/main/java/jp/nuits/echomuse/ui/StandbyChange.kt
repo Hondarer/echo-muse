@@ -125,6 +125,7 @@ internal class StandbyChange(
     /**
      * As [start], to the screen with a card. But the change follows [drag] until [release], and the card comes from the [side], 1 for the right and -1 for the left.
      * It is never seen outside of [frame], so it does not come across the whole screen. If it does not arrive, [then] has to bring the old screen back at once.
+     * From the side of Muse, the card comes under the clock, Muse and the button, so it only appears late there.
      */
     fun hold(frame: Rect, side: Int, then: (Boolean?) -> Unit) {
         val go = prepare(true) ?: return
@@ -134,13 +135,16 @@ internal class StandbyChange(
             card.forEach { it.translationX = 0f; it.clipBounds = null }
         }
         arrive(true, 1f)
+        val under = side * (place(muse, Part(muse, muse)).x - frame.exactCenterX()) > 0
         held = Held({ t ->
             go(t)
             ghost.alpha = 1 - (t / LEAVES).coerceAtMost(1f)
             val x = (side * frame.width() * (1 - t)).roundToInt()
+            val rise = ((t - APPEARS) / (1 - APPEARS)).coerceIn(0f, 1f)
             for (view in card) {
                 view.translationX = x.toFloat()
                 view.clipBounds = Rect(frame).apply { offset(-x, 0) }
+                if (under) view.alpha = FAINT + (1 - FAINT) * rise * rise
             }
         }, then).also { it.show(0f) }
     }
@@ -303,6 +307,9 @@ internal class StandbyChange(
     private companion object {
         /** The share of the way after which nothing is left of the old screen. */
         const val LEAVES = .4f
+        /** What a card under Muse has of its alpha at first, and the share of the way after which it begins to grow. */
+        const val FAINT = .1f
+        const val APPEARS = .6f
         const val LATE_MS = 150L
         /** For the whole way after the finger has gone. */
         const val RELEASE_MS = 450L

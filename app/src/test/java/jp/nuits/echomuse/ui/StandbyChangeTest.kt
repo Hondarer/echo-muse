@@ -188,6 +188,64 @@ class StandbyChangeTest {
         }
     }
 
+    /** Muse beside the card, left or right of the middle of the [frame]. */
+    private fun museOn(right: Boolean) {
+        muse.layoutParams = FrameLayout.LayoutParams(300, 300).apply { leftMargin = if (right) 150 else -150 }
+    }
+
+    /** The alpha of the card at the shares of the way. */
+    private fun fading(side: Int): List<Float> {
+        bring(side)
+        return listOf(.25f, .5f, .75f, 1f).map { share ->
+            change.drag(share)
+            passClipped(side, 200)
+            assertEquals(share, 1 - away(side), .001f)
+            assertEquals(View.VISIBLE, card.visibility)
+            card.alpha
+        }
+    }
+
+    @Test fun fromTheSideOfMuseTheCardAppearsLate() {
+        for (right in listOf(true, false)) {
+            museOn(right)
+            for (side in listOf(1, -1)) {
+                val alpha = fading(side)
+                if ((side == 1) == right) {
+                    assertTrue("$right $side: $alpha", alpha.take(3).all { it in .05f..0.3f })
+                    assertEquals(alpha.take(3), alpha.take(3).sorted())
+                    assertTrue("$right $side: $alpha", alpha[2] > alpha[0])
+                    assertEquals(1f, alpha[3])
+                } else assertEquals(listOf(1f, 1f, 1f, 1f), alpha)
+                change.release(true)
+                passClipped(side, 500)
+                assertEquals(listOf<Boolean?>(true), ends)
+                assertEnded()
+                assertEquals(1f, card.alpha)
+                turn(quick = true)
+                pass(800)
+
+                fading(side)
+                change.drag(.75f)
+                passClipped(side, 200)
+                change.release(false)
+                passClipped(side, 500)
+                assertEquals(listOf<Boolean?>(false), ends)
+                assertEnded()
+                assertEquals(1f, card.alpha)
+
+                for (settles in listOf<() -> Unit>(change::settle, { change.picture(true) })) {
+                    bring(side)
+                    change.drag(.75f)
+                    pass(200)
+                    settles()
+                    assertEquals(listOf<Boolean?>(null), ends)
+                    assertEnded()
+                    assertEquals(1f, card.alpha)
+                }
+            }
+        }
+    }
+
     @Test fun arrives() {
         for (side in listOf(1, -1)) {
             bring(side)

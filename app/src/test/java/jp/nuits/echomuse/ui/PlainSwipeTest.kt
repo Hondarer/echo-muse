@@ -306,9 +306,11 @@ class PlainSwipeTest {
                     val frame = frame()
                     val shown = screen()
                     val room = deckView.parent as View
+                    // From the side of Muse, the card is still faint.
+                    val alpha = room.alpha
                     room.alpha = 0f
                     val without = screen()
-                    room.alpha = 1f
+                    room.alpha = alpha
                     // A view that was drawn with an alpha under 1 goes through a layer once more, which changes colors by 1.
                     screen()
                     val seen = columns(shown, without)
@@ -337,6 +339,8 @@ class PlainSwipeTest {
                 lift()
                 pass(600)
                 assertSame(name, next, state.value.standbyCard)
+                // After a faint card, as on the way.
+                screen()
                 val arrived = screen()
                 assertScreen("$name: as without a finger", entered(next), arrived)
                 putAway()
