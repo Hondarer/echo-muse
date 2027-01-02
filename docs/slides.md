@@ -46,7 +46,7 @@ Muse sees only `device_error: unknown` for a `CommandFailure`. So whatever is wr
 - Services tell it differently: as used or as left, in percent or as an amount. The device turns all into the percentage used.
 - `period` is `5h`, `week` or `month`. The period starts that long before `resets`. A month is a calendar month, so it has 28 to 31 days.
 - The target is the share of the period that is over, which is where even use would be now. With a reset on Monday at 6:00, it is 72% on Saturday at 7:21. Without `resets` there is no target.
-- The bar is teal up to the target, yellow above it, and red from 100%. The white mark is the target.
+- The bar is teal up to the target, yellow above it, and red from 100%. The thin white line is the target. Neither its percentage nor the period is written on the slide, so Muse puts the period in the name. The bar has square ends. The text is 14 to 19 px, smaller than on other slides.
 - A `resets` that is over, or more than one period ahead, is refused. 5 minutes are allowed for clocks that differ.
 - The target counts for the moment the slide is drawn, and does not move on the standby screen, because the usage does not either.
 - The result and the `facts` have `usage`, a list of `name`, `used_percent` and `target_percent` (null without a reset), so that Muse says what the slide shows.
@@ -79,7 +79,7 @@ Parts:
 - {"type":"table","columns":[..5],"rows":[[..]..6],"mark"?:column from 1}
 - {"type":"bars","unit"?,"items":[{"name","value"}..7],"mark"?:item from 1} to compare amounts.
 - {"type":"line","labels":[..31],"series":[{"name","values"}..3],"unit"?,"from"?} for a course over time. null is a gap.
-- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. used or left is percent, or an amount if you give limit and unit ("$"). resets is the next reset with its date, such as "2027-01-04T06:00" in local time; leave it out if unknown. The device shows all as used and marks the target, which is even use up to now. Its answer has the percentages.
+- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). resets is the next reset with its date, such as "2027-01-04T06:00" in local time; leave it out if unknown. The device shows all as used and marks the target, which is even use up to now. Its answer has the percentages.
 - {"type":"image","path"} an image on this VM. It fills its half, so the edges can be cut off.
 - {"type":"drawing","svg"} only for what no other part can show, such as how something works.
 

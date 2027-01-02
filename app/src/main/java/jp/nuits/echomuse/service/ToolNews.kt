@@ -28,6 +28,9 @@ internal class ToolNews(
 ) {
     /** Names of commands. All are empty if the device does not know what the chat had before. */
     data class Changes(val added: List<String>, val changed: List<String>, val removed: List<String>) {
+        /** Whether the chat may still have the old answer of the guide [name]. A new guide was never read there. */
+        fun outdates(name: String) = name in changed || (added.isEmpty() && changed.isEmpty() && removed.isEmpty())
+
         /** Lines for the message, with [label] for each of the three lists. */
         fun lines(added: String, changed: String, removed: String): String =
             listOf(added to this.added, changed to this.changed, removed to this.removed)
@@ -92,9 +95,12 @@ internal class ToolNews(
                 removed = (before.keys - now.keys).sorted(),
             )
 
-        /** The name of each command with a short hash of what Muse reads about it. */
-        fun of(commands: List<Command>, guide: String): Map<String, String> =
-            commands.associate { it.name to hash(described(it)) } + ("device.guide" to hash(guide))
+        /**
+         * The name of each command with a short hash of what Muse reads about it.
+         * [texts] has the commands that answer with a fixed text, which Muse reads once per chat.
+         */
+        fun of(commands: List<Command>, guide: String, texts: Map<String, String> = emptyMap()): Map<String, String> =
+            commands.associate { it.name to hash(described(it) + texts[it.name]?.let { text -> "\n$text" }.orEmpty()) } + ("device.guide" to hash(guide))
 
         /** The library keeps these to itself. ToolNewsTest notices if a new version of it names them differently. */
         private fun described(command: Command): String = listOf("description", "required", "optional").joinToString("\n") { name ->

@@ -3192,7 +3192,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     commands = {
                         // Another wake word also changes the guide, but that is no news.
                         val guide = description.guide.orEmpty().replace(_state.value.wakeWord.name, "")
-                        buildDeviceCommands(this, ownerKey, runtimeSoundPlayer).also { tools = ToolNews.of(it, guide) }
+                        buildDeviceCommands(this, ownerKey, runtimeSoundPlayer).also { tools = ToolNews.of(it, guide, mapOf(Slides.GUIDE to Slides.TEXT)) }
                     },
                     crashReports = st.crashReports,
                 )
@@ -3232,6 +3232,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     " not something the user said. The app of the device was updated, and its commands have changed.%1\$s\n" +
                         "Read the list and the descriptions of the commands of this device again now. Do not run them. Answer only \"Checked\".",
                     names,
+                ) + if (!changes.outdates(Slides.GUIDE)) "" else "\n" + sf(
+                    R.string.tools_news_guide,
+                    "If you read the text of %1\$s in this chat before, it is out of date. Run %1\$s once more before the next slide.",
+                    Slides.GUIDE,
                 ),
                 sessionId = chat,
             )
