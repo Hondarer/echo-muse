@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
@@ -23,9 +26,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -105,6 +110,46 @@ class PhoneCardTest {
         assertTrue("1 2 #" !in texts())
         card.show(null)
         assertEquals(View.GONE, card.visibility)
+    }
+
+    /** From ([x], [y]) on the card to the right. */
+    private fun swipe(right: Float, x: Float, y: Float, up: Boolean = true) {
+        card.sized(CARD_WIDTH, CARD_HEIGHT)
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, way: Float) = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, PhoneCard.ROOM + x + way, PhoneCard.ROOM + y, 0).let { card.dispatchTouchEvent(it); it.recycle() }
+        send(MotionEvent.ACTION_DOWN, 0f)
+        for (i in 1..10) { idle(20); send(MotionEvent.ACTION_MOVE, right * i / 10) }
+        // A finger that rests is not fast.
+        idle(200)
+        if (up) { send(MotionEvent.ACTION_UP, right); idle(500) }
+    }
+
+    private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    @Test fun theKeypadLeadsBackToTheCallButDoesNotEndIt() {
+        fun open() = card.shown().any { (it as? TextView)?.text == "5" }
+        card.show(talk)
+        swipe(300f, 100f, 120f)
+        assertTrue("nothing leads back from the call", "終了" in texts())
+        find("番号入力").performClick()
+        assertTrue(texts().toString(), "終了" !in texts())
+        find("1").performClick()
+        save("keypad")
+        swipe(40f, 100f, 300f)
+        assertTrue("too short", open() && "終了" !in texts())
+        // Beside the keys, and from one of them.
+        for ((x, y) in listOf(100f to 300f, 420f to 60f)) {
+            swipe(300f, x, y)
+            assertFalse(open())
+            assertTrue("終了" in texts())
+            find("番号入力").performClick()
+        }
+        // The call ends under the finger.
+        swipe(300f, 100f, 300f, up = false)
+        save("keypad-swipe")
+        card.show(null, PhoneEnded("見本 太郎", "", 201_000))
+        assertEquals(listOf("通話を終えました", "見本 太郎", "通話時間 3:21"), texts())
+        assertEquals("a swipe presses nothing", listOf("key 1"), done)
     }
 
     @Test fun whatIsKnownAboutACallerDoesNotMoveTheButtons() {
