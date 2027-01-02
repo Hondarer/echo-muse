@@ -50,8 +50,10 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
   - It works on every `PagePicture` with an arrow, and on the pages of the card for calling somebody. It does not on a call of the iPhone and on a message from Muse, which has no card above it.
   - It has to begin on the card and go clearly to the right. Up and down scrolls. It does not begin on a `HoldButton`, nor within 32 px of the left edge of the screen, where Android has gestures of its own.
 - On the standby screen, a finger that moves to the left leads to the next card in the order of the turns (`StandbyDeck.next`), with the same feel. That one comes from the right. It stays as long as one that the user touched, and then the turns go on after it.
-  - If there is no other card, the present one gives way a little and comes back. So it does on a page that the user opened, because its way leads back first, and while the cards are off.
-  - It does nothing in a call, on an open message from Muse and on the card for calling somebody.
+  - From a page that the user opened, and from a card that has no turn, such as one that arrived or stayed after a call, it leads to the card after the last one that came in its turn. A card that looks the same as the present one is left out. A finger to the right still leads to where the arrow does.
+  - If only one card has turns, it does not lead on from that card, nor from a page that the user opened from it. From any other card, such as one that arrived or stayed after a call, it leads to that one.
+  - If there is nowhere to go, the present card gives way a little and comes back. So it does while the cards are off.
+  - It does nothing in a call with Muse or on the iPhone, on an open message from Muse and on the card for calling somebody.
 - What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
 - Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is filled with `MINT` and has dark text, like what is chosen in the settings. Always use that constant and never white. Where the fill already has a meaning, such as the field of a time in the rain map, the chosen one has a frame in `MINT` instead. The arrow still leads up in one step.
 - Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.

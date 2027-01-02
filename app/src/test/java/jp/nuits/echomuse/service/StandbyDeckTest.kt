@@ -170,6 +170,25 @@ class StandbyDeckTest {
         assertEquals("news", shown)
     }
 
+    @Test fun aSwipeDoesNotLeadOnInACall() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        val plain = state.value
+        val from = plain.standbyCard!!
+        for (call in listOf(
+            plain.copy(callPhase = CallPhase.LISTENING), plain.copy(phone = PhoneCall(PhoneCall.Stage.RINGING)), plain.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)),
+            plain.copy(phoneEnded = PhoneEnded("", "", 1)), plain.copy(openNotice = notice),
+        )) {
+            state.value = plain
+            val to = deck.next(from)!!
+            // It begins while the finger is on the card, or was there before.
+            state.value = call
+            assertFalse(deck.goNext(from, to))
+            assertNull(deck.next(from))
+            assertEquals("summary", shown)
+        }
+    }
+
     @Test fun aSwipeDoesNotCoverWhatHasComeMeanwhile() = runBlocking {
         assertNull(after(0))
         assertEquals("summary", after(30_000))

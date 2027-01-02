@@ -359,30 +359,96 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.RED, ends())
     }
 
-    @Test fun aSwipeDoesNotLeadOnFromAnOpenedPage() = runBlocking {
-        val cards = listOf(CardKind.SUMMARY to 0, CardKind.WARNINGS to 1, CardKind.NEWS to 0).map { (kind, depth) -> StandbyCard(kind) { Card(Color.RED, depth) } }
+    @Test fun aSwipeLeadsOnFromAnOpenedPage() = runBlocking {
+        val colors = mapOf(CardKind.SUMMARY to Color.RED, CardKind.WEATHER to Color.BLUE, CardKind.WARNINGS to Color.GREEN, CardKind.NEWS to Color.YELLOW)
+        fun draw(kind: CardKind) = Card(colors.getValue(kind), kind.level)
+        var kinds = colors.keys.toList()
         val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true, cards = CardSettings(enabled = true, seconds = 10)))
-        val deck = StandbyDeck(state, { cards }, { 0L })
-        suspend fun next() = deck.next(state.value.standbyCard!!)
-        suspend fun turn() {
-            val from = state.value.standbyCard!!
-            assertTrue(deck.goNext(from, deck.next(from)!!))
+        val deck = StandbyDeck(state, { kinds.map { StandbyCard(it) { draw(it) } } }, { 0L })
+        fun shown() = state.value.standbyCard!!
+        fun open(card: Drawable) = deck.open(card, shown())
+        suspend fun next(): Int? = deck.next(shown())?.let { assertTrue(deck.goNext(shown(), it)); (it as PagePicture).bitmap.getPixel(0, 0) }
+        // A card that stayed after a call has no turn.
+        state.update { deck.keep(it, Card(Color.GRAY, 0)) }
+        assertEquals(Color.RED, next())
+        // The page whose turn is next is there already, so the one after it comes.
+        open(draw(CardKind.WEATHER))
+        assertEquals(Color.GREEN, next())
+        // A page behind the one that took its turn, and the portal above it.
+        open(Card(Color.GRAY, 2))
+        assertEquals(Color.YELLOW, next())
+        assertEquals(Color.RED, next())
+        assertEquals(Color.BLUE, next())
+        open(draw(CardKind.SUMMARY))
+        open(Card(Color.GRAY, 1))
+        assertEquals(Color.GREEN, next())
+        // With only one card, it does not lead on from there, nor from its pages.
+        kinds = listOf(CardKind.SUMMARY)
+        assertEquals(Color.RED, next())
+        open(Card(Color.GRAY, 1))
+        assertNull(next())
+        open(Card(Color.MAGENTA, 0))
+        assertNull("only its hours have changed", next())
+        open(Card(Color.GRAY, 1))
+        open(draw(CardKind.SUMMARY))
+        assertNull(next())
+        // It leads to that card from any other one, also from a page behind that.
+        deck.arrive(Card(Color.GRAY, 0))
+        assertEquals(Color.RED, next())
+        state.update { deck.keep(it, Card(Color.GRAY, 0)) }
+        open(Card(Color.CYAN, 1))
+        assertEquals(Color.RED, next())
+        kinds = emptyList()
+        deck.arrive(Card(Color.GRAY, 0))
+        assertNull(next())
+    }
+
+    @Test fun aSwipeToTheLeftDoesNothingInACall() {
+        following = Card(Color.GREEN, 0)
+        // On the iPhone, whose card covers the one of the standby screen.
+        deck.show(summary)
+        for (stage in listOf(PhoneCall.Stage.RINGING, PhoneCall.Stage.ACTIVE)) {
+            deck.showPhone(PhoneCall(stage, "050-0000-0000"), null, null)
+            arrange()
+            swipe(deck, -400f, x = 600f, y = 60f, up = false)
+            assertTrue(deck.all().filterIsInstance<CallPictureView>().all { it.translationX == 0f })
+            swipe(deck, -400f, x = 600f, y = 60f)
+            idle(400)
         }
-        state.update { deck.keep(it, Card(Color.RED, 0)) }
-        deck.open(Card(Color.RED, 1), state.value.standbyCard)
-        assertNull(next())
-        deck.open(Card(Color.RED, 0), state.value.standbyCard)
-        turn()
-        // A page that took its turn leads on, but not the one behind it.
-        turn()
-        assertEquals(1, (state.value.standbyCard as PagePicture).depth)
-        deck.open(Card(Color.RED, 2), state.value.standbyCard)
-        assertNull(next())
-        // From the portal above it, it is the user who opens a page.
-        deck.open(Card(Color.RED, 0), state.value.standbyCard)
-        assertTrue(next() != null)
-        deck.open(Card(Color.RED, 1), state.value.standbyCard)
-        assertNull(next())
+        deck.showPhone(null, null, null)
+        // With Muse.
+        val cards = CallCards(activity, {}, above, { actions }) {}
+        val room = CallPictureView.ROOM
+        (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
+        for (card in listOf(summary, page)) {
+            cards.show(card, hidden = false)
+            val still = screen()
+            swipe(cards, -400f, x = 600f, up = false)
+            assertTrue(still.sameAs(screen()))
+            swipe(cards, -400f, x = 600f)
+            idle(400)
+            assertTrue(still.sameAs(screen()))
+        }
+        assertTrue(passed.isEmpty())
+    }
+
+    @Test fun afterASwipeToTheLeftOneToTheRightLeadsUpFromTheNewCard() {
+        // From an opened page to the next one, which has an arrow of its own.
+        val first = Card(Color.YELLOW, 1)
+        following = page
+        deck.show(summary)
+        open(first, summary)
+        idle(400)
+        swipe(deck, -400f, x = 600f)
+        deck.show(page)
+        idle(400)
+        assertEquals(Color.BLUE to Color.BLUE, ends())
+        swipe(deck, 400f)
+        deck.show(summary)
+        assertEquals("the portal comes from the left", Color.RED to Color.BLUE, ends())
+        idle(400)
+        assertEquals(listOf<Drawable>(summary), went)
+        assertEquals(Color.RED to Color.RED, ends())
     }
 
     @Test fun aFifthOfTheWidthOrAFastSwipeIsEnough() {
