@@ -8,12 +8,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.PastNotice
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.service.AppIconSet
+import jp.nuits.echomuse.service.ContinuedTalk
 import jp.nuits.echomuse.service.IphoneContent
 import jp.nuits.echomuse.service.IphoneList
 import jp.nuits.echomuse.service.IphoneView
+import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.NoticeApp
 import jp.nuits.echomuse.service.NoticeChoice
 import org.junit.Assert.assertEquals
@@ -27,6 +30,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** Where the icons of the apps of the iPhone are. */
@@ -76,6 +80,23 @@ class AppIconViewsTest {
             assertNotEquals("the icon arrives later", bell, icon().drawable)
             card.show(PhoneNotice(0, "", "山田 花子", "", ringing = true), icons)
             assertEquals(View.GONE, icon().visibility)
+        }
+    }
+
+    @Test fun theHeadingsOfTheLowerCardsAreWhite() {
+        val time = LocalDateTime.of(2027, 1, 2, 16, 16)
+        for (compact in listOf(false, true)) {
+            val (width, height) = if (compact) StandbyDeckView.WIDTH to 76 else WeatherCard.WIDE to 104
+            fun check(card: View, name: String, vararg white: String) {
+                card.shot(width, height, "${name}_$compact")
+                for (text in white) assertEquals(text, Color.WHITE, views(card).filterIsInstance<TextView>().first { it.text.toString() == text }.currentTextColor)
+            }
+            check(NoticeCard(context, {}, {}, compact).apply { show("もふこ", MuseNotice("1", "見本のお知らせです。", time), 1) },
+                "muse", "もふこ からのお知らせ", context.getString(R.string.notice_more, 1))
+            check(TalkCard(context, {}, {}, compact).apply { show("もふこ", ContinuedTalk("週末の旅行の計画", "", "宿の候補を選ぶ", time), 2, false) },
+                "talk", context.getString(R.string.talk_title, "もふこ", "16:16"), context.getString(R.string.talk_notices, 2))
+            check(IphoneCard(context, {}, compact).apply { show(PhoneNotice(0, "", "山田 花子", "", ringing = true), icons) },
+                "ringing", context.getString(R.string.phone_ringing))
         }
     }
 
