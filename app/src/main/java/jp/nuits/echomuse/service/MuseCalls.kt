@@ -69,7 +69,8 @@ internal class MuseCalls(
     fun command(allowed: () -> Unit) = Command(
         name = START,
         description = "Start a voice call on this Echo Show yourself, with a chime, and speak first (もふこから話しかける). Only when the user asked for it or it cannot wait, never in a call. " +
-            "It starts only where a notice would, see ${AutoCalls.STATUS}. Otherwise blocked_by tells why.",
+            "It starts only where a notice would, see ${AutoCalls.STATUS}. Otherwise blocked_by tells why. " +
+            "To only tell something that needs no answer, call ${MuseEnd.COMMAND} in the call before you speak: it then ends after your words.",
         required = mapOf("topic" to Parameter(JsonType.STRING, "What you want to talk about, with all facts you need, up to $MAX_TOPIC characters. The device hands it back to you as the call starts.")),
         optional = mapOf("report_to" to Parameter(JsonType.STRING, "The chat that is told how the call ended, such as that nobody answered: the chat you are in now. Its ID, or a name from echo_muse.chat.list. Main if missing.")),
         timeoutMs = 30_000L,

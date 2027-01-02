@@ -59,7 +59,7 @@ internal class CallReport(
             "idle_timeout", "no_speech" -> if (userSpoke) "silence" else unanswered(museSpoke)
             "overall_timeout" -> if (userSpoke) "time_limit" else unanswered(museSpoke)
             "farewell", "completed" -> "ended_by_talking"
-            "remote_stop", "remote_end" -> "ended_by_muse"
+            "remote_stop", "remote_end", "muse_end" -> "ended_by_muse"
             else -> "connection_lost"
         }
 

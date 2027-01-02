@@ -17,7 +17,7 @@ internal enum class CallEnd {
     companion object {
         fun of(hangupReason: String) = when (hangupReason) {
             "user_hangup", "back_button" -> BUTTON
-            "farewell" -> TALK
+            "farewell", "muse_end" -> TALK
             // These two are from the library.
             "idle_timeout", "overall_timeout" -> TIMEOUT
             else -> BROKEN

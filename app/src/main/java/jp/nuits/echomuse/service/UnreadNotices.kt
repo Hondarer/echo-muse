@@ -210,7 +210,8 @@ internal class UnreadNotices(
         private const val PICKED = "If the user picked an option of the last message, first do what they picked and say so in a few words."
         /** Muse once ended the call by itself right after the last message was confirmed. */
         private const val STAY = "Do not end the call: the user has confirmed a message and not said goodbye."
-        private const val DONE = "Say in a few words that there are no more messages, and ask whether there is anything else. $STAY"
+        private const val DONE = "Say in a few words that there are no more messages, and ask whether there is anything else. $STAY " +
+            "Only once the user has nothing else, you may call ${MuseEnd.COMMAND} and then say a short goodbye."
         private const val LEAVE = "Answer in one short sentence that the message stays for later. Do not ask anything."
         private const val SHOW = "If it is about a disaster, a warning or the weather, first show that on the screen with " +
             "${Disasters.SHOW} or ${Disasters.WEATHER}. Follow the picture field."

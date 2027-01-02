@@ -36,7 +36,7 @@ internal class DeviceLog(
         ),
         CALLS(
             "The first word after call tells how it started: wake (wake word), manual (tap), notice or briefing (by the device), muse (by you). The later ones tell how it went on and ended: " +
-                "idle_timeout (nobody spoke), no_speech, farewell or completed (goodbye), user_hangup or back_button (by hand), remote_stop or remote_end (by Muse), overall_timeout (15 minutes), failed.",
+                "idle_timeout (nobody spoke), no_speech, farewell or completed (goodbye), muse_end (you used echo_muse.call.end), user_hangup or back_button (by hand), remote_stop or remote_end (by Muse), overall_timeout (15 minutes), failed.",
         ),
         AUDIO(
             "gap: your voice ran out for that long. noAudio and noVideo: how long the network brought nothing. decode and timer: how long the device was busy. " +

@@ -32,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -827,16 +826,16 @@ object EchoMuseRuntime {
 
 A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen and the wake word "${_state.value.wakeWord.name}".
 
-- In calls on this device, and for anything on it (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over other tools for the same.
+- In calls and for anything on this device (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over other tools for the same.
 - In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to, but not to a goodbye. Never use `${MuseReactions.CHAT_TOOL}` in a call: it fails.
 - "続きは Echo で", "会話の続きを Echo でして": call `${ContinuedTalks.HAND_OVER}`, not `echo_muse.chat.switch`. In a call here, `.read` returns the talk.
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never speak IDs.
-- When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
+- When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
 - A new destination counts from the next call. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap.
 - `echo_muse.health`: `sdk_version`. Echo の状態: `${DeviceScreen.COMMAND}`.
-- `echo_muse.display.card` puts a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
-- Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
+- `echo_muse.display.card` puts a short note on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, at once. Leave out weather, which is already shown there.
+- Your own messages, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says and follow the `do` field of results. Use `${UnreadNotices.LIST}` when asked about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play`: MP3 on this VM, also in calls.
 - In a call, "見せて" ("show me") means on this screen.
@@ -845,11 +844,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: 自動会話. `.start`: call the user yourself.
+- Call `${MuseEnd.COMMAND}` right before your last words when all is said, when asked, or to only tell something.
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
 - `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100%.
-- For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
-- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait and do not claim success: the device retries once and shows the result."""
+- For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it or a song or playlist, or on no_active_media_session.
+- On permission_required, ask the user to allow access and come back. On permission_pending, do not claim success: the device retries once and shows the result."""
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -1991,6 +1991,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
         val destination = threadId ?: chats?.threadId
         val callGen: Long
+        val ending: MuseEnd
         synchronized(callLock) {
             if (_state.value.wakeTuning || onPhone || activeCallGen != 0L || closingCallJob?.isCompleted == false) {
                 return false
@@ -2008,6 +2009,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             wakeCalls.reset()
             activeCallGen = callGen
             activeCallOwnerKey = pairing.pairingId
+            ending = MuseEnd(callGen)
+            callEnding = ending
             // The next card may come while the chime plays, but the user saw this one.
             callCard = CallCard.of(state, briefing?.panel)
             museCall = briefing as? MuseBriefing
@@ -2064,6 +2067,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val opening = briefing ?: talks.waiting?.takeIf { !forNotices && state.alertPanel == null }?.let { talk ->
             TalkBriefing(talk, talkRequest(talk)).also { it.early = scope.async { prepareBriefing(it) } }
         }
+        // Muse may end the call with the first words, which it prepares while the call connects.
+        if (opening != null) ending.opens()
         val launchedJob = scope.launch {
             val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall")?.apply {
@@ -2239,6 +2244,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     pictureRemoved = EarconPlayer::playPictureHidden,
                     pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
+                    museEnded = { hangupCall("muse_end", expectedCall = callGen) },
                     reactionShown = EarconPlayer::playReaction,
                     workGoesOn = { pcmSource.cover(EarconPlayer.playTyping() + ECHO_MS, keepSpeech = true) },
                     workEntered = { EarconPlayer.playEnter().also { pcmSource.cover(it + ECHO_MS) } },
@@ -2315,7 +2321,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     callReaction = events::onChosenReaction
                     unread.forgetTold(guide = forNotices)
                     talks.callStarts()
-                    callLeave = events::leave
+                    callLeave = { events.leave() }
+                    ending.connect { events.leave(byMuse = true) }
                     reading = NoticeReading({ unread.told }) {
                         CallDiagnostics.record(NoticeOffer.OPERATION, "shown")
                         monitor.pictures.add(it)
@@ -2336,8 +2343,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         }
                     }
                     val stopCall = { launch { runCatching { call.bargeIn() } }; Unit }
-                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silence, events, pcmSource, stopCall)
-                        else noticeOffer(ownerKey, session.vmId, destination, silence, events, pcmSource, forNotices, stopCall)
+                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silence, events, pcmSource, ending, stopCall)
+                        else noticeOffer(ownerKey, session.vmId, destination, silence, events, pcmSource, forNotices, ending, stopCall)
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
@@ -3631,6 +3638,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     @Volatile private var callReaction: ((String) -> Unit)? = null
     /** Ends the current call after Muse's next words. */
     @Volatile private var callLeave: (() -> Unit)? = null
+    /** Lets Muse end the current call, or the last one. */
+    @Volatile private var callEnding: MuseEnd? = null
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -3716,12 +3725,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         input: CallInput,
         /** The device started the call for the notices. */
         started: Boolean,
+        ending: MuseEnd,
         /** Stops what the call says by itself. */
         stopCall: () -> Unit,
     ): NoticeOffer {
         // A second connection of the same call stays closed if the first one was.
         val first = if (!started && !input.muted && _state.value.notices.isEmpty()) null
-            else museFirst(NoticeOffer.OPERATION, byDevice = started, events, input, stopCall)
+            else museFirst(NoticeOffer.OPERATION, byDevice = started, events, input, ending, stopCall)
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
@@ -3736,7 +3746,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\n%9\$s Ask the user to say \"%3\$s\" or to pick one of its options. Then call %4\$s with count=1, or %5\$s if they refuse.",
                     count, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
                     s(R.string.notice_phrase, "I got the message"), UnreadNotices.MARK_READ, UnreadNotices.LATER, MusePictures.COMMAND,
-                    Disasters.SHOW, Disasters.WEATHER, opening,
+                    Disasters.SHOW, Disasters.WEATHER, opening, MuseEnd.COMMAND,
                 ) else sf(
                     R.string.notice_offer,
                     " %1\$d unread messages from you:\n%2\$s\n%5\$s Ask the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
@@ -3746,7 +3756,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 controlSession(ownerKey, vmId)?.let { firstReply(NoticeOffer.OPERATION, it, threadId, text) }
             },
             load = replyLoader(NoticeOffer.OPERATION, ownerKey, vmId),
-            play = replyPlayer(events, input),
+            play = replyPlayer(events, input, ending),
             approvalDue = { approvals.due(threadId) },
             approvalTold = { approvals.told(threadId) },
             first = first,
@@ -3755,7 +3765,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     }
 
     /** Call before the call connects, so that it does not ask the user to talk and says nothing by itself. */
-    private fun museFirst(operation: String, byDevice: Boolean, events: CallCoordinator, input: CallInput, stopCall: () -> Unit): MuseFirst {
+    private fun museFirst(
+        operation: String, byDevice: Boolean, events: CallCoordinator, input: CallInput, ending: MuseEnd, stopCall: () -> Unit,
+    ): MuseFirst {
         // What the user says right after the wake word must not get through either.
         input.muted = true
         events.opening(true)
@@ -3773,6 +3785,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 events.opening(on)
             },
             ready = EarconPlayer::playReadyChime,
+            museEnd = ending,
         )
     }
 
@@ -3803,6 +3816,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         silenceTimer: CallSilence,
         events: CallCoordinator,
         input: CallInput,
+        ending: MuseEnd,
         /** Stops what the call says by itself. */
         stopCall: () -> Unit,
     ) = BriefingOpening(
@@ -3811,7 +3825,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             controlSession(ownerKey, vmId)?.let { firstReply(briefing.operation, it, threadId, noticeOfferStart() + text) }
         },
         load = replyLoader(briefing.operation, ownerKey, vmId),
-        play = replyPlayer(events, input),
+        play = replyPlayer(events, input, ending),
         // From here on, the panel belongs to the call, which removes it like any other picture.
         heard = {
             when (briefing) {
@@ -3819,7 +3833,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 is DisasterBriefing -> disasters?.dismiss()
             }
         },
-        first = museFirst(briefing.operation, byDevice = briefing.byDevice, events, input, stopCall),
+        first = museFirst(briefing.operation, byDevice = briefing.byDevice, events, input, ending, stopCall),
     )
 
     private class TalkBriefing(val talk: ContinuedTalk, text: String) : CallBriefing(text, ContinuedTalks.OPERATION)
@@ -3840,7 +3854,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         { _state.value }, { isCallActive }, { room.quiet(SystemClock.elapsedRealtime()) }, { announcer.chime() },
         chat = ::chatForReport,
         call = { report ->
-            callWith(MuseBriefing(sf(R.string.muse_call_request, " not something the user said. You asked for this call to talk about the following. Begin now, in at most three short sentences.\n\n%1\$s", report.topic), report))
+            callWith(MuseBriefing(sf(
+                R.string.muse_call_request,
+                " not something the user said. You asked for this call to talk about the following. Begin now, in at most three short sentences. " +
+                    "If it needs no answer, first call %2\$s.\n\n%1\$s",
+                report.topic, MuseEnd.COMMAND,
+            ), report))
         },
     )
 
@@ -3869,21 +3888,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         return { reply -> controlSession(ownerKey, vmId)?.let { speech.load(it, reply.id) } }
     }
 
-    private fun replyPlayer(events: CallCoordinator, input: CallInput): suspend (ReplyLine, MuseSpeech.Clip) -> Unit {
+    private fun replyPlayer(events: CallCoordinator, input: CallInput, ending: MuseEnd): suspend (ReplyLine, MuseSpeech.Clip) -> Unit {
         val speech = MuseSpeech {}
-        return { reply, voice ->
-            input.muted = true
-            events.announcing(true)
-            try {
-                events.onAnnouncement(reply)
-                speech.play(voice)
-            } finally {
-                withContext(NonCancellable) { delay(ECHO_MS) }
-                input.muted = false
-                events.announcing(false)
-                CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
-            }
-        }
+        return ReplyPlayer(events, mute = { input.muted = it }, speak = speech::play, museEnd = ending, echoMs = ECHO_MS) { voice ->
+            CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
+        }::play
     }
 
     /** Asks for a reply in voice mode, the only one Muse provides as sound. Returns it without waiting for the end of the work. */
@@ -4054,6 +4063,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             set = ::setAutoCalls,
         ) + museCalls.command(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) + MuseEnd.command(
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            call = { synchronized(callLock) { callEnding?.takeIf { it.call == activeCallGen && activeCallOwnerKey == ownerKey } } },
         ) + NightMode.commands(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
