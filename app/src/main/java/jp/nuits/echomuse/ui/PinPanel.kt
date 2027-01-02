@@ -11,7 +11,6 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CallDiagnostics
 import jp.nuits.echomuse.service.KeptSlides
 import jp.nuits.echomuse.service.Made
-import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.SlideContent
 import jp.nuits.echomuse.service.SlideEntry
 import jp.nuits.echomuse.service.SlidePicture
@@ -20,36 +19,27 @@ import jp.nuits.echomuse.service.Slides
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_X
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACK_Y
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.EDGE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEAD
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.HEIGHT
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.TILE
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.TITLE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.WIDTH
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.backButton
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.button
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
-import jp.nuits.echomuse.ui.DisasterPanel.Companion.text
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 
-/** A slide as it was when Muse made it. A pinned one has that time on it. */
-internal class KeptPicture(context: Context, bitmap: Bitmap, val entry: SlideEntry, slide: SlideContent, parts: List<Pair<RectF, String>>) :
-    SlidePicture(context.resources, bitmap, JSONObject(slide.slide), slide.usage?.let(::JSONArray), entry.id, parts) {
+/** A slide as it was when Muse made it. The pin on it tells whether it is pinned, and a touch changes that. */
+internal class KeptPicture(context: Context, bitmap: Bitmap, val entry: SlideEntry, slide: SlideContent) :
+    SlidePicture(
+        context.resources, bitmap, JSONObject(slide.slide), slide.usage?.let(::JSONArray), entry.id,
+        listOf(RectF(0f, 0f, HEAD, SlidePanel.TOP + 6) to KeptSlides.view(entry.id, pin = entry.until == null)),
+    ) {
+    /** The button is where other cards have their arrow, but it leads nowhere. */
+    override val up: String? get() = null
+
     override fun facts(japanese: Boolean) = super.facts(japanese).put("made_at", PinPanel.local(entry.madeAt).toString())
-}
-
-/** Tells about the pin. [StandbyDeckView] has the button on it that takes the pin off, because a finger has to rest on that. */
-internal class PinPage(context: Context, bitmap: Bitmap, val entry: SlideEntry, private val slide: SlideContent) :
-    PagePicture(context.resources, bitmap, listOf(DevicePanel.ARROW to KeptSlides.VIEW + entry.id)) {
-    override fun facts(japanese: Boolean) = JSONObject().put("type", "slide").put("slide", JSONObject(slide.slide)).put("usage", slide.usage?.let(::JSONArray))
-        .put("made_at", PinPanel.local(entry.madeAt).toString())
 }
 
 internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
@@ -74,49 +64,29 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
         }
     }
 
-    /** A pinned one has the button where other cards have the one to go back, and its title beside that. */
-    override fun card(entry: SlideEntry, content: SlideContent, inCall: Boolean): SlidePicture {
-        if (entry.until == null) return KeptPicture(context, drawn(entry, content), entry, content, emptyList())
-        val bitmap = drawn(entry, content) {
-            button(BACK_X, BACK_Y)
-            icon(BACK_X - ICON / 2f, BACK_Y - ICON / 2f, ICON)
-        }
-        return KeptPicture(context, bitmap, entry, content, if (inCall) emptyList() else listOf(RectF(0f, 0f, HEAD, SlidePanel.TOP + 6) to KeptSlides.VIEW + entry.id + KeptSlides.OFF))
-    }
-
-    override fun page(entry: SlideEntry, content: SlideContent): Drawable = PinPage(context, picture {
-        backButton(BACK_X, BACK_Y)
-        text(context.getString(R.string.pinned_title), HEAD, 44f, TITLE, bold = true)
-        val box = RectF(EDGE, 66f, WIDTH - EDGE, 216f)
-        drawRoundRect(box, 14f, 14f, fill(TILE))
-        icon(box.left + 18, box.top + 18, 30)
-        text(entry.title, box.left + 62, box.top + 42, 25f, bold = true, maxWidth = box.right - box.left - 80)
-        for ((i, line) in listOfNotNull(R.string.pinned_made to entry.madeAt, entry.until?.let { R.string.pinned_until to it }).withIndex()) {
-            val y = box.top + 86 + 36 * i
-            text(context.getString(line.first), box.left + 62, y, 20f, SOFT)
-            text(TIME.format(local(line.second)), box.left + 230, y, 20f)
-        }
-    }, entry, content)
+    /** The button with the pin is where other cards have the one to go back, and the title is beside it. */
+    override fun card(entry: SlideEntry, content: SlideContent): SlidePicture = KeptPicture(context, drawn(entry, content) { pinButton(context, entry.until != null) }, entry, content)
 
     override fun whole(entry: SlideEntry, content: SlideContent): ByteArray = KeptSlides.png(picture {
         drawColor(BACKGROUND)
         drawBitmap(drawn(entry, content), 0f, 0f, null)
     })
 
-    private fun Canvas.icon(x: Float, y: Float, size: Int) {
-        val icon = requireNotNull(context.getDrawable(R.drawable.ic_pin))
-        save()
-        translate(x, y)
-        icon.setBounds(0, 0, size, size)
-        icon.draw(this)
-        restore()
-    }
-
     companion object {
         private const val ICON = 24
-        private val TIME = DateTimeFormatter.ofPattern("M/d HH:mm")
-        /** Where the button to take it off lies on the page. */
-        val HOLD = RectF(190f, 246f, 550f, 318f)
+        private const val DARK = 0xFF12312C.toInt()
+
+        /** A pinned card has a full pin on a bright button. */
+        fun Canvas.pinButton(context: Context, pinned: Boolean) {
+            if (pinned) button(BACK_X, BACK_Y, MINT) else button(BACK_X, BACK_Y)
+            val icon = requireNotNull(context.getDrawable(if (pinned) R.drawable.ic_pin_full else R.drawable.ic_pin)).mutate()
+            if (pinned) icon.setTint(DARK)
+            save()
+            translate(BACK_X - ICON / 2f, BACK_Y - ICON / 2f)
+            icon.setBounds(0, 0, ICON, ICON)
+            icon.draw(this)
+            restore()
+        }
 
         fun local(at: Instant): LocalDateTime = LocalDateTime.ofInstant(at, ZoneId.systemDefault()).withSecond(0).withNano(0)
     }

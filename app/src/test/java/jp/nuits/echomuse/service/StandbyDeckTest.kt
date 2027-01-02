@@ -83,6 +83,26 @@ class StandbyDeckTest {
         assertEquals("summary", after(10_000))
     }
 
+    @Test fun aCardWhosePinTheUserTouchedStays() = runBlocking {
+        there = listOf(CardKind.PINNED to "a", CardKind.SUMMARY to "")
+        assertNull(after(0))
+        assertEquals("pinneda", after(30_000))
+        // Taken off 5 seconds later, and pinned again 20 seconds after that. Each touch counts from the start.
+        now += 5_000
+        deck.hold()
+        there = listOf(CardKind.SUMMARY to "")
+        assertEquals("pinneda", after(20_000))
+        deck.hold()
+        assertEquals("pinneda", after(29_000))
+        assertEquals("summary", after(1_000))
+        // With slow cards, it is twice the time of a card. It stays as well if it was the last one.
+        state.update { it.copy(cards = it.cards.copy(seconds = 20)) }
+        deck.hold()
+        there = emptyList()
+        assertEquals("summary", after(39_000))
+        assertNull(after(1_000))
+    }
+
     @Test fun everyCardStandsBelowItsParent() {
         assertEquals(CardKind.entries.size, CardKind.entries.map { it.key }.toSet().size)
         for (kind in CardKind.entries) {

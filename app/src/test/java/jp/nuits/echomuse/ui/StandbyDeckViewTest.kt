@@ -9,8 +9,6 @@ import jp.nuits.echomuse.service.DisasterPicture
 import jp.nuits.echomuse.service.DisasterView
 import jp.nuits.echomuse.service.NewsFlash
 import jp.nuits.echomuse.service.Region
-import jp.nuits.echomuse.service.SlideContent
-import jp.nuits.echomuse.service.SlideEntry
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,27 +52,5 @@ class StandbyDeckViewTest {
         for (minutes in listOf(0, 60)) rain(minutes).let { assertEquals(listOf(it), show(it)) }
         val elsewhere = rain(0, kanazawa)
         assertEquals(true, show(elsewhere).any { it !== elsewhere })
-    }
-
-    @Test fun aFingerThatRestsTakesAPinnedCardOff() {
-        val gone = mutableListOf<String>()
-        val deck = StandbyDeckView(activity, {}, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), unpin = { gone += it })
-        activity.setContentView(deck)
-        val hold = (0 until deck.childCount).map(deck::getChildAt).filterIsInstance<HoldButton>().single()
-        assertEquals(android.view.View.GONE, hold.visibility)
-        val page = PinPage(activity, Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888), SlideEntry("a", "A", Instant.EPOCH, Instant.EPOCH), SlideContent("{}", null, ByteArray(0)))
-        deck.show(page)
-        assertEquals(android.view.View.VISIBLE, hold.visibility)
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(HoldButton.REST_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-        fun touch(action: Int) = hold.onTouchEvent(android.view.MotionEvent.obtain(0, 0, action, 0f, 0f, 0))
-        touch(android.view.MotionEvent.ACTION_DOWN)
-        touch(android.view.MotionEvent.ACTION_UP)
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(HoldButton.HOLD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-        assertEquals(emptyList<String>(), gone)
-        touch(android.view.MotionEvent.ACTION_DOWN)
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(HoldButton.HOLD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-        assertEquals(listOf("a"), gone)
-        deck.show(rain(0))
-        assertEquals(android.view.View.GONE, hold.visibility)
     }
 }

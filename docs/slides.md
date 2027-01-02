@@ -62,7 +62,7 @@ Muse sees only `device_error: unknown` for a `CommandFailure`. So whatever is wr
 ## In a call
 
 - A slide goes the way of the other panels (`showPanel`), so it appears when Muse speaks about it, and several slides of one reply share the time that Muse speaks. Each stays for at least 8 seconds, like a photo, also if Muse is faster or already sends the next one. The next ones wait and follow in their order, and `show` still answers at once. Only the next turn of the conversation drops the waiting ones. If Muse stops speaking before the last one has had its 8 seconds, the time after which silence ends the call starts only then. Warnings, the card for a phone call and what the user touches do not wait. At most 5 slides wait together. One more is refused with `reason: too_many`.
-- It is an `ExplainedPicture`, so it stays on the standby screen when the user ends the call, as any card does (`StandbyDeck.keep` of #62). It has no parts to touch and no arrow. Its `facts` are `{"type": "slide", "slide": ...}`.
+- It is an `ExplainedPicture`, so it stays on the standby screen when the user ends the call, as any card does (`StandbyDeck.keep` of #62). Its only part to touch is the pin, and it has no arrow. Its `facts` are `{"type": "slide", "slide": ...}`.
 - `last_slide` can be one of the last 5 slides of the present call. All slides are also kept for later, see below.
 - `echo_muse.standby.explain_card` takes an optional `which`: `before_call` for the card that was there when the call started, or `last_slide`. Without it, it is the last slide if there is one in this call, and else the card from before the call. Its description says so, and that 「さっきのカード」 can mean either.
 - An `image` part is loaded with the same checks as `echo_muse.display.draw_file` (`MusePictures.download` and `decode`), before the slide is drawn. A slide has at most 2. If it cannot be loaded, that is a refusal at its `path`.
@@ -80,7 +80,8 @@ A kept slide is in one of two states. At most 20 are pinned, and together there 
 | `update` | New content, 32 hours from now, same turn and `id` | New content, same `id`, not pinned, the last to be deleted | `not_found` |
 | `update` with a slide that cannot be drawn | Nothing changes | Nothing changes | `not_found` |
 | `extend_pin` | 32 hours from now | `not_pinned` | `not_found` |
-| `unpin`, or the button on the screen | Becomes an earlier one | `not_pinned` | `not_found` |
+| `unpin` | Becomes an earlier one | `not_pinned` | `not_found` |
+| The user touches the pin | Becomes an earlier one, and the card stays for the time of a touched card | Becomes pinned for 32 hours, last turn. With 20 pinned, nothing changes, and a short text tells why | Nothing changes, and a short text tells why |
 | The 32 hours are over | Becomes an earlier one | | |
 | The user deletes it in the settings | Deleted, and the next card comes | Deleted | Nothing happens |
 | A new slide makes it more than 50 | Never deleted | The one that has been an earlier one for longest is deleted | |
@@ -99,9 +100,11 @@ A new slide that is pinned appears at once with the sound of a picture, and then
 - In night mode it makes no sound and only takes its turn after it. During a phone call, a report on a disaster or while the settings are open, it waits for the end, at most 30 minutes. Of several, the last one appears.
 - While the cards are off, it appears once. `takes_turns` and `note` tell Muse so.
 - Outside a call, a slide that the user has seen before appears without a sound in its turn.
-- In a call, each slide that Muse pins appears at once with the sound of a picture, also one that was made before, and not again after the call. If it is on the screen already, only the pin with its time and the sound come. If it still waits for its turn, it gets the pin there and makes its usual sound. It keeps the order and the 8 seconds of the other slides, so the time of silence counts as for them. If too many wait, a new one comes after the call.
-- `show` with `pin` pins a slide and shows it with its pin from the start, with one sound. If it cannot be pinned, for example because 20 are, it is shown all the same, without a pin, with `pinned` false and the reason in `pin_problem`.
-- A button with a pin stands where other cards have the one to go back, and the title moves to its right. It leads to a page where the user can hold a button to take the card off. Every slide has the time at which it was made at the upper right, pinned or not. If the title and the detail would reach it, they get smaller. In a call a pinned slide looks the same, also one that `open` shows, and changes at once when Muse pins it or takes it off. The button does nothing there, because its page would take the place of the slides that Muse talks about. The user can simply say so.
+- In a call, each slide that Muse pins appears at once with the sound of a picture, also one that was made before, and not again after the call. If it is on the screen already, only the full pin and the sound come. If it still waits for its turn, it gets the pin there and makes its usual sound. It keeps the order and the 8 seconds of the other slides, so the time of silence counts as for them. If too many wait, a new one comes after the call.
+- `show` with `pin` pins a slide and shows it with its pin from the start, with one sound. If it cannot be pinned, for example because 20 are, it is shown all the same, not pinned, with `pinned` false and the reason in `pin_problem`.
+- Every slide has a button with a pin where other cards have the one to go back, in a call and on the standby screen, and its title is to the right of that. If the slide is pinned, the button is mint green with a full pin. Otherwise it is gray with an outline. One touch pins the slide or takes it off, without the sound of a new card. No other card opens. The button carries what the user saw, so two quick touches do the same as one.
+- On the standby screen, a touch on the pin holds the card like any other touch (`StandbyDeck.hold`): 30 seconds from then, or twice the time of a card if that is longer. So one that was taken off by mistake can be pinned again. One that Muse or the settings take off leaves the screen at once.
+- Every slide has the time at which it was made at the upper right. If the title and the detail would reach it, they get smaller.
 
 In **Settings → Standby cards → Kept cards**, the user has all of them (`KeptCardsPanel`) and can pin one, take it off, set it back to 32 hours and delete it, with the same `SlideStore`. Deleting asks first, because it cannot be undone. With 20 pinned, the buttons to pin another one are off and a line above tells why. The rows keep their places while the list is open. Muse cannot delete slides.
 

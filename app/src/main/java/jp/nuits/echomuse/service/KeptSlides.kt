@@ -10,6 +10,7 @@ import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.LinkSession
 import jp.nuits.muse.protocol.Parameter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,8 +36,10 @@ internal class KeptSlides(
     interface Screen {
         /** A new slide was pinned that the user has not seen yet. */
         fun arrived(card: () -> Drawable?)
-        /** The slide [id] has a new content. [card] draws it, with what is for the standby screen only if asked for, or gives null if it is gone. */
-        suspend fun updated(id: String, card: (standby: Boolean) -> SlidePicture?)
+        /** The slide [id] looks different now, wherever it is shown. [card] draws it, or gives null if it is gone. It changes at once if the user [touched] it. */
+        suspend fun updated(id: String, touched: Boolean = false, card: () -> SlidePicture?)
+        /** The user touched the pin of a slide, and it stays as it was because of this. */
+        fun refused(reason: SlideStore.Result?)
         /** It is no longer pinned. */
         fun removed(id: String)
     }
@@ -44,15 +47,14 @@ internal class KeptSlides(
     interface Drawing {
         /** Draws a slide that Muse sends. The function loads an image from the VM. */
         suspend fun make(slide: JSONObject?, load: suspend (String) -> Drawable): Made
-        /** The slide as it was. A pinned one has a pin, which leads to its [page] unless it is [inCall]. */
-        fun card(entry: SlideEntry, content: SlideContent, inCall: Boolean = false): SlidePicture
-        /** Where the user can take a pinned slide off. */
-        fun page(entry: SlideEntry, content: SlideContent): Drawable
+        /** The slide as it was, with a button to pin it or take it off. */
+        fun card(entry: SlideEntry, content: SlideContent): SlidePicture
         /** The picture as it looks on the gray of the cards. */
         fun whole(entry: SlideEntry, content: SlideContent): ByteArray
     }
 
     private val order = Mutex()
+    private val touches = Mutex()
 
     override val kinds = setOf(CardKind.PINNED)
 
@@ -71,18 +73,30 @@ internal class KeptSlides(
 
     override fun has(view: String) = view.startsWith(VIEW)
 
-    /** In a call there is no button to take it off, and the user can simply say so. */
+    /** Nothing opens. The button tells what the user saw and wants, so a second touch before the card has changed does nothing. */
     override suspend fun browse(view: String, show: (Drawable) -> Boolean) {
-        val id = view.removePrefix(VIEW).removeSuffix(OFF)
-        try {
-            withContext(Dispatchers.IO) {
-                if (!view.endsWith(OFF)) pinnedCard(id)
-                else if (state().callPhase != CallPhase.IDLE) null
-                else pinned(id)?.let { (entry, content) -> draw.page(entry, content) }
-            }?.let(show)
-        } catch (_: SQLiteException) {
-            CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
+        val id = view.removePrefix(VIEW).removeSuffix(OFF).removeSuffix(ON)
+        // Another touch must not leave the card with the wrong pin.
+        withContext(NonCancellable + Dispatchers.IO) {
+            touches.withLock {
+                try {
+                    val result = if (view.endsWith(ON)) store.pin(owner(), id) else store.unpin(owner(), id).let { SlideStore.Result.PINNED }
+                    // One that was taken off stays for the rest of its turn, so that the user can pin it again.
+                    if (result == SlideStore.Result.PINNED) screen.updated(id, touched = true) { card(id) } else screen.refused(result)
+                } catch (_: SQLiteException) {
+                    CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
+                    screen.refused(null)
+                }
+            }
         }
+    }
+
+    /** Keeps a slide that a call will show. Returns it with its button, or null if it could not be kept. */
+    fun keepShown(picture: SlidePicture): SlidePicture? = if (!keep(picture)) null else try {
+        card(picture.id)
+    } catch (_: SQLiteException) {
+        CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
+        null
     }
 
     /** Keeps a slide that was made. Returns false if that is not possible, and then Muse cannot name it later. */
@@ -118,14 +132,14 @@ internal class KeptSlides(
         val told = if (result == SlideStore.Result.PINNED) told(picture.id) else refused(result, picture.id)
         if (told.getBoolean("pinned")) for (key in listOf("pinned", "pinned_until", "takes_turns", "note")) answer.put(key, told.opt(key))
         else answer.put("pinned", false).put("pin_problem", told.apply { remove("pinned") })
-        if (result == SlideStore.Result.PINNED) listOfNotNull(room.left?.id, picture.id).mapNotNull(::callCard) else emptyList()
+        if (result == SlideStore.Result.PINNED) listOfNotNull(room.left?.id, picture.id).mapNotNull(::card) else emptyList()
     } catch (_: SQLiteException) {
         CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
         answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
         emptyList()
     }
 
-    private fun callCard(id: String) = store.read(owner(), id)?.let { (entry, content) -> draw.card(entry, content, inCall = true) }
+    private fun card(id: String) = store.read(owner(), id)?.let { (entry, content) -> draw.card(entry, content) }
 
     /** Takes it off the standby screen, also if its time has just ended there. Returns false if it was not pinned. */
     fun unpin(id: String): Boolean = store.unpin(owner(), id).also { screen.removed(id) }
@@ -175,9 +189,10 @@ internal class KeptSlides(
         }
         if (result != SlideStore.Result.PINNED) return refused(result, id)
         val st = state()
-        room.left?.let { left -> callCard(left.id)?.let { slides?.update(it) } }
+        room.left?.let { left -> card(left.id)?.let { slides?.update(it) } }
         // In a call, it appears there, and then not again as a new one.
-        val inCall = slides != null && callCard(id)?.let { slides.pinned(it) } == true
+        val inCall = slides != null && card(id)?.let { slides.pinned(it) } == true
+        if (!fresh && !inCall) screen.updated(id) { card(id) }
         if (fresh && !inCall) screen.arrived { pinnedCard(id) }
         val appears = when {
             inCall -> "in_call"
@@ -197,7 +212,7 @@ internal class KeptSlides(
         val picture = made.picture ?: return (store.find(owner(), id) ?: return unknown("updated", id)).let { told(made.answer.apply { remove("shown") }.put("updated", false), it) }
         // The user can have deleted it meanwhile.
         val entry = store.update(owner(), id, title(picture), content(picture)) ?: return unknown("updated", id)
-        screen.updated(id) { standby -> store.read(owner(), id)?.let { (now, content) -> draw.card(now, content, inCall = !standby) } }
+        screen.updated(id) { card(id) }
         told(JSONObject().put("updated", true), entry).apply { for (key in listOf("usage", "hint", "used_up")) put(key, made.answer.opt(key)) }
     }
 
@@ -251,7 +266,7 @@ internal class KeptSlides(
         return told(id)
     }
 
-    private suspend fun take(id: String, slides: Slides?) = if (unpin(id)) JSONObject().also { callCard(id)?.let { card -> slides?.update(card) } }.put("removed", true).put("id", id) else notPinned("removed", id)
+    private suspend fun take(id: String, slides: Slides?) = if (unpin(id)) JSONObject().also { card(id)?.let { slides?.update(it) } }.put("removed", true).put("id", id) else notPinned("removed", id)
 
     private fun describe(entry: SlideEntry, content: SlideContent) = describe(entry).put("slide", JSONObject(content.slide)).put("usage", content.usage?.let(::JSONArray))
 
@@ -260,7 +275,7 @@ internal class KeptSlides(
     private suspend fun open(id: String, slides: Slides?): JSONObject {
         if (slides == null) return not("shown", "no_call", "Slides open only during a call. Outside one, the pinned slides take their turns on the standby screen.")
         val (entry, content) = store.read(owner(), id) ?: return unknown("shown", id)
-        if (!slides.show(draw.card(entry, content, inCall = true))) return not("shown", "too_many", "Too many slides wait. Open it after these.")
+        if (!slides.show(draw.card(entry, content))) return not("shown", "too_many", "Too many slides wait. Open it after these.")
         return describe(entry, content).put("shown", true).put("note", "The slide is as it was at made_at.")
     }
 
@@ -289,8 +304,12 @@ internal class KeptSlides(
     companion object {
         /** The start of the names of the views, followed by the id. */
         const val VIEW = "pin_"
-        /** The end of the name of the page on which the user can take the pin off. */
-        const val OFF = "_off"
+        /** The ends of their names, for what a touch on the button does. */
+        private const val ON = "_on"
+        private const val OFF = "_off"
+
+        fun view(id: String, pin: Boolean) = VIEW + id + if (pin) ON else OFF
+
         const val REPLACE = "replace_oldest"
         const val PIN = "echo_muse.slide.pin"
         const val UPDATE = "echo_muse.slide.update"

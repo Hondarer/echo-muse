@@ -128,7 +128,6 @@ import java.io.File
 import jp.nuits.echomuse.ui.NoticeDetail
 import jp.nuits.echomuse.ui.DevicePanel
 import jp.nuits.echomuse.ui.IphoneCardPanel
-import jp.nuits.echomuse.ui.PinPage
 import jp.nuits.echomuse.ui.PinPanel
 import jp.nuits.echomuse.ui.KeptPicture
 import jp.nuits.echomuse.ui.PhotoPicture
@@ -1879,15 +1878,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         standbyDeck?.putAway()
     }
 
-    /** The user took a pinned card off the standby screen. */
-    fun unpinCard(id: String) {
-        scope.launch {
-            try {
-                keptSlides?.unpin(id)
-            } catch (_: android.database.sqlite.SQLiteException) {
-                CallDiagnostics.record(SlideStore.OPERATION, "storage_error")
-            }
-        }
+    /** A few words that go away by themselves. */
+    private fun tellUser(words: String) {
+        val ctx = appContext ?: return
+        scope.launch(Dispatchers.Main) { android.widget.Toast.makeText(ctx, words, android.widget.Toast.LENGTH_LONG).show() }
     }
 
     /** The user touched the card of the standby screen, on the part that opens [view] or beside all parts. */
@@ -2005,7 +1999,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             museCall = briefing as? MuseBriefing
             slides = appContext?.let { context ->
                 Slides(
-                    context.resources, keep = { keptSlides?.keep(it) == true }, 
+                    context.resources, keep = { keptSlides?.keepShown(it) },
                     pin = { picture, replaceOldest, answer -> keptSlides?.pinShown(picture, replaceOldest, answer).orEmpty() },
                     redraw = { picture, sound -> redrawSlide(callGen, picture, sound) },
                 ) { panel ->
@@ -2860,15 +2854,25 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             SlideStore(ctx), { _state.value.pairedOwnerKey }, { _state.value },
             screen = object : KeptSlides.Screen {
                 override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
-                override suspend fun updated(id: String, card: (standby: Boolean) -> SlidePicture?) {
-                    val before = _state.value.standbyCard as? SlidePicture
-                    if (before?.id == id) card(true)?.let { new -> _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it } }
+                override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) {
+                    val st = _state.value
+                    val before = st.standbyCard as? SlidePicture
+                    if (before?.id == id) card()?.let { new ->
+                        if (touched) new.openedFrom(before)
+                        _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it }
+                    }
                     val slides = slides?.takeIf { activeCallGen != 0L } ?: return
-                    if (slides.recent.any { it.id == id }) card(false)?.let { slides.update(it) }
+                    if (slides.recent.any { it.id == id } || (st.callPicture as? SlidePicture)?.id == id) card()?.let { slides.update(it) }
                 }
+                override fun refused(reason: SlideStore.Result?) = tellUser(
+                    when (reason) {
+                        SlideStore.Result.LIMIT -> ctx.getString(R.string.kept_cards_full, SlideStore.PINS)
+                        SlideStore.Result.NOT_FOUND -> ctx.getString(R.string.kept_cards_gone)
+                        else -> ctx.getString(R.string.kept_cards_failed)
+                    },
+                )
                 override fun removed(id: String) {
-                    val shown = _state.value.standbyCard
-                    if (((shown as? KeptPicture)?.entry ?: (shown as? PinPage)?.entry)?.id == id) standbyDeck?.leaveCard()
+                    if ((_state.value.standbyCard as? KeptPicture)?.id == id) standbyDeck?.leaveCard()
                 }
             },
             draw = PinPanel(ctx),

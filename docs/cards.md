@@ -25,7 +25,7 @@ The groups are `CardGroup`s: `KeptSlides` for the pinned slides of Muse (see [sl
 - The title of a page names its subject, without the name of the portal. For a course over time, it ends with の推移 if the subject alone could also mean the present value.
 - 気象・災害情報ポータル, Echo の状態ポータル, 地震の情報, 津波の情報 and 火山の情報 are the full names. Do not shorten them.
 - If the content itself has a name, that name is the title, such as that of a typhoon or the sender of a news flash.
-- The title is bold, 27 px, with its baseline at y = 44. It begins at x = 20 (`EDGE`) without an arrow and at x = 71 (`HEAD`) beside one.
+- The title is bold, 27 px, with its baseline at y = 44. It begins at x = 20 (`EDGE`) without an arrow and at x = 71 (`HEAD`) beside one, or beside the pin of a slide of Muse.
 - What the card is about, such as the place and the time, follows in 20 px and a softer color: beside the title, or below it if a map on the right leaves no room.
 - The settings use the title of the card (`CardKind.title`), never a short name. If the content gives the title, they name the subject, such as 台風の情報. A field or a button may shorten the title, with its words, such as 見通し.
 

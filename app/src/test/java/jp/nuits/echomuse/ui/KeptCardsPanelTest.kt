@@ -40,7 +40,8 @@ class KeptCardsPanelTest {
     private val removed = mutableListOf<String>()
     private val kept = KeptSlides(store, { "me" }, { EchoMuseUiState() }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) = Unit
-        override suspend fun updated(id: String, card: (Boolean) -> SlidePicture?) = Unit
+        override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) = Unit
+        override fun refused(reason: SlideStore.Result?) = Unit
         override fun removed(id: String) { removed += id }
     }, PinPanel(app))
     private val scope = CoroutineScope(Dispatchers.Unconfined)

@@ -563,9 +563,6 @@
     <string name="pinned_title">Pinned cards</string>
     <string name="cards_pinned">For 32 hours after they are pinned</string>
     <string name="slide_as_of">As of %1$s</string>
-    <string name="pinned_made">Made</string>
-    <string name="pinned_until">Pinned until</string>
-    <string name="pinned_hold">Hold to take it off</string>
     <string name="cards_always">Always</string>
     <string name="cards_rain">While it rains or will within the hour</string>
     <string name="cards_tsunami">During a tsunami advisory or warning</string>
@@ -586,6 +583,7 @@
     <string name="kept_cards_full">All %1$d pins are in use. To pin another card, first unpin one.</string>
     <string name="kept_cards_none">The cards that Muse makes are kept here.</string>
     <string name="kept_cards_failed">The cards could not be read or changed.</string>
+    <string name="kept_cards_gone">This card was deleted.</string>
     <string name="kept_cards_made">Made %1$s</string>
     <string name="kept_cards_left">%1$d h %2$d min left</string>
     <string name="kept_cards_pin">Pin</string>

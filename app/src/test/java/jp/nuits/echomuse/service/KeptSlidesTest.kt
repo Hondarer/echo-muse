@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.ui.KeptPicture
-import jp.nuits.echomuse.ui.PinPage
 import jp.nuits.echomuse.ui.PinPanel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -33,9 +32,14 @@ class KeptSlidesTest {
     private var store = SlideStore(app) { now }
     private var state = EchoMuseUiState(pairedOwnerKey = "me", cards = CardSettings(enabled = true))
     private val events = mutableListOf<String>()
+    private var last: KeptPicture? = null
     private val kept = KeptSlides(store, { state.pairedOwnerKey }, { state }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) { events += "arrived ${title(card())}" }
-        override suspend fun updated(id: String, card: (Boolean) -> SlidePicture?) { events += "updated $id ${title(card(true))}" }
+        override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) {
+            last = card() as KeptPicture
+            events += "${if (touched) "touched" else "updated"} $id ${title(last)}"
+        }
+        override fun refused(reason: SlideStore.Result?) { events += "refused $reason" }
         override fun removed(id: String) { events += "removed $id" }
     }, PinPanel(app))
 
@@ -78,7 +82,7 @@ class KeptSlidesTest {
         events.clear()
         assertEquals("in_turn", pin("id" to answer.getString("id")).getString("appears"))
         assertEquals(listOf("A"), turns)
-        assertEquals(emptyList<String>(), events)
+        assertEquals(listOf("updated ${answer.getString("id")} A"), events)
     }
 
     @Test fun slidesAreStillThereAfterARestart() {
@@ -236,14 +240,14 @@ class KeptSlidesTest {
         val answer = runBlocking { kept.run(KeptSlides.OPEN, JSONObject().put("id", id), slides, { error("No image") }, { path, _ -> path }) }
         assertTrue(answer.getBoolean("shown"))
         assertEquals("A", answer.getJSONObject("slide").getString("title"))
-        // It is the slide that "the last slide" means now, and there is nothing to press on it.
+        // It is the slide that "the last slide" means now, and a touch on its button takes the pin off.
         assertEquals(shown.single(), slides.last)
-        assertNull(slides.last!!.at(40f, 30f))
+        assertEquals(KeptSlides.view(id, pin = false), slides.last!!.at(40f, 30f))
         // It looks as on the standby screen, until the pin is taken off.
         val (entry, content) = store.read("me", id)!!
         assertTrue(slides.last!!.bitmap.sameAs(PinPanel(app).card(entry, content).bitmap))
         runBlocking { kept.run(KeptSlides.UNPIN, JSONObject().put("id", id), slides, { error("No image") }, { path, _ -> path }) }
-        assertTrue(slides.last!!.bitmap.sameAs(KeptSlides.bitmap(content)))
+        assertEquals(KeptSlides.view(id, pin = true), slides.last!!.at(40f, 30f))
     }
 
     @Test fun theOneThatEndsFirstMakesRoomOnlyIfAsked() {
@@ -261,7 +265,7 @@ class KeptSlidesTest {
         assertTrue(answer.getBoolean("pinned"))
         assertEquals(ids[2], answer.getJSONObject("unpinned").getString("id"))
         assertEquals("3", answer.getJSONObject("unpinned").getString("title"))
-        assertEquals(listOf("removed ${ids[2]}"), events)
+        assertEquals(listOf("updated $other other", "removed ${ids[2]}"), events)
         assertEquals(SlideStore.PINS, pins.size)
         assertEquals("3", earlier.first())
         // What is pinned already, or cannot be pinned, takes nothing off.
@@ -290,10 +294,11 @@ class KeptSlidesTest {
         store.pin("me", id)
         val (entry, content) = store.read("me", id)!!
         val blank = SlideContent(content.slide, content.usage, KeptSlides.png(Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888)), content.drawnAt, content.images)
-        fun drawn(content: SlideContent) = PinPanel(app).card(entry.copy(until = null), content).bitmap
-        assertTrue(drawn(blank).sameAs(KeptSlides.bitmap(content)))
+        fun whole(content: SlideContent) = BitmapFactory.decodeByteArray(PinPanel(app).whole(entry, content), 0, PinPanel(app).whole(entry, content).size)
+        fun drawn(content: SlideContent) = PinPanel(app).card(entry, content).bitmap
+        assertTrue(whole(blank).sameAs(whole(content)))
         // Without what it needs, the kept picture takes its place.
-        assertTrue(drawn(SlideContent(content.slide, content.usage, content.png, content.drawnAt)).sameAs(KeptSlides.bitmap(content)))
+        assertTrue(drawn(SlideContent(content.slide, content.usage, content.png, content.drawnAt)).sameAs(drawn(content)))
         // A new content has images of its own, and a deleted slide none.
         update(id, "U")
         assertEquals(emptySet<String>(), store.read("me", id)!!.second.images.keys)
@@ -314,25 +319,24 @@ class KeptSlidesTest {
         assertEquals(listOf("old0"), store.pinned("me").map { it.id })
         assertEquals(listOf("old1"), store.earlier("me").map { it.id })
         val (entry, content) = store.read("me", "old1")!!
-        assertTrue(PinPanel(app).card(entry, content).bitmap.sameAs(KeptSlides.bitmap(content)))
+        assertEquals("A", title(PinPanel(app).card(entry, content)))
         assertEquals(listOf("A"), turns)
         assertTrue(pin("slide" to slide("B")).getBoolean("pinned"))
         assertTrue(store.delete("me", "old1"))
     }
 
-    @Test fun onlyAPinnedSlideHasRoomForTheButton() {
+    @Test fun theButtonIsInTheLineWithTheTitle() {
         val id = made(REAL)
         val panel = PinPanel(app)
+        fun part(picture: Bitmap, x: Int, y: Int, w: Int, h: Int) = Bitmap.createBitmap(picture, x, y, w, h)
         fun drawn() = store.read("me", id)!!.let { (entry, content) -> panel.card(entry, content).bitmap to KeptSlides.bitmap(content) }
-        drawn().let { (card, kept) -> assertTrue(card.sameAs(kept)) }
+        val (free, kept) = drawn()
         pin("id" to id)
-        drawn().let { (card, kept) ->
-            assertFalse(card.sameAs(kept))
-            // Only the line with the title is different.
-            assertTrue(Bitmap.createBitmap(card, 0, 62, 740, 302).sameAs(Bitmap.createBitmap(kept, 0, 62, 740, 302)))
-        }
-        kept.unpin(id)
-        drawn().let { (card, kept) -> assertTrue(card.sameAs(kept)) }
+        val (pinned) = drawn()
+        // The pin shows its state, and nothing else moves.
+        assertFalse(part(pinned, 0, 0, 60, 62).sameAs(part(free, 0, 0, 60, 62)))
+        assertTrue(part(pinned, 60, 0, 680, 364).sameAs(part(free, 60, 0, 680, 364)))
+        assertTrue(part(free, 0, 62, 740, 302).sameAs(part(kept, 0, 62, 740, 302)))
     }
 
     @Test fun aLongTitleEndsBeforeTheTime() {
@@ -347,13 +351,13 @@ class KeptSlidesTest {
             assertTrue("free: $columns", columns.size >= 12)
             assertTrue((625 until 720).any { x -> (10 until 60).any { y -> card.getPixel(x, y) ushr 24 != 0 } })
         }
-        System.getenv("DEVICE_OUT")?.let { out -> File(out, "slide-long.png").outputStream().use { KeptSlides.bitmap(content).let { b -> Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888).also { c -> android.graphics.Canvas(c).run { drawColor(0xFF212121.toInt()); drawBitmap(b, 0f, 0f, null) } } }.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        System.getenv("DEVICE_OUT")?.let { out -> File(out, "slide-long.png").outputStream().use { PinPanel(app).card(entry, content).bitmap.let { b -> Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888).also { c -> android.graphics.Canvas(c).run { drawColor(0xFF212121.toInt()); drawBitmap(b, 0f, 0f, null) } } }.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     private class Call(resources: android.content.res.Resources, kept: KeptSlides, private val here: Boolean) {
         val shown = mutableListOf<SlidePicture>()
         val redrawn = mutableListOf<Pair<SlidePicture, Boolean>>()
-        val slides = Slides(resources, kept::keep, kept::pinShown, { picture, sound ->
+        val slides = Slides(resources, kept::keepShown, kept::pinShown, { picture, sound ->
             (here && shown.any { it.id == picture.id }).also { if (it) redrawn += picture to sound }
         }) { shown.add(it as SlidePicture) }
     }
@@ -369,8 +373,7 @@ class KeptSlidesTest {
             assertEquals("in_call", answer.getString("appears"))
         }
         assertEquals(listOf("new", "old"), call.shown.map(::title))
-        // It has the pin, but nothing to press.
-        assertTrue(call.shown.all { (it as KeptPicture).entry.until != null && it.at(40f, 30f) == null })
+        assertTrue(call.shown.all { (it as KeptPicture).entry.until != null })
         // Nothing arrives after the call.
         assertEquals(emptyList<String>(), events)
     }
@@ -399,7 +402,7 @@ class KeptSlidesTest {
         assertFalse(full.getBoolean("pinned"))
         assertFalse(full.has("reason"))
         assertEquals("limit", full.getJSONObject("pin_problem").getString("reason"))
-        assertFalse(call.shown.last() is KeptPicture)
+        assertNull((call.shown.last() as KeptPicture).entry.until)
     }
 
     @Test fun aNewContentKeepsTheIdAndThePin() {
@@ -519,39 +522,48 @@ class KeptSlidesTest {
         assertTrue("turned off" in off.getString("note"))
     }
 
-    @Test fun theUserCanTakeItOff() = runBlocking {
+    /** The user touches the button of [card]. */
+    private fun touch(card: PagePicture) = runBlocking { kept.browse(card.at(40f, 30f)!!) { error("Nothing opens") } }
+
+    @Test fun aTouchPinsAndTakesOff() {
         val id = pin("slide" to slide(REAL)).getString("id")
         val card = kept.cards(setOf(CardKind.PINNED)).single().draw() as KeptPicture
         assertNull(card.at(700f, 345f))
-        val view = card.at(40f, 30f)!!
-        val seen = mutableListOf<Drawable>()
-        kept.browse(view) { seen.add(it) }
-        val page = seen.single() as PinPage
-        assertEquals(1, page.depth)
-        kept.browse(page.up!!) { seen.add(it) }
-        assertTrue(seen.last() is KeptPicture)
-        // In a call, there is no button for it.
-        state = state.copy(callPhase = CallPhase.LISTENING)
-        kept.browse(view) { seen.add(it) }
-        assertEquals(2, seen.size)
+        // No finger can move it away, and no other card is above it.
+        assertEquals(null to 0, card.up to card.depth)
         events.clear()
-        assertTrue(kept.unpin(id))
-        assertEquals(listOf("removed $id"), events)
-        // Its time can also have ended while the user looked at it, and then it still has to go.
-        assertFalse(kept.unpin(id))
-        assertEquals(listOf("removed $id", "removed $id"), events)
-        assertEquals(emptyList<String>(), turns)
+        // The second touch comes before the card has changed.
+        repeat(2) { touch(card) }
+        assertEquals(List(2) { "touched $id $REAL" }, events)
+        assertEquals(emptyList<String>() to listOf(REAL), pins to earlier)
+        val off = last!!
+        assertNull(off.entry.until)
+        hours(5)
+        // The same in a call, and then it is there for the whole time.
+        state = state.copy(callPhase = CallPhase.LISTENING)
+        touch(off)
+        assertEquals(now.plus(SlideStore.KEPT).toEpochMilli(), last!!.entry.until!!.toEpochMilli())
+        // Its time ends while the user looks at it. They want it off, so it stays off.
+        hours(32)
+        touch(last!!)
+        assertEquals(emptyList<String>(), pins)
         System.getenv("DEVICE_OUT")?.let { out ->
-            for ((name, picture) in listOf(
-                "pinned" to card, "pin-page" to page,
-                "pinned-long" to runBlocking { Slides.make(app.resources, slide(REAL).put("title", "今週のエネルギー利用量のまとめと見通し").put("detail", "1/2 時点")) { error("No image") }.picture!! }.let { long ->
-                    kept.keep(long)
-                    pin("id" to long.id)
-                    store.read("me", long.id)!!.let { (entry, content) -> PinPanel(app).card(entry, content) }
-                },
-            )) File(out, "$name.png").outputStream().use { picture.onGray().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            for ((name, picture) in listOf("pinned" to card, "not-pinned" to off)) File(out, "$name.png").outputStream().use { picture.onGray().compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        Unit
+    }
+
+    @Test fun aTouchThatCannotPinTellsWhy() {
+        val shown = Call(app.resources, kept, here = true).let { call ->
+            runBlocking { call.slides.show(slide("A")) { error("No image") } }
+            call.shown.single()
+        }
+        repeat(SlideStore.PINS) { pin("slide" to slide("p$it")) }
+        events.clear()
+        touch(shown)
+        assertEquals(SlideStore.PINS to false, pins.size to ("A" in pins))
+        kept.delete(shown.id)
+        touch(shown)
+        assertEquals(listOf("refused LIMIT", "removed ${shown.id}", "refused NOT_FOUND"), events)
     }
 
     @Test fun thePictureForThePhoneHasABackground() {

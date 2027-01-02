@@ -40,8 +40,8 @@ internal data class Made(val picture: SlidePicture?, val answer: JSONObject)
 /** One call owns the pictures, including while an image is still loading. */
 internal class Slides(
     private val resources: Resources,
-    /** Gets each new slide, because Muse can still ask for it after the call. Returns false if it could not be kept, and then it has no id for Muse. */
-    private val keep: (SlidePicture) -> Boolean = { true },
+    /** Gets each new slide, because Muse can still ask for it after the call. Returns it as it is shown, or null if it could not be kept, and then it has no id for Muse. */
+    private val keep: (SlidePicture) -> SlidePicture? = { it },
     /** Pins a slide that was kept, and adds to the answer how that went. Returns new drawings of the slides whose pin has changed. */
     private val pin: (SlidePicture, replaceOldest: Boolean, JSONObject) -> List<SlidePicture> = { _, _, _ -> emptyList() },
     /** Puts a new drawing in the place of the same slide, if that is shown or waits. Returns whether it did. */
@@ -59,22 +59,18 @@ internal class Slides(
     suspend fun show(slide: JSONObject?, active: () -> Boolean = { true }, pinned: Pin? = null, load: suspend (String) -> Drawable): JSONObject = order.withLock {
         val (picture, answer) = make(resources, slide, active, load)
         if (picture == null) return@withLock answer
-        if (pinned == null) {
-            if (!open(picture)) return@withLock refused("too_many")
-            if (!keep(picture)) answer.remove("id")
-            return@withLock answer.put("shown", true)
-        }
-        // It has its pin from the start, or none if that was refused.
-        var first: SlidePicture = picture
-        if (keep(picture)) {
+        val kept = keep(picture)
+        // It has its pin from the start.
+        var first = kept ?: picture
+        if (kept == null) {
+            answer.remove("id")
+            if (pinned != null) answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
+        } else if (pinned != null) {
             val changed = pin(picture, pinned.replaceOldest, answer)
             changed.find { it.id == picture.id }?.let { first = it }
             changed.filter { it !== first }.forEach { renew(it, sound = false) }
-        } else {
-            answer.remove("id")
-            answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
         }
-        if (!open(first)) return@withLock answer.put("shown", false).put("reason", "too_many")
+        if (!open(first)) return@withLock if (kept == null) refused("too_many") else answer.put("shown", false).put("reason", "too_many")
             .put("message", "Too many slides wait. Do not send it again. Open it after these with ${KeptSlides.OPEN} and its id.")
         answer.put("shown", true)
     }
