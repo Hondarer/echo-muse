@@ -392,7 +392,7 @@ internal class DialCard(
             val one = all[it]
             drawRoundRect(tile, 12f, 12f, fill(TILE))
             text(one.name, tile.left + 18, 31f, 21f, bold = true, maxWidth = 620f)
-            text("${one.label}  ${CallerNumber.of(one.number).ifEmpty { one.number }}", tile.left + 18, 61f, 18f, SOFT, maxWidth = 620f)
+            text("${one.label}  ${CallerNumber.of(one.number).ifEmpty { one.number }}".trim(), tile.left + 18, 61f, 18f, SOFT, maxWidth = 620f)
             arrow(tile.right - 25, tile.centerY(), true, Color.WHITE)
         }
         bitmap.density = Bitmap.DENSITY_NONE

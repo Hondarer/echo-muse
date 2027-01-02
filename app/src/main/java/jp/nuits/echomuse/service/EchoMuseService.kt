@@ -362,7 +362,7 @@ object EchoMuseRuntime {
     )
 
     /** Goes on also if the one who waits for it gives up. */
-    private fun refreshCalls(age: Long): Job = scope.launch { iphoneData?.refresh(age) { onPhone || dialing } }
+    private fun refreshCalls(age: Long): Job = scope.launch { iphoneData?.refresh(age) }
 
     private suspend fun refreshCallsForMuse() {
         withTimeoutOrNull(CALLS_WAIT_MS) { refreshCalls(CALLS_FRESH_MS).join() }
@@ -962,7 +962,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 // Read before a call or a card needs them.
                 if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
                 phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::phoneCallEnded, ::dialBegins, ::checkDial)
-                val data = IphoneData(ctx, phoneBook).also { it.start() }
+                val data = IphoneData(ctx, phoneBook).also {
+                    it.busy = { onPhone || dialing || _state.value.iphoneNotice?.ringing == true }
+                    it.start()
+                }
                 iphoneData = data
                 watchCallCards()
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })

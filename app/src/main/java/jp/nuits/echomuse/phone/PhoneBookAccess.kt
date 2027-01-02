@@ -115,11 +115,9 @@ internal object CallCards {
         val calls = mutableListOf<PastCall>()
         var number = ""
         var time: Instant? = null
-        // A long line goes on in the next one after a space.
-        for (line in cards.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "").lines()) {
-            val property = line.substringBefore(':').substringBefore(';').substringAfter('.').uppercase()
-            val value = line.substringAfter(':', "").trim()
-            when (property) {
+        for (line in VCards.lines(cards)) {
+            val value = line.value
+            when (line.name) {
                 "BEGIN" -> { number = ""; time = null }
                 "TEL" -> if (number.isEmpty()) number = value.removePrefix("tel:")
                 "X-IRMC-CALL-DATETIME" -> time = time(value, zone)

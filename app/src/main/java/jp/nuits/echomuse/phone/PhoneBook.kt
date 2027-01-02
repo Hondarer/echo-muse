@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.util.Log
+import java.io.InputStream
 
 /**
  * Finds the names of numbers in the copied contacts of the iPhone. One question to Android can take a second, so all numbers
@@ -18,11 +19,13 @@ import android.util.Log
  */
 internal class PhoneBook(private val context: Context) {
     /** [change] counts those before it was read. */
-    private class Kept(val change: Int, val names: Map<String, List<String>>, val entries: List<PhoneContact>, val photos: Map<String, String>, val contacts: Int, val tookMs: Long)
+    private class Kept(val change: Int, val names: Map<String, List<String>>, val entries: List<PhoneContact>, val photos: Map<String, () -> InputStream?>, val contacts: Int, val tookMs: Long)
 
     @Volatile private var kept: Kept? = null
     @Volatile private var changes = 0
     private var watching = false
+    /** The contacts come from [take] and no longer from the copy of Android. */
+    @Volatile var own = false
 
     /** After each change of the contacts, on any thread. Copying them makes many. */
     @Volatile var onChange: () -> Unit = {}
@@ -42,13 +45,12 @@ internal class PhoneBook(private val context: Context) {
 
     /** The photo of the only person with this number, at least [side] pixels wide and high if the iPhone sent it so large. Null without one. Not on the main thread. */
     fun photo(number: String, side: Int = PHOTO_SIDE): Bitmap? {
-        val uri = read()?.photos?.get(key(number))?.let(Uri::parse) ?: return null
+        val open = read()?.photos?.get(key(number)) ?: return null
         return runCatching {
-            val resolver = context.contentResolver
             val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
+            open()?.use { BitmapFactory.decodeStream(it, null, size) }
             val options = BitmapFactory.Options().apply { inSampleSize = sample(minOf(size.outWidth, size.outHeight), side) }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            open()?.use { BitmapFactory.decodeStream(it, null, options) }
         }.onFailure { Log.w("EchoMusePhone", "cannot read a photo: ${it.javaClass.simpleName}") }.getOrNull()
     }
 
@@ -63,18 +65,49 @@ internal class PhoneBook(private val context: Context) {
 
     /** Reads the contacts again if they have changed. Not on the main thread. */
     fun refresh() {
-        if (allowed() && kept?.change != changes) synchronized(this) { load() }
+        if (!own && allowed() && kept?.change != changes) synchronized(this) { load() }
     }
 
     /** For dumpsys, from what was read before, as that runs on the main thread. It holds no names or numbers. */
-    fun report(): String = if (!allowed()) "not allowed" else kept?.let { "${it.contacts} (${it.names.size} numbers, ${it.entries.count { entry -> entry.reading.isNotEmpty() }} with a reading, ${it.photos.size} with a photo, read in ${it.tookMs}[ms])" } ?: "not read yet"
+    fun report(): String = if (!own && !allowed()) "not allowed" else kept?.let { "${it.contacts} (${it.names.size} numbers, ${it.entries.count { entry -> entry.reading.isNotEmpty() }} with a reading, ${it.photos.size} with a photo, read in ${it.tookMs}[ms])" } ?: "not read yet"
 
     private fun allowed() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
     private fun read(): Kept? {
+        if (own) return kept
         if (!allowed()) return null
         return kept ?: synchronized(this) { kept ?: load() }
     }
+
+    /** The contacts that the iPhone told, in place of all before. They are only in memory. */
+    fun take(people: List<ContactCard>, tookMs: Long) {
+        val names = LinkedHashMap<String, MutableList<String>>()
+        val entries = LinkedHashMap<Pair<String, String>, PhoneContact>()
+        val photos = HashMap<String, () -> InputStream?>()
+        for (person in people) for ((number, types) in person.numbers) {
+            val key = key(number)
+            if (key.isEmpty() || person.name.isEmpty()) continue
+            val all = names.getOrPut(key) { mutableListOf() }
+            if (person.name !in all) all += person.name
+            person.photo?.let { photo -> photos.putIfAbsent(key) { photo.inputStream() } }
+            entries.getOrPut(person.name to key) { PhoneContact(person.name, number, label(types), person.reading) }
+        }
+        photos.keys.retainAll { names[it]?.size == 1 }
+        kept = Kept(changes, names, KanaIndex.sorted(entries.values.toList()), photos, people.size, tookMs)
+    }
+
+    /** The iPhone has gone. */
+    fun clear() { kept = null }
+
+    /** Empty if the iPhone does not say. */
+    private fun label(types: Set<String>): String = when {
+        "FAX" in types -> if ("WORK" in types) Phone.TYPE_FAX_WORK else Phone.TYPE_FAX_HOME
+        "CELL" in types || "IPHONE" in types -> Phone.TYPE_MOBILE
+        "HOME" in types -> Phone.TYPE_HOME
+        "WORK" in types -> Phone.TYPE_WORK
+        "MAIN" in types -> Phone.TYPE_MAIN
+        else -> null
+    }?.let { Phone.getTypeLabel(context.resources, it, "").toString() }.orEmpty()
 
     private fun load(): Kept? = runCatching {
         if (!watching) {
@@ -87,7 +120,7 @@ internal class PhoneBook(private val context: Context) {
         val resolver = context.contentResolver
         val entries = LinkedHashMap<Pair<String, String>, PhoneContact>()
         val columns = arrayOf(Phone.NUMBER, Phone.DISPLAY_NAME, Phone.TYPE, Phone.LABEL, ContactsContract.Contacts.PHONETIC_NAME, Phone.PHOTO_URI)
-        val photos = HashMap<String, String>()
+        val photos = HashMap<String, () -> InputStream?>()
         checkNotNull(resolver.query(Phone.CONTENT_URI, columns, null, null, Phone.CONTACT_ID)).use {
             while (it.moveToNext()) {
                 val key = key(it.getString(0).orEmpty())
@@ -95,7 +128,7 @@ internal class PhoneBook(private val context: Context) {
                 if (key.isEmpty() || name.isEmpty()) continue
                 val all = names.getOrPut(key) { mutableListOf() }
                 if (name !in all) all += name
-                it.getString(5)?.let { photo -> photos.putIfAbsent(key, photo) }
+                it.getString(5)?.let { photo -> photos.putIfAbsent(key) { resolver.openInputStream(Uri.parse(photo)) } }
                 entries.getOrPut(name to key) {
                     PhoneContact(name, it.getString(0).orEmpty(), Phone.getTypeLabel(context.resources, it.getInt(2), it.getString(3)).toString(), it.getString(4).orEmpty().trim())
                 }
