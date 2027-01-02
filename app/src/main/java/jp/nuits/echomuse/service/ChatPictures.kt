@@ -81,6 +81,9 @@ internal class ChatPictures(
     private var last: Arrival? = null
     @Volatile var loading = false
         private set
+    /** Whether the user has not seen all pictures yet, or the last one only for a moment. Silence should not end the call meanwhile. */
+    @Volatile var unseen = false
+        private set
 
     /** Call for each new subscription. */
     fun opened() {
@@ -162,9 +165,10 @@ internal class ChatPictures(
     fun command(loaded: Loaded): Boolean = synchronized(slides) {
         val group = Group(Entry(loaded, null, PicturePlace.FIRST), turn(), clock(), command = true)
         val current = held ?: visible()
-        if (loaded.picture is SlidePicture && current === held && current?.turn?.number == group.turn.number &&
-            current.pictures.count { it.loaded.picture is SlidePicture } >= Slides.LIMIT) return@synchronized false
+        val waiting = withWaitingSlides(group.turn)
+        if (loaded.picture is SlidePicture && waiting != null && waitingSlides(waiting) >= Slides.LIMIT) return@synchronized false
         when {
+            waiting != null -> waiting.add(Entry(loaded, null, order.next()))
             current?.turn?.number != group.turn.number -> hold(group)
             current === held -> current.add(Entry(loaded, null, order.next()))
             loaded.content !in current.contents -> hold(group)
@@ -181,6 +185,7 @@ internal class ChatPictures(
                     held?.let(::revealInTime)
                     heldCard?.let(::openInTime)
                     if (!soundFirst()) turnPage()
+                    unseen = held != null || heldCard != null || visible() != null && (slides.fresh || slides.left.isNotEmpty() && !touched())
                 }
                 delay(TICK_MS)
             }
@@ -231,7 +236,9 @@ internal class ChatPictures(
             last = arrival
             val group = Group(entry(arrival, loaded), arrival.turn, arrival.atMs, prompt = arrival.prompt)
             val command = (held ?: visible())?.takeIf { it.command && it.turn.number == arrival.turn.number }
+            val waiting = withWaitingSlides(arrival.turn)
             when {
+                waiting != null -> waiting.add(entry(arrival, loaded))
                 command == null -> hold(group)
                 // Muse often shows one picture with a command and then posts all of them, in the order it speaks about them.
                 // A single picture follows the one of the command instead, unless it is the same.
@@ -251,6 +258,14 @@ internal class ChatPictures(
 
     /** The next reply can have removed the pictures, or something else replaced them. */
     private fun visible(): Group? = shown?.takeIf { slides.current?.let(isShown) == true }
+
+    /** How many slides of [group] the user has not seen. */
+    private fun waitingSlides(group: Group) =
+        (if (group === held) group.pictures.map { it.loaded.picture } else slides.left).count { it is SlidePicture }
+
+    /** The pictures of [turn] with slides that the user has not seen. What comes next joins them, because it would remove them otherwise. */
+    private fun withWaitingSlides(turn: Turn): Group? =
+        (held ?: visible())?.takeIf { it.turn.number == turn.number && waitingSlides(it) > 0 }
 
     private fun hold(group: Group) {
         group.cued = held?.let { it.cued && it.turn.number == group.turn.number } == true
@@ -321,6 +336,8 @@ internal class ChatPictures(
             CallDiagnostics.record(OPERATION, "dropped")
         } else if (group.dueMs == null && !group.cued && !cue.due(if (group.prompt) 0 else group.atMs, clock())) {
             // Muse does not speak about it yet.
+        } else if (slides.fresh && visible()?.let { showsSame(it, group) } == false) {
+            group.cued = true
         } else if (soundFirst()) {
             // If Muse goes back to work meanwhile, the picture belongs to its next words.
             group.cued = phase() != CallPhase.THINKING
@@ -345,11 +362,18 @@ internal class ChatPictures(
         CallTimeline.record("picture")
     }
 
+    /** The user goes through the photos by hand, so none follows by itself. */
+    private fun touched() = (slides.current as? PhotoCard)?.touched == true
+
+    /** Whether [next] begins with the picture that [group] shows now. Muse often posts the picture of a command again. */
+    private fun showsSame(group: Group, next: Group) =
+        group.pictures.find { it.loaded.picture === slides.current }?.loaded?.content == next.pictures.first().loaded.content
+
     /** Changes to the next picture of the reply when its time has come. */
     private fun turnPage() {
         if (visible() == null) return
         val current = slides.current ?: return
-        if ((current as? PhotoCard)?.touched == true) return
+        if (touched()) return
         val next = slides.next(progress()) ?: return
         if (swap(current, next)) {
             CallDiagnostics.record(OPERATION, "shown")

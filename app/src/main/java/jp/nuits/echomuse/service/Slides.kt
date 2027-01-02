@@ -61,14 +61,19 @@ internal class Slides(private val resources: Resources, private val showPanel: (
                 }
             }
             val now = ZonedDateTime.now()
-            val bitmap = SlidePanel(resources, now, images::get).draw(slide)
+            val all = Usage.of(slide, now)
+            val gone = all.filter { it.gone }.map { it.name }
+            val present = if (gone.isEmpty()) slide else Usage.withoutGone(slide, now)
+                ?: return@withLock refused("used_up").put("used_up", JSONArray(gone)).put("message", "Nothing is left of these, so there is nothing to show. Just say it.")
+            val bitmap = SlidePanel(resources, now, images::get).draw(present)
             // Muse then speaks of the same targets that the slide shows.
-            val rows = Usage.of(slide, now)
+            val rows = all.filterNot { it.gone }
             val usage = rows.map { it.facts() }.takeIf { it.isNotEmpty() }?.let { JSONArray(it) }
-            val picture = SlidePicture(resources, bitmap, slide, usage)
+            val picture = SlidePicture(resources, bitmap, present, usage)
             if (!showPanel(picture)) return@withLock refused("too_many")
             recent = (recent + picture).takeLast(LIMIT)
             JSONObject().put("shown", true).put("usage", usage).put("hint", Usage.hint(rows))
+                .put("used_up", gone.takeIf { it.isNotEmpty() }?.let { JSONArray(it) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: SlideProblem) {
@@ -95,7 +100,7 @@ Parts:
 - {"type":"table","columns":[..5],"rows":[[..]..6],"mark"?:column from 1}
 - {"type":"bars","unit"?,"items":[{"name","value"}..7],"mark"?:item from 1} to compare amounts.
 - {"type":"line","labels":[..31],"series":[{"name","values"}..3],"unit"?,"from"?} for a course over time. null is a gap.
-- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). The device shows all as used and, for 5h, week and month alike, draws a line at the target, which is even use up to now. The line needs resets, so always give it: the next reset with its date, such as "2027-01-04T06:00" in local time. If the service only says "in about 29 days", work out the date. Leave resets out only if nothing tells it. The answer has the percentages.
+- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month"|"once","resets"?,"expires"?}..4]} for allowances, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). The device shows all as used and, for 5h, week and month alike, draws a line at the target, which is even use up to now. The line needs resets, so give it whenever the service tells it: the next reset with its date, such as "2027-01-04T06:00" in local time. If the service only says "in about 29 days", work out the date. If the service tells no reset, as for an allowance that is not used yet, leave resets out and never make up a time. Some services give a time exactly one period from now instead, which moves each time you look. At 0 used, the device writes 未使用 for both and draws no line. Use once for what never starts again and only expires, such as a bonus or a one-time credit, even beside a monthly allowance: give expires instead of resets. It gets no target, and the device leaves it out when nothing is left and names it in used_up. The answer has the percentages.
 - {"type":"image","path"} an image on this VM. It fills its half, so the edges can be cut off.
 - {"type":"drawing","svg"} only for what no other part can show, such as how something works.
 
@@ -106,7 +111,7 @@ drawing: begin with <svg viewBox='0 0 700 288'> (342 wide in half a slide). Only
 How to write:
 - One message for each slide. Say the details aloud and write only the key words, without full stops.
 - Use real numbers only, with their source or date in detail. Never make them up.
-- Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak.
+- Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}"""
@@ -134,6 +139,7 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
             val result = answer(current, args.optJSONObject("slide")) { MusePictures.decode(MusePictures.download(session, it)) }
             CallDiagnostics.record(SHOW, when (result.optString("reason")) {
                 "no_call" -> "no_call"
+                "used_up" -> "ok"
                 "" -> "ok"
                 else -> "invalid_slide"
             })

@@ -10,6 +10,7 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.BUTTON
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -22,11 +23,16 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** How long an allowance lasts until it starts again. */
-internal enum class UsagePeriod(val key: String, val longest: Duration, val start: (ZonedDateTime) -> ZonedDateTime) {
+/** How long an allowance lasts until it starts again. [ONCE] never does, so there is no even use to aim at. */
+internal enum class UsagePeriod(val key: String, val longest: Duration? = null, val start: ((ZonedDateTime) -> ZonedDateTime)? = null) {
     FIVE_HOURS("5h", Duration.ofHours(5), { it.minusHours(5) }),
     WEEK("week", Duration.ofDays(7), { it.minusWeeks(1) }),
-    MONTH("month", Duration.ofDays(31), { it.minusMonths(1) });
+    MONTH("month", Duration.ofDays(31), { it.minusMonths(1) }),
+    ONCE("once");
+
+    /** The field that tells the end, and the one that does not fit. */
+    val end get() = if (this == ONCE) "expires" else "resets"
+    val wrongEnd get() = if (this == ONCE) "resets" else "expires"
 
     companion object {
         val keys = entries.joinToString(", ") { it.key }
@@ -36,32 +42,68 @@ internal enum class UsagePeriod(val key: String, val longest: Duration, val star
 
 /**
  * One allowance of any service, always as what is used. [used] and [target] are percent, and [used] can be above 100.
- * [target] is where even use over the whole period would be now. It is null while the reset is unknown.
+ * [told] is the end that the service gave, and [end] is when it starts again, or for [UsagePeriod.ONCE] when it expires.
+ * [target] is where even use over the whole period would be now. It is null while the reset is unknown, and always for [UsagePeriod.ONCE].
  */
-internal class Usage(val name: String, val period: UsagePeriod, val used: Double, val amount: String?, val resets: ZonedDateTime?, now: ZonedDateTime) {
-    val target: Double? = resets?.let {
-        val start = period.start(it)
+internal class Usage(val name: String, val period: UsagePeriod, val used: Double, val amount: String?, private val told: ZonedDateTime?, now: ZonedDateTime) {
+    /**
+     * Some services begin a period only with the first use. Before, they tell no reset, or one that is always a whole period from now.
+     * That time means nothing, so it is not shown.
+     */
+    val unused = period.start != null && used == 0.0 && (told == null || period.start.invoke(told) > now - FRESH)
+    val end = told.takeUnless { unused }
+    val target: Double? = end?.let {
+        val start = period.start?.invoke(it) ?: return@let null
         (100.0 * Duration.between(start, now).toMillis() / Duration.between(start, it).toMillis()).coerceIn(0.0, 100.0)
     }
-    val level = when {
-        used >= 100 -> "bad"
-        target != null && used > target -> "caution"
-        else -> "a"
+    /** A credit that only expires and has nothing left is of no more use, so it is not shown. */
+    val gone = period == UsagePeriod.ONCE && used >= 100
+    val color = when {
+        period == UsagePeriod.ONCE -> GRAY
+        used >= 100 -> SlideColors.of("bad", "usage")
+        target != null && used > target -> SlideColors.of("caution", "usage")
+        else -> SERIES[0]
     }
 
     fun facts(): JSONObject = JSONObject().put("name", name).put("used_percent", percent(used)).put("target_percent", target?.let(::percent) ?: JSONObject.NULL)
+        .apply { if (unused) put("unused", true) }
 
     companion object {
+        /** As bright as the teal of the other bars, without a color, because there is no target to keep. */
+        const val GRAY = 0xFF969696.toInt()
+
         /** The clocks of the service and this device can differ a little. */
         private val SLACK = Duration.ofMinutes(5)
+
+        /** Muse asks the service a while before it shows the slide. */
+        private val FRESH = Duration.ofMinutes(15)
 
         /** 100 only if nothing is left. */
         fun percent(value: Double) = if (value < 100) value.roundToInt().coerceAtMost(99) else value.roundToInt()
 
         /** What Muse can do about a missing target, or null if none is missing. */
-        fun hint(rows: List<Usage>): String? = rows.filter { it.target == null }.takeIf { it.isNotEmpty() }?.let { missing ->
+        fun hint(rows: List<Usage>): String? = rows.filter { it.told == null && it.period != UsagePeriod.ONCE }.takeIf { it.isNotEmpty() }?.let { missing ->
             "No target line for ${missing.joinToString(", ") { it.name }}, because resets is missing. " +
-                "If you know the next reset, even as \"in about 29 days\", send the slide once more with resets as a date and time. Otherwise leave it."
+                "If you know the next reset, even as \"in about 29 days\", send the slide once more with resets as a date and time. " +
+                "If the service tells none, as for an allowance that is not used yet, the slide is right as it is. Never make up a time."
+        }
+
+        /** The [slide] without the credits that are [gone], and without parts that have nothing else. Null if no part is left. */
+        fun withoutGone(slide: JSONObject, now: ZonedDateTime): JSONObject? {
+            val copy = JSONObject(slide.toString())
+            val parts = copy.getJSONArray("parts")
+            val kept = JSONArray()
+            for (i in 0 until parts.length()) {
+                val part = parts.getJSONObject(i)
+                if (part.getString("type") == "usage") {
+                    val items = part.getJSONArray("items")
+                    val left = of(part, "parts[$i]", now).mapIndexedNotNull { j, row -> if (row.gone) null else items.get(j) }
+                    if (left.isEmpty()) continue
+                    part.put("items", JSONArray(left))
+                }
+                kept.put(part)
+            }
+            return if (kept.length() == 0) null else copy.put("parts", kept)
         }
 
         /** All allowances of a slide that [checkSlide] has accepted. */
@@ -82,13 +124,14 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
             val limit = item.optDouble("limit", 100.0)
             val used = if (item.has("left")) limit - item.getDouble("left") else item.getDouble("used")
             val period = UsagePeriod.of(item.getString("period"))!!
-            val resets = if (item.isNull("resets")) null else time(item.getString("resets"), now, "$at.resets")
-            if (resets != null) {
-                if (resets < now - SLACK) throw SlideProblem("$at.resets", "This time is over. Get the present usage, or leave resets out.")
+            val key = period.end
+            val end = if (item.isNull(key)) null else time(item.getString(key), now, "$at.$key")
+            if (end != null) {
+                if (end < now - SLACK) throw SlideProblem("$at.$key", "This time is over. Get the present usage, or leave $key out.")
                 // "In 30 days" can be more than a month of February.
-                if (resets > now + period.longest + SLACK) throw SlideProblem("$at.resets", "This is more than one period (${period.key}) ahead. Check resets and period.")
+                if (period.longest != null && end > now + period.longest + SLACK) throw SlideProblem("$at.$key", "This is more than one period (${period.key}) ahead. Check resets and period.")
             }
-            return Usage(item.getString("name"), period, used / limit * 100, if (item.has("limit")) amount(used, limit, item.optString("unit")) else null, resets, now)
+            return Usage(item.getString("name"), period, used / limit * 100, if (item.has("limit")) amount(used, limit, item.optString("unit")) else null, end, now)
         }
 
         private fun time(value: String, now: ZonedDateTime, at: String): ZonedDateTime = try {
@@ -129,14 +172,19 @@ internal class UsageGraph(private val resources: Resources) {
         val bar = RectF(box.left, (box.top + 25).roundToInt().toFloat(), box.right, (box.top + 37).roundToInt().toFloat())
         drawRoundRect(bar, ROUND, ROUND, fill(BUTTON))
         // At least a little, so that it differs from none.
-        if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(SlideColors.of(row.level, at)))
+        if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(row.color))
 
         if (row.target != null) {
             val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 3)
             mark(x, bar.top - 1, bar.bottom + 1)
         }
         // The name tells the period.
-        if (row.resets != null) drawText(resources.getString(R.string.usage_resets, moment(row.resets, now)), box.left, box.top + 53, paint(SMALL, false, SOFT))
+        val note = when {
+            row.unused -> resources.getString(R.string.usage_unused)
+            row.end == null -> ""
+            else -> resources.getString(if (row.period == UsagePeriod.ONCE) R.string.usage_expires else R.string.usage_resets, moment(row.end, now))
+        }
+        drawText(note, box.left, box.top + 53, paint(SMALL, false, SOFT))
     }
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
@@ -159,7 +207,12 @@ internal class UsageGraph(private val resources: Resources) {
     }
 
     private fun moment(time: ZonedDateTime, now: ZonedDateTime): String {
-        val pattern = if (time.toLocalDate() == now.toLocalDate()) "H:mm" else "M/d (E) H:mm"
+        val pattern = when {
+            time.toLocalDate() == now.toLocalDate() -> "H:mm"
+            // A bonus can last for years.
+            time > now.plusMonths(10) -> "yyyy/M/d (E) H:mm"
+            else -> "M/d (E) H:mm"
+        }
         return DateTimeFormatter.ofPattern(pattern, resources.configuration.locales[0]).format(time)
     }
 

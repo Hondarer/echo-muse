@@ -66,8 +66,9 @@ internal fun checkSlide(slide: JSONObject) {
             "usage" -> part.opt("items").array("$at.items", 4).each("$at.items") { value, path ->
                 val item = value.fields(path)
                 item.opt("name").words("$path.name")
-                if (UsagePeriod.of(item.opt("period").words("$path.period")) == null) problem("$path.period", "Use one of: ${UsagePeriod.keys}.")
-                if (!item.isNull("resets")) item.opt("resets").words("$path.resets")
+                val period = UsagePeriod.of(item.opt("period").words("$path.period")) ?: problem("$path.period", "Use one of: ${UsagePeriod.keys}.")
+                if (!item.isNull(period.end)) item.opt(period.end).words("$path.${period.end}")
+                if (!item.isNull(period.wrongEnd)) problem("$path.${period.wrongEnd}", "Use resets for 5h, week and month, and expires for once.")
                 if (item.has("unit")) item.opt("unit").words("$path.unit")
                 val limit = if (item.has("limit")) item.opt("limit").amount("$path.limit") else 100.0
                 // Less would overflow the percentage.

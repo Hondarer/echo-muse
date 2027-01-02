@@ -81,7 +81,7 @@ Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no tit
 - All of the photo is there, without a shadow or a line of light of its own. The line of the card lies over it. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
 - The caption of Muse is at the lower right, in 14 px, on the same translucent gray ground as the source of the rain map (`SHADE`). Without a caption, there is nothing.
 - Photos that Muse shows at once have neither buttons nor a position, because these were too much on a photo. `PhotoCards.buttons` brings them back, at the lower left on the same ground, for such photos only. The tests still cover them.
-- The next photo comes by itself, as Muse speaks, with 8 seconds for each while the length of the reply is unknown. If the card stays after the call, the next one follows after 8 seconds there, too, until the last. A touch does not stop this, because nothing else leads to the next photo. With the buttons, it does.
+- The next photo comes by itself, as Muse speaks, with at least 8 seconds for each. If Muse stops speaking before that, the rest still follows, and silence ends the call only after the last one has had its 8 seconds, too. If the card stays after the call, the next one follows after 8 seconds there, too, until the last. A touch does not stop this, because nothing else leads to the next photo. With the buttons, it does.
 
 ## Opening without a wait
 

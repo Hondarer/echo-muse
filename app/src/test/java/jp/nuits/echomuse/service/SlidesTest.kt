@@ -2,7 +2,13 @@ package jp.nuits.echomuse.service
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import jp.nuits.muse.protocol.CallSilenceTimer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -75,6 +81,23 @@ class SlidesTest {
         assertFalse(plain.has("usage") || plain.has("hint"))
     }
 
+    @Test fun leavesOutCreditsWithNothingLeft() = runBlocking {
+        fun part(vararg used: Int) = """{"type":"usage","items":[${used.joinToString { """{"name":"n$it","used":$it,"period":"once"}""" }}]}"""
+        fun data(vararg parts: String) = JSONObject("""{"title":"A","parts":[${parts.joinToString()}]}""")
+        val some = slides.show(data(part(100, 40), part(100))) { error("Unused") }
+        assertTrue(some.getBoolean("shown"))
+        assertEquals("""["n100","n100"]""", some.getJSONArray("used_up").toString())
+        assertEquals(1, some.getJSONArray("usage").length())
+        val shown = slides.last!!
+        val parts = shown.facts(true).getJSONObject("slide").getJSONArray("parts")
+        assertEquals(1, parts.length())
+        assertEquals("n40", parts.getJSONObject(0).getJSONArray("items").getJSONObject(0).getString("name"))
+        val none = slides.show(data(part(100))) { error("Unused") }
+        assertFalse(none.getBoolean("shown"))
+        assertEquals("used_up", none.getString("reason"))
+        assertSame(shown, slides.last)
+    }
+
     @Test fun doesNotShowAnImageInTheNextCall() = runBlocking {
         var shown = false
         val first = Slides(resources) { shown = true; true }
@@ -143,5 +166,96 @@ class SlidesTest {
             assertEquals("slide", facts.getString("type"))
             assertEquals(data.toString(), facts.getJSONObject("slide").toString())
         }
+    }
+
+    private class Photo(bitmap: Bitmap) : BitmapDrawable(null as android.content.res.Resources?, bitmap), PhotoCard {
+        override var caption = ""
+        override var album: List<PhotoCard> = listOf(this)
+        override var touched = false
+    }
+
+    /** A call in which Muse speaks until [endMs], with the titles of the slides and when they appeared. */
+    private inner class Talk(private val endMs: Long = Long.MAX_VALUE) {
+        @Volatile var now = 0L
+        @Volatile var turn = 1
+        @Volatile var current: Drawable? = null
+        val shown = mutableListOf<Pair<String, Long>>()
+        private fun place(next: Drawable): Boolean {
+            current = next
+            return shown.add(((next as? SlidePicture)?.facts(false)?.getJSONObject("slide")?.getString("title") ?: "photo") to now / 1_000)
+        }
+        val pictures = ChatPictures(
+            threadId = null, load = { ChatPictures.Loaded(Photo(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)), it.address.hashCode()) }, isNew = { true },
+            turn = { ChatPictures.Turn(turn, true) }, commandLoading = { false }, phase = { if (now < endMs) CallPhase.SPEAKING else CallPhase.LISTENING },
+            show = { place(it) }, isShown = { it === current }, swap = { old, next -> old === current && place(next) },
+            progress = { ReplyProgress(1, speaking = now < endMs, spokenMs = minOf(now, endMs), leftMs = 0) }, clock = { now },
+        )
+        private val slides = Slides(resources) { pictures.command(ChatPictures.Loaded(it, System.identityHashCode(it))) }
+        suspend fun send(title: String) = assertTrue(slides.show(slide(title)) { error("Unused") }.getBoolean("shown"))
+        fun post(vararg names: String) = pictures.feed(
+            JSONObject("""{"type":"event","event":"delta.presentation","payload":{"message_id":"m1","kind":"image","data":{"images":[${names.joinToString { """{"path":"sandbox://$it.png"}""" }}]}}}"""),
+        )
+        private val silence = CallSilenceTimer(CallSilence.CONFIG, { pictures.unseen }) {}
+        /** Muse has said [words]. Returns the second at which silence ends the call. */
+        suspend fun end(words: String): Long {
+            silence.reply(words)
+            while (!silence.expired(now < endMs, now)) until((now / 1_000).toInt() + 1)
+            return now / 1_000
+        }
+        suspend fun until(second: Int) {
+            while (now < second * 1_000L) {
+                now += 1_000
+                delay(250)
+            }
+        }
+    }
+
+    @Test fun eachSlideStaysForEightSecondsAndNoneIsLost() = runBlocking {
+        val talk = Talk()
+        val job = launch { talk.pictures.run() }
+        talk.send("1")
+        talk.until(5)
+        assertEquals(listOf("1" to 4L), talk.shown)
+        talk.send("2")
+        talk.send("3")
+        talk.until(11)
+        assertEquals(listOf("1" to 4L), talk.shown)
+        talk.until(13)
+        assertEquals("the next one follows after 8 seconds", listOf("1" to 4L, "2" to 12L), talk.shown)
+        // It comes while the third one still waits.
+        talk.send("4")
+        talk.post("a", "b")
+        talk.until(37)
+        job.cancel()
+        assertEquals(listOf("1" to 4L, "2" to 12L, "3" to 20L, "4" to 28L, "photo" to 36L), talk.shown)
+    }
+
+    @Test fun silenceCountsOnlyAfterTheLastCardHadItsTime() = runBlocking {
+        val slides = Talk(endMs = 6_000)
+        val photos = Talk(endMs = 6_000)
+        val jobs = listOf(slides, photos).map { launch { it.pictures.run() } }
+        slides.send("1")
+        slides.send("2")
+        photos.post("a", "b", "c")
+        val ends = listOf(async { slides.end("どちらにしますか") }, async { photos.end("以上です。") }).awaitAll()
+        jobs.forEach { it.cancel() }
+        assertEquals(listOf("1" to 4L, "2" to 12L), slides.shown)
+        assertEquals(listOf(4L, 12L, 20L), photos.shown.map { it.second })
+        assertEquals("30 seconds after the question, and 15 otherwise", listOf(20L + 30, 28L + 15), ends)
+    }
+
+    @Test fun theNextTurnDropsSlidesThatWait() = runBlocking {
+        val talk = Talk()
+        val job = launch { talk.pictures.run() }
+        talk.send("1")
+        talk.until(5)
+        talk.send("2")
+        talk.until(10)
+        talk.turn = 2
+        talk.until(11)
+        talk.send("3")
+        talk.until(20)
+        job.cancel()
+        assertEquals(listOf("1" to 4L, "3" to 15L), talk.shown)
     }
 }
