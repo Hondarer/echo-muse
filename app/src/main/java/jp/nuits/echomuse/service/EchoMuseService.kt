@@ -115,6 +115,7 @@ import jp.nuits.muse.protocol.Parameter
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
 import jp.nuits.muse.protocol.sendAndWait
+import jp.nuits.muse.protocol.openSideChat
 import jp.nuits.muse.protocol.sendChat
 import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
@@ -447,6 +448,8 @@ object EchoMuseRuntime {
     private const val MAX_NOTICE_IMAGES = 16
     /** Enough for what the device itself still plays when the call ends. */
     private const val MAX_LINGER_MS = 10_000L
+    /** How long the result of a call waits for a connection. */
+    private const val MUSE_CALL_REPORT_MS = 30 * 60_000L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val MUTED_TICK_MS = 250L
     /** Connecting comes before the time that [CallLimit] gives a call. */
@@ -469,6 +472,8 @@ object EchoMuseRuntime {
         private set
     /** What was on the screen when the present call started. */
     @Volatile private var callCard: CallCard? = null
+    /** Set while a call runs that Muse has started. */
+    @Volatile private var museCall: MuseBriefing? = null
     @Volatile private var slides: Slides? = null
     private var disasterJob: Job? = null
     @Volatile private var cardArrival: CardArrival? = null
@@ -1997,6 +2002,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             activeCallOwnerKey = pairing.pairingId
             // The next card may come while the chime plays, but the user saw this one.
             callCard = CallCard.of(state, briefing?.panel)
+            museCall = briefing as? MuseBriefing
             slides = appContext?.let { context ->
                 Slides(context.resources, keep = { keptSlides?.keep(it) == true }) { panel ->
                     synchronized(callLock) { isCallGenActive(callGen) && showPanel(pairing.pairingId, panel) }
@@ -2064,6 +2070,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             var voiceLinkStop: CompletableDeferred<Unit>? = null
             val callStartMs = SystemClock.elapsedRealtime()
             var end = CallEnd.BROKEN
+            var endReason = "failed"
             try {
                 val ownerKey = pairing.pairingId
                 val apiRoot = ServerHosts.apiRoot(pairing.apiUrlV2)
@@ -2348,6 +2355,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     }
                     CallDiagnostics.record("call", reason)
                     end = CallEnd.ofFinished(reason)
+                    endReason = reason
                 }
 
                 val prewarmed = links.takePrewarmedVoiceLink(ownerKey, connectedVmId())
@@ -2404,6 +2412,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 synchronized(callLock) {
                     if (activeCallGen == callGen) {
                         endedAsActiveCall = true
+                        museCallEnded(endReason)
                         activeCallGen = 0L
                         activeCallOwnerKey = ""
                         closingCallJob = activeCallJob
@@ -2432,6 +2441,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
             }
         }
+        // Also if the call is over before the job has begun.
+        if (briefing is MuseBriefing) launchedJob.invokeOnCompletion { tellMuseCall(pairing.pairingId, briefing.report) }
         synchronized(callLock) {
             if (activeCallGen == callGen) {
                 activeCallJob = launchedJob
@@ -2495,6 +2506,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             if (expectedCall != null && activeCallGen != expectedCall) return
             if (activeCallGen != 0L || _state.value.callPhase != CallPhase.IDLE) {
                 wasActive = true
+                museCallEnded(reason)
                 activeCallGen = 0L
                 activeCallOwnerKey = ""
                 jobToCancel = activeCallJob
@@ -2519,6 +2531,63 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         // Leave the transport and playback owner alive until end-call completes.
         callToStop?.requestHangup(reason) ?: jobToCancel?.cancel()
         if (wasActive) resumeAfterCall(700L)
+    }
+
+    /** Before the state of the call is cleared, and with [callLock]. */
+    private fun museCallEnded(reason: String) {
+        val call = museCall ?: return
+        museCall = null
+        call.report.ended(reason, userSpoke = _state.value.transcriptUserParts.isNotEmpty(), museSpoke = call.heard)
+    }
+
+    /** Tells the chat that Muse has named how its call ended. Never twice, because a message without an answer may have arrived. */
+    private fun tellMuseCall(ownerKey: String, report: CallReport) {
+        scope.launch {
+            val session = withTimeoutOrNull(MUSE_CALL_REPORT_MS) {
+                while (true) {
+                    val link = activeControlLink.get()?.takeIf { it.ownerKey == ownerKey && it.session.isReadyAndOpen }?.session
+                    if (link != null && !isCallActive && _state.value.callPhase == CallPhase.IDLE) return@withTimeoutOrNull link
+                    delay(1_000L)
+                }
+                @Suppress("UNREACHABLE_CODE") null
+            }
+            if (session == null || store?.pairingMatchesOwner(ownerKey) != true) {
+                CallDiagnostics.record(CallReport.OPERATION, "not_sent")
+                return@launch
+            }
+            try {
+                session.sendChat(
+                    noticeOfferStart() + sf(
+                        R.string.muse_call_report,
+                        " not something the user said. The call that you started has ended.\nTopic: %1\$s\nResult: %2\$s\nDo not start another call unless it is necessary.",
+                        report.topic, report.describe().toString(),
+                    ),
+                    sessionId = report.chat,
+                )
+                report.sent = true
+                CallDiagnostics.record(CallReport.OPERATION, "ok")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                CallDiagnostics.record(CallReport.OPERATION, "failed")
+            }
+        }
+    }
+
+    /** The ID of a chat for [MuseCalls]. A message to an unknown ID would create a chat, so the device asks first. */
+    private suspend fun chatForReport(name: String): String? {
+        val chats = _state.value.chats
+        chats?.threads?.get(name)?.let { return it }
+        if (ChatTargets.isMain(name) || name in mainChatNames()) return null
+        val found = try {
+            withTimeoutOrNull(8_000L) { activeControlLink.get()?.session?.openSideChat(name)?.exists } == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (!found) throw CommandFailure("unknown_chat", "No call was started, because report_to is not a known chat. Leave it out for Main, or use a name from echo_muse.chat.list.")
+        return name
     }
 
     private fun resetCallState(guardUntil: Long, end: CallEnd) {
@@ -3731,8 +3800,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     private val museCalls = MuseCalls(
         { _state.value }, { isCallActive }, { room.quiet(SystemClock.elapsedRealtime()) }, { announcer.chime() },
-        call = { topic ->
-            callWith(MuseBriefing(sf(R.string.muse_call_request, " not something the user said. You asked for this call to talk about the following. Begin now, in at most three short sentences.\n\n%1\$s", topic)))
+        chat = ::chatForReport,
+        call = { report ->
+            callWith(MuseBriefing(sf(R.string.muse_call_request, " not something the user said. You asked for this call to talk about the following. Begin now, in at most three short sentences.\n\n%1\$s", report.topic), report))
         },
     )
 
@@ -3912,6 +3982,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
+            lastCall = { museCalls.last?.status() },
             set = ::setAutoCalls,
         ) + museCalls.command(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },

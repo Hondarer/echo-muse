@@ -67,7 +67,7 @@ data class ChatTargets(
         const val FIRST_MESSAGE = "This chat will be used for Echo Muse conversations."
         private const val FILE = "call-chats.json"
 
-        private fun isMain(name: String) = name.equals(MAIN, ignoreCase = true) ||
+        internal fun isMain(name: String) = name.equals(MAIN, ignoreCase = true) ||
             name.equals("Main Chat", ignoreCase = true) || name == "メイン" || name == "メインチャット"
 
         private fun validName(name: String) = name.isNotBlank() && name.length <= 32 &&

@@ -16,7 +16,9 @@ class MuseCallsTest {
     private var works = true
     private var duringChime: suspend () -> Unit = {}
     private val events = mutableListOf<String>()
-    private val calls = MuseCalls({ state }, { inCall }, { quiet }, { events += "chime"; duringChime() }, { events += it; works })
+    private val calls = MuseCalls({ state }, { inCall }, { quiet }, { events += "chime"; duringChime() }, { name ->
+        if (name == "nowhere") throw CommandFailure("unknown_chat", "") else if (name == "Main") null else "id-$name"
+    }, { events += it.topic; works })
 
     private fun start(topic: Any? = "薬の時間") = runBlocking { calls.start(JSONObject().put("topic", topic)) }
 
@@ -57,6 +59,25 @@ class MuseCallsTest {
         duringChime = {}
         works = false
         assertEquals(listOf("unavailable"), start().reasons())
+    }
+
+    @Test fun theResultGoesToTheChatThatMuseNames() {
+        fun to(chat: Any?) = runBlocking { calls.start(JSONObject().put("topic", "a").put("report_to", chat)) }
+        start()
+        assertEquals(null, calls.last!!.chat)
+        to("Side")
+        assertEquals("id-Side", calls.last!!.chat)
+        to("Main")
+        assertEquals(null, calls.last!!.chat)
+        val before = calls.last
+        events.clear()
+        assertEquals("unknown_chat", assertThrows(CommandFailure::class.java) { to("nowhere") }.code)
+        for (bad in listOf(5, " ")) assertEquals("invalid_params", assertThrows(CommandFailure::class.java) { to(bad) }.code)
+        assertEquals(emptyList<String>(), events)
+        works = false
+        to("Side")
+        // A call that did not start has no result.
+        assertEquals(before, calls.last)
     }
 
     @Test fun needsATopic() {
