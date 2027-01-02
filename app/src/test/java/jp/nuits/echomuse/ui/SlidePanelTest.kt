@@ -33,13 +33,14 @@ class SlidePanelTest {
         }
     }
 
-    @Test fun fitsFourUsagesAlsoInABox() {
-        fun part(title: String, count: Int = 4) = """{"type":"usage",$title"items":[${List(count) { """{"name":"a","used":120,"period":"month","resets":"2027-01-15T00:00"}""" }.joinToString()}]}"""
+    @Test fun fitsEightUsagesWithAndWithoutABox() {
+        val long = """{"name":"re:Invent ボーナス","used":6798.26,"limit":10000,"unit":" credits","period":"once","expires":"2028-11-28T23:59"}"""
+        fun part(title: String, count: Int, item: String = long) = """{"type":"usage",$title"items":[${List(count) { item }.joinToString()}]}"""
         for (title in listOf("", """"title":"b",""")) {
-            panel.draw(JSONObject("""{"title":"a","parts":[${part(title)},${part(title)}]}"""))
-            val five = problem(part(title, 5))
-            assertEquals("parts[0].items", five.at)
-            assertTrue("second part" in five.message!!)
+            for (count in 1..8) panel.draw(JSONObject("""{"title":"a","parts":[${part(title, count)}]}"""))
+            panel.draw(JSONObject("""{"title":"a","parts":[${part(title, 4)},${part(title, 4)}]}"""))
+            for (parts in listOf(part(title, 9), part(title, 5) + "," + part(title, 1))) assertEquals("parts[0].items", problem(parts).at)
+            assertEquals("parts[0].items[0].unit", problem(part(title, 8, long.replace("credits", "とても長い単位の名前".repeat(3)))).at)
         }
     }
 

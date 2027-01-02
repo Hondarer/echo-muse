@@ -155,23 +155,38 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
 /** Draws the allowances of all services in the same way: a bar of what is used, and a mark where even use would be now. */
 internal class UsageGraph(private val resources: Resources) {
     fun draw(canvas: Canvas, rows: List<Usage>, room: RectF, now: ZonedDateTime, at: String) {
+        // From five on, there are two columns. The left one is read first.
+        val columns = if (rows.size > COLUMN) 2 else 1
+        val lines = (rows.size + columns - 1) / columns
         // Four in a box with a title are a little closer together, and use some of its margin.
-        val tight = rows.size * ROW > room.height()
+        val tight = lines * ROW > room.height()
         val box = if (tight) RectF(room.left, room.top - MARGIN, room.right, room.bottom + MARGIN) else room
         val height = if (tight) TIGHT else ROW
-        if (rows.size * height > box.height()) throw SlideProblem("$at.items", "Only ${(box.height() / TIGHT).toInt()} items fit here. Use the other half, or make two slides.")
-        val step = minOf(box.height() / rows.size, MOST)
-        val top = box.top + (box.height() - step * rows.size) / 2
-        rows.forEachIndexed { i, row -> canvas.row(row, RectF(box.left, 0f, box.right, height).apply { offset(0f, top + step * i + (step - height) / 2) }, now, "$at.items[$i]", tight) }
+        val step = minOf(box.height() / lines, MOST)
+        val top = box.top + (box.height() - step * lines) / 2
+        val width = (box.width() - GAP * (columns - 1)) / columns
+        // All amounts of a part stand at the same place.
+        val below = rows.any { row -> row.amount != null && nameRoom(row, width) < paint(NAME, true).measureText(row.name) }
+        rows.forEachIndexed { i, row ->
+            val left = box.left + i / lines * (width + GAP)
+            val y = top + step * (i % lines) + (step - height) / 2
+            canvas.row(row, RectF(left, y, left + width, y + height), now, "$at.items[$i]", tight, below)
+        }
     }
 
-    private fun Canvas.row(row: Usage, box: RectF, now: ZonedDateTime, at: String, tight: Boolean) {
+    /** An amount beside it already tells that this is what is used, and the name needs the room. */
+    private fun share(row: Usage, beside: Boolean) = if (beside && row.amount != null) "${Usage.percent(row.used)}%" else resources.getString(R.string.usage_used, Usage.percent(row.used))
+
+    /** What is left for the name with the amount beside it. */
+    private fun nameRoom(row: Usage, width: Float) =
+        width - 12 - paint(SHARE, true).measureText(share(row, beside = true)) - (row.amount?.let { 8 + paint(SMALL, false).measureText(it) } ?: 0f)
+
+    /** [below] puts the amount beside the time under the bar, if it is too long beside the name. */
+    private fun Canvas.row(row: Usage, box: RectF, now: ZonedDateTime, at: String, tight: Boolean, below: Boolean) {
         val line = box.top + if (tight) 15 else 17
-        // An amount beside it already tells that this is what is used, and the name needs the room.
-        val share = if (row.amount != null) "${Usage.percent(row.used)}%" else resources.getString(R.string.usage_used, Usage.percent(row.used))
-        var right = end(share, box.right, line, 19f, true, Color.WHITE)
-        if (row.amount != null) right = end(row.amount, right - 8, line, SMALL, false, SOFT)
-        start(row.name, box.left, line, 17f, true, Color.WHITE, right - 12 - box.left, "$at.name")
+        var right = end(share(row, !below), box.right, line, SHARE, true, Color.WHITE)
+        if (row.amount != null && !below) right = end(row.amount, right - 8, line, SMALL, false, SOFT)
+        start(row.name, box.left, line, NAME, true, Color.WHITE, right - 12 - box.left, "$at.name")
 
         // On whole pixels, so that the thin mark is sharp.
         val bar = RectF(box.left, (line + if (tight) 6 else 8).roundToInt().toFloat(), box.right, (line + if (tight) 16 else 20).roundToInt().toFloat())
@@ -189,7 +204,14 @@ internal class UsageGraph(private val resources: Resources) {
             row.end == null -> ""
             else -> resources.getString(if (row.period == UsagePeriod.ONCE) R.string.usage_expires else R.string.usage_resets, moment(row.end, now))
         }
-        drawText(note, box.left, line + if (tight) 31 else 36, paint(SMALL, false, SOFT))
+        val base = line + if (tight) 31 else 36
+        val amount = row.amount.takeIf { below }.orEmpty()
+        val font = paint(SMALL, false, SOFT)
+        val all = font.measureText(note) + font.measureText(amount) + if (note.isEmpty() || amount.isEmpty()) 0 else 12
+        if (all * .85f > box.width()) throw SlideProblem("$at.unit", "The amount does not fit beside the time. Shorten or leave out the unit.")
+        if (all > box.width()) font.textSize = SMALL * box.width() / all
+        drawText(note, box.left, base, font)
+        drawText(amount, box.right - font.measureText(amount), base, font)
     }
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
@@ -222,6 +244,11 @@ internal class UsageGraph(private val resources: Resources) {
     }
 
     private companion object {
+        /** The most in a column. */
+        const val COLUMN = 4
+        const val GAP = 24f
+        const val NAME = 17f
+        const val SHARE = 19f
         const val ROW = 58f
         const val TIGHT = 52f
         const val MARGIN = 5f
