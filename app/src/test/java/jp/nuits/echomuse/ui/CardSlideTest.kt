@@ -72,20 +72,18 @@ class CardSlideTest {
     private val went = mutableListOf<Drawable>()
     private var following: Drawable? = null
     private val passed = mutableListOf<Drawable>()
-    private val above = object : CardAbove {
-        override fun load(view: String, show: (Drawable) -> Unit) { if (loads) show(summary) else late = { show(summary) } }
-        override fun go(from: Drawable, to: Drawable) = !gone.also { went += to }
+    private val beside = object : CardsBeside {
         private var onward = false
-        override fun loadBeside(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
+        override fun load(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
             this.onward = onward
             // The summary is the first card.
             val card = if (onward) following else summary.takeIf { it !== from }
             if (loads) show(card) else late = { show(card) }
         }
-        override fun goBeside(from: Drawable, to: Drawable) = !gone.also { (if (onward) passed else went) += to }
+        override fun go(from: Drawable, to: Drawable) = !gone.also { (if (onward) passed else went) += to }
     }
     private val deck = StandbyDeckView(
-        activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, above = above,
+        activity, { touched += it }, {}, {}, NoticeDetail(activity, {}, {}, {}, {}), dial = { actions }, closeDial = { closed++ }, cards = beside,
     )
     private val summary by lazy { Card(Color.RED, 0) }
     private val page by lazy { Card(Color.BLUE, 1) }
@@ -423,7 +421,7 @@ class CardSlideTest {
         assertNull(back())
     }
 
-    @Test fun aSwipeDoesNotChangeTheCardInACall() {
+    @Test fun aSwipeDoesNotChangeTheCardInACallOfTheIphone() {
         following = Card(Color.GREEN, 0)
         // On the iPhone, whose card covers the one of the standby screen.
         deck.show(summary)
@@ -437,20 +435,41 @@ class CardSlideTest {
             idle(400)
         }
         deck.showPhone(null, null, null)
-        // With Muse.
-        val cards = CallCards(activity, {}, above, { actions }) {}
+        assertTrue(passed.isEmpty() && went.isEmpty())
+    }
+
+    @Test fun inACallWithMuseBothDirectionsMove() {
+        val pressed = mutableListOf<String>()
+        val cards = CallCards(activity, { pressed += it }, beside, { actions }) {}
         val room = CallPictureView.ROOM
         (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
-        for (card in listOf(summary, page)) {
-            cards.show(card, hidden = false)
-            val still = screen()
-            swipe(cards, -400f, x = 600f, up = false)
-            assertTrue(still.sameAs(screen()))
-            swipe(cards, -400f, x = 600f)
+        // From the button at the upper left, where a slide has its pin. It presses nothing.
+        cards.show(page, hidden = false)
+        arrange()
+        swipe(cards, 400f, x = room + 40f, y = room + 40f)
+        cards.show(summary, hidden = false)
+        idle(400)
+        assertEquals(listOf<Drawable>(summary), went)
+        assertTrue(pressed.isEmpty())
+        // Nothing is before the first one, nor after the last one.
+        val still = screen()
+        for (right in listOf(400f, -400f)) {
+            swipe(cards, right, x = 450f, up = false)
+            assertFalse(still.sameAs(screen()))
+            MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 450f + right, 200f, 0).let(cards::dispatchTouchEvent)
             idle(400)
             assertTrue(still.sameAs(screen()))
         }
-        assertTrue(passed.isEmpty() && went.isEmpty())
+        following = page
+        swipe(cards, -400f, x = 600f)
+        assertEquals(listOf<Drawable>(page), passed)
+        cards.show(page, hidden = false)
+        idle(400)
+        assertEquals(Color.BLUE to Color.BLUE, ends())
+        // A touch on the same button still presses it.
+        swipe(cards, 0f, x = room + 40f, y = room + 40f, step = 2, rest = 0)
+        idle(400)
+        assertEquals(listOf("up"), pressed)
     }
 
     @Test fun afterASwipeToTheLeftOneToTheRightLeadsBack() {
@@ -507,7 +526,7 @@ class CardSlideTest {
         assertEquals(Color.RED to Color.RED, ends())
     }
 
-    @Test fun aFlickWaitsForTheCardAbove() {
+    @Test fun aFlickWaitsForTheCardBefore() {
         loads = false
         deck.show(page)
         val still = screen()
@@ -626,7 +645,7 @@ class CardSlideTest {
 
     @Test fun inACallOnlyTheSwipeMoves() {
         val pressed = mutableListOf<String>()
-        val cards = CallCards(activity, { pressed += it }, above, { actions }) { closed++ }
+        val cards = CallCards(activity, { pressed += it }, beside, { actions }) { closed++ }
         val room = CallPictureView.ROOM
         (deck.parent as FrameLayout).addView(cards, FrameLayout.LayoutParams(MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room).apply { leftMargin = LEFT - room; topMargin = 16 - room })
         cards.show(page, hidden = false)

@@ -251,6 +251,72 @@ class ChatPicturesTest {
         }
     }
 
+    /** Goes as a finger does. Returns what is there then, or null if nothing is on that side. */
+    private fun Screen.swipe(onward: Boolean): String? {
+        val from = current!!
+        val to = pictures.beside(from, onward) ?: return null
+        assertTrue(pictures.goBeside(from, to))
+        return byAddress.getValue(current!!).substringAfterLast('/')
+    }
+
+    @Test fun theUserGoesThroughWhatMuseHasShown() = runBlocking<Unit> {
+        val screen = Screen { Photo(it.caption) }
+        val start = MusePicturesTest.Picture().also { screen.byAddress[it] = "start"; screen.current = it }
+        screen.pictures.begin(start)
+        for (name in listOf("one", "two", "three")) screen.pictures.feed(link(name))
+        val job = launch { screen.pictures.run() }
+        delay(300)
+        assertEquals(listOf("one"), screen.shown)
+        // Ahead to one that has not had its turn. It has its 8 seconds, and then the rest follows.
+        screen.now = 5_000
+        assertEquals("two", screen.swipe(onward = true))
+        screen.now = 12_000
+        delay(250)
+        assertEquals(listOf("one", "two"), screen.shown)
+        assertEquals("start", listOf(screen.swipe(false), screen.swipe(false)).last())
+        assertNull(screen.swipe(false))
+        screen.now = 19_000
+        delay(250)
+        assertEquals("the one that the user went to stays", start, screen.current)
+        assertTrue(screen.pictures.unseen)
+        screen.now = 20_000
+        delay(250)
+        assertEquals("only what is new follows", "three", screen.shown.last())
+        assertNull(screen.swipe(true))
+        // All have been seen, so nothing follows, and the silence counts after 8 seconds.
+        screen.now = 40_000
+        delay(250)
+        assertFalse(screen.pictures.unseen)
+        assertEquals("two", screen.swipe(false))
+        delay(250)
+        assertTrue(screen.pictures.unseen)
+        screen.now = 48_000
+        delay(250)
+        assertFalse(screen.pictures.unseen)
+        screen.now = 90_000
+        delay(250)
+        assertEquals("two", screen.shown.last())
+        // A page that the user opened belongs to its card.
+        screen.current = MusePicturesTest.Picture()
+        assertEquals("three", screen.swipe(true))
+        assertEquals("two", screen.swipe(false))
+        // A new one of the next reply comes at once, also while the user looks at an earlier one.
+        screen.now = 91_000
+        screen.turn = ChatPictures.Turn(2, true)
+        screen.quietTicks = 1
+        screen.pictures.feed(link("four"))
+        delay(300)
+        assertEquals("four", screen.shown.last())
+        assertEquals(listOf("three", "two", "one", "start", null), List(5) { screen.swipe(false) })
+        assertEquals(listOf("one", "two", "three", "four", null), List(5) { screen.swipe(true) })
+        // Something else has come while the finger was there.
+        val from = screen.current!!
+        val to = screen.pictures.beside(from, onward = false)!!
+        screen.current = start
+        assertFalse(screen.pictures.goBeside(from, to))
+        job.cancel()
+    }
+
     @Test fun museCanGiveTheWordsBeforeOrAfterThePictures() = runBlocking<Unit> {
         val screen = Screen { Photo(it.caption) }
         screen.pictures.caption(mapOf("https://example.com/one" to "First"))

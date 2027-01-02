@@ -81,7 +81,7 @@ import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
-import jp.nuits.echomuse.ui.CardAbove
+import jp.nuits.echomuse.ui.CardsBeside
 import jp.nuits.echomuse.ui.DialCard
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
@@ -1841,37 +1841,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
-    /** For a finger that moves a card away from the one above it. That one is there before the user has decided to go to it. */
-    internal val cardAbove = object : CardAbove {
-        override fun load(view: String, show: (Drawable) -> Unit) {
-            scope.launch {
-                try {
-                    browse(view) { show(it); true }
-                } catch (e: CommandFailure) {
-                    CallDiagnostics.record("dashboard", e.code)
-                }
-            }
+    /** For a finger that moves a card away. The other one is there before the user has decided to go to it. */
+    internal val cardsBeside = object : CardsBeside {
+        override fun load(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
+            scope.launch { show(if (_state.value.callPicture === from) callPictures?.beside(from, onward) else standbyDeck?.beside(from, onward)) }
         }
 
         override fun go(from: Drawable, to: Drawable): Boolean {
-            val st = _state.value
-            return when {
-                // The call has ended while the finger was on its card.
-                st.effectiveStage == ScreenStage.STANDBY -> standbyDeck?.follow(from, to) == true
-                st.callPicture === from -> activeCallGen.let { it != 0L && showPicture(it, to, fromChat = false, sound = false) }
-                st.callPicture == null && st.alertPanel === from -> true.also { scope.launch { disasters?.goUp(from, to) } }
-                else -> false
-            }
-        }
-
-        override fun loadBeside(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
-            scope.launch { show(standbyDeck?.beside(from, onward)) }
-        }
-
-        override fun goBeside(from: Drawable, to: Drawable): Boolean {
             // What the user pressed before must not open over it.
             browseJob?.cancel()
-            return standbyDeck?.goBeside(from, to) == true
+            return (if (_state.value.callPicture === from) callPictures?.goBeside(from, to) else standbyDeck?.goBeside(from, to)) == true
         }
     }
 
@@ -2287,6 +2266,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         currentCall = call
                     }
                     val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silence, events, callGen, video = useVideoCall)
+                    monitor.pictures.begin(_state.value.callPicture)
                     callPictures = monitor.pictures
                     callReaction = events::onChosenReaction
                     unread.forgetTold(guide = forNotices)
