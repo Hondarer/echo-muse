@@ -135,6 +135,14 @@ class KeptCardsPanelTest {
         assertEquals(1, texts.count { it.text == "やめる" })
         button("旅行の予定表: やめる").performClick()
         assertEquals(now.plusSeconds(239 * 3_600).toEpochMilli(), entry("旅行の予定表").until!!.toEpochMilli())
+        // So does every button of another photo.
+        for (name in listOf("家族の写真: ピン止め", "家族の写真: ピン止めを外す", "家族の写真: 削除")) {
+            button("夕暮れの湖: 期限を変える").performClick()
+            button(name).performClick()
+            assertFalse(name, texts.any { it.text == "やめる" })
+        }
+        assertEquals("家族の写真", asked.single().first)
+        assertEquals(now.plusSeconds(31 * 3_600).toEpochMilli(), entry("夕暮れの湖").until!!.toEpochMilli())
         for ((name, days) in listOf("3 日" to 3L, "1 週間" to 7L, "30 日" to 30L)) {
             button("夕暮れの湖: 期限を変える").performClick()
             button("夕暮れの湖: $name").performClick()

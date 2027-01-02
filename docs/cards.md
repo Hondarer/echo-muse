@@ -107,7 +107,7 @@ The device keeps the photos that Muse shows in `photos.db` (`KeptPhotos`), each 
 - `draw_file` and `draw_url` take `pin`, `hours` or `until`, and `replace_oldest`, for one photo. `caption` takes the same for all photos that Muse posts in the chat at once, also before they have arrived. For only some of them, or for different times, Muse calls `echo_muse.photo.pin` with the `address` or the `id` of each.
 - `echo_muse.photo.list`, `.extend_pin`, `.unpin` and `.open` are as for the slides. If a photo cannot be pinned, it is shown all the same, with the reason in `pin_problem`.
 - Outside a call, `draw_file`, `draw_url` and `photo.open` show a photo once on the standby screen, as [a slide](slides.md#slides-outside-a-call). Pictures in the chat and `caption` are only for calls.
-- In the settings, the user chooses 32 hours, 3 days, a week, 30 days or no end for each photo, always from now. The choice takes the place of the buttons in the row, and the time that the photo has is marked. A time that Muse gave stays as it is until the user chooses another one. The button to pin a photo is for 32 hours.
+- In the settings, the user chooses 32 hours, 3 days, a week, 30 days or no end for each photo, always from now. The choice takes the place of the buttons in the row until the user presses any button, also one of another photo, and the time that the photo has is marked. A time that Muse gave stays as it is until the user chooses another one. The button to pin a photo is for 32 hours.
 - All drawings of a photo show the pin as it is now, so a touch in a call also changes the one on the standby screen.
 - After a touch on the pin, the next photo of the same answer waits as long as any other card does.
 

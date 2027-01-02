@@ -168,14 +168,14 @@ internal class KeptCardsPanel(
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val pinned = entry.until != null
         if (photos && choosing == entry.id && (pinned || !full)) {
-            for ((ms, name) in TIMES) addView(button(entry, context.getString(name)) { choose(null); change { it.userPins(entry.id, ms) } }.apply {
+            for ((ms, name) in TIMES) addView(button(entry, context.getString(name)) { change { it.userPins(entry.id, ms) } }.apply {
                 // Also the present one can be chosen, and then it begins again now.
                 if (!pinned || ms != (entry.length ?: SlideStore.KEPT.toMillis())) return@apply
                 background = fill(MINT, 14f)
                 setTextColor(0xFF12312C.toInt())
                 isSelected = true
             }, LinearLayout.LayoutParams(86, 48).apply { marginStart = 6 })
-            addView(button(entry, context.getString(R.string.kept_photos_keep_time)) { choose(null) }.apply { background = null }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
+            addView(button(entry, context.getString(R.string.kept_photos_keep_time)) {}.apply { background = null }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
             return@apply
         }
         if (photos) addView(button(entry, context.getString(if (pinned) R.string.kept_photos_change_time else R.string.kept_photos_choose_time)) { choose(entry.id) }.apply {
@@ -211,7 +211,11 @@ internal class KeptCardsPanel(
         contentDescription = "${entry.name}: $text"
         gravity = Gravity.CENTER
         background = fill(0xFF3A4A6B.toInt(), 14f)
-        setOnClickListener { action() }
+        setOnClickListener {
+            // Whatever the user does, also with another photo, ends the choice.
+            if (choosing != null) choose(null)
+            action()
+        }
     }
 
     private companion object {
