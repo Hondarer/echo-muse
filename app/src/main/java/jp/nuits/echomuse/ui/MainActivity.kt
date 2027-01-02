@@ -421,7 +421,7 @@ class MainActivity : Activity() {
         /** The size of the captions below a card, as a part of the usual one. */
         private const val SMALL_CAPTIONS = .8f
         /** The width of what is to the left of them. */
-        private const val BESIDE_CAPTIONS = 186
+        private const val BESIDE_CAPTIONS = 176
         /** What the icon and the margins leave of the 272 px button. */
         private const val TALK_ROOM = 204f
         /** The same for the button of 178 px. */
@@ -2748,9 +2748,7 @@ class MainActivity : Activity() {
             if (!userScrolledUp) captionScrollView.post { captionScrollView.fullScroll(View.FOCUS_DOWN) }
         }
         showCallPicture(st.callPicture ?: st.alertPanel, st.callCamera.takeIf { resumed }, st.dial != null)
-        // The two parts of a countdown get a line each.
-        callHeaderText.text = if (countdown && callPictureShown)
-            getString(if (st.listensMuted) R.string.call_phase_muted_countdown_lines else R.string.call_phase_countdown_lines, st.hangupSeconds) else state
+        callHeaderText.text = if (callPictureShown) wrapWords(state, BESIDE_CAPTIONS.toFloat(), callHeaderText.paint::measureText) else state
         bargeInBtn.visibility = if (st.canInterrupt) View.VISIBLE else View.GONE
     }
 

@@ -132,6 +132,31 @@ class CaptionsBelowCardTest {
         }
     }
 
+    @Test fun theStateKeepsAwayFromTheCaptions() {
+        fun fits() {
+            assertTrue(state.lineCount <= 2)
+            for (i in 0 until state.lineCount) assertTrue(state.left + state.layout.getLineMax(i) <= captions.left - 12)
+        }
+        val speaking = call("はい。今日は晴れです。").copy(callPhase = CallPhase.SPEAKING, museName = "もふこ")
+        render(speaking)
+        assertEquals("もふこ\nが話しています", state.text.toString())
+        fits()
+        save("speaking")
+        val lines = { (0 until state.lineCount).map { state.text.substring(state.layout.getLineStart(it), state.layout.getLineEnd(it)).trim() } }
+        for ((work, shown) in mapOf(
+            "Creating illustration" to listOf("Creating illustration"),
+            "Searching your calendar" to listOf("Searching your", "calendar"),
+            "予定を 確認" to listOf("予定を 確認"),
+            "来週の予定をまとめて確認中" to listOf("来週の予定をまとめ", "て確認中"),
+        )) {
+            render(speaking.copy(callPhase = CallPhase.THINKING, workText = work))
+            assertEquals(shown, lines())
+            fits()
+        }
+        render(speaking.copy(callPicture = null))
+        assertEquals("もふこ が話しています", state.text.toString())
+    }
+
     @Test fun aTouchInTheShadowScrollsTheCaptions() {
         render(call("あ".repeat(400)))
         val cards = field<CallCards>("callCards")
