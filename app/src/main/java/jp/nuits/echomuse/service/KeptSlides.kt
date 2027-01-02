@@ -117,6 +117,20 @@ internal class KeptSlides(
         told(id).put("appears", appears).apply { for (key in listOf("usage", "hint", "used_up")) put(key, extra.opt(key)) }.also { tell(room, it) }
     }
 
+    /** Shows a new slide outside a call. [slides] gives those of a call that has started meanwhile. */
+    suspend fun show(slide: JSONObject?, pinned: Slides.Pin?, slides: () -> Slides?, load: suspend (String) -> Drawable): JSONObject = order.withLock {
+        val (picture, answer) = draw.make(slide, load)
+        if (picture == null) return answer
+        val kept = keep(picture)
+        if (!kept) {
+            answer.remove("id")
+            if (pinned != null) answer.put("pinned", false).put("pin_problem", JSONObject().put("reason", "storage_error"))
+        } else if (pinned != null) pinShown(picture, pinned.replaceOldest, answer)
+        val now = if (kept) card(picture.id) ?: picture else picture
+        if (slides()?.show(now) == true) return answer.put("shown", true).put("appears", "in_call")
+        showOutside(answer, picture.id.takeIf { kept }, answer.optBoolean("pinned")) { if (kept) card(picture.id) else picture }
+    }
+
     /** The old content stays if the new one cannot be drawn. */
     suspend fun update(args: JSONObject, load: suspend (String) -> Drawable): JSONObject = order.withLock {
         val id = args.optString("id")
@@ -134,8 +148,8 @@ internal class KeptSlides(
     private fun read(id: String): JSONObject = store.read(owner(), id)?.let { (entry, content) -> describe(entry, content).put("read", true) } ?: unknown("read", id)
 
     private suspend fun open(id: String, slides: Slides?): JSONObject {
-        if (slides == null) return not("shown", "no_call", "Slides open only during a call. Outside one, the pinned slides take their turns on the standby screen.")
         val (entry, content) = store.read(owner(), id) ?: return unknown("shown", id)
+        if (slides == null) return showOutside(describe(entry, content), entry.id, pinned = false) { card(entry.id) }.put("note", "The slide is as it was at made_at.")
         if (!slides.show(draw.card(entry, content))) return not("shown", "too_many", "Too many slides wait. Open it after these.")
         return describe(entry, content).put("shown", true).put("note", "The slide is as it was at made_at.")
     }
@@ -221,7 +235,7 @@ internal class KeptSlides(
                 command(READ, "Read the JSON of a kept slide, for example to change it with $UPDATE.", required = mapOf("id" to any)),
                 command(EXTEND, "Let a pinned slide stay pinned for ${SlideStore.KEPT.toHours()} hours from now. Its content stays as it is.", required = pinned),
                 command(UNPIN, "Take a pinned slide off the standby screen (ピン止めを外す). It stays among the earlier slides for a while.", required = pinned),
-                command(OPEN, "In a call, open a kept slide again, pinned or not, and read what is on it. Use it when the user asks about a pinned card (ピン止めしたカード) or an earlier slide.", optional = last),
+                command(OPEN, "Open a kept slide again, pinned or not, and read what is on it. Outside a call, it appears once on the standby screen with a sound. Use it when the user asks about a pinned card (ピン止めしたカード) or an earlier slide.", optional = last),
                 command(IMAGE, "Save the picture of a kept slide, pinned or not, as a PNG on this VM and return its path, also outside a call. Use it when the user wants to see the card on the phone, and post the picture in the chat.", optional = last),
             )
         }

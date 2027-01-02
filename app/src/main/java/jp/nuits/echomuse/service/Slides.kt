@@ -121,8 +121,9 @@ How to write:
 - Use real numbers only, with their source in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
-- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. For a new slide in a call, give show "pin":true. Otherwise pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. In a call, the slide then appears at once. At most 20 are pinned. Use "replace_oldest":true only if the user wants the oldest one to go then. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.
-- On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
+- Outside a call, show and open also work: the slide appears once on the standby screen with a sound, for 30 seconds or longer, several one after another, and no call starts. Do so only when the user asks for it, or for the result of a task that they asked for, and with nothing private. appears tells when: now, after_other_cards, or later, which is after a call, a warning or the settings. In night mode, shown is false with reason night_mode. The slide is then only kept, so do not send it again.
+- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. For a new slide, give show "pin":true, in a call or not. For a kept one, pass its id to echo_muse.slide.pin. In a call, the slide then appears at once. At most 20 are pinned. Use "replace_oldest":true only if the user wants the oldest one to go then. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.
+- On shown=false with reason invalid_slide, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}"""
 
@@ -182,23 +183,31 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
             answerCommand(GUIDE) { JSONObject().put("guide", TEXT) }
         }
 
-        suspend fun answer(current: () -> Slides?, slide: JSONObject?, pinned: Pin? = null, load: suspend (String) -> Drawable): JSONObject {
-            val call = current() ?: return refused("no_call")
+        suspend fun answer(
+            current: () -> Slides?, slide: JSONObject?, pinned: Pin? = null,
+            /** Shows it without a call. */
+            outside: suspend () -> JSONObject = { refused("no_call") },
+            load: suspend (String) -> Drawable,
+        ): JSONObject {
+            val call = current() ?: return withContext(Dispatchers.Default) { outside() }
             val answer = withContext(Dispatchers.Default) { call.show(slide, { current() === call }, pinned, load) }
-            return if (current() === call) answer else refused("no_call")
+            return if (current() === call) answer else refused("no_call").put("message", "The call has just ended. If the user should still see it, send it again for the standby screen.")
         }
 
-        fun command(session: LinkSession, allowed: () -> Unit, current: () -> Slides?) = Command(
+        fun command(session: LinkSession, allowed: () -> Unit, kept: () -> KeptSlides?, current: () -> Slides?) = Command(
             SHOW,
-            "Show a slide that you write as data (list, steps, table, figures, chart, drawing) on this device in a call. " +
+            "Show a slide that you write as data (list, steps, table, figures, chart, drawing) on this device, also outside a call. " +
                 "Use it, not a generated image, when a visual helps you explain. Read echo_muse.slide.guide once per chat first. Not for photos.",
             required = mapOf("slide" to Parameter(JsonType.OBJECT, "A slide as described by echo_muse.slide.guide.")),
             optional = mapOf("pin" to Parameter(JsonType.BOOLEAN, "true to pin it to the standby screen as well (ピン止め), see echo_muse.slide.guide. Not pinned if missing."), KeptCards.REPLACE to KeptCards.replace("slide")),
         ) { args ->
             allowed()
-            val result = answer(current, args.optJSONObject("slide"), if (args.optBoolean("pin")) Pin(args.optBoolean(KeptCards.REPLACE)) else null) { MusePictures.decode(MusePictures.download(session, it)) }
+            val slide = args.optJSONObject("slide")
+            val pinned = if (args.optBoolean("pin")) Pin(args.optBoolean(KeptCards.REPLACE)) else null
+            val load: suspend (String) -> Drawable = { MusePictures.decode(MusePictures.download(session, it)) }
+            val result = answer(current, slide, pinned, { kept()?.show(slide, pinned, current, load) ?: refused("no_call") }, load)
             CallDiagnostics.record(SHOW, when (result.optString("reason")) {
-                "no_call" -> "no_call"
+                "no_call", "night_mode", "too_many" -> result.getString("reason")
                 "used_up" -> "ok"
                 "" -> "ok"
                 else -> "invalid_slide"

@@ -34,10 +34,13 @@ class KeptPhotosTest {
     private val store = SlideStore(app, SlideStore.PHOTOS) { now }
     private var state = EchoMuseUiState(pairedOwnerKey = "me", cards = CardSettings(enabled = true), callPhase = CallPhase.LISTENING)
     private val events = mutableListOf<String>()
+    private var appears = CardArrival.Appears.NOW
+    private var drawOnce: () -> Drawable? = { null }
     /** The ids of the photos in the call, and whether each is shown now. */
     private val inCall = mutableMapOf<String, Boolean>()
     private val kept = KeptPhotos(store, { state.pairedOwnerKey }, { state }, object : KeptPhotos.Screen {
         override fun arrived(card: () -> Drawable?) { events += "arrived ${(card() as PhotoPicture).caption}" }
+        override fun once(card: () -> Drawable?) = appears.also { events += "once ${(card() as PhotoPicture).caption}"; drawOnce = card }
         override fun removed(id: String) { events += "removed $id" }
         override fun refused(reason: SlideStore.Result?) { events += "refused $reason" }
         override fun inCall(id: String) = inCall[id]
@@ -80,6 +83,31 @@ class KeptPhotosTest {
         assertEquals(emptyList<String>(), events)
         touch(standby)
         assertTrue(standby.pinned && photos[1].pinned)
+    }
+
+    @Test fun aPhotoWithoutAPinAppearsOnceOutsideACall() {
+        state = state.copy(callPhase = CallPhase.IDLE)
+        val answer = kept.shownOutside(photo(1), null)
+        assertEquals(true to "now", answer.getBoolean("shown") to answer.getString("appears"))
+        assertEquals(listOf("once photo 1"), events)
+        assertEquals(emptyList<String>() to listOf("photo 1"), pins to earlier)
+        val card = drawOnce() as PhotoPicture
+        touch(card)
+        assertTrue(card.pinned)
+        assertEquals(listOf("photo 1"), pins)
+        // With a pin, it takes its turns.
+        assertEquals("forever", kept.shownOutside(photo(2), kept.wish(json("until" to "forever"))).getString("pinned_until"))
+        assertEquals("arrived photo 2", events.last())
+        appears = CardArrival.Appears.NIGHT
+        val night = kept.shownOutside(photo(3), null)
+        assertEquals("night_mode" to false, night.getString("reason") to night.getBoolean("shown"))
+        assertEquals(listOf("photo 3"), earlier)
+        kept.delete(card.id!!)
+        appears = CardArrival.Appears.NOW
+        // A call has started while the photo was loaded.
+        state = state.copy(callPhase = CallPhase.LISTENING)
+        assertEquals("in_call", kept.shownOutside(photo(4), null).getString("appears"))
+        assertEquals("shown photo 4", events.last())
     }
 
     @Test fun theSamePhotoKeepsItsIdAndItsPin() {
@@ -195,7 +223,7 @@ class KeptPhotosTest {
         assertEquals(emptyList<String>(), events)
         assertEquals("now", run(KeptPhotos.PIN, "address" to "sandbox:/workspace/5.png", "caption" to "五", "until" to "forever").getString("appears"))
         assertEquals(listOf("arrived 五"), events)
-        assertEquals("no_call", run(KeptPhotos.OPEN, "id" to first.id!!).getString("reason"))
+        assertEquals("now", run(KeptPhotos.OPEN, "id" to first.id!!).getString("appears"))
         assertEquals("not_found", run(KeptPhotos.OPEN, "id" to "x").getString("reason"))
     }
 
@@ -233,10 +261,10 @@ class KeptPhotosTest {
                 val image = Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888).also { card.setBounds(0, 0, 740, 364); card.draw(Canvas(it)) }
                 fun bright(x: Int, y: Int) = Color.luminance(image.getPixel(x, y)) + .05f
                 fun contrast(a: Float, b: Float) = maxOf(a, b) / minOf(a, b)
-                // The pin is easy to tell from its ground, which is that of the caption.
+                // The pin can be told from its ground, through which more of the photo is seen than through that of the caption.
                 val pin = contrast((24..42).maxOf { bright(39, it) }, bright(39, 50))
-                assertTrue("$name $pinned $pin", pin > 2f)
-                if (name != "lake") assertEquals(image.getPixel(738, 345), image.getPixel(39, 50))
+                assertTrue("$name $pinned $pin", pin > if (pinned) 2f else 1.7f)
+                if (name == "white" || name == "mint") assertTrue(bright(39, 50) > bright(738, 345) * 1.4f)
                 System.getenv("DEVICE_OUT")?.let { out -> File(out, "photo-$name-$pinned.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) } }
             }
         }

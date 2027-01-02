@@ -103,7 +103,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
             if (!started) (it as? Animatable)?.start()
             started = true
         }
-        if (id != null) canvas.pinButton(context, pinned, SHADE)
+        if (id != null) canvas.pinButton(context, pinned, PIN_SHADE)
         val left = if (turns) canvas.turnButtons() else 0f
         if (caption.isNotEmpty()) canvas.caption(left)
         canvas.restore()
@@ -144,6 +144,8 @@ internal class PhotoPicture private constructor(private val context: Context, st
         private const val PAD = 8f
         /** What belongs to the pin, from the corner. */
         private const val PIN = 68f
+        /** More of the photo is seen through it than through [SHADE]. With less, the gray pin is hard to see on a white photo. */
+        private const val PIN_SHADE = 0x8C191919.toInt()
         /** In pixels of the card. */
         private const val BLUR = 32f
         /** So much smaller is the blurred image, which has no details. */

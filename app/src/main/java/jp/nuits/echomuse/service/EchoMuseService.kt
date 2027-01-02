@@ -841,7 +841,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - `sound.play`: MP3 on this VM, also in calls.
 - In a call, "見せて" ("show me") means on this screen.
 - Calls show chat cards and images. Post web pictures as original image cards, then call `${MusePictures.CAPTION_COMMAND}`. If you cannot, use `echo_muse.display.draw_url`. Never send one twice.
-- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`. ピン止め: `.pin`, also outside calls. Kept slides: `.list`.
+- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`, also outside calls. ピン止め: `.pin`. Kept slides: `.list`.
 - Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
 - `${AutoCalls.STATUS}` and `.set`: 自動会話. `.start`: call the user yourself.
@@ -2857,6 +2857,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 override fun call(briefing: DisasterBriefing) = startVoiceCall(briefing = briefing)
             },
             note = { chatWatchLog.add("$it; ${roomNoise()}") },
+            leftMs = { standbyDeck?.leftMs ?: 0 },
         )
         cardArrival = arrival
         scope.launch { arrival.run() }
@@ -2868,6 +2869,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             SlideStore(ctx), { _state.value.pairedOwnerKey }, { _state.value },
             screen = object : KeptSlides.Screen {
                 override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
+                override fun once(card: () -> Drawable?) = cardArrival?.once(card) ?: CardArrival.Appears.TOO_MANY
                 override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) {
                     val st = _state.value
                     val before = st.standbyCard as? SlidePicture
@@ -2890,6 +2892,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             SlideStore(ctx, SlideStore.PHOTOS), { _state.value.pairedOwnerKey }, { _state.value },
             screen = object : KeptPhotos.Screen {
                 override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
+                override fun once(card: () -> Drawable?) = cardArrival?.once(card) ?: CardArrival.Appears.TOO_MANY
                 override fun removed(id: String) {
                     if ((_state.value.standbyCard as? PhotoPicture)?.id == id) standbyDeck?.leaveCard()
                 }
@@ -3912,6 +3915,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
+    /** The same for a picture that the standby screen shows if there is no call, and then null. */
+    private fun beginPictureAnywhere(ownerKey: String): ((ChatPictures.Loaded) -> Boolean)? = try {
+        beginPicture(ownerKey)
+    } catch (e: CommandFailure) {
+        if (e.code == "no_call") null else throw e
+    }
+
     /** Puts a new drawing of a slide in the place of the same one, on the screen or while it waits. Returns false if it is not there. */
     private fun redrawSlide(callGen: Long, new: SlidePicture, sound: Boolean): Boolean = synchronized(callLock) {
         if (!isCallGenActive(callGen)) return false
@@ -3936,6 +3946,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     private fun photo(photo: NewPhoto, args: JSONObject = JSONObject(), answer: JSONObject = JSONObject()): Drawable =
         keptPhotos?.let { it.shown(photo, if (args.optBoolean("pin")) it.wish(args) else null, answer) }
             ?: appContext?.let { PhotoPicture.of(it, photo.picture, photo.caption) } ?: photo.picture
+
+    private fun photoOutside(photo: NewPhoto, args: JSONObject): JSONObject =
+        keptPhotos?.let { it.shownOutside(photo, if (args.optBoolean("pin")) it.wish(args) else null) } ?: throw CommandFailure("unavailable", "The app is still starting")
 
     private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
@@ -3976,8 +3989,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         )
         return listOf(
             session.soundPlayCommand(player),
-            MusePictures.command(session, ::photo) { beginPicture(ownerKey) },
-            MusePictures.urlCommand(webPictures, ::photo) { beginPicture(ownerKey) },
+            MusePictures.command(session, ::photo, ::photoOutside) { beginPictureAnywhere(ownerKey) },
+            MusePictures.urlCommand(webPictures, ::photo, ::photoOutside) { beginPictureAnywhere(ownerKey) },
             MusePictures.captionCommand { words, args, answer ->
                 allowed()
                 if (activeCallGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
@@ -3985,7 +3998,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 if (args.optBoolean("pin")) keptPhotos?.let { it.pinPosted(words.keys, it.wish(args), answer) }
                 there
             },
-            Slides.command(session, ::allowed, ::currentSlides),
+            Slides.command(session, ::allowed, { keptSlides }, ::currentSlides),
             Slides.guide(::allowed),
             motions.command(session, ownerKey),
             MuseReactions.command { emoji ->

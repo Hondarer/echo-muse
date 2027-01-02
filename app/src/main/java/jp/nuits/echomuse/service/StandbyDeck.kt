@@ -175,6 +175,9 @@ internal class StandbyDeck(
         null
     }
 
+    /** How long what is shown still stays. */
+    val leftMs get() = until - clock()
+
     /** The user touched the card, so it stays as long as one that was opened by hand, also if the touch opens nothing. */
     fun hold() {
         val st = state.value

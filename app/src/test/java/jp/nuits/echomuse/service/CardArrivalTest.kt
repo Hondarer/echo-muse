@@ -19,6 +19,7 @@ class CardArrivalTest {
     private val state = MutableStateFlow(EchoMuseUiState(hasSdkToken = true, isPaired = true, standbyInFront = true))
     private val log = mutableListOf<String>()
     private var quiet = true
+    @Volatile private var left = 0L
     private var heard = true
     private var duringChime = {}
     private var duringCall = {}
@@ -52,6 +53,7 @@ class CardArrivalTest {
         },
         note = { log += it },
         timing = CardArrival.Timing(gatherMs = 20, afterCallMs = 0),
+        leftMs = { left },
     )
 
     private fun happens(action: suspend () -> Unit): List<String> = runBlocking {
@@ -99,6 +101,52 @@ class CardArrivalTest {
             assertEquals(listOf("card", "picture sound"), log.toList())
             log.clear()
         })
+    }
+
+    @Test fun cardsWithoutAPinComeOneAfterAnother() {
+        val cards = List(3) { ColorDrawable() }
+        fun shows(card: ColorDrawable?) = assertEquals(cards.indexOf(card), cards.indexOf(state.value.standbyCard))
+        left = 60_000
+        happens {
+            assertEquals(CardArrival.Appears.NOW, arrival.once { cards[0] })
+            assertEquals(CardArrival.Appears.NEXT, arrival.once { cards[1] })
+            // It was deleted meanwhile.
+            arrival.once { null }
+            delay(150)
+            shows(cards[0])
+            // Also a pinned one does not cut its time short, but the news do.
+            arrival.pinned { cards[2] }
+            delay(300)
+            shows(cards[0])
+            arrival.arrived(news, flash("a"))
+            delay(400)
+            assertEquals(1, log.count { it == "chime" })
+            // The pinned one covers any other card as before, and the last one still waits for its time.
+            shows(cards[2])
+            left = 0
+            delay(500)
+            shows(cards[1])
+        }
+        assertEquals(3, log.count { it == "picture sound" })
+        assertEquals(emptyList<String>(), happens {})
+    }
+
+    @Test fun aCardWithoutAPinTellsWhenItAppears() {
+        state.update { it.copy(standbyInFront = false) }
+        assertEquals(listOf("card", "picture sound"), happens {
+            assertEquals(CardArrival.Appears.LATER, arrival.once { ColorDrawable() })
+            delay(60)
+            assertEquals(emptyList<String>(), log.toList())
+            state.update { it.copy(standbyInFront = true) }
+        })
+        repeat(10) { arrival.once { ColorDrawable() } }
+        assertEquals(CardArrival.Appears.TOO_MANY, arrival.once { ColorDrawable() })
+        // None of them comes at night or in the morning.
+        state.update { it.copy(nightDimEnabled = true) }
+        assertEquals(CardArrival.Appears.NIGHT, arrival.once { ColorDrawable() })
+        assertEquals(emptyList<String>(), happens {})
+        state.update { it.copy(nightDimEnabled = false) }
+        assertEquals(emptyList<String>(), happens {})
     }
 
     @Test fun nothingHappensAtNight() {

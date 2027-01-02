@@ -33,8 +33,11 @@ class KeptSlidesTest {
     private var state = EchoMuseUiState(pairedOwnerKey = "me", cards = CardSettings(enabled = true))
     private val events = mutableListOf<String>()
     private var last: KeptPicture? = null
+    private var appears = CardArrival.Appears.NOW
+    private var drawOnce: () -> Drawable? = { null }
     private val kept = KeptSlides(store, { state.pairedOwnerKey }, { state }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) { events += "arrived ${title(card())}" }
+        override fun once(card: () -> Drawable?) = appears.also { events += "once ${title(card())}"; drawOnce = card }
         override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) {
             last = card() as KeptPicture
             events += "${if (touched) "touched" else "updated"} $id ${title(last)}"
@@ -63,6 +66,49 @@ class KeptSlidesTest {
     private fun hours(count: Long) { now = now.plusSeconds(count * 3_600) }
 
     @After fun close() = store.close()
+
+    private fun show(title: String, pin: Slides.Pin? = null) = runBlocking { kept.show(slide(title), pin, { null }) { error("No image") } }
+
+    @Test fun aSlideWithoutAPinAppearsOnceOutsideACall() {
+        val answer = show("A")
+        assertEquals(true to "now", answer.getBoolean("shown") to answer.getString("appears"))
+        assertEquals(listOf("once A"), events)
+        assertEquals(emptyList<String>() to listOf("A"), turns to earlier)
+        // The user pins it, and it has its pin also if it is drawn only then.
+        val id = answer.getString("id")
+        runBlocking { kept.browse((drawOnce() as KeptPicture).at(40f, 30f)!!) { error("Nothing opens") } }
+        assertEquals(listOf("A"), turns)
+        assertNotNull((drawOnce() as KeptPicture).entry.until)
+        appears = CardArrival.Appears.LATER
+        assertEquals("later", run(KeptSlides.OPEN, id).getString("appears"))
+        kept.delete(id)
+        assertNull(drawOnce())
+        assertEquals("invalid_slide", runBlocking { kept.show(JSONObject(), null, { null }) { error("No image") } }.getString("reason"))
+    }
+
+    @Test fun aSlideThatCannotAppearIsOnlyKept() {
+        for (why in listOf(CardArrival.Appears.NIGHT, CardArrival.Appears.TOO_MANY)) {
+            appears = why
+            val answer = show(why.value)
+            assertFalse(answer.getBoolean("shown"))
+            assertEquals(why.value, answer.getString("reason"))
+            assertEquals(why.value, earlier.first())
+            assertEquals(store.earlier("me").first().id, answer.getString("id"))
+        }
+    }
+
+    @Test fun showPinsOutsideACallAsWell() {
+        assertEquals("now", show("A", Slides.Pin()).getString("appears"))
+        assertEquals(listOf("arrived A"), events)
+        assertEquals(listOf("A"), turns)
+        for (i in 2..SlideStore.PINS) show("pin $i", Slides.Pin())
+        // Without room, it is shown all the same.
+        val full = show("B", Slides.Pin())
+        assertTrue(full.getBoolean("shown") && !full.getBoolean("pinned"))
+        assertEquals("limit", full.getJSONObject("pin_problem").getString("reason"))
+        assertEquals("once B", events.last())
+        assertEquals("A", show("C", Slides.Pin(replaceOldest = true)).getJSONObject("unpinned").getString("title"))
+    }
 
     @Test fun aNewSlideArrivesAndStaysFor32Hours() {
         val answer = pin("slide" to slide("A"))
@@ -230,7 +276,7 @@ class KeptSlidesTest {
         }
         assertTrue(answer.getBoolean("saved") && answer.getString("path").endsWith("-$id.png"))
         for (command in listOf(KeptSlides.READ, KeptSlides.IMAGE, KeptSlides.PIN)) assertEquals(command, "not_found", run(command, id).getString("reason"))
-        assertEquals("no_call", run(KeptSlides.OPEN).getString("reason"))
+        assertEquals("now", run(KeptSlides.OPEN).getString("appears"))
     }
 
     @Test fun opensAKeptSlideInACall() {

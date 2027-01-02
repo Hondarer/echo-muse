@@ -42,6 +42,7 @@ class KeptCardsPanelTest {
     private val removed = mutableListOf<String>()
     private val kept = KeptSlides(store, { "me" }, { EchoMuseUiState() }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) = Unit
+        override fun once(card: () -> Drawable?) = jp.nuits.echomuse.service.CardArrival.Appears.NOW
         override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) = Unit
         override fun refused(reason: SlideStore.Result?) = Unit
         override fun removed(id: String) { removed += id }
@@ -49,6 +50,7 @@ class KeptCardsPanelTest {
     private val photos = SlideStore(app, SlideStore.PHOTOS) { now }
     private val keptPhotos = KeptPhotos(photos, { "me" }, { EchoMuseUiState() }, object : KeptPhotos.Screen {
         override fun arrived(card: () -> Drawable?) = Unit
+        override fun once(card: () -> Drawable?) = jp.nuits.echomuse.service.CardArrival.Appears.NOW
         override fun refused(reason: SlideStore.Result?) = Unit
         override fun removed(id: String) { removed += id }
         override fun inCall(id: String): Boolean? = null

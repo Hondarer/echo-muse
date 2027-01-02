@@ -79,10 +79,10 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
         private const val GROUND = 0x12FFFFFF
         private const val FREE = 0xFFA3AEC4.toInt()
 
-        /** A pinned card has a full green pin, any other one only the gray outline. On a photo, the [ground] is that of its caption. */
+        /** The outline of a pin, green on a pinned card and gray on any other. On a photo, the [ground] is darker. */
         fun Canvas.pinButton(context: Context, pinned: Boolean, ground: Int = GROUND) {
             button(BACK_X, BACK_Y, ground)
-            val icon = requireNotNull(context.getDrawable(if (pinned) R.drawable.ic_pin_full else R.drawable.ic_pin_line)).mutate()
+            val icon = requireNotNull(context.getDrawable(R.drawable.ic_pin_line)).mutate()
             icon.setTint(if (pinned) MINT else FREE)
             save()
             translate(BACK_X - ICON / 2f, BACK_Y - ICON / 2f)

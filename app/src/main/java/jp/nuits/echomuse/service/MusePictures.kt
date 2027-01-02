@@ -33,6 +33,8 @@ internal object MusePictures {
     private const val MAX_PIXELS = 50_000_000L
     private const val MAX_CAPTIONS = 16
     private const val PART_BYTES = 256 * 1024
+    private const val OUTSIDE = "Outside a call, it appears once on the standby screen with a sound, several one after another, and is kept as an earlier photo. Do so only when the user asks for it, or for a task that they asked for, and with nothing private. " +
+        "appears tells when: now, after_other_cards or later. In night mode, shown is false and it is only kept, so do not send it again. "
     private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
 
     /** Path of a VM file for the daemon's file API, or null if it is not acceptable. */
@@ -57,16 +59,16 @@ internal object MusePictures {
     }
 
     /**
-     * [beginShow] refuses when no picture can be shown now. The function it returns shows the picture,
-     * or returns false if the call it was meant for has ended. [card] makes a card of a photo, and pins it if Muse wants that in the arguments.
+     * [beginShow] refuses when no picture can be shown now. The function it returns shows the picture, or returns false if the call it was meant for has ended.
+     * Without a call, it returns null, and the photo goes to [outside], which answers. [card] makes a card of a photo, and pins it if Muse wants that in the arguments.
      */
-    fun command(session: LinkSession, card: (NewPhoto, args: JSONObject, answer: JSONObject) -> Drawable, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
+    fun command(session: LinkSession, card: (NewPhoto, args: JSONObject, answer: JSONObject) -> Drawable, outside: (NewPhoto, args: JSONObject) -> JSONObject, beginShow: () -> ((ChatPictures.Loaded) -> Boolean)?) = Command(
         name = COMMAND,
-        description = "Show an image file from this VM on the screen during a voice or video call. " +
+        description = "Show an image file from this VM on the screen, in a call or not. $OUTSIDE" +
             "Use it for pictures you made on this VM, such as drawings and charts, when the user says \"show me\" or \"見せて\" in a call, " +
             "even without naming a device, and whenever you offer such a picture " +
             "or read out a message that you sent with one. " +
-            "For a picture from the web, post a card in the chat instead: it appears on this screen automatically. " +
+            "For a picture from the web in a call, post a card in the chat instead: it appears on this screen automatically. " +
             "Link the original image file itself when you can. For a link to a page, this screen shows the preview image of the website, " +
             "which often cuts off the top and bottom of an upright photo. " +
             "Several cards are shown one after another while you talk, so talk about them in the order you post them. " +
@@ -82,20 +84,20 @@ internal object MusePictures {
         timeoutMs = 55_000,
     ) { args ->
         val path = rawPath(args.getString("path")) ?: throw CommandFailure("bad_params", "Invalid image path")
-        run(beginShow, args, args.getString("path"), card) { download(session, path) }
+        run(beginShow, args, args.getString("path"), card, outside) { download(session, path) }
     }
 
-    fun urlCommand(web: WebPictures, card: (NewPhoto, args: JSONObject, answer: JSONObject) -> Drawable, beginShow: () -> (ChatPictures.Loaded) -> Boolean) = Command(
+    fun urlCommand(web: WebPictures, card: (NewPhoto, args: JSONObject, answer: JSONObject) -> Drawable, outside: (NewPhoto, args: JSONObject) -> JSONObject, beginShow: () -> ((ChatPictures.Loaded) -> Boolean)?) = Command(
         name = URL_COMMAND,
-        description = "Show a picture from the web on the screen during a voice or video call. " +
-            "This is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically, " +
+        description = "Show a picture from the web on the screen, in a call or not. $OUTSIDE" +
+            "In a call, this is a fallback for when you cannot post the picture in the chat: cards and image links in the chat appear on this screen automatically then, " +
             "so do not send the same picture again. " +
             "The device reads the address itself: https only, public servers only, JPEG, PNG, WebP or GIF up to 4 MiB. " +
             "Prefer the address of the original image itself. For a web page, its preview image is shown, which is often cropped.",
         required = mapOf("url" to Parameter(JsonType.STRING, "https:// address of the image, or of a web page with a preview image.")),
         optional = CAPTION,
         timeoutMs = 35_000,
-    ) { args -> run(beginShow, args, args.getString("url"), card) { web.load(args.getString("url")) } }
+    ) { args -> run(beginShow, args, args.getString("url"), card, outside) { web.load(args.getString("url")) } }
 
     private val CAPTION = mapOf("caption" to Parameter(JsonType.STRING, "Always give it: what the picture shows, in the user's language, up to about 20 characters, no full stop. It stands at the lower right.")) + PinWish.PIN
 
@@ -122,14 +124,19 @@ internal object MusePictures {
     /** Whether a command is loading a picture now. */
     val loading get() = running.get() > 0
 
-    private suspend fun run(beginShow: () -> (ChatPictures.Loaded) -> Boolean, args: JSONObject, address: String, card: (NewPhoto, JSONObject, JSONObject) -> Drawable, load: suspend () -> ByteArray): JSONObject {
+    private suspend fun run(
+        beginShow: () -> ((ChatPictures.Loaded) -> Boolean)?, args: JSONObject, address: String,
+        card: (NewPhoto, JSONObject, JSONObject) -> Drawable, outside: (NewPhoto, JSONObject) -> JSONObject, load: suspend () -> ByteArray,
+    ): JSONObject {
         val show = beginShow()
         running.incrementAndGet()
         try {
             val bytes = load()
             val picture = picture(bytes, COMMAND)
             val answer = JSONObject()
-            val card = withContext(Dispatchers.Default) { card(NewPhoto(picture, caption(args), ChatPicture.named(address), moving(picture, bytes)), args, answer) }
+            val photo = NewPhoto(picture, caption(args), ChatPicture.named(address), moving(picture, bytes))
+            if (show == null) return withContext(Dispatchers.Default) { outside(photo, args) }.put("bytes", bytes.size)
+            val card = withContext(Dispatchers.Default) { card(photo, args, answer) }
             if (!show(ChatPictures.Loaded(card, bytes.contentHashCode()))) {
                 // Muse should know of the pin.
                 if (!answer.optBoolean("pinned")) throw callEnded()
@@ -160,7 +167,7 @@ internal object MusePictures {
 
     fun moving(picture: Drawable, bytes: ByteArray) = bytes.takeIf { picture is Animatable }
 
-    fun noCall() = CommandFailure("no_call", "Images are shown only during a call. Ask the user to start one.")
+    fun noCall() = CommandFailure("no_call", "Captions are for the pictures of a call. Outside one, use $COMMAND or $URL_COMMAND.")
     private fun callEnded() = CommandFailure("call_ended", "The call ended before the image could be shown")
     private fun changed(what: String) = CommandFailure("download_failed", "Incomplete or changed $what")
     private fun tooLarge() = CommandFailure("too_large", "The image exceeds 4 MiB or 50 megapixels")

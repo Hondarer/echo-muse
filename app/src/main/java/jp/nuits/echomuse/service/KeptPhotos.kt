@@ -155,6 +155,16 @@ internal class KeptPhotos(
         drawn(photo.picture, photo.caption, null, false)
     }
 
+    /** Muse shows [photo] outside a call. */
+    fun shownOutside(photo: NewPhoto, wish: PinWish?): JSONObject {
+        val answer = JSONObject()
+        val card = shown(photo, wish, answer)
+        // A call can have started meanwhile.
+        if (state().callPhase != CallPhase.IDLE && screen.show(card, System.identityHashCode(card))) return answer.put("shown", true).put("appears", "in_call")
+        val id = answer.optString("id").ifEmpty { null }
+        return showOutside(answer, id, answer.optBoolean("pinned")) { card.takeIf { id == null || store.find(owner(), id) != null } }
+    }
+
     /** Returns the id, and whether the photo is new. */
     private fun keep(photo: NewPhoto): Pair<String, Boolean> {
         val picture = still(photo.picture)
@@ -226,9 +236,10 @@ internal class KeptPhotos(
 
     private fun open(id: String): JSONObject {
         val (entry, content) = store.read(owner(), id) ?: return unknown("shown", id)
-        if (screen.inCall(entry.id) != true && !screen.show(draw(entry, content), entry.id.hashCode()))
-            return not("shown", "no_call", "Photos open only during a call. Outside one, the pinned photos take their turns on the standby screen.")
-        return describe(entry).put("shown", true)
+        if (screen.inCall(entry.id) == true) return describe(entry).put("shown", true)
+        val card = draw(entry, content)
+        if (screen.show(card, entry.id.hashCode())) return describe(entry).put("shown", true)
+        return showOutside(describe(entry), entry.id, pinned = false) { card.takeIf { store.find(owner(), entry.id) != null } }
     }
 
     /** Runs a command by its name, as [KeptSlides.run] does. */
@@ -303,10 +314,10 @@ internal class KeptPhotos(
                         "caption" to Parameter(JsonType.STRING, "For a new photo: what it shows, in the user's language, up to about 20 characters."),
                     ) + PinWish.TIMES + (REPLACE to replace("photo")),
                 ),
-                command(LIST, "List the photos that this device keeps, with their ids: pins are on the standby screen until pinned_until (ピン止めした写真), earlier are the others that you have shown in calls, of which the last is deleted first."),
+                command(LIST, "List the photos that this device keeps, with their ids: pins are on the standby screen until pinned_until (ピン止めした写真), earlier are the others that you have shown, of which the last is deleted first."),
                 command(EXTEND, "Let a pinned photo stay pinned for a new time from now. Without hours and until, for the same time as before.", required = pinned, optional = PinWish.TIMES),
                 command(UNPIN, "Take a pinned photo off the standby screen (ピン止めを外す). It stays among the earlier photos for a while.", required = pinned),
-                command(OPEN, "In a call, show a kept photo again, pinned or not. It is also there if its address no longer works.", required = mapOf("id" to Parameter(JsonType.STRING, "The id of a photo, see $LIST."))),
+                command(OPEN, "Show a kept photo again, pinned or not. Outside a call, it appears once on the standby screen with a sound. It is also there if its address no longer works.", required = mapOf("id" to Parameter(JsonType.STRING, "The id of a photo, see $LIST."))),
             )
         }
     }

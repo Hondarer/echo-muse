@@ -35,6 +35,8 @@ internal abstract class KeptCards(
     interface Screen {
         /** A new card was pinned that the user has not seen yet. */
         fun arrived(card: () -> Drawable?)
+        /** Muse shows a card outside a call that is not pinned. It appears once. */
+        fun once(card: () -> Drawable?): CardArrival.Appears
         /** It is no longer pinned. */
         fun removed(id: String)
         /** The user touched the pin of a card, and it stays as it was because of this. */
@@ -157,6 +159,22 @@ internal abstract class KeptCards(
             st.nightDimEnabled -> "after_night_mode"
             st.callPhase != CallPhase.IDLE -> "after_call"
             else -> "now"
+        }
+    }
+
+    /**
+     * Muse shows a card outside a call. A [pinned] one arrives and takes its turns. Any other one appears once, and [answer] tells when, or that the device only keeps it.
+     * shown is also true if it appears later, as in a call.
+     */
+    protected fun showOutside(answer: JSONObject, id: String?, pinned: Boolean, card: () -> Drawable?): JSONObject {
+        if (pinned && id != null) return answer.put("shown", true).put("appears", appears(id, fresh = true, inCall = false))
+        val appears = screen.once(card)
+        fun never(why: String) = answer.put("shown", false).put("reason", appears.value).put("message", why +
+            if (id == null) "" else " It is among the earlier ${names.one}s with its id and does not appear by itself later. Do not send it again.")
+        return when (appears) {
+            CardArrival.Appears.NIGHT -> never("The device is in night mode, so nothing appears and there is no sound.")
+            CardArrival.Appears.TOO_MANY -> never("Too many cards wait.")
+            else -> answer.put("shown", true).put("appears", appears.value)
         }
     }
 
