@@ -1843,20 +1843,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     /** For a finger that moves a card away. The other one is there before the user has decided to go to it. */
     internal val cardsBeside = object : CardsBeside {
-        override fun load(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit) {
-            scope.launch { show(if (_state.value.callPicture === from) callPictures?.beside(from, onward) else standbyDeck?.beside(from, onward)) }
+        override fun load(from: Drawable?, onward: Boolean, show: (Drawable?) -> Unit) {
+            scope.launch { show(if (from != null && _state.value.callPicture === from) callPictures?.beside(from, onward) else standbyDeck?.beside(from, onward)) }
         }
 
-        override fun go(from: Drawable, to: Drawable): Boolean {
+        override fun go(from: Drawable?, to: Drawable): Boolean {
             // What the user pressed before must not open over it.
             browseJob?.cancel()
-            return (if (_state.value.callPicture === from) callPictures?.goBeside(from, to) else standbyDeck?.goBeside(from, to)) == true
+            return (if (from != null && _state.value.callPicture === from) callPictures?.goBeside(from, to) else standbyDeck?.goBeside(from, to)) == true
         }
-    }
-
-    /** The user wants to go from the standby screen without a card to the next card, or to the last one that came in its turn. */
-    fun openCards(onward: Boolean) {
-        scope.launch { standbyDeck?.enter(onward) }
     }
 
     /** The user touched the clock beside a card. */

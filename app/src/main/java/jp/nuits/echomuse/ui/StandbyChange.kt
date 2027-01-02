@@ -5,7 +5,9 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -44,7 +46,17 @@ internal class StandbyChange(
     private var animator: ValueAnimator? = null
     private var finish = {}
 
-    val running get() = animator != null
+    /** A change that follows a finger. [then] learns whether it arrived, or gets null if something else ended it. */
+    private class Held(val show: (Float) -> Unit, val then: (Boolean?) -> Unit) {
+        /** Where the finger is, and what of it can be seen. It differs while the change catches up with a finger that began before the card was there. */
+        var finger = 0f
+        var shown = 0f
+        var late: ValueAnimator? = null
+    }
+
+    private var held: Held? = null
+
+    val running get() = animator != null || held != null
 
     /** Remembers the screen as it is, also in the middle of a change. [cards] tells which one it is. */
     fun picture(cards: Boolean) {
@@ -78,48 +90,18 @@ internal class StandbyChange(
 
     /** [quick] is for a touch, where nobody wants to wait. */
     fun start(cards: Boolean, night: Boolean, quick: Boolean) {
-        val from = before ?: return
-        before = null
-        // The new places are needed now, not only with the next frame.
-        panel.measure(exactly(panel.width), exactly(panel.height))
-        panel.layout(panel.left, panel.top, panel.right, panel.bottom)
-        val ways = parts.zip(from) { part, old ->
-            val view = if (cards) part.ofCard else part.ofPlain
-            view.pivotX = part.anchorX(view)
-            view.pivotY = view.height / 2f
-            Way(view, old, place(view, part), view.translationX, view.translationY, view.scaleX)
-        }
-        val button = button!!.let { (place, width, height) -> Button(place, width, height) }
-        val arriving = if (cards) card else plain
-        // What cannot be seen yet should not be touched.
-        fun arrive(share: Float) = arriving.forEach {
-            it.alpha = share
-            it.visibility = if (share > 0f) View.VISIBLE else View.INVISIBLE
-        }
-        ghost.alpha = 1f
-        ghost.visibility = View.VISIBLE
-        finish = {
-            ways.forEach { it.show(1f) }
-            button.show(1f)
-            muse.translationY = 0f
-            muse.rotation = 0f
-            arrive(1f)
-            ghost.visibility = View.GONE
-            ghost.setImageDrawable(null)
-        }
+        val go = prepare(cards) ?: return
         val move = if (quick) 450 else if (night) 2100 else 1600
         val leave = if (quick) 200 else 500
         val fade = if (quick) 250 else 500
         fun show(ms: Float) {
             val line = (ms / move).coerceIn(0f, 1f)
             val t = line * line * (3 - 2 * line)
-            ways.forEach { it.show(t) }
-            button.show(t)
+            go(t)
             val hop = if (night || quick) 0f else sin(t * PI * 4).toFloat() * (minOf(t, 1 - t) * 3.8f).coerceAtMost(1f)
             muse.translationY = 8 * hop
             muse.rotation = 2.5f * hop
-            val share = ((ms - move) / fade).coerceIn(0f, 1f)
-            arrive(share)
+            arrive(cards, ((ms - move) / fade).coerceIn(0f, 1f))
             // The rest leaves while Muse sets off, so that nothing moves across text.
             ghost.alpha = 1 - (ms / leave).coerceIn(0f, 1f)
         }
@@ -135,14 +117,117 @@ internal class StandbyChange(
         }
     }
 
-    /** Shows the new screen at once. Not called "end", which in the listener would be the one of the animator. */
-    fun settle() {
+    /**
+     * As [start], to the screen with a card. But the change follows [drag] until [release], and the card comes from the [side], 1 for the right and -1 for the left.
+     * It is never seen outside of [frame], so it does not come across the whole screen. If it does not arrive, [then] has to bring the old screen back at once.
+     */
+    fun hold(frame: Rect, side: Int, then: (Boolean?) -> Unit) {
+        val go = prepare(true) ?: return
+        val end = finish
+        finish = {
+            end()
+            card.forEach { it.translationX = 0f; it.clipBounds = null }
+        }
+        arrive(true, 1f)
+        held = Held({ t ->
+            go(t)
+            ghost.alpha = 1 - (t / LEAVES).coerceAtMost(1f)
+            val x = (side * frame.width() * (1 - t)).roundToInt()
+            for (view in card) {
+                view.translationX = x.toFloat()
+                view.clipBounds = Rect(frame).apply { offset(-x, 0) }
+            }
+        }, then).also { it.show(0f) }
+    }
+
+    /** How far the finger is on its way to the card, from 0 to 1. */
+    fun drag(share: Float) {
+        val held = held ?: return
+        if (animator != null) return
+        held.finger = share.coerceIn(0f, 1f)
+        val late = held.late
+        if (late == null) {
+            // The finger was first, so the screen does not jump to it.
+            held.late = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = LATE_MS
+                addUpdateListener { held.follow(it.animatedValue as Float) }
+                start()
+            }
+        } else if (!late.isRunning) held.follow(1f)
+    }
+
+    private fun Held.follow(part: Float) {
+        shown = finger * part
+        show(shown)
+    }
+
+    /** Goes on to the card, or back to the screen without one. */
+    fun release(arrives: Boolean) {
+        val held = held ?: return
+        if (animator != null) return
+        held.late?.cancel()
+        val rest = if (arrives) 1 - held.shown else held.shown
+        animator = ValueAnimator.ofFloat(held.shown, if (arrives) 1f else 0f).apply {
+            interpolator = DecelerateInterpolator()
+            duration = (RELEASE_MS * rest).toLong().coerceAtLeast(LEAST_MS)
+            addUpdateListener { held.show(it.animatedValue as Float) }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = settle(arrives)
+            })
+            start()
+        }
+    }
+
+    /** What cannot be seen yet should not be touched. */
+    private fun arrive(cards: Boolean, share: Float) = (if (cards) card else plain).forEach {
+        it.alpha = share
+        it.visibility = if (share > 0f) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** Returns what moves all that both screens have, from 0 to 1. */
+    private fun prepare(cards: Boolean): ((Float) -> Unit)? {
+        val from = before ?: return null
         before = null
-        val current = animator ?: return
+        // The new places are needed now, not only with the next frame.
+        panel.measure(exactly(panel.width), exactly(panel.height))
+        panel.layout(panel.left, panel.top, panel.right, panel.bottom)
+        val ways = parts.zip(from) { part, old ->
+            val view = if (cards) part.ofCard else part.ofPlain
+            view.pivotX = part.anchorX(view)
+            view.pivotY = view.height / 2f
+            Way(view, old, place(view, part), view.translationX, view.translationY, view.scaleX)
+        }
+        val button = button!!.let { (place, width, height) -> Button(place, width, height) }
+        ghost.alpha = 1f
+        ghost.visibility = View.VISIBLE
+        finish = {
+            ways.forEach { it.show(1f) }
+            button.show(1f)
+            muse.translationY = 0f
+            muse.rotation = 0f
+            arrive(cards, 1f)
+            ghost.visibility = View.GONE
+            ghost.setImageDrawable(null)
+        }
+        return { t ->
+            ways.forEach { it.show(t) }
+            button.show(t)
+        }
+    }
+
+    /** Shows the new screen at once. Not called "end", which in the listener would be the one of the animator. */
+    fun settle() = settle(null)
+
+    private fun settle(arrived: Boolean?) {
+        before = null
+        if (!running) return
+        animator?.run { removeAllListeners(); cancel() }
         animator = null
-        current.removeAllListeners()
-        current.cancel()
+        val done = held
+        held = null
+        done?.late?.cancel()
         finish()
+        done?.then?.invoke(arrived)
     }
 
     private fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
@@ -208,5 +293,14 @@ internal class StandbyChange(
             space.topMargin = top - (high - height) / 2
             talk.layoutParams = space
         }
+    }
+
+    private companion object {
+        /** The share of the way after which nothing is left of the old screen. */
+        const val LEAVES = .4f
+        const val LATE_MS = 150L
+        /** For the whole way after the finger has gone. */
+        const val RELEASE_MS = 450L
+        const val LEAST_MS = 120L
     }
 }

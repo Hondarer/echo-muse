@@ -162,62 +162,125 @@ internal class Swipe(
 }
 
 /**
- * The standby screen without a card. A finger that moves to a side leads to the cards. They do not follow it, because the whole screen changes for them.
- * So all gives way a little and comes back, also if there is no card. What only gets a touch works as before, because a finger that moves aside never presses anything.
+ * The standby screen without a card. A finger that moves to a side brings the card beside it, and the screen changes with the finger, see [StandbyChange.hold].
+ * Without any card it gives way a little. What only gets a touch works as before, because a finger that moves aside never presses anything.
  */
 @SuppressLint("ViewConstructor")
 internal class PlainStandby(
     context: Context,
+    private val cards: CardsBeside,
     /** Whether this screen is there, and cards could come. */
     private val ready: () -> Boolean,
-    /** To the next card, or else to the one before. */
-    private val go: (onward: Boolean) -> Unit,
+    /** Shows the card that comes from the side, 1 for the right and -1 for the left, from now on with [drag]. Returns false if that is not possible any more. */
+    private val bring: (Drawable, Int) -> Boolean,
+    private val drag: (Float) -> Unit,
+    /** True to go on to the card, and false to go back. */
+    private val release: (Boolean) -> Unit,
 ) : FrameLayout(context) {
     private val swipe = Swipe(context, { _, _ -> begin(1) }, ::pull, ::end) { begin(-1) }
+    /** Where the finger goes, 1 for the right. */
     private var side = 1
+    private var share = 0f
+    private var card: Drawable? = null
+    /** There is no card. The screen gives way from this share on. */
+    private var stuck: Float? = null
+    /** Tells a late card that the finger has left. */
+    private var count = 0
+    /** A quick finger has gone on already, but the card is not there yet. */
+    private var waits = false
     /** [StandbyMotion] moves it a little all the time. */
     private var place = 0f
     private var back: ValueAnimator? = null
 
     private fun begin(side: Int): Boolean {
+        forget()
         if (!ready()) return false
         back?.end()
-        animate().cancel()
-        place = translationX
         this.side = side
+        share = 0f
+        val mine = ++count
+        val start = SystemClock.uptimeMillis()
+        cards.load(null, side < 0) { found ->
+            post {
+                val ms = SystemClock.uptimeMillis() - start
+                Log.i(Swipe.TAG, "card for the plain screen after $ms ms${if (waits) ", the finger has gone" else ""}")
+                if (mine != count) return@post
+                if (waits && ms > CardSwipe.WAIT_MS || !ready()) return@post forget()
+                if (found == null) giveWay() else if (bring(found, -side)) {
+                    card = found
+                    if (waits) end(true) else drag(share)
+                } else forget()
+            }
+        }
         return true
     }
 
+    private fun giveWay() {
+        animate().cancel()
+        place = translationX
+        if (!waits) {
+            stuck = share
+            return
+        }
+        // The finger is gone, but should see that there is nothing.
+        forget()
+        goBack(place, place + side * NUDGE, place)
+    }
+
     private fun pull(share: Float) {
-        translationX = place + side * share.coerceIn(0f, 1f) * MusePictures.WIDTH * Swipe.GIVES
+        this.share = share.coerceIn(0f, 1f)
+        if (card != null) drag(this.share)
+        stuck?.let { translationX = place + side * (this.share - it).coerceAtLeast(0f) * MusePictures.WIDTH * Swipe.GIVES }
     }
 
     private fun end(far: Boolean) {
+        val to = card
+        if (to == null && stuck == null && far) {
+            waits = true
+            return
+        }
+        if (stuck != null) goBack(translationX, place)
+        forget()
+        if (to != null) release(far && cards.go(null, to))
+    }
+
+    private fun goBack(vararg way: Float) {
         // The one of the view would stop halfway when a card comes, see [StandbyMotion.stop].
-        back = ValueAnimator.ofFloat(translationX, place).apply {
+        back = ValueAnimator.ofFloat(*way).apply {
             duration = BACK_MS
             addUpdateListener { translationX = it.animatedValue as Float }
             start()
         }
-        if (far) go(side < 0)
     }
 
-    override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
+    private fun forget() {
+        count++
+        waits = false
+        card = null
+        stuck = null
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        // The user touches something again, so a late card does not count any more.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && waits) forget()
+        return swipe.intercept(event)
+    }
 
     @SuppressLint("ClickableViewAccessibility") // The cards also come by themselves.
     override fun onTouchEvent(event: MotionEvent) = swipe.touch(event)
 
     private companion object {
         const val BACK_MS = 200L
+        const val NUDGE = 24f
     }
 }
 
 /** Finds the cards beside a card, and goes there. On the standby screen, they are those in the order of the turns, and in a call, what Muse has shown in it. */
 internal interface CardsBeside {
-    /** Finds the card after [from], which is shown, or the one before it if it is not [onward]. [show] runs on any thread, with null if there is no other one. */
-    fun load(from: Drawable, onward: Boolean, show: (Drawable?) -> Unit)
+    /** Finds the card after [from], which is shown, or the one before it if it is not [onward]. Without [from], the standby screen has no card. [show] runs on any thread, with null if there is no other one. */
+    fun load(from: Drawable?, onward: Boolean, show: (Drawable?) -> Unit)
     /** The user has gone from one card to the other. Returns false if the first one is not there any more. */
-    fun go(from: Drawable, to: Drawable): Boolean
+    fun go(from: Drawable?, to: Drawable): Boolean
 }
 
 /** Lets the cards of a view follow a [Swipe] to the ones beside them, and the card for calling somebody to the one that led to it. */
@@ -333,7 +396,7 @@ internal class CardSwipe(
     /** Whether the card for calling somebody already leaves with the finger. */
     val dialLeaves get() = slide.old === dial && slide.arrives
 
-    private companion object {
+    companion object {
         /** Later than that, the user does not expect it any more. */
         const val WAIT_MS = 1_500L
     }
