@@ -15,11 +15,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +35,10 @@ import java.io.File
 @Config(sdk = [30], application = Application::class, qualifiers = "ja")
 class PhotoPictureTest {
     private val context = RuntimeEnvironment.getApplication()
+
+    /** They still have to work if they come back. */
+    @Before fun withButtons() { PhotoCards.buttons = true }
+    @After fun asBefore() { PhotoCards.buttons = false }
 
     private fun plain(width: Int, height: Int, color: Int = Color.RED) =
         BitmapDrawable(context.resources, Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) })
@@ -116,6 +122,21 @@ class PhotoPictureTest {
         assertTrue("it changes at once", photos[1].isChangeOf(photos[0]))
     }
 
+    @Test fun withoutTheButtonsATouchDoesNotStopThePhotos() = runBlocking<Unit> {
+        PhotoCards.buttons = false
+        val photos = List(2) { card(364, 364) }
+        val alone = photos[0].drawn()
+        PhotoCards.together(photos)
+        assertTrue("nothing is drawn", alone.sameAs(photos[0].drawn()))
+        for (right in listOf(false, true)) assertNull(tap(photos[0], right))
+        val shown = MutableStateFlow<Drawable?>(photos[0])
+        val job = launch { PhotoCards.goOn(shown, 200) { next, _ -> shown.value = next } }
+        PhotoCards.touch(photos[0])
+        delay(500)
+        assertSame(photos[1], shown.value)
+        job.cancel()
+    }
+
     @Test fun theOtherPhotosFollowAfterTheCall() = runBlocking<Unit> {
         for (touch in listOf(false, true)) {
             val photos = List(3) { card(364, 364) }
@@ -164,5 +185,7 @@ class PhotoPictureTest {
         save("one")
         PhotoCards.together(photos)
         save("many")
+        PhotoCards.buttons = false
+        save("plain")
     }
 }

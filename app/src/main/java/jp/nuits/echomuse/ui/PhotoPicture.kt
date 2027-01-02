@@ -66,10 +66,12 @@ internal class PhotoPicture private constructor(private val context: Context, st
         Handler(Looper.getMainLooper()).post { invalidateSelf() }
     }
 
+    private val turns get() = PhotoCards.buttons && album.size > 1
+
     private fun next(right: Boolean) = album.let { it.getOrNull(it.indexOf(this) + if (right) 1 else -1) } as? PhotoPicture
 
     /** The buttons are at the lower left, because the caption is at the lower right. */
-    override fun at(x: Float, y: Float): String? = if (album.size < 2) null else
+    override fun at(x: Float, y: Float): String? = if (!turns) null else
         listOf(false, true).firstOrNull { button(it).apply { inset(-4f, -8f) }.contains(x, y) }?.let { next(it)?.view }
 
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "photo_from_you").apply {
@@ -87,7 +89,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
             if (!started) (it as? Animatable)?.start()
             started = true
         }
-        val left = if (album.size > 1) canvas.turnButtons() else 0f
+        val left = if (turns) canvas.turnButtons() else 0f
         if (caption.isNotEmpty()) canvas.caption(left)
         canvas.restore()
     }
