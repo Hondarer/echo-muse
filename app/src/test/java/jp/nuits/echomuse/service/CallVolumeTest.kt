@@ -24,9 +24,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.time.Duration
 import kotlin.math.roundToInt
+
+/** The bytes from 7 before LIBRARY_VOLUME_AT in scripts/phone-calls-device.sh, with that one changed. */
+private val AROUND = byteArrayOf(0x01, 0x02, 0x05, 0x0a, 0x0b, 0x0c, 0x09, 0x00, 0x01, 0x02, 0x05)
+
+/** A Bluetooth library with [volume] at LIBRARY_VOLUME_AT, only that and the bytes around it. */
+private fun library(file: File, volume: Int, size: Long = 4_144_776L, around: ByteArray = AROUND): File {
+    RandomAccessFile(file, "rw").use {
+        it.setLength(size)
+        it.seek(638_968L)
+        it.write(around.copyOf().also { bytes -> bytes[7] = volume.toByte() })
+    }
+    return file
+}
 
 class CallVolumeTest {
     /** Steps of the music that are far apart when quiet, as on a real device. */
@@ -267,6 +282,27 @@ class CallVolumeTest {
         assertEquals(4 to 1f, match(3f))
     }
 
+    @Test fun tellsWhetherThePhoneLowersTheMusicByTheLibrary() {
+        val dir = Files.createTempDirectory("library").toFile()
+        try {
+            fun changed(file: File) = CallVolume.libraryChanged(file)
+            assertTrue(changed(library(File(dir, "changed"), 0x00)))
+            assertFalse(changed(library(File(dir, "original"), 0x0d)))
+            for (other in listOf(0x01, 0x0c, 0x0e, 0xff)) assertFalse("$other", changed(library(File(dir, "other $other"), other)))
+            for (size in listOf(4_144_775L, 4_144_777L, 8_000_000L)) assertFalse("$size", changed(library(File(dir, "size $size"), 0x00, size)))
+            for (at in AROUND.indices - 7) {
+                val around = AROUND.copyOf().also { it[at] = (it[at] + 1).toByte() }
+                assertFalse("$at", changed(library(File(dir, "around $at"), 0x00, around = around)))
+            }
+            // Shorter than the bytes, missing, or no file.
+            assertFalse(changed(library(File(dir, "short"), 0x00).also { RandomAccessFile(it, "rw").use { f -> f.setLength(638_970L) } }))
+            assertFalse(changed(File(dir, "missing")))
+            assertFalse(changed(dir))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     /**
      * The volume against the real CallVolume and the AudioManager of Robolectric. Music has 15 steps, and both
      * streams have 100 dB over their range, so that dB add up like steps.
@@ -300,6 +336,7 @@ class CallVolumeTest {
         }
 
         @After fun tearDown() {
+            CallVolume.phoneLowers = false
             CallVolume.phoneEnds(ctx)
             CallVolume.endReading(ctx)
             CallVolume.end(ctx)
@@ -1366,6 +1403,265 @@ class CallVolumeTest {
                 }
                 assertEquals("unpaired", failure?.code)
             }
+        }
+
+        /** A start with the Bluetooth library changed by scripts/phone-calls-device.sh or as it was. */
+        private fun lowers(on: Boolean) {
+            CallVolume.start(ctx, call, library(File(dir, "libbluetooth.so"), if (on) 0x00 else 0x0d))
+            assertEquals(on, CallVolume.phoneLowers)
+            after("start")
+        }
+
+        /** Android's slider, or keys faster than the app: the music moves to [step] at once. */
+        private fun slider(step: Int) {
+            move(step)
+            after("slider $step")
+        }
+
+        private val silent get() = kept.getBoolean("silent", false)
+
+        @Test fun whereThePhoneLowersTheMusicItsVolumeIs100() {
+            setAndGet(60)
+            phone(12)
+            assertEquals(6, stream)
+            lowers(true)
+            assertEquals(100f, p, 0f)
+            assertEquals(9, stream)
+            assertEquals(60, get().percent())
+            // Far from the written step, it is still the Echo: six key steps down.
+            slider(3)
+            assertEquals(100f, p, 0f)
+            assertEquals(20, get().percent())
+            assertEquals(3, stream)
+            restart()
+            assertEquals(100f, p, 0f)
+            assertEquals(3, stream)
+        }
+
+        @Test fun backToTheLibraryAsItWasThePhoneCountsAgainFrom100() {
+            setAndGet(60)
+            phone(12)
+            lowers(true)
+            assertTrue(kept.getBoolean("phone_lowers", false))
+            androidKey(up = false)
+            assertEquals(53, get().percent())
+            lowers(false)
+            assertFalse(kept.contains("phone_lowers"))
+            assertEquals(setOf("v", "p", "silent", "before", "written", "in_call"), kept.all.keys)
+            assertEquals(100f, p, 0f)
+            assertEquals(8, stream)
+            assertEquals(53, get().percent())
+            phone(12)
+            assertEquals(phoneStep(12), p, 0.001f)
+            assertEquals(53, get().percent())
+            // A key outside the screen is the phone's again.
+            androidKey(up = false)
+            assertEquals(53, get().percent())
+            assertTrue(p < phoneStep(12))
+        }
+
+        @Test fun whereThePhoneLowersTheMusicAZeroThatItSentEnds() {
+            setAndGet(60)
+            phone(0)
+            assertTrue(silent)
+            // After the restart for the library, the stream is not muted.
+            shadowOf(audio).setIsStreamMute(music, false)
+            lowers(true)
+            assertFalse(silent)
+            assertEquals(100f, p, 0f)
+            assertEquals(9, stream)
+        }
+
+        @Test fun theFirstStartWhereThePhoneLowersTheMusicTakesNoStepOfThePhone() {
+            setAndGet(60)
+            // The phone, just before the library changed.
+            audio.setStreamVolume(music, 12, 0)
+            lowers(true)
+            assertEquals(60, get().percent())
+            assertEquals(9, stream)
+            assertEquals(100f, p, 0f)
+            // Later, a key while the app was away counts.
+            audio.setStreamVolume(music, 10, 0)
+            restart()
+            assertEquals(67, get().percent())
+            assertEquals(10, stream)
+            // Also a mute at the first start.
+            lowers(false)
+            shadowOf(audio).setIsStreamMute(music, true)
+            lowers(true)
+            assertTrue(silent)
+            assertEquals(67, get().percent())
+            shadowOf(audio).setIsStreamMute(music, false)
+            announced()
+            assertFalse(silent)
+            assertEquals(10, stream)
+        }
+
+        @Test fun whereThePhoneLowersTheMusicAKeyOutsideTheScreenIsAsInFront() {
+            lowers(true)
+            setAndGet(60)
+            level(25)
+            // 1.8 steps below 9.
+            assertEquals(7, stream)
+            androidKey(up = true)
+            assertEquals(CallVolume.keyed(60f, 15, up = true), saved().v, 0f)
+            assertEquals(67, get().percent())
+            assertEquals(8, stream)
+            assertVoice(voiceAt(curve.dbAt(saved().v)))
+            androidKey(up = false)
+            androidKey(up = false)
+            assertEquals(53, get().percent())
+            assertEquals(6, stream)
+            assertVoice(voiceAt(curve.dbAt(saved().v)))
+            assertEquals(100f, p, 0f)
+            // The same as the keys in front.
+            val outside = everything()
+            setAndGet(60)
+            level(25)
+            key(up = true)
+            key(up = false)
+            key(up = false)
+            assertEquals(outside, everything())
+        }
+
+        @Test fun whereThePhoneLowersTheMusicAKeyOutsideTheScreenAtTheEnds() {
+            lowers(true)
+            setAndGet(100)
+            level(25)
+            assertEquals(13, stream)
+            // Up at 100%: nothing changes, and the music comes back.
+            androidKey(up = true)
+            assertEquals(13, stream)
+            assertEquals(100, get().percent())
+            // Next to the step of the phone at 100%, it is a key too.
+            level(100)
+            assertEquals(15, stream)
+            androidKey(up = false)
+            assertEquals(93, get().percent())
+            assertEquals(14, stream)
+            assertEquals(100f, p, 0f)
+            // From 0, up comes back. Down at 0 sends nothing.
+            setAndGet(0)
+            androidKey(up = false)
+            assertEquals(0, get().percent())
+            androidKey(up = true)
+            assertEquals(7, get().percent())
+            assertEquals(1, stream)
+            // Down from the first step silences Echo Muse as in front, and up comes back.
+            androidKey(up = false)
+            assertEquals(0, stream)
+            assertFalse(silent)
+            assertEquals(0, get().percent())
+            assertTrue(get().getBoolean("muted"))
+            androidKey(up = true)
+            assertEquals(1, stream)
+            assertEquals(7, get().percent())
+        }
+
+        @Test fun whereThePhoneLowersTheMusicTheSameStepAgainNeverStays() {
+            lowers(true)
+            setAndGet(100)
+            level(25)
+            repeat(CallVolume.MAX_REPEATS + 2) {
+                slider(14)
+                assertEquals(13, stream)
+            }
+            assertEquals(100, get().percent())
+            assertEquals(100f, p, 0f)
+        }
+
+        @Test fun whereThePhoneLowersTheMusicAKeyOutsideTheScreenInACallWithMuse() {
+            lowers(true)
+            setAndGet(60)
+            begin()
+            assertEquals(2, stream)
+            androidKey(up = true)
+            assertEquals(67, get().percent())
+            assertEquals(3, stream) // 2.5
+            assertTrue(get().lowering())
+            androidKey(up = true)
+            assertEquals(73, get().percent())
+            assertEquals(3, stream) // 2.75
+            androidKey(up = false)
+            assertEquals(67, get().percent())
+            end()
+            assertEquals(10, stream)
+            assertEquals(100f, p, 0f)
+            // Where the call lowers the music to its first step, down is still a key and not a mute.
+            setAndGet(20)
+            begin()
+            assertEquals(1, stream)
+            androidKey(up = false)
+            assertEquals(13, get().percent())
+            assertFalse(silent)
+        }
+
+        @Test fun whereThePhoneLowersTheMusicAKeyInAnIphoneCallIsTheCalls() {
+            lowers(true)
+            setAndGet(60)
+            val loud = voice
+            CallVolume.phoneBegins()
+            androidKey(up = true)
+            assertEquals(60, get().percent())
+            assertEquals(9, stream)
+            slider(3)
+            assertEquals(60, get().percent())
+            assertEquals(9, stream)
+            assertTrue(CallVolume.phoneEnds(ctx))
+            assertEquals(loud, voice)
+            androidKey(up = true)
+            assertEquals(67, get().percent())
+        }
+
+        @Test fun whereThePhoneLowersTheMusicOwnWritesAreNeverKeys() {
+            lowers(true)
+            setAndGet(60)
+            // Several writes close together, and their broadcasts late.
+            for (percent in listOf(80, 20, 60)) set(percent)
+            repeat(3) { announced() }
+            assertEquals(60, get().percent())
+            assertEquals(9, stream)
+            // A key whose broadcast comes after an own write counts once.
+            audio.setStreamVolume(music, 10, 0)
+            level(50)
+            assertEquals(67, get().percent())
+            repeat(3) { announced() }
+            assertEquals(67, get().percent())
+            // Two keys before the first broadcast count twice, and the second broadcast nothing.
+            audio.setStreamVolume(music, stream - 1, 0)
+            audio.setStreamVolume(music, stream - 1, 0)
+            announced()
+            announced()
+            assertEquals(53, get().percent())
+            assertEquals(100f, p, 0f)
+        }
+
+        @Test fun whereThePhoneLowersTheMusicAMuteSilencesOnlyTheMusic() {
+            lowers(true)
+            setAndGet(60)
+            val loud = voice
+            mute(true)
+            assertTrue(silent)
+            assertEquals(60, get().percent())
+            assertFalse(get().getBoolean("muted"))
+            assertEquals(loud, voice)
+            // Nothing writes 0 over the mute.
+            setAndGet(80)
+            assertEquals(9, audio.getStreamVolume(music))
+            mute(false)
+            assertFalse(silent)
+            assertEquals(12, stream)
+            assertEquals(80, get().percent())
+            assertEquals(100f, p, 0f)
+        }
+
+        @Test fun withTheLibraryAsItWasAKeyOutsideTheScreenIsThePhonesAsBefore() {
+            lowers(false)
+            setAndGet(60)
+            androidKey(up = false)
+            assertEquals(60, get().percent())
+            assertEquals(8, stream)
+            assertEquals(phoneStep(14), p, 0.01f)
         }
     }
 }

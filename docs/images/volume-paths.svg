@@ -73,9 +73,10 @@
   <text class="note" x="664" y="470">0 - 100%</text>
   <text class="note" x="664" y="489">(Muse との通話中のみ有効)</text>
   <text class="note" x="932" y="488">Muse がコマンドで制御できる音量</text>
-  <text class="note" x="932" y="507">※ Echo Muse の画面が前面に</text>
-  <text class="note" x="932" y="526">ないときだけは、+ - で</text>
-  <text class="note" x="932" y="545">Bluetooth の音だけが変わる</text>
+  <text class="note" x="932" y="507">※ 7 つ目のバイトを書き換えて</text>
+  <text class="note" x="932" y="526">いなければ、Echo Muse の画面が</text>
+  <text class="note" x="932" y="545">前面にないときだけは、+ - で</text>
+  <text class="note" x="932" y="564">Bluetooth の音だけが変わる</text>
   <rect class="src" x="24" y="584" width="176" height="36" rx="6"/>
   <text class="name" x="36" y="608">iPhone ハンズフリー</text>
   <line class="path" x1="204" y1="602" x2="925" y2="602" marker-end="url(#arrow)"/>

@@ -332,9 +332,12 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Ca
 
 ### 7 つ目のバイト: iPhone の側で音を小さくする
 
-Echo の Bluetooth は、そのままだと iPhone に「Echo の音量を iPhone から操作してよい」(AVRCP の絶対音量) と申し出ます。7 つ目のバイトは、この申し出をやめさせます。すると iPhone は、自分の音量に合わせて音を小さくしてから送ります。音が元の音量のまま Echo に届く瞬間は、なくなります。
+Echo の Bluetooth は、そのままだと iPhone に「Echo の音量を iPhone から操作してよい」(AVRCP の絶対音量) と申し出ます。7 つ目のバイトは、この申し出をやめさせます。すると iPhone は、自分の音量に合わせて音を小さくしてから送ります。
 
-- Echo は、iPhone の音量を読めません。
+- Echo は、iPhone の音量を読めません。Echo Muse では iPhone の音量を 100% として扱い、`echo_muse.audio.get_volume` の `music_percent` にも含みません。iPhone の音だけを小さくするには、iPhone で下げます。
+- Echo Muse の画面が前面にないときの + - ボタンと Android の音量のスライダーは、前面にあるときと同じ段数だけ本体の音量を変えます。書き換えていないときは、Bluetooth の音だけが変わります。
+- 書き換えていないときにあった次の制限は、なくなります: iPhone で音量を変えた直後に音が元の音量のまま Echo に届く瞬間、iPhone が今と同じ段階を求めても気づかないこと、アプリの更新後に iPhone で最初に音量を変えると音楽が前より小さくなること。
+- Echo Muse は、起動するたびにこのバイトを確かめます。設定はいりません。上の「通話のために追加するもの」の `dumpsys activity service jp.nuits.echomuse` で、phone の行に `phone lowers music=true` と出れば、書き換えに気づいています。
 - iPhone の音量が小さいと、音質が少し下がることがあります。
 - iPhone だけでなく、つないだどの電話にも効きます。
 - LineageOS を更新する前に、[元に戻します](#元に戻す)。更新したあとで、もう一度 `-Calls` を実行します。
