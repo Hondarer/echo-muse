@@ -72,6 +72,7 @@ class DeviceControlsTest {
                 "echo_muse.slide.show",
                 "echo_muse.slide.guide", "echo_muse.slide.pin", "echo_muse.slide.update", "echo_muse.slide.list", "echo_muse.slide.read", "echo_muse.slide.extend_pin",
                 "echo_muse.slide.unpin", "echo_muse.slide.open", "echo_muse.slide.image",
+                "echo_muse.photo.pin", "echo_muse.photo.list", "echo_muse.photo.extend_pin", "echo_muse.photo.unpin", "echo_muse.photo.open",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",
                 "echo_muse.weather.show",

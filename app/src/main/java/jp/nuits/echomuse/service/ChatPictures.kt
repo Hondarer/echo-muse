@@ -37,7 +37,11 @@ internal class ChatPictures(
 ) {
     data class Turn(val number: Int, val working: Boolean)
     /** [content] is the same for the same picture. */
-    class Loaded(@Volatile var picture: Drawable, val content: Int)
+    class Loaded(
+        @Volatile var picture: Drawable, val content: Int,
+        /** The file of a picture that moves. */
+        val moving: ByteArray? = null,
+    )
     /** [together] is how many pictures arrived at once. A [prompt] one belongs to what Muse says at that time. */
     private class Arrival(val picture: ChatPicture, val turn: Turn, val atMs: Long, val together: Int, val prompt: Boolean = false)
 
@@ -192,6 +196,18 @@ internal class ChatPictures(
         loaded.picture = picture
         slides.redraw(old, picture)
         current
+    }
+
+    /** Whether the photo that the device keeps as [id] is shown, or null if it does not wait either. */
+    fun photo(id: String): Boolean? = synchronized(slides) {
+        fun Drawable?.same() = (this as? PhotoCard)?.id == id
+        when {
+            held?.pictures?.any { it.loaded.picture.same() } == true -> false
+            visible() == null -> null
+            slides.current.same() -> true
+            slides.left.any { it.same() } -> false
+            else -> null
+        }
     }
 
     /** Runs until cancelled. */

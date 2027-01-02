@@ -561,7 +561,7 @@
     <string name="settings_card_seconds">%1$d s</string>
     <string name="cd_standby_card">Card on the standby screen</string>
     <string name="pinned_title">Pinned cards</string>
-    <string name="cards_pinned">For 32 hours after they are pinned</string>
+    <string name="cards_pinned">Cards for 32 hours, photos until their end</string>
     <string name="slide_as_of">As of %1$s</string>
     <string name="cards_always">Always</string>
     <string name="cards_rain">While it rains or will within the hour</string>
@@ -586,6 +586,15 @@
     <string name="kept_cards_gone">This card was deleted.</string>
     <string name="kept_cards_made">Made %1$s</string>
     <string name="kept_cards_left">%1$d h %2$d min left</string>
+    <string name="kept_tab_slides">Cards</string>
+    <string name="kept_tab_photos">Photos</string>
+    <string name="kept_cards_forever">No end</string>
+    <string name="kept_photo_untitled">Photo</string>
+    <string name="kept_photos_none">The photos that Muse shows in a call are kept here.</string>
+    <string name="kept_cards_renew_minutes">Back to %1$d min</string>
+    <string name="kept_cards_renew_days">Back to %1$d d</string>
+    <string name="kept_cards_left_days">%1$d d %2$d h left</string>
+    <string name="kept_photos_shown">Shown %1$s</string>
     <string name="kept_cards_pin">Pin</string>
     <string name="kept_cards_unpin">Unpin</string>
     <string name="kept_cards_renew">Back to %1$d h</string>

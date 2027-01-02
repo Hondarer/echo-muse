@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CallDiagnostics
+import jp.nuits.echomuse.service.KeptCards
 import jp.nuits.echomuse.service.KeptSlides
 import jp.nuits.echomuse.service.Made
 import jp.nuits.echomuse.service.SlideContent
@@ -34,7 +35,7 @@ import java.time.ZonedDateTime
 internal class KeptPicture(context: Context, bitmap: Bitmap, val entry: SlideEntry, slide: SlideContent) :
     SlidePicture(
         context.resources, bitmap, JSONObject(slide.slide), slide.usage?.let(::JSONArray), entry.id,
-        listOf(RectF(0f, 0f, HEAD, SlidePanel.TOP + 6) to KeptSlides.view(entry.id, pin = entry.until == null)),
+        listOf(RectF(0f, 0f, HEAD, SlidePanel.TOP + 6) to KeptCards.button(KeptSlides.VIEW, entry.id, pin = entry.until == null)),
     ) {
     /** The button is where other cards have their arrow, but it leads nowhere. */
     override val up: String? get() = null
@@ -67,7 +68,7 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
     /** The button with the pin is where other cards have the one to go back, and the title is beside it. */
     override fun card(entry: SlideEntry, content: SlideContent): SlidePicture = KeptPicture(context, drawn(entry, content) { pinButton(context, entry.until != null) }, entry, content)
 
-    override fun whole(entry: SlideEntry, content: SlideContent): ByteArray = KeptSlides.png(picture {
+    override fun whole(entry: SlideEntry, content: SlideContent): ByteArray = KeptCards.png(picture {
         drawColor(BACKGROUND)
         drawBitmap(drawn(entry, content), 0f, 0f, null)
     })

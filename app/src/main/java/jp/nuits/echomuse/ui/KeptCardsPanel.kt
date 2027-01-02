@@ -15,7 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CallDiagnostics
-import jp.nuits.echomuse.service.KeptSlides
+import jp.nuits.echomuse.service.KeptCards
 import jp.nuits.echomuse.service.SlideEntry
 import jp.nuits.echomuse.service.SlideStore
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,10 +30,10 @@ import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
-/** The slides that the device keeps. The user can pin them, take them off, let them stay for the whole time again, and delete them. */
+/** The slides and the photos that the device keeps, each in a list of their own. The user can pin them, take them off, let them stay for the whole time again, and delete them. */
 @SuppressLint("ViewConstructor")
 internal class KeptCardsPanel(
-    context: Context, private val scope: CoroutineScope, private val kept: () -> KeptSlides?,
+    context: Context, private val scope: CoroutineScope, private val kept: (photos: Boolean) -> KeptCards?,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Instant = Instant::now,
     /** Asks the user before a slide is deleted, because that cannot be undone. */
@@ -46,19 +46,38 @@ internal class KeptCardsPanel(
     /** With the time of the content, because that can change. */
     private val pictures = mutableMapOf<Pair<String, Instant>, Bitmap>()
     private var order = emptyList<String>()
+    private var photos = false
+    private val tabs = listOf(R.string.kept_tab_slides, R.string.kept_tab_photos).mapIndexed { i, name ->
+        context.text(18, true).apply {
+            setText(name)
+            gravity = Gravity.CENTER
+            setOnClickListener { show(photos = i == 1) }
+        }
+    }
     private var work: Job? = null
 
     init {
         visibility = GONE
         isClickable = true
         setBackgroundColor(0xFF0B1123.toInt())
-        backHeading(context.text(DisasterPanel.TITLE.toInt(), true).apply { setText(R.string.settings_row_kept_cards) }, BackButton(context) { close() }, 440)
-        addView(count, LayoutParams(400, 48).apply { leftMargin = 536; topMargin = 15 })
+        backHeading(context.text(DisasterPanel.TITLE.toInt(), true).apply { setText(R.string.settings_row_kept_cards) }, BackButton(context) { close() }, 230)
+        for ((i, tab) in tabs.withIndex()) addView(tab, LayoutParams(130, 48).apply { leftMargin = 312 + 138 * i; topMargin = 15 })
+        addView(count, LayoutParams(340, 48).apply { leftMargin = 596; topMargin = 15 })
         addView(note, LayoutParams(912, 30).apply { leftMargin = 24; topMargin = 74 })
         addView(scroll, LayoutParams(916, 360).apply { leftMargin = 24; topMargin = 112 })
     }
 
-    fun open() {
+    fun open() = show(photos = false)
+
+    private fun show(photos: Boolean) {
+        this.photos = photos
+        for ((i, tab) in tabs.withIndex()) {
+            val chosen = photos == (i == 1)
+            tab.background = fill(if (chosen) MINT else 0xFF3A4A6B.toInt(), 14f)
+            tab.setTextColor(if (chosen) 0xFF12312C.toInt() else Color.WHITE)
+            tab.isSelected = chosen
+        }
+        pictures.clear()
         order = emptyList()
         rows.removeAllViews()
         count.text = ""
@@ -68,13 +87,13 @@ internal class KeptCardsPanel(
         work?.cancel()
         // Muse can change them meanwhile, and the time goes on.
         work = scope.launch {
-            val slides = kept() ?: return@launch
+            val slides = kept(photos) ?: return@launch
             while (true) {
                 val seen = slides.changes.value
                 val (all, new) = attempt { slides.all().let { all -> all to all.filter { it.key !in pictures } } } ?: return@launch
                 render(all)
                 for (entry in new) {
-                    pictures[entry.key] = attempt { slides.picture(entry.id, WIDE) } ?: continue
+                    pictures[entry.key] = attempt { slides.picture(entry.id, WIDE, 70) } ?: continue
                     rows.findViewWithTag<ImageView>(entry.id)?.setImageBitmap(pictures[entry.key])
                 }
                 withTimeoutOrNull(AGAIN_MS) { slides.changes.first { it != seen } }
@@ -106,9 +125,9 @@ internal class KeptCardsPanel(
         null
     }
 
-    /** The list then follows [KeptSlides.changes]. */
-    private fun change(action: (KeptSlides) -> Unit) {
-        val slides = kept() ?: return
+    /** The list then follows [KeptCards.changes]. */
+    private fun change(action: (KeptCards) -> Unit) {
+        val slides = kept(photos) ?: return
         scope.launch { attempt { action(slides) } }
     }
 
@@ -116,7 +135,7 @@ internal class KeptCardsPanel(
         val pins = all.count { it.until != null }
         val full = pins >= SlideStore.PINS
         count.text = context.getString(R.string.kept_cards_count, pins, SlideStore.PINS, all.size, SlideStore.MAX)
-        note.text = if (all.isEmpty()) context.getString(R.string.kept_cards_none) else if (full) context.getString(R.string.kept_cards_full, SlideStore.PINS) else context.getString(R.string.kept_cards_note, SlideStore.MAX)
+        note.text = if (all.isEmpty()) context.getString(if (photos) R.string.kept_photos_none else R.string.kept_cards_none) else if (full) context.getString(R.string.kept_cards_full, SlideStore.PINS) else context.getString(R.string.kept_cards_note, SlideStore.MAX)
         note.setTextColor(if (full) YELLOW else SECONDARY)
         // The rows stay where they are while the user pins them or takes them off.
         val sorted = all.sortedBy { entry -> order.indexOf(entry.id).let { if (it < 0) Int.MAX_VALUE else it } }
@@ -138,29 +157,40 @@ internal class KeptCardsPanel(
         }, LinearLayout.LayoutParams(WIDE, 70).apply { marginEnd = 14 })
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(context.text(20, true).apply { text = entry.title; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            addView(context.text(16, color = SECONDARY).apply { text = context.getString(R.string.kept_cards_made, TIME.format(PinPanel.local(entry.madeAt))); maxLines = 1 })
-            entry.until?.let { addView(context.text(16, color = MINT).apply { text = left(it); maxLines = 1 }) }
+            addView(context.text(20, true).apply { text = entry.name; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(context.text(16, color = SECONDARY).apply { text = context.getString(if (photos) R.string.kept_photos_shown else R.string.kept_cards_made, TIME.format(PinPanel.local(entry.madeAt))); maxLines = 1 })
+            entry.until?.let { addView(context.text(16, color = MINT).apply { text = if (entry.forever) context.getString(R.string.kept_cards_forever) else left(it); maxLines = 1 }) }
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val pinned = entry.until != null
-        if (pinned) addView(button(entry, context.getString(R.string.kept_cards_renew, SlideStore.KEPT.toHours())) { change { it.userPins(entry.id) } }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
+        if (pinned && !entry.forever) addView(button(entry, renew(entry.length ?: SlideStore.KEPT.toMillis())) { change { it.userPins(entry.id) } }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
         addView(button(entry, context.getString(if (pinned) R.string.kept_cards_unpin else R.string.kept_cards_pin)) { change { if (pinned) it.unpin(entry.id) else it.userPins(entry.id) } }.apply {
             isEnabled = pinned || !full
             alpha = if (isEnabled) 1f else .4f
         }, LinearLayout.LayoutParams(154, 48).apply { marginStart = 8 })
-        addView(button(entry, context.getString(R.string.settings_special_delete)) { confirm(entry) { change { it.delete(entry.id) } } }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
+        addView(button(entry, context.getString(R.string.settings_special_delete)) { confirm(entry.copy(title = entry.name)) { change { it.delete(entry.id) } } }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
     }
 
     private val SlideEntry.key get() = id to madeAt
+    /** A photo can lack the words of Muse. */
+    private val SlideEntry.name get() = title.ifEmpty { context.getString(R.string.kept_photo_untitled) }
+
+    /** What the button says that lets a card stay for its whole time again. */
+    private fun renew(ms: Long): String {
+        val minutes = (ms + 59_999) / 60_000
+        return if (minutes < 60) context.getString(R.string.kept_cards_renew_minutes, minutes)
+        else if (minutes >= LONG) context.getString(R.string.kept_cards_renew_days, (minutes + 720) / 1_440)
+        else context.getString(R.string.kept_cards_renew, (minutes + 30) / 60)
+    }
 
     private fun left(until: Instant): String {
         val minutes = (Duration.between(clock(), until).seconds + 59).coerceAtLeast(0) / 60
+        if (minutes >= LONG) return context.getString(R.string.kept_cards_left_days, minutes / 1_440, minutes / 60 % 24)
         return context.getString(R.string.kept_cards_left, minutes / 60, minutes % 60)
     }
 
     private fun button(entry: SlideEntry, name: String, action: () -> Unit): TextView = context.text(18, true, Color.WHITE).apply {
         text = name
-        contentDescription = "${entry.title}: $text"
+        contentDescription = "${entry.name}: $text"
         gravity = Gravity.CENTER
         background = fill(0xFF3A4A6B.toInt(), 14f)
         setOnClickListener { action() }
@@ -169,6 +199,8 @@ internal class KeptCardsPanel(
     private companion object {
         const val WIDE = 142
         const val AGAIN_MS = 20_000L
+        /** In minutes. From three days on, the hours are hard to read. */
+        const val LONG = 3 * 1_440L
         const val YELLOW = 0xFFFFD166.toInt()
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
     }

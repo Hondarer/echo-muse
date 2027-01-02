@@ -11,7 +11,7 @@ A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen,
 | Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
 | Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse, the photos of Muse |
 
-The groups are `CardGroup`s: `KeptSlides` for the pinned slides of Muse (see [slides.md](slides.md)), `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
+The groups are `CardGroup`s: `KeptSlides` and `KeptPhotos` for the pinned slides and photos of Muse (see [slides.md](slides.md) and [Pinned photos](#pinned-photos)), `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
 
 ## Choosing the kind
 
@@ -76,12 +76,37 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 
 ## The photos of Muse
 
-Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title, no arrow and no turn on the standby screen.
+Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title and no arrow. At the upper left, it has the same pin as a slide, in a dark ring, so that it is visible on a photo of any color. A pinned one takes its turns on the standby screen, after the slides. See [Pinned photos](#pinned-photos).
 
 - All of the photo is there, without a shadow or a line of light of its own. The line of the card lies over it. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
 - The caption of Muse is at the lower right, in 14 px, on the same translucent gray ground as the source of the rain map (`SHADE`). Without a caption, there is nothing.
 - Photos that Muse shows at once have neither buttons nor a position, because these were too much on a photo. `PhotoCards.buttons` brings them back, at the lower left on the same ground, for such photos only. The tests still cover them.
 - The next photo comes by itself, as Muse speaks, with at least 8 seconds for each. If Muse stops speaking before that, the rest still follows, and silence ends the call only after the last one has had its 8 seconds, too. If the card stays after the call, the next one follows after 8 seconds there, too, until the last. A touch does not stop this, because nothing else leads to the next photo. With the buttons, it does.
+
+### Pinned photos
+
+The device keeps the photos that Muse shows in calls in `photos.db` (`KeptPhotos`), each as a card of its own, also if several come at once. The rules are those of the slides, because both are `KeptCards` with a `SlideStore`. But each has its own file with its own 20 pins and 50 cards in all, so photos never push out slides, nor the other way round.
+
+- The photo itself is kept, in the size of the card, because its address can stop working. The caption and the address are kept with it. One that moves keeps moving if its file has at most 1 MiB. Of a larger one, the first image is kept.
+- The `id` comes from the pixels. So the same photo keeps its `id` and its pin if Muse shows it again, also from another address.
+- A photo is pinned for 32 hours, for other `hours`, `until` a local time or a date, or `until` "forever" (無期限). The touch on the pin is always for 32 hours.
+
+| What happens | Pinned photo | Earlier photo | Deleted or unknown `id` |
+| --- | --- | --- | --- |
+| Muse shows it in a call | Stays pinned as it is | The last to be deleted | Kept as an earlier one |
+| Muse shows it with `pin`, or `photo.pin` | Pinned for the new time from now, or for the same time as before without one. Same turn | Pinned, last turn. With 20 pinned: `limit` | By its `address`, it is loaded and pinned. Otherwise `not_found` |
+| The same with `replace_oldest`, and 20 are pinned | As above, and no other one changes | Pinned. The one with the least time left becomes an earlier one. One without an end never does, and if all are like that: `limit` | As above |
+| `extend_pin`, or the button in the settings | For the given time from now, or the same as before | `not_pinned`. The settings pin it for 32 hours | `not_found` |
+| `unpin` | Becomes an earlier one, and the screen shows the next card | `not_pinned` | `not_found` |
+| The user touches the pin | Becomes an earlier one, and stays on the screen for the time of a touched card | Pinned for 32 hours. With 20 pinned, a short text tells why not | A short text tells why not |
+| Its time is over | Becomes an earlier one. One without an end stays | | |
+| A new photo makes it more than 50 | Never deleted | The one that has been an earlier one for longest is deleted | |
+| The user deletes it in the settings | Deleted, and the next card comes | Deleted | Nothing happens |
+
+- `draw_file` and `draw_url` take `pin`, `hours` or `until`, and `replace_oldest`, for one photo. `caption` takes the same for all photos that Muse posts in the chat at once, also before they have arrived. For only some of them, or for different times, Muse calls `echo_muse.photo.pin` with the `address` or the `id` of each.
+- `echo_muse.photo.list`, `.extend_pin`, `.unpin` and `.open` are as for the slides. If a photo cannot be pinned, it is shown all the same, with the reason in `pin_problem`.
+- All drawings of a photo show the pin as it is now, so a touch in a call also changes the one on the standby screen.
+- After a touch on the pin, the next photo of the same answer waits as long as any other card does.
 
 ## Opening without a wait
 

@@ -29,7 +29,7 @@ import java.time.Instant
 class KeptSlidesTest {
     private val app = RuntimeEnvironment.getApplication()
     private var now = Instant.now()
-    private var store = SlideStore(app) { now }
+    private var store = SlideStore(app, clock = { now })
     private var state = EchoMuseUiState(pairedOwnerKey = "me", cards = CardSettings(enabled = true))
     private val events = mutableListOf<String>()
     private var last: KeptPicture? = null
@@ -90,7 +90,7 @@ class KeptSlidesTest {
         pin("id" to id)
         made("B")
         store.close()
-        val again = SlideStore(app) { now }
+        val again = SlideStore(app, clock = { now })
         assertEquals(listOf("A"), again.pinned("me").map { it.title })
         assertEquals(listOf("B"), again.earlier("me").map { it.title })
         assertEquals("A", JSONObject(again.read("me", id)!!.second.slide).getString("title"))
@@ -151,7 +151,7 @@ class KeptSlidesTest {
         store.close()
         // "b" ended before "c", and "a" last.
         hours(100)
-        val again = SlideStore(app) { now }
+        val again = SlideStore(app, clock = { now })
         assertEquals(listOf("a", "c", "b"), again.earlier("me").map { it.title })
         assertEquals(0, again.pinned("me").size)
         again.close()
@@ -242,12 +242,12 @@ class KeptSlidesTest {
         assertEquals("A", answer.getJSONObject("slide").getString("title"))
         // It is the slide that "the last slide" means now, and a touch on its button takes the pin off.
         assertEquals(shown.single(), slides.last)
-        assertEquals(KeptSlides.view(id, pin = false), slides.last!!.at(40f, 30f))
+        assertEquals(KeptCards.button(KeptSlides.VIEW, id, pin = false), slides.last!!.at(40f, 30f))
         // It looks as on the standby screen, until the pin is taken off.
         val (entry, content) = store.read("me", id)!!
         assertTrue(slides.last!!.bitmap.sameAs(PinPanel(app).card(entry, content).bitmap))
         runBlocking { kept.run(KeptSlides.UNPIN, JSONObject().put("id", id), slides, { error("No image") }, { path, _ -> path }) }
-        assertEquals(KeptSlides.view(id, pin = true), slides.last!!.at(40f, 30f))
+        assertEquals(KeptCards.button(KeptSlides.VIEW, id, pin = true), slides.last!!.at(40f, 30f))
     }
 
     @Test fun theOneThatEndsFirstMakesRoomOnlyIfAsked() {
@@ -259,9 +259,9 @@ class KeptSlidesTest {
         val other = made("other")
         events.clear()
         assertEquals("limit", pin("id" to other).getString("reason"))
-        assertEquals("limit", pin("slide" to slide("x"), KeptSlides.REPLACE to false).getString("reason"))
+        assertEquals("limit", pin("slide" to slide("x"), KeptCards.REPLACE to false).getString("reason"))
         assertEquals(SlideStore.PINS, pins.size)
-        val answer = pin("id" to other, KeptSlides.REPLACE to true)
+        val answer = pin("id" to other, KeptCards.REPLACE to true)
         assertTrue(answer.getBoolean("pinned"))
         assertEquals(ids[2], answer.getJSONObject("unpinned").getString("id"))
         assertEquals("3", answer.getJSONObject("unpinned").getString("title"))
@@ -269,11 +269,11 @@ class KeptSlidesTest {
         assertEquals(SlideStore.PINS, pins.size)
         assertEquals("3", earlier.first())
         // What is pinned already, or cannot be pinned, takes nothing off.
-        assertFalse(pin("id" to other, KeptSlides.REPLACE to true).has("unpinned"))
-        assertEquals("not_found", pin("id" to "x", KeptSlides.REPLACE to true).getString("reason"))
-        assertEquals("invalid_slide", pin("slide" to JSONObject(), KeptSlides.REPLACE to true).getString("reason"))
+        assertFalse(pin("id" to other, KeptCards.REPLACE to true).has("unpinned"))
+        assertEquals("not_found", pin("id" to "x", KeptCards.REPLACE to true).getString("reason"))
+        assertEquals("invalid_slide", pin("slide" to JSONObject(), KeptCards.REPLACE to true).getString("reason"))
         assertEquals("3", earlier.first())
-        assertEquals(ids[3], pin("slide" to slide("new"), KeptSlides.REPLACE to true).getJSONObject("unpinned").getString("id"))
+        assertEquals(ids[3], pin("slide" to slide("new"), KeptCards.REPLACE to true).getJSONObject("unpinned").getString("id"))
         // The same for one that a call shows.
         val call = Call(app.resources, kept, here = true)
         val shown = runBlocking { call.slides.show(slide("shown"), pinned = Slides.Pin(replaceOldest = true)) { error("No image") } }
@@ -293,7 +293,7 @@ class KeptSlidesTest {
         hours(30)
         store.pin("me", id)
         val (entry, content) = store.read("me", id)!!
-        val blank = SlideContent(content.slide, content.usage, KeptSlides.png(Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888)), content.drawnAt, content.images)
+        val blank = SlideContent(content.slide, content.usage, KeptCards.png(Bitmap.createBitmap(740, 364, Bitmap.Config.ARGB_8888)), content.drawnAt, content.images)
         fun whole(content: SlideContent) = BitmapFactory.decodeByteArray(PinPanel(app).whole(entry, content), 0, PinPanel(app).whole(entry, content).size)
         fun drawn(content: SlideContent) = PinPanel(app).card(entry, content).bitmap
         assertTrue(whole(blank).sameAs(whole(content)))

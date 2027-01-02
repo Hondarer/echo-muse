@@ -137,6 +137,19 @@ class PhotoPictureTest {
         job.cancel()
     }
 
+    @Test fun theNextPhotoWaitsAfterATouchOnThePin() = runBlocking<Unit> {
+        val photos = List(2) { card(364, 364) }
+        PhotoCards.together(photos)
+        val shown = MutableStateFlow<Drawable?>(photos[0])
+        val until = System.currentTimeMillis() + 900
+        val job = launch { PhotoCards.goOn(shown, 100, { until - System.currentTimeMillis() }) { next, _ -> shown.value = next } }
+        delay(500)
+        assertSame(photos[0], shown.value)
+        delay(900)
+        assertSame(photos[1], shown.value)
+        job.cancel()
+    }
+
     @Test fun theOtherPhotosFollowAfterTheCall() = runBlocking<Unit> {
         for (touch in listOf(false, true)) {
             val photos = List(3) { card(364, 364) }

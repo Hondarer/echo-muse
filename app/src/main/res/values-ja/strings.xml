@@ -560,7 +560,7 @@
     <string name="settings_card_seconds">%1$d秒</string>
     <string name="cd_standby_card">待ち受けのカード</string>
     <string name="pinned_title">ピン止めしたカード</string>
-    <string name="cards_pinned">ピン止めしてから 32 時間</string>
+    <string name="cards_pinned">カードは 32 時間、写真は期限まで</string>
     <string name="slide_as_of">%1$s 時点</string>
     <string name="cards_always">いつも</string>
     <string name="cards_rain">雨のときと、1 時間以内に降りそうなとき</string>
@@ -585,6 +585,15 @@
     <string name="kept_cards_gone">このカードはもう削除されています。</string>
     <string name="kept_cards_made">%1$s 作成</string>
     <string name="kept_cards_left">残り %1$d 時間 %2$d 分</string>
+    <string name="kept_tab_slides">カード</string>
+    <string name="kept_tab_photos">写真</string>
+    <string name="kept_cards_forever">無期限</string>
+    <string name="kept_photo_untitled">写真</string>
+    <string name="kept_photos_none">Muse が会話で見せた写真は、ここに残ります。</string>
+    <string name="kept_cards_renew_minutes">%1$d 分に戻す</string>
+    <string name="kept_cards_renew_days">%1$d 日に戻す</string>
+    <string name="kept_cards_left_days">残り %1$d 日 %2$d 時間</string>
+    <string name="kept_photos_shown">%1$s に表示</string>
     <string name="kept_cards_pin">ピン止め</string>
     <string name="kept_cards_unpin">ピン止めを外す</string>
     <string name="kept_cards_renew">%1$d 時間に戻す</string>

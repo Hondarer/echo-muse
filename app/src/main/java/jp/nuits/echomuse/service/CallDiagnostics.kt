@@ -10,7 +10,7 @@ internal object CallDiagnostics {
     private const val MAX_RESULTS = 200
     private const val MAX_SHAPE = 1_500
     private val httpStatus = Regex("http_\\d{3}")
-    private val operations = MediaControls.descriptions.keys + KeptSlides.COMMANDS + setOf(
+    private val operations = MediaControls.descriptions.keys + KeptSlides.COMMANDS + KeptPhotos.COMMANDS + setOf(
         PhoneSpeaker.STATUS, PhoneSpeaker.SET,
         "control", "call", "device.guide", "echo_muse.audio.set_volume", "echo_muse.display.set_brightness", "echo_muse.display.card", CallCard.COMMAND, Slides.SHOW, Slides.GUIDE, "echo_muse.health", "sound.play", MusePictures.COMMAND, MusePictures.URL_COMMAND, MusePictures.CAPTION_COMMAND,
         "echo_muse.chat.list", "echo_muse.chat.current", "echo_muse.chat.switch", "echo_muse.chat.create", DeviceScreen.COMMAND, "unknown", "chat.events", "chat.work",

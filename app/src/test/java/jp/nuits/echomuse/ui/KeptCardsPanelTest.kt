@@ -8,6 +8,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import jp.nuits.echomuse.service.EchoMuseUiState
+import jp.nuits.echomuse.service.KeptPhotos
+import jp.nuits.echomuse.service.NewPhoto
 import jp.nuits.echomuse.service.KeptSlides
 import jp.nuits.echomuse.service.SlidePicture
 import jp.nuits.echomuse.service.SlideStore
@@ -36,7 +38,7 @@ import java.time.Instant
 class KeptCardsPanelTest {
     private val app = RuntimeEnvironment.getApplication()
     private var now = Instant.now()
-    private val store = SlideStore(app) { now }
+    private val store = SlideStore(app, clock = { now })
     private val removed = mutableListOf<String>()
     private val kept = KeptSlides(store, { "me" }, { EchoMuseUiState() }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) = Unit
@@ -44,9 +46,18 @@ class KeptCardsPanelTest {
         override fun refused(reason: SlideStore.Result?) = Unit
         override fun removed(id: String) { removed += id }
     }, PinPanel(app))
+    private val photos = SlideStore(app, SlideStore.PHOTOS) { now }
+    private val keptPhotos = KeptPhotos(photos, { "me" }, { EchoMuseUiState() }, object : KeptPhotos.Screen {
+        override fun arrived(card: () -> Drawable?) = Unit
+        override fun refused(reason: SlideStore.Result?) = Unit
+        override fun removed(id: String) { removed += id }
+        override fun inCall(id: String): Boolean? = null
+        override fun show(photo: Drawable, content: Int) = false
+        override fun sound() = Unit
+    }, { photo, caption, id, pinned -> PhotoPicture.of(app, photo, caption, id, pinned) }, { it() }, { now })
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val asked = mutableListOf<Pair<String, () -> Unit>>()
-    private val panel = KeptCardsPanel(app, scope, { kept }, Dispatchers.Unconfined, { now }) { entry, delete -> asked += entry.title to delete }
+    private val panel = KeptCardsPanel(app, scope, { if (it) keptPhotos else kept }, Dispatchers.Unconfined, { now }) { entry, delete -> asked += entry.title to delete }
 
     private fun add(title: String, items: String = "\"車で 2 時間\",\"雨でも平気\"") = runBlocking {
         val slide = JSONObject("""{"title":"$title","parts":[{"type":"list","title":"案","items":[$items]}]}""")
@@ -70,6 +81,34 @@ class KeptCardsPanelTest {
     @After fun close() {
         scope.cancel()
         store.close()
+        photos.close()
+    }
+
+    @Test fun thePhotosAreInAListOfTheirOwn() {
+        add("カード")
+        fun photo(caption: String, color: Int, width: Int, args: String) {
+            val picture = Bitmap.createBitmap(width, 364, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            keptPhotos.shown(NewPhoto(android.graphics.drawable.BitmapDrawable(app.resources, picture), caption, caption), keptPhotos.wish(JSONObject(args)))
+        }
+        photo("", 0xFF336699.toInt(), 300, """{"hours":32}""")
+        photo("家族の写真", 0xFF996633.toInt(), 740, """{"until":"forever"}""")
+        photo("旅行の予定表", 0xFF669933.toInt(), 500, """{"hours":240}""")
+        panel.open()
+        assertEquals(listOf("カード"), deletes)
+        texts.single { it.text == "写真" }.performClick()
+        assertEquals(listOf("写真", "家族の写真", "旅行の予定表"), deletes)
+        assertTrue(texts.any { it.text == "ピン止め 3 / 20、合計 3 / 50" })
+        assertEquals(listOf("32 時間に戻す", "10 日に戻す"), texts.map { it.text.toString() }.filter { it.endsWith("に戻す") })
+        now = now.plusSeconds(3_600)
+        button("旅行の予定表: 10 日に戻す").performClick()
+        assertTrue(texts.any { it.text == "無期限" } && texts.any { it.text == "残り 10 日 0 時間" })
+        save("kept-photos")
+        button("写真: ピン止めを外す").performClick()
+        assertEquals(listOf("家族の写真", "旅行の予定表"), photos.pinned("me").map { it.title })
+        button("写真: 削除").performClick()
+        assertEquals("写真", asked.single().first)
+        texts.first { it.text == "カード" }.performClick()
+        assertEquals(listOf("カード"), deletes)
     }
 
     @Test fun changesTheSlidesAndKeepsTheirPlaces() {

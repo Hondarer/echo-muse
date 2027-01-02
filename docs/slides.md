@@ -106,7 +106,9 @@ A new slide that is pinned appears at once with the sound of a picture, and then
 - On the standby screen, a touch on the pin holds the card like any other touch (`StandbyDeck.hold`): 30 seconds from then, or twice the time of a card if that is longer. So one that was taken off by mistake can be pinned again. One that Muse or the settings take off leaves the screen at once.
 - Every slide has the time at which it was made at the upper right. If the title and the detail would reach it, they get smaller.
 
-In **Settings → Standby cards → Kept cards**, the user has all of them (`KeptCardsPanel`) and can pin one, take it off, set it back to 32 hours and delete it, with the same `SlideStore`. Deleting asks first, because it cannot be undone. With 20 pinned, the buttons to pin another one are off and a line above tells why. The rows keep their places while the list is open. Muse cannot delete slides.
+The photos of Muse follow the same rules in a file of their own, see [Pinned photos](cards.md#pinned-photos).
+
+In **Settings → Standby cards → Kept cards**, the user has all of them, the slides and the photos in a list each (`KeptCardsPanel`), and can pin one, take it off, set it back to 32 hours and delete it, with the same `SlideStore`. Deleting asks first, because it cannot be undone. With 20 pinned, the buttons to pin another one are off and a line above tells why. The rows keep their places while the list is open. Muse cannot delete slides.
 
 ## Look
 

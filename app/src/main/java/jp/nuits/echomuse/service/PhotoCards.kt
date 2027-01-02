@@ -16,6 +16,16 @@ internal interface PhotoCard {
     var album: List<PhotoCard>
     /** The user touched one of the [album], so the next one no longer comes by itself. */
     var touched: Boolean
+    /** Under which the device keeps it, or null if it does not. Only then it has a pin. */
+    val id: String? get() = null
+    /** Whether the pin shows that it is pinned. */
+    var pinned: Boolean
+        get() = false
+        set(_) = Unit
+    /** Hears of a new [caption]. */
+    var renamed: ((String) -> Unit)?
+        get() = null
+        set(_) = Unit
 }
 
 /**
@@ -40,6 +50,9 @@ internal object PhotoCards : CardGroup {
         "$VIEW${last.incrementAndGet()}".also { photos[it] = WeakReference(photo) }
     }
 
+    /** All cards of the photo that the device keeps as [id]. */
+    fun kept(id: String): List<PhotoCard> = synchronized(photos) { photos.values.mapNotNull { it.get() as? PhotoCard } }.filter { it.id == id }
+
     /** Muse shows all photos among [pictures] at once. */
     fun together(pictures: List<Drawable>) {
         val album = pictures.filterIsInstance<PhotoCard>()
@@ -58,11 +71,12 @@ internal object PhotoCards : CardGroup {
 
     /**
      * Goes on with the photos that the user has not seen when a call ends, as in the call. [shown] is what the standby screen shows, and [open] shows the next photo there.
-     * Runs until cancelled.
+     * While the user has just touched the pin, for [heldMs], it waits. Runs until cancelled.
      */
-    suspend fun goOn(shown: Flow<Drawable?>, afterMs: Long = NEXT_MS, open: (next: Drawable, from: Drawable) -> Unit) = shown.distinctUntilChanged().collectLatest { card ->
+    suspend fun goOn(shown: Flow<Drawable?>, afterMs: Long = NEXT_MS, heldMs: () -> Long = { 0 }, open: (next: Drawable, from: Drawable) -> Unit) = shown.distinctUntilChanged().collectLatest { card ->
         val photo = card as? PhotoCard ?: return@collectLatest
         delay(afterMs)
+        while (heldMs() > 0) delay(heldMs())
         if (photo.touched) return@collectLatest
         photo.album.let { it.getOrNull(it.indexOf(photo) + 1) }?.let { open(it as Drawable, card) }
     }

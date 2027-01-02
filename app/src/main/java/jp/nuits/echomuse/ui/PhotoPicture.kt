@@ -14,6 +14,8 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import jp.nuits.echomuse.R
+import jp.nuits.echomuse.service.KeptCards
+import jp.nuits.echomuse.service.KeptPhotos
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.PagePicture
 import jp.nuits.echomuse.service.PhotoCard
@@ -24,6 +26,7 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.position
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.SHADE
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.TEXT_SHADOW
+import jp.nuits.echomuse.ui.PinPanel.Companion.pinButton
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -31,12 +34,22 @@ import kotlin.math.roundToInt
  * A photo of Muse as a card of its own. All of the photo is there, and where its shape leaves room, the same photo fills the card behind it, strongly blurred.
  * [still] has both, but only what is behind it if the photo is [moving].
  */
-internal class PhotoPicture private constructor(private val context: Context, still: Bitmap, private val moving: Drawable?) :
+internal class PhotoPicture private constructor(private val context: Context, still: Bitmap, private val moving: Drawable?, override val id: String? = null, pinned: Boolean = false) :
     PagePicture(context.resources, still, emptyList()), PhotoCard {
     private val view = PhotoCards.add(this)
     private var started = false
 
     @Volatile override var caption = ""
+        set(value) {
+            if (field == value) return
+            field = value
+            renamed?.invoke(value)
+            changed()
+        }
+
+    @Volatile override var renamed: ((String) -> Unit)? = null
+
+    @Volatile override var pinned = pinned
         set(value) {
             if (field == value) return
             field = value
@@ -70,11 +83,12 @@ internal class PhotoPicture private constructor(private val context: Context, st
 
     private fun next(right: Boolean) = album.let { it.getOrNull(it.indexOf(this) + if (right) 1 else -1) } as? PhotoPicture
 
-    /** The buttons are at the lower left, because the caption is at the lower right. */
-    override fun at(x: Float, y: Float): String? = if (!turns) null else
+    /** The pin is at the upper left, as on a slide. The buttons are at the lower left, because the caption is at the lower right. */
+    override fun at(x: Float, y: Float): String? = if (id != null && x < PIN && y < PIN) KeptCards.button(KeptPhotos.VIEW, id, pin = !pinned) else if (!turns) null else
         listOf(false, true).firstOrNull { button(it).apply { inset(-4f, -8f) }.contains(x, y) }?.let { next(it)?.view }
 
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "photo_from_you").apply {
+        if (id != null) put("id", id).put("pinned", pinned)
         if (caption.isNotEmpty()) put("caption", caption)
         if (album.size > 1) put("position", album.indexOf(this@PhotoPicture) + 1).put("photos", album.size)
     }
@@ -89,9 +103,16 @@ internal class PhotoPicture private constructor(private val context: Context, st
             if (!started) (it as? Animatable)?.start()
             started = true
         }
+        if (id != null) canvas.pin()
         val left = if (turns) canvas.turnButtons() else 0f
         if (caption.isNotEmpty()) canvas.caption(left)
         canvas.restore()
+    }
+
+    /** Its dark edge keeps it visible on a photo of any color. */
+    private fun Canvas.pin() {
+        drawCircle(DisasterPanel.BACK_X, DisasterPanel.BACK_Y, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PIN_EDGE; setShadowLayer(6f, 0f, 1f, TEXT_SHADOW) })
+        pinButton(context, pinned)
     }
 
     /** Returns the right edge. */
@@ -127,6 +148,9 @@ internal class PhotoPicture private constructor(private val context: Context, st
         private const val CAPTION = 14f
         private const val CAPTION_GROUND = 24f
         private const val PAD = 8f
+        /** What belongs to the pin, from the corner. */
+        private const val PIN = 68f
+        private const val PIN_EDGE = 0x99000000.toInt()
         /** In pixels of the card. */
         private const val BLUR = 32f
         /** So much smaller is the blurred image, which has no details. */
@@ -137,7 +161,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
         private fun button(right: Boolean) = (EDGE + POSITION + 8 + if (right) 64 else 0).let { RectF(it, HEIGHT - 48, it + 56, HEIGHT - 8) }
 
         /** Takes a moment, so not on the main thread. */
-        fun of(context: Context, photo: Drawable, caption: String): PhotoPicture {
+        fun of(context: Context, photo: Drawable, caption: String, id: String? = null, pinned: Boolean = false): PhotoPicture {
             val width = photo.intrinsicWidth.coerceAtLeast(1)
             val height = photo.intrinsicHeight.coerceAtLeast(1)
             val fit = minOf(WIDTH / width, HEIGHT / height)
@@ -152,7 +176,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
             photo.bounds = place
             val moving = photo.takeIf { it is Animatable }
             if (moving == null) canvas.photo(photo)
-            return PhotoPicture(context, card, moving).also { it.caption = caption }
+            return PhotoPicture(context, card, moving, id, pinned).also { it.caption = caption }
         }
 
         private fun place(width: Int, height: Int, scale: Float, roomX: Float, roomY: Float): Rect {

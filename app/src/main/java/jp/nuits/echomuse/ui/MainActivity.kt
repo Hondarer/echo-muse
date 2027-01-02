@@ -708,7 +708,7 @@ class MainActivity : Activity() {
         regionPicker = RegionPicker(this, uiScope)
         noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
         cardPicker = CardPicker(this) { kind, on -> EchoMuseRuntime.setCards { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) } }
-        keptCards = KeptCardsPanel(this, uiScope, { EchoMuseRuntime.keptSlides }, confirm = ::confirmDeleteCard)
+        keptCards = KeptCardsPanel(this, uiScope, { photos -> if (photos) EchoMuseRuntime.keptPhotos else EchoMuseRuntime.keptSlides }, confirm = ::confirmDeleteCard)
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)

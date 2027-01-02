@@ -468,6 +468,7 @@ object EchoMuseRuntime {
     private var rainScreen: RainScreen? = null
     private var standbyDeck: StandbyDeck? = null
     @Volatile internal var keptSlides: KeptSlides? = null
+    @Volatile internal var keptPhotos: KeptPhotos? = null
         private set
     /** What was on the screen when the present call started. */
     @Volatile private var callCard: CallCard? = null
@@ -1878,11 +1879,23 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         standbyDeck?.putAway()
     }
 
+    /** The user touched a pin, and nothing changes. */
+    private fun pinRefused(ctx: Context, reason: SlideStore.Result?) = tellUser(
+        when (reason) {
+            SlideStore.Result.LIMIT -> ctx.getString(R.string.kept_cards_full, SlideStore.PINS)
+            SlideStore.Result.NOT_FOUND -> ctx.getString(R.string.kept_cards_gone)
+            else -> ctx.getString(R.string.kept_cards_failed)
+        },
+    )
+
     /** A few words that go away by themselves. */
     private fun tellUser(words: String) {
         val ctx = appContext ?: return
         scope.launch(Dispatchers.Main) { android.widget.Toast.makeText(ctx, words, android.widget.Toast.LENGTH_LONG).show() }
     }
+
+    /** Until then, no other photo comes, so that the user can touch the pin again. */
+    @Volatile private var pinHeldUntil = 0L
 
     /** The user touched the card of the standby screen, on the part that opens [view] or beside all parts. */
     internal fun touchCard(view: String?) {
@@ -1892,6 +1905,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val pressed = _state.value.standbyCard
         PhotoCards.touch(pressed)
         if (view == null) return
+        if (keptPhotos?.has(view) == true) pinHeldUntil = SystemClock.elapsedRealtime() + _state.value.cards.restSeconds * 1_000L
         browseJob?.cancel()
         browseJob = scope.launch {
             try {
@@ -2864,13 +2878,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     val slides = slides?.takeIf { activeCallGen != 0L } ?: return
                     if (slides.recent.any { it.id == id } || (st.callPicture as? SlidePicture)?.id == id) card()?.let { slides.update(it) }
                 }
-                override fun refused(reason: SlideStore.Result?) = tellUser(
-                    when (reason) {
-                        SlideStore.Result.LIMIT -> ctx.getString(R.string.kept_cards_full, SlideStore.PINS)
-                        SlideStore.Result.NOT_FOUND -> ctx.getString(R.string.kept_cards_gone)
-                        else -> ctx.getString(R.string.kept_cards_failed)
-                    },
-                )
+                override fun refused(reason: SlideStore.Result?) = pinRefused(ctx, reason)
                 override fun removed(id: String) {
                     if ((_state.value.standbyCard as? KeptPicture)?.id == id) standbyDeck?.leaveCard()
                 }
@@ -2878,15 +2886,36 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             draw = PinPanel(ctx),
         )
         keptSlides = pins
+        val photos = KeptPhotos(
+            SlideStore(ctx, SlideStore.PHOTOS), { _state.value.pairedOwnerKey }, { _state.value },
+            screen = object : KeptPhotos.Screen {
+                override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
+                override fun removed(id: String) {
+                    if ((_state.value.standbyCard as? PhotoPicture)?.id == id) standbyDeck?.leaveCard()
+                }
+                override fun refused(reason: SlideStore.Result?) = pinRefused(ctx, reason)
+                override fun inCall(id: String): Boolean? = if (activeCallGen == 0L) null else
+                    callPictures?.photo(id) ?: true.takeIf { (_state.value.callPicture as? PhotoPicture)?.id == id }
+                override fun show(photo: Drawable, content: Int) = try {
+                    beginPicture(_state.value.pairedOwnerKey)(ChatPictures.Loaded(photo, content))
+                } catch (_: CommandFailure) {
+                    false
+                }
+                override fun sound() = EarconPlayer.playPictureShown().let {}
+            },
+            drawn = { photo, caption, id, pinned -> PhotoPicture.of(ctx, photo, caption, id, pinned) },
+            soon = { action -> scope.launch { action() } },
+        )
+        keptPhotos = photos
         val rain = RainWatch(radar)
-        val groups = listOf(pins, deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
+        val groups = listOf(pins, photos, deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
         cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
             groups.flatMap { it.cards(kinds) }.sortedBy { it.kind }
         }, SystemClock::elapsedRealtime)
         standbyDeck = deck
         scope.launch { deck.run() }
-        scope.launch { PhotoCards.goOn(_state.map { it.standbyCard }) { next, from -> deck.open(next, from) } }
+        scope.launch { PhotoCards.goOn(_state.map { it.standbyCard }, heldMs = { pinHeldUntil - SystemClock.elapsedRealtime() }) { next, from -> deck.open(next, from) } }
         scope.launch {
             // Nothing is read at night or during a call.
             state.map { st ->
@@ -3425,7 +3454,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             noticeVoices.clear()
             clearNumberRecords()
-            scope.launch { keptSlides?.clear() }
+            scope.launch {
+                keptSlides?.clear()
+                keptPhotos?.clear()
+            }
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3630,7 +3662,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
                     MusePictures.load(link, webPictures, picture)
                 }
-                ChatPictures.Loaded(withContext(Dispatchers.Default) { photo(loaded.picture, picture.caption) }, loaded.content)
+                ChatPictures.Loaded(withContext(Dispatchers.Default) { photo(NewPhoto(loaded.picture, picture.caption, picture.address, loaded.moving)) }, loaded.content)
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
@@ -3900,8 +3932,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         false
     }
 
-    /** A picture that Muse shows, as a card. */
-    private fun photo(picture: Drawable, caption: String): Drawable = appContext?.let { PhotoPicture.of(it, picture, caption) } ?: picture
+    /** A picture that Muse shows, as a card. The device keeps it, and pins it if that is in the [args]. */
+    private fun photo(photo: NewPhoto, args: JSONObject = JSONObject(), answer: JSONObject = JSONObject()): Drawable =
+        keptPhotos?.let { it.shown(photo, if (args.optBoolean("pin")) it.wish(args) else null, answer) }
+            ?: appContext?.let { PhotoPicture.of(it, photo.picture, photo.caption) } ?: photo.picture
 
     private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
@@ -3944,10 +3978,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             session.soundPlayCommand(player),
             MusePictures.command(session, ::photo) { beginPicture(ownerKey) },
             MusePictures.urlCommand(webPictures, ::photo) { beginPicture(ownerKey) },
-            MusePictures.captionCommand { words ->
+            MusePictures.captionCommand { words, args, answer ->
                 allowed()
                 if (activeCallGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
-                callPictures?.caption(words) ?: 0
+                val there = callPictures?.caption(words) ?: 0
+                if (args.optBoolean("pin")) keptPhotos?.let { it.pinPosted(words.keys, it.wish(args), answer) }
+                there
             },
             Slides.command(session, ::allowed, ::currentSlides),
             Slides.guide(::allowed),
@@ -3957,7 +3993,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val react = callReaction?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } ?: throw MuseReactions.noCall()
                 react(emoji)
             },
-        ) + KeptSlides.commands(session, ::allowed, { keptSlides }, ::currentSlides) + camera.commands(session) { beginCamera(ownerKey) } + listOf(
+        ) + KeptSlides.commands(session, ::allowed, { keptSlides }, ::currentSlides) + KeptPhotos.commands(::allowed, { keptPhotos }) { address ->
+            val web = address.startsWith("https://", ignoreCase = true)
+            MusePictures.load(session, webPictures, ChatPicture("", address, web)).let { NewPhoto(it.picture, "", address, it.moving) }
+        } + camera.commands(session) { beginCamera(ownerKey) } + listOf(
             Command(
                 name = "echo_muse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",

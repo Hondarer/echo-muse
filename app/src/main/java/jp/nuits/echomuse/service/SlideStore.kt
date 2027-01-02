@@ -16,7 +16,11 @@ internal data class SlideEntry(
     val until: Instant? = null,
     /** The pinned slides take their turns in this order. Of the earlier slides, the lowest is deleted first. */
     val position: Long = 0,
-)
+    /** How long it was pinned for, in milliseconds, or [SlideStore.FOREVER]. Null if it is not pinned, or for [SlideStore.KEPT] as usual. */
+    val length: Long? = null,
+) {
+    val forever get() = length == SlideStore.FOREVER
+}
 
 /** What a slide shows, with its picture as a PNG file. */
 internal class SlideContent(
@@ -39,27 +43,35 @@ internal class SlideContent(
  *
  * A slide is drawn again each time that it is shown, as of the time at which Muse made it. So its images are kept as well, because they may be gone from the VM.
  * The picture is for the list in the settings, and for a slide that a later version of the app cannot draw any more.
+ * The photos of Muse are kept in the same way, but in another file, so neither takes the room of the other. Only they can be pinned for another time than [KEPT], or without an end.
  * The slides have a file of their own, because one that is damaged begins anew, see [KeptDatabase].
  */
-internal class SlideStore(context: Context, private val clock: () -> Instant = Instant::now) {
+internal class SlideStore(context: Context, file: String = FILE, private val clock: () -> Instant = Instant::now) {
     enum class Result {
-        /** It is pinned for [KEPT] from now, whether it was pinned before or not. */
+        /** It is pinned for its time from now, whether it was pinned before or not. */
         PINNED,
         NOT_FOUND,
-        /** There is no room for another pinned slide. */
+        /** There is no room for another pinned slide, or none that may make room. */
         LIMIT,
     }
 
     /** Counts on whenever a slide has come, gone or changed. */
     val changes = MutableStateFlow(0L)
 
-    private val database = KeptDatabase(context, FILE, VERSION, OPERATION, create = { db ->
+    private val database = KeptDatabase(context, file, VERSION, OPERATION, create = { db ->
         db.execSQL(
             "CREATE TABLE slides (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, title TEXT NOT NULL, slide TEXT NOT NULL, usage TEXT, " +
                 "picture BLOB NOT NULL, made_at INTEGER NOT NULL, until INTEGER, position INTEGER NOT NULL)",
         )
         addSources(db)
-    }, upgrade = { db, _ -> addSources(db) }, opened = {})
+        addLength(db)
+    }, upgrade = { db, from ->
+        if (from < 2) addSources(db)
+        if (from < 3) addLength(db)
+    }, opened = {})
+
+    /** Since version 3. */
+    private fun addLength(db: SQLiteDatabase) = db.execSQL("ALTER TABLE slides ADD COLUMN length INTEGER")
 
     /** Since version 2. */
     private fun addSources(db: SQLiteDatabase) {
@@ -91,9 +103,9 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         fun settle() = entries("until <= $now", "until, position").forEach { leave(it.id) }
 
         fun entries(where: String, order: String, vararg values: String): List<SlideEntry> =
-            db.rawQuery("SELECT id, title, made_at, until, position FROM slides WHERE owner = ? AND $where ORDER BY $order", arrayOf(owner, *values)).use { rows ->
+            db.rawQuery("SELECT id, title, made_at, until, position, length FROM slides WHERE owner = ? AND $where ORDER BY $order", arrayOf(owner, *values)).use { rows ->
                 generateSequence {
-                    if (rows.moveToNext()) SlideEntry(rows.getString(0), rows.getString(1), Instant.ofEpochMilli(rows.getLong(2)), if (rows.isNull(3)) null else Instant.ofEpochMilli(rows.getLong(3)), rows.getLong(4)) else null
+                    if (rows.moveToNext()) SlideEntry(rows.getString(0), rows.getString(1), Instant.ofEpochMilli(rows.getLong(2)), if (rows.isNull(3)) null else Instant.ofEpochMilli(rows.getLong(3)), rows.getLong(4), if (rows.isNull(5)) null else rows.getLong(5)) else null
                 }.toList()
             }
 
@@ -104,25 +116,28 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
 
         fun next(): Long = DatabaseUtils.longForQuery(db, "SELECT COALESCE(MAX(position), 0) + 1 FROM slides", null)
 
-        fun set(id: String, until: Long?, position: Long) {
+        fun set(id: String, until: Long?, position: Long, length: Long? = null) {
             changed = true
-            db.update("slides", ContentValues().apply { put("until", until); put("position", position) }, "owner = ? AND id = ?", arrayOf(owner, id))
+            db.update("slides", ContentValues().apply { put("until", until); put("position", position); put("length", length) }, "owner = ? AND id = ?", arrayOf(owner, id))
         }
 
         /** It is an earlier slide from now on, and the last of them to be deleted. */
         fun leave(id: String) = set(id, null, next())
 
-        /** Without room, the pinned slide that ends first becomes an earlier one and goes to [makeRoom]. If that is null, the new one is refused. */
-        fun pin(id: String, makeRoom: ((SlideEntry) -> Unit)? = null): Result {
+        /**
+         * Without room, the pinned slide that ends first becomes an earlier one and goes to [makeRoom]. If that is null, or none has an end, the new one is refused.
+         * Without a [length], one that is pinned already stays for the same time again.
+         */
+        fun pin(id: String, makeRoom: ((SlideEntry) -> Unit)? = null, length: Long? = null): Result {
             val entry = find(id) ?: return Result.NOT_FOUND
             if (entry.until == null && pinned().size >= PINS) {
                 if (makeRoom == null) return Result.LIMIT
-                entries("until IS NOT NULL", "until, position LIMIT 1").single().let {
-                    leave(it.id)
-                    makeRoom(it)
-                }
+                val first = entries("until < $FOREVER", "until, position LIMIT 1").singleOrNull() ?: return Result.LIMIT
+                leave(first.id)
+                makeRoom(first)
             }
-            set(id, now + KEPT.toMillis(), if (entry.until != null) entry.position else next())
+            val time = length ?: entry.length
+            set(id, if (time == FOREVER) FOREVER else now + (time ?: KEPT.toMillis()), if (entry.until != null) entry.position else next(), time)
             return Result.PINNED
         }
 
@@ -200,10 +215,33 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
     }
 
     /**
-     * Pins a slide for [KEPT] from now. One that is pinned already keeps its turn.
+     * Pins a slide for [length] from now, for [KEPT] if that is missing. One that is pinned already keeps its turn, and without a [length] also its time.
      * If there is no room and [makeRoom] is given, the one that ends first is taken off and given to it.
      */
-    fun pin(owner: String, id: String, makeRoom: ((SlideEntry) -> Unit)? = null): Result = change(owner) { pin(id, makeRoom) }
+    fun pin(owner: String, id: String, makeRoom: ((SlideEntry) -> Unit)? = null, length: Long? = null): Result = change(owner) { pin(id, makeRoom, length) }
+
+    /** Keeps a photo, or takes note that it was shown again under the same [id], pinned or not. Returns whether it is new. */
+    fun put(owner: String, id: String, title: String, content: SlideContent): Boolean = change(owner) {
+        val entry = find(id)
+        if (entry == null) {
+            insert(id, title, content)
+            trim()
+            return@change true
+        }
+        changed = true
+        db.execSQL("UPDATE slides SET number = (SELECT MAX(number) + 1 FROM slides), made_at = $now WHERE id = ?", arrayOf(id))
+        if (title.isNotEmpty()) rename(id, title)
+        if (entry.until == null) leave(id)
+        false
+    }
+
+    private fun Change.rename(id: String, title: String) {
+        changed = true
+        db.update("slides", ContentValues().apply { put("title", title) }, "owner = ? AND id = ?", arrayOf(owner, id))
+    }
+
+    /** The words below a photo can come later than the photo. */
+    fun rename(owner: String, id: String, title: String) = change(owner) { rename(id, title) }
 
     /**
      * Gives a slide a new content under the same id. A pinned one stays pinned for [KEPT] from now and keeps its turn. An earlier one becomes the last to be deleted.
@@ -234,12 +272,15 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
     companion object {
         const val OPERATION = "slide.store"
         const val FILE = "slides.db"
+        const val PHOTOS = "photos.db"
+        /** As the time of a pin, or its end: it stays until somebody takes it off. */
+        const val FOREVER = Long.MAX_VALUE
         const val PINS = 20
         /** With the pinned ones, so there is always room for 30 others. */
         const val MAX = 50
         /** Longer than a day, so that a slide that is updated once a day stays. */
         val KEPT: Duration = Duration.ofHours(32)
         private const val AGAIN_MS = 5 * 60_000L
-        private const val VERSION = 2
+        private const val VERSION = 3
     }
 }

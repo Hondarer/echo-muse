@@ -193,10 +193,10 @@ Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉",
             "Show a slide that you write as data (list, steps, table, figures, chart, drawing) on this device in a call. " +
                 "Use it, not a generated image, when a visual helps you explain. Read echo_muse.slide.guide once per chat first. Not for photos.",
             required = mapOf("slide" to Parameter(JsonType.OBJECT, "A slide as described by echo_muse.slide.guide.")),
-            optional = mapOf("pin" to Parameter(JsonType.BOOLEAN, "true to pin it to the standby screen as well (ピン止め), see echo_muse.slide.guide. Not pinned if missing."), KeptSlides.REPLACE to KeptSlides.replace),
+            optional = mapOf("pin" to Parameter(JsonType.BOOLEAN, "true to pin it to the standby screen as well (ピン止め), see echo_muse.slide.guide. Not pinned if missing."), KeptCards.REPLACE to KeptCards.replace("slide")),
         ) { args ->
             allowed()
-            val result = answer(current, args.optJSONObject("slide"), if (args.optBoolean("pin")) Pin(args.optBoolean(KeptSlides.REPLACE)) else null) { MusePictures.decode(MusePictures.download(session, it)) }
+            val result = answer(current, args.optJSONObject("slide"), if (args.optBoolean("pin")) Pin(args.optBoolean(KeptCards.REPLACE)) else null) { MusePictures.decode(MusePictures.download(session, it)) }
             CallDiagnostics.record(SHOW, when (result.optString("reason")) {
                 "no_call" -> "no_call"
                 "used_up" -> "ok"
