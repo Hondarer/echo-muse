@@ -14,6 +14,7 @@ import jp.nuits.echomuse.service.AppIconSet
 import jp.nuits.echomuse.service.IphoneContent
 import jp.nuits.echomuse.service.IphoneList
 import jp.nuits.echomuse.service.IphoneView
+import jp.nuits.echomuse.service.MuseNotice
 import jp.nuits.echomuse.service.NoticeApp
 import jp.nuits.echomuse.service.NoticeChoice
 import org.junit.Assert.assertEquals
@@ -27,6 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** Where the icons of the apps of the iPhone are. */
@@ -76,6 +78,16 @@ class AppIconViewsTest {
             assertNotEquals("the icon arrives later", bell, icon().drawable)
             card.show(PhoneNotice(0, "", "山田 花子", "", ringing = true), icons)
             assertEquals(View.GONE, icon().visibility)
+        }
+    }
+
+    @Test fun theHeadingOfANoticeOfMuseIsWhite() {
+        for (compact in listOf(false, true)) {
+            val (width, height) = if (compact) StandbyDeckView.WIDTH to 76 else WeatherCard.WIDE to 104
+            val card = NoticeCard(context, {}, {}, compact)
+            card.show("もふこ", MuseNotice("1", "見本のお知らせです。", LocalDateTime.of(2027, 1, 2, 16, 16)), 1)
+            card.shot(width, height, "muse_$compact")
+            assertEquals(Color.WHITE, views(card).filterIsInstance<TextView>().first { it.text.toString() == "もふこ からのお知らせ" }.currentTextColor)
         }
     }
 

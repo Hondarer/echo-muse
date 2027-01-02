@@ -144,7 +144,7 @@ internal class NoticeCard(context: Context, open: () -> Unit, close: () -> Unit,
         val shown = notice?.let { Triple(name, it, more) }
         if (notice == null || tag == shown) return
         tag = shown
-        put(context.getString(R.string.notice_heading, name), TIME.format(notice.time), notice.text, more)
+        put(context.getString(R.string.notice_heading, name), TIME.format(notice.time), notice.text, more, Color.WHITE)
     }
 }
 
