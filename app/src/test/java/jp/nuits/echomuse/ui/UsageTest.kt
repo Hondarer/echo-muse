@@ -2,6 +2,7 @@ package jp.nuits.echomuse.ui
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,11 +37,11 @@ class UsageTest {
         for (expires in listOf("", ""","expires":"2027-01-31T23:59"""", ""","expires":"2029-06-30T00:00"""")) {
             val bonus = usage(""""used":68,"period":"once"$expires""")
             assertNull(bonus.target)
-            assertEquals("a", bonus.level)
+            assertEquals(Usage.GRAY, bonus.color)
             assertNull(Usage.hint(listOf(bonus)))
         }
-        // Nothing left is still worth a warning.
-        assertEquals("bad", usage(""""used":100,"period":"once"""").level)
+        assertEquals(listOf(false, true), listOf(99, 100).map { usage(""""used":$it,"period":"once"""").gone })
+        assertFalse(usage(""""used":100,"period":"month"""").gone)
     }
 
     @Test fun turnsEveryFormIntoWhatIsUsed() {
@@ -53,8 +54,8 @@ class UsageTest {
     }
 
     @Test fun warnsAboveTheTargetAndAtTheLimit() {
-        fun level(used: Int, reset: String = ""","resets":"2027-01-04T06:00"""") = usage(""""used":$used,"period":"week"$reset""").level
-        assertEquals(listOf("a", "caution", "bad"), listOf(level(71), level(73), level(100)))
-        assertEquals("a", level(90, ""))
+        fun level(used: Int, reset: String = ""","resets":"2027-01-04T06:00"""") = usage(""""used":$used,"period":"week"$reset""").color
+        assertEquals(listOf("a", "caution", "bad").map { SlideColors.of(it, "") }, listOf(level(71), level(73), level(100)))
+        assertEquals(SERIES[0], level(90, ""))
     }
 }

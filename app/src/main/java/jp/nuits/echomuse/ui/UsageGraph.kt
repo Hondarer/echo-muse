@@ -10,6 +10,7 @@ import jp.nuits.echomuse.ui.DisasterPanel.Companion.BUTTON
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.SOFT
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.fill
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.paint
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -49,15 +50,21 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
         val start = period.start?.invoke(it) ?: return@let null
         (100.0 * Duration.between(start, now).toMillis() / Duration.between(start, it).toMillis()).coerceIn(0.0, 100.0)
     }
-    val level = when {
-        used >= 100 -> "bad"
-        target != null && used > target -> "caution"
-        else -> "a"
+    /** A credit that only expires and has nothing left is of no more use, so it is not shown. */
+    val gone = period == UsagePeriod.ONCE && used >= 100
+    val color = when {
+        period == UsagePeriod.ONCE -> GRAY
+        used >= 100 -> SlideColors.of("bad", "usage")
+        target != null && used > target -> SlideColors.of("caution", "usage")
+        else -> SERIES[0]
     }
 
     fun facts(): JSONObject = JSONObject().put("name", name).put("used_percent", percent(used)).put("target_percent", target?.let(::percent) ?: JSONObject.NULL)
 
     companion object {
+        /** As bright as the teal of the other bars, without a color, because there is no target to keep. */
+        const val GRAY = 0xFF969696.toInt()
+
         /** The clocks of the service and this device can differ a little. */
         private val SLACK = Duration.ofMinutes(5)
 
@@ -68,6 +75,24 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
         fun hint(rows: List<Usage>): String? = rows.filter { it.target == null && it.period != UsagePeriod.ONCE }.takeIf { it.isNotEmpty() }?.let { missing ->
             "No target line for ${missing.joinToString(", ") { it.name }}, because resets is missing. " +
                 "If you know the next reset, even as \"in about 29 days\", send the slide once more with resets as a date and time. Otherwise leave it."
+        }
+
+        /** The [slide] without the credits that are [gone], and without parts that have nothing else. Null if no part is left. */
+        fun withoutGone(slide: JSONObject, now: ZonedDateTime): JSONObject? {
+            val copy = JSONObject(slide.toString())
+            val parts = copy.getJSONArray("parts")
+            val kept = JSONArray()
+            for (i in 0 until parts.length()) {
+                val part = parts.getJSONObject(i)
+                if (part.getString("type") == "usage") {
+                    val items = part.getJSONArray("items")
+                    val left = of(part, "parts[$i]", now).mapIndexedNotNull { j, row -> if (row.gone) null else items.get(j) }
+                    if (left.isEmpty()) continue
+                    part.put("items", JSONArray(left))
+                }
+                kept.put(part)
+            }
+            return if (kept.length() == 0) null else copy.put("parts", kept)
         }
 
         /** All allowances of a slide that [checkSlide] has accepted. */
@@ -136,7 +161,7 @@ internal class UsageGraph(private val resources: Resources) {
         val bar = RectF(box.left, (box.top + 25).roundToInt().toFloat(), box.right, (box.top + 37).roundToInt().toFloat())
         drawRoundRect(bar, ROUND, ROUND, fill(BUTTON))
         // At least a little, so that it differs from none.
-        if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(SlideColors.of(row.level, at)))
+        if (row.used > 0) drawRoundRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, ROUND, ROUND, fill(row.color))
 
         if (row.target != null) {
             val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 3)
