@@ -80,11 +80,12 @@ A kept slide is in one of two states. At most 20 are pinned, and together there 
 | `extend_pin` | 24 hours from now | `not_pinned` | `not_found` |
 | `unpin`, or the button on the screen | Becomes an earlier one | `not_pinned` | `not_found` |
 | The 24 hours are over | Becomes an earlier one | | |
+| The user deletes it in the settings | Deleted, and the next card comes | Deleted | Nothing happens |
 | A new slide makes it more than 50 | Never deleted | The one that has been an earlier one for longest is deleted | |
 | `read`, `open`, `image` | Works | Works | `not_found` |
 
 - A slide that stops being pinned counts as the newest of the earlier ones. It is not the next to be deleted, although it was made a day before.
-- Every access is one transaction: first the pinned slides that are over become earlier ones, then it does what was asked for, and last it deletes what is too much. Only a new slide deletes anything. So it makes no difference if the app was off when a time ended.
+- Every access is one transaction: first the pinned slides that are over become earlier ones, then it does what was asked for, and last it deletes what is too much. Only a new slide, or the user, deletes anything. So it makes no difference if the app was off when a time ended.
 - The order is counted and not taken from the clock. If the clock is wrong after a start, a pin can end too early or late, but no slide is lost by that.
 - A new slide that cannot be pinned in the end, because the slide to replace was taken off while it was drawn, is still kept as an earlier one, and the refusal has its `id`.
 - If Muse sends the same new slide again within 5 minutes, there is no second one. Any other command can be repeated as well.
@@ -96,6 +97,8 @@ A new slide that is pinned appears at once with the sound of a picture, and then
 - While the cards are off, it appears once. `takes_turns` and `note` tell Muse so.
 - A slide that the user has seen before, and one with `replace`, appears without a sound in its turn.
 - The time at the lower right of the card leads to a page where the user can hold a button to take it off. In a call there is no such button.
+
+In **Settings → Standby cards → Kept cards**, the user has all of them (`KeptCardsPanel`) and can pin one, take it off, set it back to 24 hours and delete it, with the same `SlideStore`. Deleting asks first, because it cannot be undone. With 20 pinned, the buttons to pin another one are off and a line above tells why. The rows keep their places while the list is open. Muse cannot delete slides.
 
 ## Look
 

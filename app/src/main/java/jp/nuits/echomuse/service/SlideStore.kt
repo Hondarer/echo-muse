@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import java.time.Duration
 import java.time.Instant
 
@@ -21,8 +23,8 @@ internal class SlideContent(val slide: String, val usage: String?, val png: Byte
 
 /**
  * The last slides of Muse. Each one is either pinned or earlier (see docs/slides.md for all changes between the two):
- * - At most [PINS] are pinned, each for a day. A pinned slide is never deleted.
- * - With the earlier ones there are at most [MAX]. Only a new slide can delete one: the one that has been an earlier slide for longest, whenever it was made.
+ * - At most [PINS] are pinned, each for a day. Only the user can delete a pinned slide.
+ * - With the earlier ones there are at most [MAX]. Only the user, or a new slide, can delete one. A new slide deletes the one that has been an earlier slide for longest, whenever it was made.
  *
  * Every access is one transaction that first makes earlier slides of the pinned ones that are over. So nothing depends on when that happens, also if the app did not run meanwhile.
  * The order is counted and not taken from the clock, which can be wrong for a while after a start.
@@ -41,6 +43,9 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         LIMIT,
     }
 
+    /** Counts on whenever a slide has come, gone or changed. */
+    val changes = MutableStateFlow(0L)
+
     private val database = KeptDatabase(context, FILE, VERSION, OPERATION, create = { db ->
         db.execSQL(
             "CREATE TABLE slides (number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, title TEXT NOT NULL, slide TEXT NOT NULL, usage TEXT, " +
@@ -51,16 +56,22 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
     private fun <T> change(owner: String, action: Change.() -> T): T = database.use { db ->
         db.beginTransaction()
         try {
-            Change(db, owner, clock().toEpochMilli()).run {
-                settle()
-                action()
-            }.also { db.setTransactionSuccessful() }
+            val change = Change(db, owner, clock().toEpochMilli())
+            change.settle()
+            val result = change.action()
+            db.setTransactionSuccessful()
+            result to change.changed
         } finally {
             db.endTransaction()
         }
+    }.let { (result, changed) ->
+        if (changed) changes.update { it + 1 }
+        result
     }
 
     private class Change(val db: SQLiteDatabase, val owner: String, val now: Long) {
+        var changed = false
+
         /** The pinned slides that are over become earlier ones, in the order in which that happened. */
         fun settle() = entries("until <= $now", "until, position").forEach { leave(it.id) }
 
@@ -79,6 +90,7 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         fun next(): Long = DatabaseUtils.longForQuery(db, "SELECT COALESCE(MAX(position), 0) + 1 FROM slides", null)
 
         fun set(id: String, until: Long?, position: Long) {
+            changed = true
             db.update("slides", ContentValues().apply { put("until", until); put("position", position) }, "owner = ? AND id = ?", arrayOf(owner, id))
         }
 
@@ -120,16 +132,19 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         }
     }
 
-    private fun Change.insert(id: String, title: String, content: SlideContent) = db.insertOrThrow("slides", null, ContentValues().apply {
-        put("id", id)
-        put("owner", owner)
-        put("title", title)
-        put("slide", content.slide)
-        put("usage", content.usage)
-        put("picture", content.png)
-        put("made_at", now)
-        put("position", next())
-    })
+    private fun Change.insert(id: String, title: String, content: SlideContent) {
+        changed = true
+        db.insertOrThrow("slides", null, ContentValues().apply {
+            put("id", id)
+            put("owner", owner)
+            put("title", title)
+            put("slide", content.slide)
+            put("usage", content.usage)
+            put("picture", content.png)
+            put("made_at", now)
+            put("position", next())
+        })
+    }
 
     /** Whether the same [slide] was pinned a moment ago. */
     fun isAgain(owner: String, slide: String): Boolean = change(owner) { again(slide) != null }
@@ -157,7 +172,13 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
     /** Returns false if it is not pinned. */
     fun unpin(owner: String, id: String): Boolean = change(owner) { (find(id)?.takeIf { id.isNotEmpty() && it.until != null } != null).also { if (it) leave(id) } }
 
-    fun clear() = database.use { db -> db.delete("slides", null, null) }.let {}
+    /** Deletes a slide, pinned or not, as the user wants it. Returns false if it is not there. */
+    fun delete(owner: String, id: String): Boolean = change(owner) { (db.delete("slides", "owner = ? AND id = ?", arrayOf(owner, id)) > 0).also { if (it) changed = true } }
+
+    fun clear() {
+        database.use { db -> db.delete("slides", null, null) }
+        changes.update { it + 1 }
+    }
 
     fun close() = database.close()
 

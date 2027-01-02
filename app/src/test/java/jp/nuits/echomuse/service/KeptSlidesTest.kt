@@ -244,6 +244,56 @@ class KeptSlidesTest {
         assertNull(slides.last!!.at(700f, 345f))
     }
 
+    @Test fun theUserCanDeleteAnySlide() {
+        val pinned = pin("slide" to slide("A")).getString("id")
+        val earlier = made("B")
+        // One that waits to appear, or is on its way to Muse, was read before.
+        val card = kept.cards(setOf(CardKind.PINNED)).single()
+        val onScreen = card.draw()
+        val answer = runBlocking {
+            kept.run(KeptSlides.IMAGE, JSONObject().put("id", pinned), null, { error("No image") }, { path, png ->
+                events.clear()
+                assertTrue(kept.delete(pinned))
+                assertTrue(png.isNotEmpty())
+                path
+            })
+        }
+        assertTrue(answer.getBoolean("saved"))
+        assertEquals("A", title(onScreen))
+        assertEquals(listOf("removed $pinned"), events)
+        assertEquals(emptyList<String>(), turns)
+        for (command in listOf(KeptSlides.READ, KeptSlides.PIN, KeptSlides.EXTEND, KeptSlides.UNPIN, KeptSlides.IMAGE)) assertEquals(command, "not_found", run(command, pinned).getString("reason"))
+        assertEquals("not_found", pin("slide" to slide("C"), "replace" to pinned).getString("reason"))
+        assertFalse(kept.delete(pinned))
+        assertEquals(SlideStore.Result.NOT_FOUND, kept.userPins(pinned))
+        assertTrue(kept.delete(earlier))
+        assertEquals(emptyList<SlideEntry>(), kept.all())
+        // The same slide can come again at once.
+        assertFalse(pinned == pin("slide" to slide("A")).getString("id"))
+    }
+
+    @Test fun deletingMakesRoomAndKeepsTheOrder() {
+        val ids = (1..SlideStore.PINS).map { pin("slide" to slide("$it")).getString("id") }
+        for (i in 1..30) made("other $i")
+        assertEquals(SlideStore.Result.LIMIT, kept.userPins(store.earlier("me").last().id))
+        kept.delete(ids[1])
+        assertEquals(SlideStore.Result.PINNED, kept.userPins(store.earlier("me").last().id))
+        assertEquals(listOf("1", "3", "4"), pins.take(3))
+        assertEquals("other 1", pins.last())
+        // There is room for one more now, so nothing is deleted.
+        made("new")
+        assertEquals("other 2", earlier.last())
+        made("newer")
+        assertEquals("other 3", earlier.last())
+        // Only what changes something counts on.
+        val before = kept.changes.value
+        kept.all()
+        assertEquals(before, kept.changes.value)
+        hours(24)
+        kept.all()
+        assertTrue(before < kept.changes.value)
+    }
+
     @Test fun tellsWhenItAppears() {
         state = state.copy(nightDimEnabled = true)
         assertEquals("after_night_mode", pin("slide" to slide("A")).getString("appears"))

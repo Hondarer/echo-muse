@@ -1,0 +1,124 @@
+package jp.nuits.echomuse.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import jp.nuits.echomuse.service.EchoMuseUiState
+import jp.nuits.echomuse.service.KeptSlides
+import jp.nuits.echomuse.service.SlideStore
+import jp.nuits.echomuse.service.Slides
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "ja-rJP-w960dp-h480dp-land-mdpi", application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class KeptCardsPanelTest {
+    private val app = RuntimeEnvironment.getApplication()
+    private var now = Instant.now()
+    private val store = SlideStore(app) { now }
+    private val removed = mutableListOf<String>()
+    private val kept = KeptSlides(store, { "me" }, { EchoMuseUiState() }, object : KeptSlides.Screen {
+        override fun arrived(card: () -> Drawable?) = Unit
+        override fun replaced(id: String, card: () -> Drawable?) = Unit
+        override fun removed(id: String) { removed += id }
+    }, PinPanel(app))
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val asked = mutableListOf<Pair<String, () -> Unit>>()
+    private val panel = KeptCardsPanel(app, scope, { kept }, Dispatchers.Unconfined, { now }) { entry, delete -> asked += entry.title to delete }
+
+    private fun add(title: String, items: String = "\"車で 2 時間\",\"雨でも平気\"") = runBlocking {
+        val slide = JSONObject("""{"title":"$title","parts":[{"type":"list","title":"案","items":[$items]}]}""")
+        Slides.make(app.resources, slide) { error("No image") }.picture!!
+    }.also { kept.keep(it) }.id
+
+    private fun all(view: View): List<View> = listOf(view) + ((view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { all(group.getChildAt(it)) } }.orEmpty())
+    private val texts get() = all(panel).filterIsInstance<TextView>()
+    private fun button(name: String) = texts.single { it.contentDescription == name }
+    private val deletes get() = texts.mapNotNull { it.contentDescription?.toString() }.filter { it.endsWith(": 削除") }.map { it.substringBefore(":") }
+
+    private fun save(name: String) {
+        val out = System.getenv("DEVICE_OUT") ?: return
+        panel.measure(View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
+        panel.layout(0, 0, 960, 480)
+        val bitmap = Bitmap.createBitmap(960, 480, Bitmap.Config.ARGB_8888)
+        panel.draw(Canvas(bitmap))
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @After fun close() {
+        scope.cancel()
+        store.close()
+    }
+
+    @Test fun changesTheSlidesAndKeepsTheirPlaces() {
+        for (title in listOf("今週の献立", "歯医者の持ち物", "京都旅行の 2 日目の行き先と移動の時間")) add(title)
+        val id = add("週末の行き先")
+        kept.userPins(id)
+        now = now.plusSeconds(50 * 60)
+        panel.open()
+        val order = listOf("週末の行き先", "京都旅行の 2 日目の行き先と移動の時間", "歯医者の持ち物", "今週の献立")
+        assertEquals(order, deletes)
+        assertTrue(texts.any { it.text == "残り 23 時間 10 分" })
+        button("歯医者の持ち物: ピン止め").performClick()
+        assertEquals(listOf("週末の行き先", "歯医者の持ち物"), store.pinned("me").map { it.title })
+        assertEquals(order, deletes)
+        save("kept-cards")
+        button("週末の行き先: 24 時間に戻す").performClick()
+        assertEquals(now.plus(SlideStore.KEPT).toEpochMilli(), store.find("me", id)!!.until!!.toEpochMilli())
+        button("週末の行き先: ピン止めを外す").performClick()
+        assertEquals(listOf("歯医者の持ち物"), store.pinned("me").map { it.title })
+        // Muse can change them while the list is open.
+        add("新しいカード")
+        assertEquals(order + "新しいカード", deletes)
+        // Nothing is deleted before the user says so.
+        button("週末の行き先: 削除").performClick()
+        assertEquals("週末の行き先", asked.single().first)
+        assertEquals(5, kept.all().size)
+        asked.single().second()
+        assertFalse("週末の行き先" in deletes)
+        assertTrue(id in removed)
+        panel.close()
+        add("あとのカード")
+        assertFalse("It no longer follows", "あとのカード" in deletes)
+    }
+
+    @Test fun withTwentyPinnedTheOthersCannotBePinned() {
+        for (i in 1..SlideStore.PINS) kept.userPins(add("カード $i"))
+        add("もう 1 枚")
+        panel.open()
+        assertFalse(button("もう 1 枚: ピン止め").isEnabled)
+        assertTrue(texts.any { it.text.startsWith("ピン止めは 20 枚までです") })
+        (all(panel).filterIsInstance<android.widget.ScrollView>().single()).let { scroll ->
+            save("kept-cards-full")
+            scroll.scrollTo(0, 10_000)
+            save("kept-cards-full")
+        }
+        button("カード 3: ピン止めを外す").performClick()
+        assertTrue(button("もう 1 枚: ピン止め").isEnabled)
+    }
+
+    @Test fun tellsThatThereIsNothing() {
+        panel.open()
+        assertTrue(texts.any { it.text == "Muse がカードを作ると、ここに残ります" })
+    }
+}

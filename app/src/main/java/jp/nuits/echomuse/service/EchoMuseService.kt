@@ -465,7 +465,8 @@ object EchoMuseRuntime {
     private var disasters: Disasters? = null
     private var rainScreen: RainScreen? = null
     private var standbyDeck: StandbyDeck? = null
-    @Volatile private var keptSlides: KeptSlides? = null
+    @Volatile internal var keptSlides: KeptSlides? = null
+        private set
     /** What was on the screen when the present call started. */
     @Volatile private var callCard: CallCard? = null
     @Volatile private var slides: Slides? = null

@@ -10,6 +10,7 @@ import jp.nuits.muse.protocol.JsonType
 import jp.nuits.muse.protocol.LinkSession
 import jp.nuits.muse.protocol.Parameter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -100,6 +101,23 @@ internal class KeptSlides(
     /** Takes it off the standby screen, also if its time has just ended there. Returns false if it was not pinned. */
     fun unpin(id: String): Boolean = store.unpin(owner(), id).also { screen.removed(id) }
 
+    /** For the settings. */
+    val changes: StateFlow<Long> = store.changes
+
+    /** The pinned slides in the order of their turns, then the earlier ones, the newest first. */
+    fun all(): List<SlideEntry> = store.pinned(owner()) + store.earlier(owner())
+
+    /** A small picture of a slide, at least [width] pixels wide, or null if it is gone. */
+    fun picture(id: String, width: Int): Bitmap? = store.read(owner(), id)?.let { (_, content) ->
+        BitmapFactory.decodeByteArray(content.png, 0, content.png.size, BitmapFactory.Options().apply { inSampleSize = (MusePictures.WIDTH / width).coerceAtLeast(1) })
+    }
+
+    /** The user pins a slide, or lets a pinned one stay for 24 hours again. It takes its turn, without a sound. */
+    fun userPins(id: String): SlideStore.Result = store.pin(owner(), id)
+
+    /** The user deletes a slide. What is on the way to Muse or open in a call is a copy and stays. */
+    fun delete(id: String): Boolean = store.delete(owner(), id).also { screen.removed(id) }
+
     fun clear() {
         try {
             store.pinned(owner()).forEach { screen.removed(it.id) }
@@ -147,7 +165,8 @@ internal class KeptSlides(
         else -> unknown("pinned", id)
     }.apply { if (id.isNotEmpty() && result != SlideStore.Result.NOT_FOUND) put("id", id) }
 
-    private fun told(id: String) = checkNotNull(store.find(owner(), id)).let { describe(it).put("pinned", it.until != null) }.also(::turns)
+    /** The user can have deleted it just now. */
+    private fun told(id: String) = store.find(owner(), id)?.let { describe(it).put("pinned", it.until != null).also(::turns) } ?: unknown("pinned", id)
 
     /** The user decides on the settings, so Muse only gets to know them. */
     private fun turns(result: JSONObject) {

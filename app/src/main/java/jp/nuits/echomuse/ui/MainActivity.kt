@@ -89,6 +89,7 @@ import jp.nuits.echomuse.service.CallLimit
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.CardSettings
+import jp.nuits.echomuse.service.SlideEntry
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
@@ -346,6 +347,7 @@ class MainActivity : Activity() {
     private lateinit var cardSecondsButtons: List<TextView>
     private lateinit var cardKinds: TextView
     private lateinit var cardPicker: CardPicker
+    private lateinit var keptCards: KeptCardsPanel
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
@@ -608,6 +610,7 @@ class MainActivity : Activity() {
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
             else if (noticeAppsPanel.visibility == View.VISIBLE) noticeAppsPanel.visibility = View.GONE
             else if (cardPicker.visibility == View.VISIBLE) cardPicker.visibility = View.GONE
+            else if (keptCards.visibility == View.VISIBLE) keptCards.close()
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -705,6 +708,7 @@ class MainActivity : Activity() {
         regionPicker = RegionPicker(this, uiScope)
         noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
         cardPicker = CardPicker(this) { kind, on -> EchoMuseRuntime.setCards { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) } }
+        keptCards = KeptCardsPanel(this, uiScope, { EchoMuseRuntime.keptSlides }, confirm = ::confirmDeleteCard)
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -718,6 +722,7 @@ class MainActivity : Activity() {
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
             addView(noticeAppsPanel, MATCH_PARENT, MATCH_PARENT)
             addView(cardPicker, MATCH_PARENT, MATCH_PARENT)
+            addView(keptCards, MATCH_PARENT, MATCH_PARENT)
         }
 
         showGlass(getDrawable(R.drawable.lake)!!)
@@ -1577,7 +1582,7 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 3)
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
         cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
         cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
         val interval = cards.row(R.string.settings_row_card_seconds, 1)
@@ -1587,6 +1592,7 @@ class MainActivity : Activity() {
         val kinds = cards.row(R.string.settings_row_cards_kinds, 2)
         cardKinds = kinds.opens { cardPicker.open() }
         cardRows = listOf(interval, kinds)
+        cards.row(R.string.settings_row_kept_cards, 3).opens { keptCards.open() }.text = getString(R.string.settings_kept_cards_manage)
         // Without the part of the system for it, the rows for the connection are missing.
         val reaches = EchoMuseRuntime.phoneReach != null
         val notices = if (reaches) 2 else 0
@@ -1707,6 +1713,7 @@ class MainActivity : Activity() {
             EchoMuseRuntime.state.value.noticeApps.size > 1
         iphoneGroup.visibility = if (ready || notices) View.VISIBLE else View.GONE
         cardPicker.visibility = View.GONE
+        keptCards.close()
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()
@@ -2168,6 +2175,15 @@ class MainActivity : Activity() {
             .setTitle(getString(R.string.settings_row_number_records))
             .setMessage(getString(R.string.dialog_number_records_body))
             .setPositiveButton(getString(R.string.settings_special_delete)) { _, _ -> EchoMuseRuntime.clearNumberRecords() }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
+    private fun confirmDeleteCard(entry: SlideEntry, delete: () -> Unit) {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.dialog_kept_card_title))
+            .setMessage(getString(R.string.dialog_kept_card_body, entry.title))
+            .setPositiveButton(getString(R.string.settings_special_delete)) { _, _ -> delete() }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
             .showChatDialog()
     }
