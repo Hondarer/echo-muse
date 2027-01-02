@@ -63,6 +63,7 @@ import jp.nuits.echomuse.audio.DisasterSound
 import jp.nuits.echomuse.audio.CallSoundPlayer
 import jp.nuits.echomuse.audio.DisasterSoundPlayer
 import jp.nuits.echomuse.audio.EarconPlayer
+import jp.nuits.echomuse.audio.MusicCapture
 import jp.nuits.echomuse.audio.ScreenSound
 import jp.nuits.echomuse.audio.VoiceTrack
 import jp.nuits.echomuse.phone.Dial
@@ -4321,6 +4322,7 @@ class EchoMuseService : Service() {
     }
 
     override fun onDestroy() {
+        MusicCapture.stop()
         EchoMuseRuntime.allowRingtone(false)
         EchoMuseRuntime.closeSoundPlayer()
         super.onDestroy()

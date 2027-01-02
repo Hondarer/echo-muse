@@ -169,7 +169,7 @@ put_in() {
     # shellcheck disable=SC2086
     overlays $OVERLAYS || return 1
     # The permission file first: Android does not start when the app is there without it.
-    echo "<permissions><privapp-permissions package=\"$HELPER_PKG\"><permission name=\"android.permission.BLUETOOTH_PRIVILEGED\"/></privapp-permissions></permissions>" >"$PRIVAPP.new" &&
+    echo "<permissions><privapp-permissions package=\"$HELPER_PKG\"><permission name=\"android.permission.BLUETOOTH_PRIVILEGED\"/><permission name=\"android.permission.CAPTURE_AUDIO_OUTPUT\"/><permission name=\"android.permission.MODIFY_AUDIO_ROUTING\"/></privapp-permissions></permissions>" >"$PRIVAPP.new" &&
         place "$PRIVAPP.new" "$PRIVAPP" 644 && sync &&
         folder "$HELPER" && copy "$HERE/EchoMusePhonebook.apk" "$HELPER/EchoMusePhonebook.apk" 644 || return 1
     # The contacts, the messages and the calls are behind interfaces that Android keeps from other apps.

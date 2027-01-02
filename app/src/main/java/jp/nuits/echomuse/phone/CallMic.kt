@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
+import jp.nuits.echomuse.audio.ScreenSound
 import java.io.Closeable
 import java.io.IOException
 
@@ -39,7 +41,12 @@ internal class EchoMic(private val loan: MicLoan) : CallMic {
     override fun read(): ShortArray? {
         val block = ShortArray(BLOCK)
         val count = record.read(block, 0, BLOCK, AudioRecord.READ_BLOCKING)
-        return if (count <= 0) null else if (count == BLOCK) block else block.copyOf(count)
+        if (count <= 0) return null
+        val samples = if (count == BLOCK) block else block.copyOf(count)
+        if (ScreenSound.recording) {
+            ScreenSound.micShorts(samples.copyOf(), CallSound.RATE, SystemClock.elapsedRealtime())
+        }
+        return samples
     }
 
     override fun close() {

@@ -9,6 +9,13 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_PRIVILEGED"
         tools:ignore="ProtectedPermissions" />
+    <uses-permission
+        android:name="android.permission.CAPTURE_AUDIO_OUTPUT"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission
+        android:name="android.permission.MODIFY_AUDIO_ROUTING"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android wants it from who asks the iPhone for its unread messages. The setup grants it after the restart. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -21,5 +28,9 @@
             android:name=".ContactsReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+        <service
+            android:name=".MediaCaptureService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
     </application>
 </manifest>

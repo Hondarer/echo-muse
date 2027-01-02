@@ -49,6 +49,7 @@ internal object ScreenSound {
         val mine = ++turn
         worker.schedule({ if (turn == mine) runCatching { finish() } }, MAX_MS, TimeUnit.MILLISECONDS)
         worker.schedule({ if (turn == mine) delete() }, MAX_MS + KEEP_MS, TimeUnit.MILLISECONDS)
+        MusicCapture.start(context)
         "OK: recording"
     }
 
@@ -61,6 +62,24 @@ internal object ScreenSound {
     fun discard(reply: (String) -> Unit) = answer(reply) {
         delete()
         "OK: deleted"
+    }
+
+    /** What the microphone heard until [endMs], as 16-bit mono samples at [rate]. */
+    fun micShorts(samples: ShortArray, rate: Int, endMs: Long) {
+        if (current == null) return
+        write {
+            val pcm = StereoSound.convert(samples, rate, 1)
+            it.hear(pcm, endMs - pcm.size / 2 * 1_000L / RealtimeVoiceCall.SAMPLE_RATE)
+        }
+    }
+
+    /** Sound that will be heard from [startMs] on, as 16-bit mono samples at [rate]. */
+    fun playShorts(source: Any, samples: ShortArray, rate: Int, startMs: Long) {
+        if (current == null) return
+        write {
+            val pcm = StereoSound.convert(samples, rate, 1)
+            it.play(source, pcm, startMs)
+        }
     }
 
     /** What the microphone heard until [endMs]. The array must not be changed. */
@@ -103,6 +122,7 @@ internal object ScreenSound {
     private fun finish() {
         val sound = current ?: return
         current = null
+        MusicCapture.stop()
         val lengthMs = sound.use { it.finish(SystemClock.elapsedRealtime()) }
         result = "OK: start_ms=${sound.startMs} length_ms=$lengthMs"
     }
@@ -110,6 +130,7 @@ internal object ScreenSound {
     private fun delete() {
         current?.let { sound -> runCatching { sound.close() } }
         current = null
+        MusicCapture.stop()
         result = null
         file?.delete()
     }
@@ -223,7 +244,13 @@ internal class StereoSound(file: File, val startMs: Long, private val maxMs: Lon
             val input = ShortArray(pcm.size / 2).also {
                 java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it)
             }
+            return convert(input, rate, channels)
+        }
+
+        /** To one channel at [RATE], from interleaved 16-bit samples. */
+        fun convert(input: ShortArray, rate: Int, channels: Int): ByteArray {
             val frames = input.size / channels
+            if (frames <= 0) return ByteArray(0)
             val out = java.nio.ByteBuffer.allocate((frames.toLong() * RATE / rate).toInt() * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             for (i in 0 until out.capacity() / 2) {
                 val at = i.toDouble() * rate / RATE

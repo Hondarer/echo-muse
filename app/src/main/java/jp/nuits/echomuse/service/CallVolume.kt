@@ -299,6 +299,23 @@ internal object CallVolume {
     @Synchronized
     fun muted(ctx: Context): Boolean = audio(ctx)?.let { state(ctx, it).v == 0f } ?: false
 
+    /**
+     * Linear gain to apply to captured A2DP music so its level relative to Muse's voice in [ScreenSound]
+     * matches what the user hears on the speaker. When [preVolume] is true, the captured PCM does not yet
+     * include Android's STREAM_MUSIC volume; when false, STREAM_MUSIC volume was already applied by AudioFlinger.
+     */
+    @Synchronized
+    fun musicGainForRecording(ctx: Context, preVolume: Boolean = true): Float {
+        val audio = audio(ctx) ?: return 1f
+        val now = state(ctx, audio)
+        val step = music(audio)
+        if (step <= 0 || now.v == 0f) return 0f
+        val curve = musicCurve(audio)
+        val voiceDb = curve.dbAt(now.v)
+        val db = if (preVolume) curve.db(step) - voiceDb else -voiceDb
+        return 10f.pow(db / 20f).coerceIn(0f, if (preVolume) 1f else 16f)
+    }
+
     /** Sets the volume of Echo Muse. The music follows it. */
     @Synchronized
     fun setPercent(ctx: Context, percent: Float) {
