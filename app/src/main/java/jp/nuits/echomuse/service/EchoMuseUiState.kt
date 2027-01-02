@@ -151,7 +151,7 @@ data class EchoMuseUiState(
     val remoteCameraEnabled: Boolean = false,
     /** Volume of the music during a call, in percent of its volume before the call. */
     val callMusicPercent: Int = CallVolume.DEFAULT_PERCENT,
-    /** How much louder than the music Muse's voice and the chimes are, in dB. */
+    /** How much quieter the music is than Echo Muse: Muse's voice, the notices and the chimes. In dB, see [CallVolume]. */
     val voiceBoost: Int = 0,
     /** Transparency of the white avatar background in percent. 0 keeps the original white. */
     val avatarTransparency: Int = 100,
@@ -211,7 +211,7 @@ data class EchoMuseUiState(
     val dial: Dial? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,
-    /** How loud that is, on the scale of the volume of the device. Null until the user chooses it: as loud as a conversation. */
+    /** How loud that is, on the scale of the volume of Echo Muse. Null until the user chooses it: as loud as a conversation. */
     val noticeVolume: Int? = null,
     /** The apps of the iPhone that have sent notifications, the latest first. */
     val noticeApps: List<NoticeApp> = emptyList(),

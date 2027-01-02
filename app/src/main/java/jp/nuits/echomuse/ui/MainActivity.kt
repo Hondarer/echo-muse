@@ -587,11 +587,12 @@ class MainActivity : Activity() {
         if (hasFocus) applyImmersiveFullscreen()
     }
 
-    /** During a call, the volume keys change Muse's voice instead of the lowered music. */
+    /** The volume keys change the volume of Echo Muse, and the music follows it. An iPhone call keeps them for itself. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
         if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(event)
-        if (EchoMuseRuntime.state.value.callPhase == CallPhase.IDLE) return super.dispatchKeyEvent(event)
+        val st = EchoMuseRuntime.state.value
+        if (st.phone != null && st.callPhase == CallPhase.IDLE) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) CallVolume.step(this, up)?.let { percent ->
             volumeToast?.cancel()
             volumeToast = Toast.makeText(this, getString(R.string.call_volume, percent), Toast.LENGTH_SHORT).also { it.show() }
@@ -1414,7 +1415,13 @@ class MainActivity : Activity() {
                 callMusicBar = bar
                 callMusicValue = value
             }
-        conversation.row(R.string.settings_row_voice_boost, 4)
+        conversation.row(R.string.settings_row_voice_boost, 4).apply {
+            // The Japanese name is a little wider than the room beside the slider.
+            (getChildAt(0) as TextView).apply {
+                maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(16, 22, 1, TypedValue.COMPLEX_UNIT_PX)
+            }
+        }
             .slider(
                 R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
                 EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
@@ -2974,7 +2981,7 @@ class MainActivity : Activity() {
         callMusicBar.progress = st.callMusicPercent / 5
         callMusicValue.text = getString(R.string.settings_transparency_percent, st.callMusicPercent)
         voiceBoostBar.progress = st.voiceBoost / 2
-        voiceBoostValue.text = getString(R.string.settings_voice_boost_db, st.voiceBoost)
+        voiceBoostValue.text = if (st.voiceBoost == 0) getString(R.string.settings_voice_boost_none) else getString(R.string.settings_voice_boost_db, st.voiceBoost)
         transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
         transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         val background = st.standbyBackground

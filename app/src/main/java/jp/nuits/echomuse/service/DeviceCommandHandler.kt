@@ -39,7 +39,7 @@ internal class DeviceCommandHandler(
                 val ctx = appContext() ?: throw CommandFailure("unavailable", "device unavailable")
                 val audio = ctx.getSystemService(AudioManager::class.java)
                     ?: throw CommandFailure("unavailable", "audio unavailable")
-                volumePayload(CallVolume.read(audio))
+                volumePayload(CallVolume.read(ctx, audio))
             }
             "echo_muse.audio.set_volume", "echo_muse.display.set_brightness" -> {
                 val value = (params.opt("percent") as? Number)?.toDouble()
@@ -54,13 +54,12 @@ internal class DeviceCommandHandler(
                     val audio = ctx.getSystemService(AudioManager::class.java)
                         ?: throw CommandFailure("unavailable", "audio unavailable")
                     if (audio.isVolumeFixed) throw CommandFailure("unsupported", "volume is fixed")
-                    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                     // Read under the same lock, so that the result is what get_volume returns next.
                     val reading = synchronized(CallVolume) {
-                        CallVolume.setLevel(ctx, audio, EchoMuseRuntime.levelForPercent(value.toInt(), max))
-                        CallVolume.read(audio)
+                        CallVolume.setPercent(ctx, value.toFloat())
+                        CallVolume.read(ctx, audio)
                     }
-                    if (reading.level == 0) closeSoundPlayer()
+                    if (reading.muted) closeSoundPlayer()
                     volumePayload(reading)
                 } else {
                     if (!Settings.System.canWrite(ctx)) {
@@ -116,9 +115,9 @@ internal class DeviceCommandHandler(
         }
     }
 
-    /** The same for get_volume and set_volume. The volume is the chosen one, also while a call lowers the music. */
+    /** The same for get_volume and set_volume: the volume of Echo Muse, and in music_percent the music now. */
     private fun volumePayload(volume: CallVolume.Reading) = JSONObject()
-        .put("percent", volume.percent(volume.level)).put("level", volume.level).put("max_level", volume.max)
+        .put("percent", volume.percent).put("level", volume.level).put("max_level", volume.max)
         .put("muted", volume.muted).put("call_lowering_music", volume.lowering)
-        .put("music_percent", volume.percent(volume.music))
+        .put("music_percent", volume.musicPercent)
 }
