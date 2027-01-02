@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
  *
  * On Android 11, music from a phone over Bluetooth ignores audio focus ducking, so the call lowers the music
  * stream itself. Muse's voice and the chimes play on the voice call stream, as loud as the music was before.
+ * A change on the phone during the call becomes the chosen volume, unless it only undoes the lowering.
  * The approach comes from MuseRooms, see THIRD_PARTY_NOTICES.md.
  */
 internal object CallVolume {
@@ -28,7 +29,7 @@ internal object CallVolume {
     private const val MAX_REPEATS = 3
     private const val TAG = "EchoMuse"
 
-    /** [level] is the volume the user chose, and [lowered] the one that the call set. */
+    /** [level] is the volume the user chose, and [lowered] the one that the music has during the call. */
     internal data class Ducked(val level: Int, val lowered: Int)
 
     private var ducked: Ducked? = null
@@ -62,28 +63,48 @@ internal object CallVolume {
         if (level == 0 || percent == 0) 0 else (level * percent / 100.0).roundToInt().coerceAtLeast(1)
 
     /**
-     * The volume to return to, or null to keep [current] because someone else changed it.
-     * A phone may answer the change with its own rounded volume, so one step is not a change.
+     * The volume to return to, or null to keep [current], which changed while the app was away or before its
+     * broadcast arrived. A phone may answer the change with its own rounded volume, so one step is not a change.
      */
     internal fun levelAfterCall(current: Int, ducked: Ducked): Int? =
-        ducked.level.takeIf { ducked.level != ducked.lowered && abs(current - ducked.lowered) <= 1 }
+        ducked.level.takeIf { abs(current - ducked.lowered) <= 1 }
+
+    /** What a change of the music volume during a call means. */
+    internal enum class Change {
+        /** Rounding by the phone, or no change. */
+        NONE,
+        /** A phone undid the lowering. The chosen volume stays. */
+        LOWER_AGAIN,
+        /** Somebody used the phone. Its volume becomes the chosen one. */
+        CHOSEN,
+    }
 
     /**
-     * A phone that starts to play sends its own volume, which undoes the lowering. Returns the volume to go back to
-     * after the call if the music has to be lowered again, or null to leave [current] alone, because someone may
-     * have turned up the music on the phone. That goes in steps, while a phone that starts to play jumps from
-     * [previous] to the volume that it had before the call. Either may be off by one from rounding.
+     * Whether [current] is only a phone rounding [Ducked.lowered]. One step while the music is really lowered or
+     * has just started, and none otherwise, as the app then changed nothing.
      */
-    internal fun levelToLowerAgain(current: Int, previous: Int, ducked: Ducked, justStarted: Boolean): Int? {
+    internal fun rounding(current: Int, ducked: Ducked, justStarted: Boolean): Boolean =
+        abs(current - ducked.lowered) <= if (justStarted || ducked.level != ducked.lowered) 1 else 0
+
+    /**
+     * A phone that starts to play sends its own volume, which undoes the lowering. So does a phone that jumps from
+     * [previous] back to about the volume before the call. Any other change to [current] comes from somebody at the phone.
+     */
+    internal fun change(current: Int, previous: Int, ducked: Ducked, justStarted: Boolean): Change {
         val quiet = ducked.lowered + 1
-        val sameAsBefore = abs(current - ducked.level) <= 1
         return when {
-            current <= quiet -> null
-            sameAsBefore && (justStarted || previous <= quiet) -> ducked.level
-            justStarted -> current
-            else -> null
+            rounding(current, ducked, justStarted) -> Change.NONE
+            justStarted -> Change.LOWER_AGAIN
+            abs(current - ducked.level) <= 1 && current > quiet && previous <= quiet -> Change.LOWER_AGAIN
+            else -> Change.CHOSEN
         }
     }
+
+    /** A phone that keeps raising the volume keeps it. The chosen volume stays for the voice and after the call. */
+    internal fun givenUp(current: Int, ducked: Ducked) = Ducked(ducked.level, current)
+
+    /** The music where somebody set it on the phone, as the chosen volume. */
+    internal fun chosen(current: Int) = Ducked(current, current)
 
     /** The quietest index that reaches [target] dB, and the gain that takes away the excess. */
     internal fun voiceLevel(target: Float, indices: IntRange, db: (Int) -> Float): Pair<Int, Float> {
@@ -126,7 +147,7 @@ internal object CallVolume {
         volumeChanged(ctx)
     }
 
-    /** Lowers music that started during a call. */
+    /** Lowers music that started during a call, or takes a change on the phone as the chosen volume. */
     @Synchronized
     fun volumeChanged(ctx: Context) {
         val last = ducked ?: return
@@ -135,11 +156,33 @@ internal object CallVolume {
         val current = audio.getStreamVolume(MUSIC)
         val previous = lastMusic
         lastMusic = current
-        val level = levelToLowerAgain(current, previous, last, justStarted) ?: return
-        if (repeats == 0) return
-        repeats--
-        // Muse keeps the volume that the call began with.
-        lower(ctx, audio, level, withVoice = false)
+        when (change(current, previous, last, justStarted)) {
+            Change.NONE -> Unit
+            Change.LOWER_AGAIN -> if (repeats == 0) keep(ctx, givenUp(current, last)) else {
+                repeats--
+                // Muse keeps the chosen volume.
+                lower(ctx, audio, last.level, withVoice = false)
+            }
+            Change.CHOSEN -> {
+                keep(ctx, chosen(current))
+                matchVoice(ctx)
+            }
+        }
+    }
+
+    /** The volume as Muse sees it: [level] is the chosen one, and [music] what the music stream has now. */
+    internal data class Reading(val level: Int, val max: Int, val muted: Boolean, val lowering: Boolean, val music: Int) {
+        fun percent(level: Int) = (level * 100.0 / max.coerceAtLeast(1)).roundToInt()
+    }
+
+    /** All at once, so that a change in between cannot mix two volumes. */
+    @Synchronized
+    fun read(audio: AudioManager): Reading {
+        val last = ducked
+        return Reading(
+            level(audio), audio.getStreamMaxVolume(MUSIC), muted(audio),
+            lowering = last != null && last.level != last.lowered, music = audio.getStreamVolume(MUSIC),
+        )
     }
 
     /** The music volume that the user chose, even while a call lowers it. */
@@ -224,11 +267,15 @@ internal object CallVolume {
     private fun lower(ctx: Context, audio: AudioManager, level: Int, withVoice: Boolean = true) {
         val next = Ducked(level, lowered(level, musicPercent))
         // Saved before the change, so that an app that stops in between still restores the music.
-        prefs(ctx).edit().putInt("level", next.level).putInt("lowered", next.lowered).apply()
-        ducked = next
+        keep(ctx, next)
         if (withVoice) matchVoice(ctx)
         lastMusic = next.lowered
         set(audio, MUSIC, next.lowered)
+    }
+
+    private fun keep(ctx: Context, next: Ducked) {
+        prefs(ctx).edit().putInt("level", next.level).putInt("lowered", next.lowered).apply()
+        ducked = next
     }
 
     private fun set(audio: AudioManager, stream: Int, index: Int) {

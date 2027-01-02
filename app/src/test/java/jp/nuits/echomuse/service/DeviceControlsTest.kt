@@ -5,6 +5,7 @@ import jp.nuits.muse.audio.AndroidSoundPlayer
 import jp.nuits.muse.audio.SoundPlayer
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.LinkSession
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -96,6 +97,7 @@ class DeviceControlsTest {
                 "echo_muse.night_mode.status",
                 "echo_muse.night_mode.set",
                 "echo_muse.log.read",
+                "echo_muse.audio.get_volume",
                 "echo_muse.audio.set_volume",
                 "echo_muse.display.set_brightness",
                 "echo_muse.speaker.status",
@@ -220,6 +222,25 @@ class DeviceControlsTest {
         assertEquals(15, EchoMuseRuntime.levelForPercent(100, 15))
         assertEquals(128, EchoMuseRuntime.levelForPercent(50, 255))
         assertEquals(255, EchoMuseRuntime.levelForPercent(100, 255))
+    }
+
+    @Test fun getVolumeIsRejectedWithoutPairing() {
+        val handler = DeviceCommandHandler(MutableStateFlow(EchoMuseUiState()), { null }, { null }, {})
+        for (owner in listOf(null, "other")) {
+            val failure = expectFailure { handler.executeDeviceCommand("echo_muse.audio.get_volume", JSONObject(), owner) }
+            assertEquals("unpaired", failure.code)
+        }
+        assertEquals("unpaired", expectFailure { EchoMuseRuntime.executeDeviceCommand("echo_muse.audio.get_volume", JSONObject()) }.code)
+        assertEquals("echo_muse.audio.get_volume ok", CallDiagnostics.message("echo_muse.audio.get_volume", "ok"))
+    }
+
+    @Test fun relativeVolumeChangesReadTheVolumeFirst() {
+        val tools = dummyCommands().associateBy { it.name }
+        val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
+        fun description(name: String) = field.get(tools.getValue(name)) as String
+        assertTrue(description("echo_muse.audio.set_volume").contains("read echo_muse.audio.get_volume first"))
+        assertTrue(description("echo_muse.audio.get_volume").contains("music_percent may be lower"))
+        assertTrue(requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide).contains("`echo_muse.audio.set_volume` (`.get_volume` first)"))
     }
 
     @Test fun theWakeWordPausesForASoundOnlyIfTheUserWantsIt() {

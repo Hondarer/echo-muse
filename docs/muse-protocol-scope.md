@@ -342,9 +342,11 @@ With the calls of the iPhone set up ([phone-calls.md](phone-calls.md)), Muse can
 
 ## Volume and screen brightness
 
-Both commands take an integer from 0 to 100 in `percent`.
+`echo_muse.audio.set_volume` and `echo_muse.display.set_brightness` take an integer from 0 to 100 in `percent`. `echo_muse.audio.get_volume` takes no arguments and changes nothing.
 
-- `echo_muse.audio.set_volume` rounds the media volume to the nearest available step and returns the resulting volume. 0 mutes the audio. During a call, it sets the volume of Muse's voice and the volume that the music returns to.
+- `echo_muse.audio.set_volume` rounds the media volume to the nearest available step and returns the resulting volume, with the same fields as `echo_muse.audio.get_volume`. 0 mutes the audio. During a call, it sets the volume of Muse's voice and the volume that the music returns to.
+- `echo_muse.audio.get_volume` returns the volume that the user chose in `percent`, `level` and `max_level`, and `muted`, `call_lowering_music` and `music_percent`, the music stream as it is now. During a call, `percent` stays the chosen volume while `music_percent` can be lower. Muse reads it before a relative change such as "a little louder". It also works when the volume is fixed, where `set_volume` returns `unsupported`.
+- During a call, a change of the volume on a phone over Bluetooth becomes the chosen volume at once, and the music stays as it is. A phone that only undoes the lowering, as it starts to play or returns to its volume before the call, is lowered again up to three times. After that its music stays, but the end of the call still returns to the chosen volume. One step counts as rounding. The implementation is in [CallVolume.kt](../app/src/main/java/jp/nuits/echomuse/service/CallVolume.kt).
 - `echo_muse.display.set_brightness` switches brightness for the entire device to manual. 0 represents the minimum brightness. While night dimming is active, the dimmed display takes precedence except during calls.
 
 ## Permissions required for actions and responses to Muse

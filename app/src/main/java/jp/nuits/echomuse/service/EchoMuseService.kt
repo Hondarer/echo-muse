@@ -837,9 +837,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 - `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
-- `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100%.
+- `echo_muse.audio.set_volume` (`.get_volume` first) and `echo_muse.display.set_brightness`: 0-100%.
 - For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
-- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait. Do not repeat it or claim success. The device then retries once and shows the result."""
+- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait. Do not repeat or claim success. The device retries once and shows the result."""
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -3835,8 +3835,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 ),
             ) { params -> invokeGuarded("echo_muse.display.card", params) },
             Command(
+                name = "echo_muse.audio.get_volume",
+                description = "Get the volume of this Echo Show in percent: the one the user chose, which your voice has. " +
+                    "During a call, music_percent may be lower, because the call lowers the music. " +
+                    "Read it before a relative change such as \"a little louder\", then call echo_muse.audio.set_volume. $PRIORITY",
+            ) { params -> invokeGuarded("echo_muse.audio.get_volume", params) },
+            Command(
                 name = "echo_muse.audio.set_volume",
-                description = "Set the volume of this Echo Show, also of your voice in a call, to the nearest supported step. Zero mutes playback. $PRIORITY",
+                description = "Set the volume of this Echo Show, also of your voice in a call, to the nearest supported step. Zero mutes playback. " +
+                    "For a relative change such as \"a little louder\", read echo_muse.audio.get_volume first. " +
+                    "During a call, the volume is the chosen one that the music returns to, not music_percent. $PRIORITY",
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },
             Command(
