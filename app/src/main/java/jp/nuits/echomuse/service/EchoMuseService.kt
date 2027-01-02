@@ -1949,6 +1949,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 else -> false
             }
         }
+
+        override fun loadNext(from: Drawable, show: (Drawable?) -> Unit) {
+            scope.launch { show(standbyDeck?.next(from)) }
+        }
+
+        override fun goNext(from: Drawable, to: Drawable): Boolean {
+            // What the user pressed before must not open over it.
+            browseJob?.cancel()
+            return standbyDeck?.goNext(from, to) == true
+        }
     }
 
     /** The user touched the clock beside a card. */

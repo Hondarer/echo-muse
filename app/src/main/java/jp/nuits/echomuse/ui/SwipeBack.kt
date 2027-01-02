@@ -13,7 +13,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * When a finger that moves to the right leads back. To try other values without a new build:
+ * When a finger that moves to the right leads back, or one that moves to the left to the next card. To try other values without a new build:
  * `adb shell settings put global echo_muse_swipe 0.2,400,24,1.5`, and `settings delete global echo_muse_swipe` for these ones.
  */
 internal data class SwipeFeel(
@@ -23,7 +23,7 @@ internal data class SwipeFeel(
     val fast: Float = 400f,
     /** A touch that slips a little is fast, too. */
     val least: Float = 24f,
-    /** How much more to the right than up or down. */
+    /** How much more to the side than up or down. */
     val aslant: Float = 1.5f,
 ) {
     companion object {
@@ -38,22 +38,27 @@ internal data class SwipeFeel(
 }
 
 /**
- * A finger that moves to the right and so leads back. The first few pixels decide: up, down, to the left and aslant is something else, until the finger goes up.
+ * A finger that moves to the right and so leads back, or to the left and so leads to the [next] card where there is one. The first few pixels decide:
+ * up, down and aslant is something else, until the finger goes up.
  * The view that has the cards passes all touches on, and takes them away from what is in it once this has begun.
  */
 internal class Swipe(
     private val context: Context,
     /** The finger went down here and now moves to the right. Returns false if nothing leads back. */
     private val begin: (Float, Float) -> Boolean,
-    /** The share of the width of a card. */
+    /** The share of the width of a card, in the direction in which the finger began. */
     private val move: (Float) -> Unit,
     /** True if the finger went far enough, or fast. */
     private val end: (Boolean) -> Unit,
+    /** As [begin], for a finger that moves to the left. */
+    private val next: () -> Boolean = { false },
 ) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var feel = SwipeFeel()
     private var watching = false
     private var going = false
+    /** 1 to the right, -1 to the left. */
+    private var side = 1
     private var x = 0f
     private var y = 0f
     /** On the screen, because the cards can move with Muse meanwhile. */
@@ -97,10 +102,10 @@ internal class Swipe(
                 // A quick finger can go up before any movement was told.
                 go(event)
                 if (!going) return false.also { stop(false) }
-                val way = event.rawX - rawX
-                val speed = speed(event)
+                val way = side * (event.rawX - rawX)
+                val speed = side * speed(event)
                 val far = way >= feel.least && speed >= feel.fast || way >= feel.far * MusePictures.WIDTH && speed > -feel.fast
-                log(event, "speed=${speed.toInt()} ${if (far) "back" else "stays"}")
+                log(event, "speed=${speed.toInt()} ${if (!far) "stays" else if (side > 0) "back" else "next"}")
                 stop(far)
                 return true
             }
@@ -118,12 +123,14 @@ internal class Swipe(
             val right = event.rawX - rawX
             val down = event.rawY - rawY
             if (hypot(right, down) <= slop) return
-            val aside = right > feel.aslant * abs(down)
-            going = aside && begin(x, y)
+            val aside = abs(right) > feel.aslant * abs(down)
+            side = if (right > 0) 1 else -1
+            // Android has gestures of its own at the right edge, too.
+            going = aside && if (right > 0) begin(x, y) else rawX < context.resources.displayMetrics.widthPixels - EDGE && next()
             watching = going
             from = event.rawX
-            if (right > 0 && !aside) log(event, "aslant")
-        } else move((event.rawX - from) / MusePictures.WIDTH)
+            if (right != 0f && !aside) log(event, "aslant")
+        } else move(side * (event.rawX - from) / MusePictures.WIDTH)
     }
 
     /** Over the last moment, in pixels in a second. A finger that rests before it goes up has none. */
@@ -150,15 +157,19 @@ internal class Swipe(
     }
 }
 
-/** Reads what is above a card, and goes there. The screen may be another one when that is ready. */
+/** Reads what is above a card or comes after it, and goes there. The screen may be another one when that is ready. */
 internal interface CardAbove {
     /** [show] runs on any thread, or never if there is nothing. */
     fun load(view: String, show: (Drawable) -> Unit)
     /** The user has gone from one card to the other. Returns false if the first one is not there any more. */
     fun go(from: Drawable, to: Drawable): Boolean
+    /** Draws the card whose turn comes after the one that is shown, [from]. [show] runs on any thread, with null if there is no other one or [from] does not lead on. */
+    fun loadNext(from: Drawable, show: (Drawable?) -> Unit) = show(null)
+    /** As [go], to the card of [loadNext]. */
+    fun goNext(from: Drawable, to: Drawable): Boolean = false
 }
 
-/** Lets the cards of a view follow a [Swipe] back to the one above, and the card for calling somebody to the one that led to it. */
+/** Lets the cards of a view follow a [Swipe] back to the one above or on to the next one, and the card for calling somebody to the one that led to it. */
 internal class CardSwipe(
     private val slide: CardSlide, private val dial: DialCard, private val above: CardAbove,
     /** The view with the card, and the one that is free. Null if there is no card or something else covers it. */
@@ -168,8 +179,13 @@ internal class CardSwipe(
 ) {
     private var share = 0f
     /** What the finger moves away from. */
-    private var card: PagePicture? = null
-    private var parent: Drawable? = null
+    private var card: Drawable? = null
+    /** Where it moves to. */
+    private var target: Drawable? = null
+    /** It goes on to the next card and not back. */
+    private var onward = false
+    /** There is no next card, so the present one gives way only a little. */
+    private var stuck = false
     /** Tells a late card that the finger has left. */
     private var count = 0
     /** The finger has gone back already, but the card is not there yet. */
@@ -193,50 +209,73 @@ internal class CardSwipe(
         }
         val picture = view.drawable as? PagePicture ?: return false
         val up = picture.up ?: return false
+        onward = false
+        follow(view, spare, picture) { show -> above.load(up, show) }
+        return true
+    }
+
+    /** As [begin], for the next card. */
+    fun next(): Boolean {
+        share = 0f
+        forget()
+        val (view, spare) = views() ?: return false
+        if (dial.isShown) return false
+        val picture = view.drawable ?: return false
+        onward = true
+        follow(view, spare, picture) { show -> above.loadNext(picture, show) }
+        return true
+    }
+
+    /** Both cards follow the finger as soon as the other one is there. */
+    private fun follow(view: CallPictureView, spare: CallPictureView, picture: Drawable, load: ((Drawable?) -> Unit) -> Unit) {
         val mine = ++count
         val start = SystemClock.uptimeMillis()
         card = picture
-        above.load(up) { found ->
+        load { found ->
             view.post {
                 val ms = SystemClock.uptimeMillis() - start
-                Log.i(Swipe.TAG, "card above after $ms ms${if (waits) ", the finger has gone" else ""}")
+                Log.i(Swipe.TAG, "card ${if (onward) "after it" else "above"} after $ms ms${if (waits) ", the finger has gone" else ""}")
                 if (mine != count || views()?.first !== view || view.drawable !== picture || dial.isShown || slide.running) return@post
-                if ((found as? PagePicture)?.let { it.depth >= picture.depth } != false || waits && ms > WAIT_MS) return@post forget()
-                parent = found
+                if (waits && ms > WAIT_MS) return@post forget()
+                if (!onward && (found as? PagePicture)?.let { it.depth >= (picture as PagePicture).depth } != false) return@post forget()
+                // A quick finger has gone, so nothing could give way to it.
+                if (found == null && waits) return@post forget()
+                target = found
+                stuck = found == null
                 spare.animate().cancel()
                 spare.alpha = 1f
                 spare.setImageDrawable(found)
-                slide.hold(view, spare, forward = false) { arrived ->
+                slide.hold(view, spare, forward = onward) { arrived ->
                     held = false
                     (if (arrived) view else spare).clear()
                 }
                 held = true
-                if (waits) end(true) else slide.drag(share)
+                if (waits) end(true) else move(share)
             }
         }
-        return true
     }
 
     fun move(share: Float) {
         this.share = share
-        if (held) slide.drag(share)
+        if (held) slide.drag(if (stuck) share * GIVES else share)
     }
 
     fun end(far: Boolean) {
         // A quick finger is gone before the card is there. It goes on as soon as it is.
-        if (far && !held && card != null && parent == null) {
+        if (far && !held && card != null && target == null) {
             waits = true
             return
         }
         val from = card
-        val to = parent
+        val to = target
+        val on = onward
         forget()
         // Something has ended the movement.
         if (!held) return
         if (from == null) {
             slide.release(far)
             if (far) dial.leave()
-        } else slide.release(far && to != null && above.go(from, to) { turn(it) })
+        } else slide.release(far && to != null && go(from, to, on))
     }
 
     /** What is still on its way does not count any more, because the user touches something again. */
@@ -244,13 +283,14 @@ internal class CardSwipe(
         count++
         waits = false
         card = null
-        parent = null
+        target = null
+        stuck = false
     }
 
     /** The first is there before anything draws the screen again, so the second does not move once more. */
-    private fun CardAbove.go(from: Drawable, to: Drawable, turn: (Drawable) -> Unit): Boolean {
+    private fun go(from: Drawable, to: Drawable, on: Boolean): Boolean {
         turn(to)
-        return go(from, to).also { if (!it) turn(from) }
+        return (if (on) above.goNext(from, to) else above.go(from, to)).also { if (!it) turn(from) }
     }
 
     /** Whether the card for calling somebody already leaves with the finger. */
@@ -259,5 +299,7 @@ internal class CardSwipe(
     private companion object {
         /** Later than that, the user does not expect it any more. */
         const val WAIT_MS = 1_500L
+        /** The share of the way of the finger. */
+        const val GIVES = .15f
     }
 }

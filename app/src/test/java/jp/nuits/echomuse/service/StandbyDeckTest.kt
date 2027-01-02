@@ -161,6 +161,60 @@ class StandbyDeckTest {
         assertEquals("weather", after(1_000))
     }
 
+    private suspend fun swipe(): Boolean {
+        val from = state.value.standbyCard!!
+        return deck.next(from)?.let { deck.goNext(from, it) } == true
+    }
+
+    @Test fun aSwipeLeadsToTheNextCard() = runBlocking {
+        there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.NEWS to "")
+        broken = setOf(CardKind.WEATHER)
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        assertTrue(swipe())
+        assertEquals("what fails is left out", "news", shown)
+        // It stays as long as a touched one, and the others follow it.
+        assertEquals("news", after(29_000))
+        assertEquals("summary", after(1_000))
+        assertEquals("summary", after(9_000))
+        broken = emptySet()
+        assertEquals("weather", after(1_000))
+        assertTrue(swipe())
+        assertTrue(swipe())
+        assertEquals("summary", shown)
+        // What the user changed within the card does not count as another one.
+        deck.open(Picture("summary later"), state.value.standbyCard)
+        there = listOf(CardKind.SUMMARY to "")
+        assertFalse(swipe())
+        assertEquals("summary later", shown)
+    }
+
+    @Test fun aSwipeLeadsOnFromWhatArrived() = runBlocking {
+        there = listOf(CardKind.SUMMARY to "")
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        deck.arrive(Picture("news"))
+        assertTrue(swipe())
+        assertEquals("summary", shown)
+        assertFalse(state.value.cardArrived)
+        // Not while the cards are off.
+        state.update { it.copy(cards = it.cards.copy(enabled = false)) }
+        deck.arrive(Picture("news"))
+        assertFalse(swipe())
+        assertEquals("news", shown)
+    }
+
+    @Test fun aSwipeDoesNotCoverWhatHasComeMeanwhile() = runBlocking {
+        assertNull(after(0))
+        assertEquals("summary", after(30_000))
+        val from = state.value.standbyCard!!
+        val to = deck.next(from)!!
+        deck.arrive(Picture("news"))
+        assertFalse(deck.goNext(from, to))
+        assertEquals("news", shown)
+        assertNull(deck.next(from))
+    }
+
     @Test fun returnsToTheOnlyCard() = runBlocking {
         state.update { it.copy(cards = it.cards.copy(kinds = setOf(CardKind.SUMMARY))) }
         assertNull(after(0))

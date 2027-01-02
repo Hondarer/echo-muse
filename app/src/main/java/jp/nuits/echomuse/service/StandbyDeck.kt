@@ -95,6 +95,12 @@ internal class StandbyDeck(
 
     private var last: StandbyCard? = null
     @Volatile private var until = 0L
+    /** The card on the screen if it came in its turn, also after the user has changed something in it. Null for any other one. */
+    private var current: StandbyCard? = null
+    /** The least [depth] since a card came by itself. What is deeper is a page that the user opened. */
+    private var base = 0
+    /** What [next] has drawn last. */
+    @Volatile private var ahead: Pair<StandbyCard, Drawable>? = null
     /** The user has just returned, so the screen without a card comes first. */
     private var returned = true
     /** The user goes on to the next card. */
@@ -150,10 +156,17 @@ internal class StandbyDeck(
             return false
         }
         currentCoroutineContext().ensureActive()
+        return take(card, picture, settings)
+    }
+
+    /** The [card] has its turn now. The time and the swipes of the user come from different threads. */
+    @Synchronized private fun take(card: StandbyCard, picture: Drawable, settings: CardSettings): Boolean {
         // Drawing takes a moment, and the user may have touched the card before.
         if (clock() < until) return true
         last = card
         until = clock() + settings.seconds * 1_000L
+        current = card
+        base = depth(picture)
         state.update { if (shown(it)) it.copy(standbyCard = picture, openNotice = null, cardArrived = false) else it }
         return true
     }
@@ -178,6 +191,29 @@ internal class StandbyDeck(
     /** How long what is shown still stays. */
     val leftMs get() = until - clock()
 
+    private fun depth(picture: Drawable?) = (picture as? PagePicture)?.depth ?: 0
+
+    /** Draws the card after [from] for a finger that moves to the left. Null on a page that the user opened, and if there is no other card. */
+    suspend fun next(from: Drawable): Drawable? {
+        val st = state.value
+        if (st.standbyCard !== from || !shown(st) || depth(from) > base) return null
+        val here = current
+        return after(cards(st.cards.kinds)).filterNot { it.kind == here?.kind && it.name == here.name }
+            .firstNotNullOfOrNull { card -> draw(card)?.let { card to it } }.also { ahead = it }?.second
+    }
+
+    /** The user went on from the card [from] to [to], which [next] has drawn. It stays as long as one that was opened by hand, and the others follow it. Returns false if another card has come meanwhile. */
+    @Synchronized fun goNext(from: Drawable, to: Drawable): Boolean {
+        val card = ahead?.takeIf { it.second === to }?.first ?: return false
+        val st = state.value
+        if (st.standbyCard !== from || st.openNotice != null || !shown(st)) return false
+        ahead = null
+        until = clock()
+        take(card, to, st.cards)
+        hold()
+        return state.value.standbyCard === to
+    }
+
     /** The user touched the card, so it stays as long as one that was opened by hand, also if the touch opens nothing. */
     fun hold() {
         val st = state.value
@@ -189,6 +225,9 @@ internal class StandbyDeck(
     fun open(picture: Drawable, from: Drawable? = null) {
         hold()
         if (from != null) (picture as? PagePicture)?.openedFrom(from)
+        // Above the card that came by itself, there is another one.
+        if (depth(picture) < base) current = null
+        base = minOf(base, depth(picture))
         state.update { if (it.standbyCard != null) it.copy(standbyCard = picture) else it }
     }
 
@@ -216,7 +255,14 @@ internal class StandbyDeck(
         until = clock() + state.value.cards.restSeconds * 1_000L
         var shown = false
         state.update { st -> fits(st).let { shown = it; if (it) st.copy(standbyCard = picture, cardArrived = true, cardAtNight = atNight) else st } }
+        if (shown) other(picture)
         return shown
+    }
+
+    /** A [picture] is there that is not in its turn. */
+    private fun other(picture: Drawable) {
+        current = null
+        base = depth(picture)
     }
 
     /**
@@ -228,6 +274,7 @@ internal class StandbyDeck(
         // A photo opens in the same place, but it is not a card.
         if (picture !is ExplainedPicture) return ended
         until = clock() + ended.cards.restSeconds * 1_000L
+        other(picture)
         return ended.copy(alertPanel = null, standbyCard = picture, openNotice = null, cardArrived = true, cardAtNight = ended.nightDimEnabled)
     }
 
