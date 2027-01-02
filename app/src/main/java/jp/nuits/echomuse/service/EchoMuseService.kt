@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -569,8 +570,22 @@ object EchoMuseRuntime {
     /** Lends the microphone to calls of the iPhone. */
     private val micLoan = MicLoan()
     internal var phone: EchoPhone? = null
+    private val phoneRing = PhoneRing()
+    /** Echo Muse's own ringtone. It follows [state], so that the test state phone_ringing rings too. */
+    private val ringer = Ringer(
+        due = { phoneRing.due(_state.value, DisasterSoundPlayer.sounding.value, museLeft(), SystemClock.elapsedRealtime()) },
+        prepare = { appContext?.let(CallVolume::matchVoice) },
+        ownSound = { on -> SystemClock.elapsedRealtime().let { if (on) room.beginOwnSound(it) else room.endOwnSound(it) } },
+    )
     @Volatile private var phoneBook: PhoneBook? = null
         private set
+    /** Whether [CallVolume] still has the volume of a call of Muse. The ringtone waits for the usual one. */
+    @Volatile private var callVolumeLowered = false
+
+    /** What the ringtone waits for. The microphone goes to Muse until [CallInput] sees the call ended. */
+    private fun museLeft() = PhoneRing.Muse(
+        listens = activeCallGen != 0L, closing = closingCallJob?.isCompleted == false, lowered = callVolumeLowered, chimeMs = EarconPlayer.busyMs(),
+    )
 
     private val capture = AudioCaptureLoop(
         scope, _state, preRollBuffer, wakeCalls, room, micLoan,
@@ -868,6 +883,8 @@ object EchoMuseRuntime {
 
     private fun phoneChanged(call: PhoneCall?) {
         if (call != null) dialingUntil = 0L
+        // Before the state changes: the ringtone follows the state as well, but may not see a short stage there.
+        phoneRing.follow(call, SystemClock.elapsedRealtime())
         val before = _state.getAndUpdate {
             it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number },
                 phonePhoto = it.phonePhoto.takeIf { _ -> call == null || call.number == it.phone?.number })
@@ -882,6 +899,15 @@ object EchoMuseRuntime {
         if (synchronized(callLock) { isCallActive }) hangupCall("phone_call")
         wakeDisplayAndBringToFront()
     }
+
+    /** The user answers or declines, or the sound of a call is about to come here. */
+    private fun ringOff() {
+        phoneRing.press()
+        ringer.hush()
+    }
+
+    /** Only while the service runs. */
+    internal fun allowRingtone(on: Boolean) = if (on) ringer.open() else ringer.close()
 
     private fun isCallGenActive(gen: Long): Boolean =
         gen != 0L && activeCallGen == gen
@@ -964,7 +990,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
                 // Read before a call or a card needs them.
                 if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::phoneCallEnded, ::dialBegins, ::checkDial)
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::phoneCallEnded, ::dialBegins, ::checkDial, ::ringOff)
                 val data = IphoneData(ctx, phoneBook).also {
                     it.busy = { onPhone || dialing || _state.value.iphoneNotice?.ringing == true }
                     it.start()
@@ -994,8 +1020,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val (level, ratio) = CallVolume.start(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE))
                 _state.update { it.copy(musicLevel = level, noticeRatio = ratio ?: it.noticeRatio) }
                 scope.launch {
+                    // Each change is cheap to look at.
+                    combine(state, DisasterSoundPlayer.sounding) { st, _ -> st }.collect {
+                        phoneRing.follow(it.phone, SystemClock.elapsedRealtime())
+                        ringer.changed()
+                    }
+                }
+                scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
+                        callVolumeLowered = inCall
+                        ringer.changed()
                     }
                 }
                 watchMusicVolume(ctx)
@@ -4276,6 +4311,7 @@ class EchoMuseService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         ScreenSound.clean(this)
         EchoMuseRuntime.initialize(this)
+        EchoMuseRuntime.allowRingtone(true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -4285,6 +4321,7 @@ class EchoMuseService : Service() {
     }
 
     override fun onDestroy() {
+        EchoMuseRuntime.allowRingtone(false)
         EchoMuseRuntime.closeSoundPlayer()
         super.onDestroy()
     }

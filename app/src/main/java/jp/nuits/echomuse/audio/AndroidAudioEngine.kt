@@ -162,13 +162,30 @@ object EarconPlayer {
     }
 
     /** Three rising bell tones that ring out, unlike the shorter call chimes. */
-    private val noticeChimePcm: ByteArray by lazy {
+    internal val noticeChimePcm: ByteArray by lazy {
         synthesize(
             totalDurationMs = 900,
             tones = listOf(
                 ToneSpec(freqHz = 659.25, durationMs = 420, startOffsetMs = 0, amplitude = 0.40, decayRate = 6.0),
                 ToneSpec(freqHz = 783.99, durationMs = 420, startOffsetMs = 160, amplitude = 0.40, decayRate = 6.0),
                 ToneSpec(freqHz = 1046.50, durationMs = 580, startOffsetMs = 320, amplitude = 0.44, decayRate = 5.0),
+            ),
+        )
+    }
+
+    /**
+     * Rings for a call of the iPhone, once in each cycle of the ringtone. Bell tones that go up and come back down to a
+     * long last one, unlike the chimes that only rise or fall, and louder than them, to be heard across the room.
+     */
+    internal val ringtonePcm: ByteArray by lazy {
+        synthesize(
+            totalDurationMs = 1_200,
+            tones = listOf(
+                ToneSpec(freqHz = 783.99, durationMs = 420, startOffsetMs = 0, amplitude = 0.42, decayRate = 6.0),
+                ToneSpec(freqHz = 987.77, durationMs = 420, startOffsetMs = 130, amplitude = 0.42, decayRate = 6.0),
+                ToneSpec(freqHz = 1174.66, durationMs = 480, startOffsetMs = 260, amplitude = 0.44, decayRate = 5.5),
+                ToneSpec(freqHz = 987.77, durationMs = 420, startOffsetMs = 420, amplitude = 0.40, decayRate = 6.0),
+                ToneSpec(freqHz = 783.99, durationMs = 600, startOffsetMs = 600, amplitude = 0.48, decayRate = 4.0),
             ),
         )
     }
@@ -207,6 +224,8 @@ object EarconPlayer {
     internal fun playIphoneNotice(wanted: () -> Boolean) = playPcm(iphoneNoticePcm, CallVolume.VOICE_USAGE, wanted = wanted)
     /** The sound of [playWakeChime]. Returns when it has ended. */
     internal fun playSample(wanted: () -> Boolean) = playPcm(wakeChimePcm, CallVolume.VOICE_USAGE, wanted = wanted)
+    /** One ring of [ringtonePcm]. Returns when it has ended, or as soon as it is no longer [wanted]. */
+    internal fun playRingtone(wanted: () -> Boolean) = playPcm(ringtonePcm, CallVolume.VOICE_USAGE, wanted = wanted)
     fun playShutter() = playPcmAsync(shutterPcm)
     fun playRecordStart() = playPcmAsync(recordStartPcm)
     fun playRecordEnd() = playPcmAsync(recordEndPcm)
@@ -298,6 +317,10 @@ object EarconPlayer {
         return end - now
     }
 
+    /** In how many ms the sounds that wait on [executor] have all been played, such as the chime at the end of a call. */
+    @Synchronized
+    internal fun busyMs() = maxOf(0L, freeAtMs - System.nanoTime() / 1_000_000)
+
     private fun durationMs(pcm: ByteArray) = pcm.size / 2L * 1000L / SAMPLE_RATE
 
     private fun playPcm(pcm: ByteArray, usage: Int, begun: () -> Unit = {}, wanted: () -> Boolean = { true }) {
@@ -330,7 +353,7 @@ object EarconPlayer {
             while (wanted()) {
                 val restMs = (end - System.nanoTime()) / 1_000_000
                 if (restMs <= 0) break
-                Thread.sleep(if (pcm === startPcm || pcm === typingPcm) minOf(restMs, 10L) else restMs)
+                Thread.sleep(if (pcm === startPcm || pcm === typingPcm || pcm === ringtonePcm) minOf(restMs, 10L) else restMs)
             }
         } catch (_: Exception) {
         } finally {
