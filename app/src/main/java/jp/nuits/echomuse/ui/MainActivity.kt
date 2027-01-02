@@ -868,7 +868,7 @@ class MainActivity : Activity() {
         place(shade, 240, 0, 720, 480)
         val panel = PlainStandby(
             context, EchoMuseRuntime.cardsBeside, { !besideCard && !standbyChange.running && StandbyDeck.shown(EchoMuseRuntime.state.value) },
-            ::bringCard, { standbyChange.drag(it) }, { standbyChange.release(it) },
+            ::bringCard, { standbyChange.drag(it) }, { standbyChange.holding }, { standbyChange.release(it) },
         ).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val openNotice = {
@@ -2430,7 +2430,8 @@ class MainActivity : Activity() {
         if (!canBring(st) || !resumed || !standbyContainer.isShown || !standbyContainer.isLaidOut || settingsOverlay.visibility == View.VISIBLE) return false
         brought = card to side
         renderState(st)
-        return standbyChange.running
+        // Nothing follows the finger, so the card must not stay.
+        return standbyChange.holding.also { if (!it) cardBrought(false) }
     }
 
     private fun canBring(st: EchoMuseUiState) = st.effectiveStage == ScreenStage.STANDBY && st.standbyCard == null && StandbyDeck.shown(st) && st.openNotice == null && !st.phoneCard
@@ -2438,9 +2439,12 @@ class MainActivity : Activity() {
     /** [arrived] is null if something else has ended the movement. */
     private fun cardBrought(arrived: Boolean?) {
         brought = null
-        wentBack = arrived != true
-        // The state can have changed again meanwhile. Whatever has interrupted it may still be at work.
-        if (arrived == null) standbyContainer.post { renderState(EchoMuseRuntime.state.value) } else renderState(EchoMuseRuntime.state.value)
+        fun render() {
+            wentBack = arrived != true
+            renderState(EchoMuseRuntime.state.value)
+        }
+        // The state can have changed again meanwhile. Whatever has interrupted it may still be at work, and a render that is running then ends with wentBack false.
+        if (arrived == null) standbyContainer.post(::render) else render()
     }
 
     private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {

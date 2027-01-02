@@ -196,8 +196,11 @@ internal class StandbyDeck(
         val here = current.takeIf { from != null }
         // The last one is at the end.
         val order = after(cards(st.cards.kinds)).let { if (onward) it else it.reversed() }
-        return order.filterNot { it.kind == here?.kind && it.name == here.name }
-            .firstNotNullOfOrNull { card -> draw(card)?.takeIf { !looksLike(it, from) }?.let { card to it } }.also { ahead = it }?.second
+        val found = order.filterNot { it.kind == here?.kind && it.name == here.name }
+            .firstNotNullOfOrNull { card -> draw(card)?.takeIf { !looksLike(it, from) }?.let { card to it } }
+        // A newer one has taken its place, and keeps its card.
+        currentCoroutineContext().ensureActive()
+        return found.also { ahead = it }?.second
     }
 
     /** Never in a call with Muse or on the iPhone, also if it has just begun. */

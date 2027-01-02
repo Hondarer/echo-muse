@@ -5,6 +5,7 @@ import android.graphics.ColorFilter
 import android.graphics.drawable.Drawable
 import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -16,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 
 class StandbyDeckTest {
     private class Card(name: String) : Picture(name), ExplainedPicture {
@@ -35,8 +37,10 @@ class StandbyDeckTest {
     private var broken = emptySet<CardKind>()
     // The time stands still unless the test moves it on. Waiting for less than a turn takes no real time.
     @Volatile private var now = 0L
+    /** Runs before a card is drawn, on the thread that draws it. */
+    @Volatile private var drawing: (CardKind) -> Unit = {}
     private val deck = StandbyDeck(state, { kinds ->
-        there.filter { it.first in kinds }.map { (kind, name) -> StandbyCard(kind, name) { check(kind !in broken); Picture(kind.key + name) } }
+        there.filter { it.first in kinds }.map { (kind, name) -> StandbyCard(kind, name) { drawing(kind); check(kind !in broken); Picture(kind.key + name) } }
     }, { now })
     private val shown get() = (state.value.standbyCard as Picture?)?.name
 
@@ -132,6 +136,9 @@ class StandbyDeckTest {
         return deck.beside(from, onward = true)?.let { deck.goBeside(from, it) } == true
     }
 
+    /** The screen without a card has no [from]. */
+    private suspend fun swipeFromPlain(onward: Boolean) = deck.beside(null, onward)?.let { deck.goBeside(null, it) } == true
+
     @Test fun aSwipeLeadsToTheNextCard() = runBlocking {
         there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.NEWS to "")
         broken = setOf(CardKind.WEATHER)
@@ -174,16 +181,16 @@ class StandbyDeckTest {
         there = listOf(CardKind.SUMMARY to "", CardKind.WEATHER to "", CardKind.NEWS to "")
         assertNull(after(0))
         // The screen has just come, so nothing has had its turn.
-        assertTrue(deck.enter(onward = true))
+        assertTrue(swipeFromPlain(onward = true))
         assertEquals("summary", after(29_000))
         assertEquals("weather", after(1_000))
         deck.putAway()
         assertNull(after(0))
-        assertTrue(deck.enter(onward = false))
+        assertTrue(swipeFromPlain(onward = false))
         assertEquals("the last one is there again", "weather", after(29_000))
-        assertFalse("there is a card", deck.enter(onward = true))
+        assertFalse("there is a card", swipeFromPlain(onward = true))
         deck.putAway()
-        assertTrue(deck.enter(onward = true))
+        assertTrue(swipeFromPlain(onward = true))
         assertEquals("news", after(29_000))
         assertEquals("summary", after(1_000))
         // Neither without a card, nor at night, in a call, or with the cards off.
@@ -194,10 +201,42 @@ class StandbyDeckTest {
             plain.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)), plain.copy(openNotice = notice), plain.copy(cards = plain.cards.copy(kinds = emptySet())),
         )) {
             state.value = st
-            assertFalse(deck.enter(onward = true))
-            assertFalse(deck.enter(onward = false))
+            assertFalse(swipeFromPlain(onward = true))
+            assertFalse(swipeFromPlain(onward = false))
             assertNull(shown)
         }
+        // It begins while the finger is on the screen.
+        for (st in listOf(
+            plain.copy(nightDimEnabled = true), plain.copy(cards = plain.cards.copy(enabled = false)), plain.copy(callPhase = CallPhase.LISTENING),
+            plain.copy(phone = PhoneCall(PhoneCall.Stage.ACTIVE)), plain.copy(openNotice = notice),
+        )) {
+            state.value = plain
+            val to = deck.beside(null, onward = true)!!
+            state.value = st
+            assertFalse(deck.goBeside(null, to))
+            assertNull(shown)
+        }
+        // A card that came meanwhile is not covered.
+        state.value = plain
+        val to = deck.beside(null, onward = true)!!
+        deck.arrive(Picture("news"))
+        assertFalse(deck.goBeside(null, to))
+        assertEquals("news", shown)
+    }
+
+    /** A short flick asks for the next card, which takes long, and a swipe to the other side then brings the card before. */
+    @Test fun aLookThatWasCalledOffLeavesTheCardOfTheNewerOne() = runBlocking {
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        drawing = { if (it == CardKind.SUMMARY) { started.countDown(); gate.await() } }
+        val older = launch(Dispatchers.IO) { deck.beside(null, onward = true) }
+        started.await()
+        older.cancel()
+        val to = deck.beside(null, onward = false)!!
+        gate.countDown()
+        older.join()
+        assertTrue(deck.goBeside(null, to))
+        assertEquals("weather", shown)
     }
 
     @Test fun aSwipeDoesNotLeadOnInACall() = runBlocking {

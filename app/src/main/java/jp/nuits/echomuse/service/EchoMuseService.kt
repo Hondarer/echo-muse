@@ -1843,8 +1843,12 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     /** For a finger that moves a card away. The other one is there before the user has decided to go to it. */
     internal val cardsBeside = object : CardsBeside {
+        /** Only the latest finger counts. */
+        private var loading: Job? = null
+
         override fun load(from: Drawable?, onward: Boolean, show: (Drawable?) -> Unit) {
-            scope.launch { show(if (from != null && _state.value.callPicture === from) callPictures?.beside(from, onward) else standbyDeck?.beside(from, onward)) }
+            loading?.cancel()
+            loading = scope.launch { show(if (from != null && _state.value.callPicture === from) callPictures?.beside(from, onward) else standbyDeck?.beside(from, onward)) }
         }
 
         override fun go(from: Drawable?, to: Drawable): Boolean {

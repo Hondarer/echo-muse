@@ -58,6 +58,9 @@ internal class StandbyChange(
 
     val running get() = animator != null || held != null
 
+    /** Whether a change still follows a finger, or goes on after it. Something else can have ended it. */
+    val holding get() = held != null
+
     /** Remembers the screen as it is, also in the middle of a change. [cards] tells which one it is. */
     fun picture(cards: Boolean) {
         val shown = parts.map { place(if (cards) it.ofCard else it.ofPlain, it) }
@@ -74,6 +77,8 @@ internal class StandbyChange(
                 canvas.translate(link.left.toFloat(), link.top.toFloat())
                 canvas.concat(link.matrix)
             }
+            // The draw of the view itself leaves that to its parent.
+            view.clipBounds?.let { canvas.clipRect(it) }
             if (view.alpha < 1f) canvas.saveLayerAlpha(null, (view.alpha * 255).toInt())
             try {
                 view.draw(canvas)

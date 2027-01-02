@@ -174,6 +174,8 @@ internal class PlainStandby(
     /** Shows the card that comes from the side, 1 for the right and -1 for the left, from now on with [drag]. Returns false if that is not possible any more. */
     private val bring: (Drawable, Int) -> Boolean,
     private val drag: (Float) -> Unit,
+    /** Whether the card still follows the finger. Something else can have ended that. */
+    private val holding: () -> Boolean,
     /** True to go on to the card, and false to go back. */
     private val release: (Boolean) -> Unit,
 ) : FrameLayout(context) {
@@ -241,7 +243,7 @@ internal class PlainStandby(
         }
         if (stuck != null) goBack(translationX, place)
         forget()
-        if (to != null) release(far && cards.go(null, to))
+        if (to != null) release(far && holding() && cards.go(null, to))
     }
 
     private fun goBack(vararg way: Float) {
