@@ -15,7 +15,7 @@ import java.lang.reflect.InvocationTargetException
 /**
  * Connects to the contacts and the messages of the phone whose music or calls come here. Android then copies the contacts and the
  * call history into its own, and sends each message on to apps that may receive SMS. Asked again once the messages are
- * connected, it has the unread ones sent as well. With [EXTRA_REACH] it only connects to that phone
+ * connected, it has the unread ones sent as well. Without [EXTRA_BOOK], it ends and forbids the connection to the contacts instead, because Echo Muse reads them itself and the phone takes only one. With [EXTRA_REACH] it only connects to that phone
  * as its hands-free or, with [EXTRA_MUSIC], connects or ends its music. BluetoothPbapClient and BluetoothMapClient are hidden in the public SDK. From MuseRooms (MIT License), see THIRD_PARTY_NOTICES.md.
  */
 @SuppressLint("MissingPermission")
@@ -27,6 +27,7 @@ class ContactsReceiver : BroadcastReceiver() {
         val open = mutableMapOf<Int, BluetoothProfile>()
         val asked = mutableSetOf<Int>()
         val empty = intent.getBooleanExtra(EXTRA_EMPTY, false)
+        val book = intent.getBooleanExtra(EXTRA_BOOK, true)
         val reach = intent.getStringExtra(EXTRA_REACH)
         val wanted = if (reach == null) PROFILES else listOf(if (intent.hasExtra(EXTRA_MUSIC)) A2DP_SINK else HEADSET_CLIENT)
         val end = !intent.getBooleanExtra(EXTRA_MUSIC, true)
@@ -50,7 +51,7 @@ class ContactsReceiver : BroadcastReceiver() {
                 }
                 // It can be connected for one of the two alone.
                 val phone = listOf(A2DP_SINK, HEADSET_CLIENT).firstNotNullOfOrNull { open[it]?.connectedDevices?.firstOrNull() }
-                if (phone != null) for (id in listOf(PBAP_CLIENT, MAP_CLIENT)) open[id]?.let { if (asked.add(id)) ask(id, it, phone, empty) }
+                if (phone != null) for (id in listOf(PBAP_CLIENT, MAP_CLIENT)) open[id]?.let { if (asked.add(id)) { if (id == PBAP_CLIENT && !book) forbid(id, it, phone) else ask(id, it, phone, empty) } }
                 if (open.size == wanted.size || asked.size == 2) {
                     if (phone == null) Log.i(TAG, "no phone")
                     finish()
@@ -82,6 +83,17 @@ class ContactsReceiver : BroadcastReceiver() {
         connect(id, book, phone)
     }
 
+    /** Android also connects by itself what is allowed. */
+    private fun forbid(id: Int, book: BluetoothProfile, phone: BluetoothDevice) {
+        val type = book.javaClass
+        val device = BluetoothDevice::class.java
+        runCatching {
+            if (type.getMethod("getConnectionPolicy", device).invoke(book, phone) != FORBIDDEN)
+                type.getMethod("setConnectionPolicy", device, Int::class.javaPrimitiveType).invoke(book, phone, FORBIDDEN)
+            if (book.getConnectionState(phone) == BluetoothProfile.STATE_CONNECTED) type.getMethod("disconnect", device).invoke(book, phone)
+        }.onSuccess { Log.i(TAG, "profile $id: left to Echo Muse") }.onFailure { Log.w(TAG, "profile $id not ended: ${reason(it)}") }
+    }
+
     private fun disconnect(id: Int, profile: BluetoothProfile, phone: BluetoothDevice) {
         runCatching { profile.javaClass.getMethod("disconnect", BluetoothDevice::class.java).invoke(profile, phone) }
             .onSuccess { Log.i(TAG, "profile $id: ${if (it == false) "not ended" else "ending"}") }
@@ -93,8 +105,8 @@ class ContactsReceiver : BroadcastReceiver() {
         val type = book.javaClass
         val device = BluetoothDevice::class.java
         try {
-            val asked = if (type.getMethod("getConnectionPolicy", device).invoke(book, phone) == UNDECIDED) {
-                // Never decided for this phone. Allowing it also connects.
+            val asked = if (type.getMethod("getConnectionPolicy", device).invoke(book, phone) in listOf(UNDECIDED, FORBIDDEN)) {
+                // Never decided for this phone, or forbidden for a later version of Echo Muse. Allowing it also connects.
                 type.getMethod("setConnectionPolicy", device, Int::class.javaPrimitiveType).invoke(book, phone, ALLOWED)
             } else {
                 type.getMethod("connect", device).invoke(book, phone)
@@ -112,6 +124,8 @@ class ContactsReceiver : BroadcastReceiver() {
         const val WAIT_MS = 8_000L
         /** From Echo Muse: nothing has been copied yet. */
         const val EXTRA_EMPTY = "empty"
+        /** From Echo Muse: false if Android shall leave the contacts alone. */
+        const val EXTRA_BOOK = "book"
         /** From Echo Muse: the address of a phone to connect to. */
         const val EXTRA_REACH = "reach"
         /** With it: true to connect the music of that phone, false to end it. */
@@ -123,6 +137,7 @@ class ContactsReceiver : BroadcastReceiver() {
         const val MAP_CLIENT = 18
         val PROFILES = listOf(A2DP_SINK, HEADSET_CLIENT, PBAP_CLIENT, MAP_CLIENT)
         const val UNDECIDED = -1
+        const val FORBIDDEN = 0
         const val ALLOWED = 100
     }
 }

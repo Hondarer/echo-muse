@@ -349,7 +349,7 @@ object EchoMuseRuntime {
     private val iphoneCards = IphoneCards(
         ::iphoneContent, clearNotices = pastNotices::clear, dial = { dial -> _state.update { if (it.phoneOn) it else it.copy(dial = dial) } }, draw = ::drawIphone,
     )
-    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone, about = { if (it.name.isEmpty()) numberCheck.known(it.raw) else null })
+    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone, about = { if (it.name.isEmpty()) numberCheck.known(it.raw) else null }, refresh = ::refreshCallsForMuse)
     private val callPreparer = CallPreparer(
         ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() }, nameOf = { phoneBook?.name(it).orEmpty() },
         problem = {
@@ -361,8 +361,71 @@ object EchoMuseRuntime {
                 else -> null
             }
         },
-        open = ::openDial, clock = SystemClock::elapsedRealtime,
+        open = ::openDial, clock = SystemClock::elapsedRealtime, refresh = ::refreshCallsForMuse,
     )
+
+    /** Goes on also if the one who waits for it gives up. */
+    private fun refreshCalls(age: Long): Job = scope.launch { iphoneData?.refresh(age) }
+
+    private suspend fun refreshCallsForMuse() {
+        withTimeoutOrNull(CALLS_WAIT_MS) { refreshCalls(CALLS_FRESH_MS).join() }
+    }
+
+    private fun phoneCallEnded(call: PastCall) {
+        iphoneData?.add(call)
+        refreshCallsSoon()
+    }
+
+    /** After each call, also after one that nobody took here. */
+    private fun refreshCallsSoon() = scope.launch {
+        // The iPhone needs a moment to note it.
+        delay(CALLS_AFTER_MS)
+        refreshCalls(CALLS_AFTER_MS / 2)
+    }
+
+    /** Reads the calls again at times and when a card with them appears, and then draws that card anew. */
+    private fun watchCallCards() {
+        scope.launch {
+            while (true) {
+                delay(CALLS_EVERY_MS)
+                refreshCalls(CALLS_EVERY_MS / 2).join()
+            }
+        }
+        scope.launch {
+            state.map(::callCard).distinctUntilChanged { old, new -> old === new }.collectLatest { card ->
+                if (card !is IphoneCard) return@collectLatest
+                // A card that comes in its turn would otherwise connect to the iPhone each time.
+                val opened = state.value.let { it.callPicture === card || it.cardArrived } || (card as? PagePicture)?.wasPressedFor == true
+                refreshCalls(if (opened) CALLS_FRESH_MS else CALLS_TURN_MS).join()
+                redrawCalls(card)
+            }
+        }
+    }
+
+    /** The card with calls that is on the screen, or null. */
+    private fun callCard(st: EchoMuseUiState): Drawable? = when {
+        st.callPhase != CallPhase.IDLE -> st.callPicture.takeIf { st.dial == null }
+        StandbyDeck.visible(st) && st.effectiveStage == ScreenStage.STANDBY -> st.standbyCard
+        else -> null
+    }?.takeIf { card -> card is IphoneCard && card.view.let { it.list == null || it.list == IphoneList.CALLS } }
+
+    private suspend fun redrawCalls(card: IphoneCard) {
+        while (card.moving) delay(200)
+        val view = card.view
+        val next = withContext(Dispatchers.IO) {
+            val content = iphoneContent(view.list)
+            if (content.calls == card.calls) null else drawIphone(view, content)
+        } ?: return
+        // Like a press that only changes what the card shows, so that it does not slide in.
+        (next as? PagePicture)?.openedFrom(card as Drawable)
+        _state.update {
+            when {
+                it.callPicture === card -> it.copy(callPicture = next)
+                it.standbyCard === card -> it.copy(standbyCard = next)
+                else -> it
+            }
+        }
+    }
 
     private fun dialProblem(state: EchoMuseUiState, callGen: Long) = when {
         !isCallGenActive(callGen) || state.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
@@ -412,7 +475,7 @@ object EchoMuseRuntime {
         fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
         return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null,
             about = { if (it.name.isEmpty()) numberCheck.brief(it.raw) else "" },
-            icons = _state.value.appIcons)
+            icons = _state.value.appIcons, callsAt = data?.callsAt)
     }
 
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
@@ -542,9 +605,17 @@ object EchoMuseRuntime {
     private val onPhone: Boolean
         get() = _state.value.phone != null
 
-    internal var iphoneData: IphoneData? = null
+    @Volatile internal var iphoneData: IphoneData? = null
         private set
     private const val PHONE_MUSIC_MS = 12_000L
+    /** So old may the calls be when the user or Muse looks at them. */
+    private const val CALLS_FRESH_MS = 60_000L
+    /** The same for a card that comes in its turn. */
+    private const val CALLS_TURN_MS = 300_000L
+    /** Only a safety net, as this device sees the calls that it is connected for, so it can spare the battery of the iPhone. */
+    private const val CALLS_EVERY_MS = 1_800_000L
+    private const val CALLS_AFTER_MS = 10_000L
+    private const val CALLS_WAIT_MS = 4_000L
     private val phoneMusicMutex = Mutex()
     /** Null where it is not possible. */
     internal var phoneReach: PhoneReach? = null
@@ -900,17 +971,23 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
                 // Read before a call or a card needs them.
                 if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins, ::checkDial)
-                val data = IphoneData(ctx, phoneBook).also { it.start() }
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::phoneCallEnded, ::dialBegins, ::checkDial)
+                val data = IphoneData(ctx, phoneBook).also {
+                    it.busy = { onPhone || dialing || _state.value.iphoneNotice?.ringing == true }
+                    it.start()
+                }
                 iphoneData = data
+                watchCallCards()
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })
                 _state.update { it.copy(phoneReach = phoneReach?.on) }
                 iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
+                    // The ringing is over. Without the setup for calls, only this tells.
+                    if (_state.value.iphoneNotice?.let { it.uid == gone && it.ringing } == true) refreshCallsSoon()
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
                 }, onPhone = { address, music ->
                     _state.update { it.copy(phoneMusic = music.takeIf { address != null }) }
                     BluetoothMusic.follow(music.takeIf { address != null })
-                    data.follow(address != null)
+                    data.follow(address)
                     phoneReach?.follow(address)
                 }).also { it.start() }
                 scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }

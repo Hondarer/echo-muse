@@ -29,6 +29,8 @@ internal class IphoneHistory(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     /** What was found about a number that is not in the contacts. */
     private val about: (PastCall) -> NumberFinding? = { null },
+    /** Has the iPhone tell its calls again if need be, but waits only for a few seconds. */
+    private val refresh: suspend () -> Unit = {},
 ) {
     private enum class Kind(val id: String, val list: IphoneList?) {
         NOTICES("notices", IphoneList.NOTICES), CALLS("calls", IphoneList.CALLS), MISSED("missed_calls", IphoneList.CALLS),
@@ -58,7 +60,12 @@ internal class IphoneHistory(
     ) { args ->
         allowed()
         // The contacts are not to be read on the main thread.
-        answerCommand(COMMAND) { withContext(Dispatchers.IO) { answer(args, inCall(), show) } }
+        answerCommand(COMMAND) {
+            withContext(Dispatchers.IO) {
+                if (inCall() && Kind.entries.any { it.id == args.optString("kind").trim().lowercase() && (it.list == null || it.list == IphoneList.CALLS) }) refresh()
+                answer(args, inCall(), show)
+            }
+        }
     }
 
     fun answer(args: JSONObject, inCall: Boolean, show: (Drawable) -> Boolean): JSONObject {
@@ -74,6 +81,7 @@ internal class IphoneHistory(
         val content = content(kind.list)
         val since = if (minutes > 0) content.now.minus(Duration.ofMinutes(minutes.toLong())) else null
         val result = JSONObject().put("now", TIME.format(content.now.atZone(zone()))).put("iphone_connected", content.connected)
+        if (kind.list == null || kind.list == IphoneList.CALLS) content.callsAt?.let { result.put("calls_as_of", TIME.format(it.atZone(zone()))) }
         val found = IphoneList.entries.filter { kind.list == null || kind.list == it }.associateWith { list ->
             items(list, content).filter { item ->
                 (kind != Kind.MISSED || item.facts.optString("kind") == MISSED) && (since == null || item.time >= since) &&
@@ -94,6 +102,7 @@ internal class IphoneHistory(
         val notes = listOfNotNull(
             "The lists have only what reached this device: notifications of the last 24 hours since the app started, without the apps that the user turned off, and calls and messages only while the iPhone is connected. " +
                 "So if nothing is found, say that this device has none, and never that none came.",
+            "The iPhone told its calls at calls_as_of. If that is not about now, say so when it matters.".takeIf { result.has("calls_as_of") },
             "about_number is what a search found about the number. A caller can fake a number, so never say that a call was safe.".takeIf { found[IphoneList.CALLS].orEmpty().any { it.facts.has("about_number") } },
             "Nothing has from in it. The name can be written in another way, so call this again without from before you answer.".takeIf { from.isNotEmpty() && found.values.all { it.isEmpty() } },
         )

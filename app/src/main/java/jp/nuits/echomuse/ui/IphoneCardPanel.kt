@@ -13,6 +13,7 @@ import jp.nuits.echomuse.R
 import jp.nuits.echomuse.phone.DialNumber
 import jp.nuits.echomuse.phone.PastCall
 import jp.nuits.echomuse.phone.PastNotice
+import jp.nuits.echomuse.service.IphoneCard
 import jp.nuits.echomuse.service.IphoneCards
 import jp.nuits.echomuse.service.IphoneContent
 import jp.nuits.echomuse.service.IphoneHistory
@@ -45,10 +46,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /** A card about the iPhone. */
-internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?, start: Int, private val item: Boolean) :
-    ScrolledPicture(context.resources, bitmap, parts, rows, start.toFloat()) {
+internal class IphonePicture(context: Context, bitmap: Bitmap, parts: List<Pair<RectF, String>>, rows: ScrolledRows?, start: Int, private val drawn: IphoneView, override val calls: List<PastCall>) :
+    ScrolledPicture(context.resources, bitmap, parts, rows, start.toFloat()), IphoneCard {
+    override val view get() = if (drawn is IphoneView.Page) drawn.copy(offset = offset.toInt()) else drawn
+    override val moving get() = fling != null
+
     /** The text of one item is behind the list. */
-    override val depth get() = if (item) 2 else super.depth
+    override val depth get() = if (drawn is IphoneView.Item) 2 else super.depth
 
     /** Muse only learns what kind of card it is. */
     override fun facts(japanese: Boolean): JSONObject = JSONObject().put("type", "iphone")
@@ -74,19 +78,19 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
             ?: page(view.list, view.offset, content)
     }
 
-    private fun picture(parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, start: Int = 0, item: Boolean = false, draw: Canvas.() -> Unit): Drawable {
+    private fun picture(view: IphoneView, content: IphoneContent, parts: List<Pair<RectF, String>>, rows: ScrolledRows? = null, start: Int = 0, draw: Canvas.() -> Unit): Drawable {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.draw()
         bitmap.density = Bitmap.DENSITY_NONE
-        return IphonePicture(context, bitmap, parts, rows, start, item)
+        return IphonePicture(context, bitmap, parts, rows, start, view, content.calls)
     }
 
     private fun summary(content: IphoneContent): Drawable {
         val notices = RectF(EDGE, 60f, WIDTH - EDGE, 202f)
         val calls = RectF(EDGE, 210f, 366f, 352f)
         val messages = RectF(374f, 210f, WIDTH - EDGE, 352f)
-        return picture(listOf(notices to IphoneCards.name(IphoneList.NOTICES), calls to IphoneCards.name(IphoneList.CALLS), messages to IphoneCards.name(IphoneList.MESSAGES)) +
+        return picture(IphoneView.Summary, content, listOf(notices to IphoneCards.name(IphoneList.NOTICES), calls to IphoneCards.name(IphoneList.CALLS), messages to IphoneCards.name(IphoneList.MESSAGES)) +
             if (content.calling) listOf(RectF(DIAL).apply { inset(-8f, -8f) } to IphoneCards.DIAL) else emptyList()) {
             val title = s(R.string.iphone_summary)
             text(title, EDGE, 44f, TITLE, bold = true)
@@ -152,7 +156,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
         val items = if (rows.isEmpty()) null else ScrolledRows(rows.size, ROW, GAP, FIRST_ROW, LAST_EDGE,
             open = { i, offset -> rows[i].opens ?: if (long[i]) IphoneCards.name(list, offset.toInt(), rows[i].time) else null },
         ) { row(tile, rows[it], times[it], long[it] || rows[it].opens != null) }
-        return picture(parts, items, start) {
+        return picture(IphoneView.Page(list, start), content, parts, items, start) {
             heading(list, if (clears) s(R.string.iphone_notice_count, rows.size) else "")
             if (rows.isEmpty()) paragraph(s(when (list) {
                 IphoneList.NOTICES -> R.string.iphone_no_notices
@@ -176,7 +180,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
     }
 
     private fun item(view: IphoneView.Item, row: Row, content: IphoneContent): Drawable {
-        return picture(listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.offset)), item = true) {
+        return picture(view, content, listOf(DevicePanel.ARROW to IphoneCards.name(view.list, view.offset))) {
             heading(view.list, time(row.time, content))
             row.icon?.drawAt(this, EDGE, 68f, 32)
             val left = if (row.icon == null) EDGE else EDGE + 42
