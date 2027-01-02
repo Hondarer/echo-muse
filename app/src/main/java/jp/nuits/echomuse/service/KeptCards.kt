@@ -134,8 +134,8 @@ internal abstract class KeptCards(
         BitmapFactory.decodeByteArray(content.png, 0, content.png.size, BitmapFactory.Options().apply { inSampleSize = smaller })
     }
 
-    /** The user pins a card, or lets a pinned one stay for its whole time again. It takes its turn, without a sound. */
-    fun userPins(id: String): SlideStore.Result = store.pin(owner(), id).also { marked(id) }
+    /** The user pins a card, or lets a pinned one stay for its whole time again or for another [length]. It takes its turn, without a sound. */
+    fun userPins(id: String, length: Long? = null): SlideStore.Result = store.pin(owner(), id, length = length).also { marked(id) }
 
     /** The user deletes a card. What is on the way to Muse or open in a call is a copy and stays. */
     fun delete(id: String): Boolean = store.delete(owner(), id).also { screen.removed(id) }

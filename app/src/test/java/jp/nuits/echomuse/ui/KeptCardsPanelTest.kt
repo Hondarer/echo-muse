@@ -100,9 +100,7 @@ class KeptCardsPanelTest {
         texts.single { it.text == "写真" }.performClick()
         assertEquals(listOf("写真", "家族の写真", "旅行の予定表"), deletes)
         assertTrue(texts.any { it.text == "ピン止め 3 / 20、合計 3 / 50" })
-        assertEquals(listOf("32 時間に戻す", "10 日に戻す"), texts.map { it.text.toString() }.filter { it.endsWith("に戻す") })
-        now = now.plusSeconds(3_600)
-        button("旅行の予定表: 10 日に戻す").performClick()
+        // A time that Muse chose is shown as it is.
         assertTrue(texts.any { it.text == "無期限" } && texts.any { it.text == "残り 10 日 0 時間" })
         save("kept-photos")
         button("写真: ピン止めを外す").performClick()
@@ -111,6 +109,56 @@ class KeptCardsPanelTest {
         assertEquals("写真", asked.single().first)
         texts.first { it.text == "カード" }.performClick()
         assertEquals(listOf("カード"), deletes)
+    }
+
+    @Test fun theUserChoosesHowLongAPhotoStays() {
+        fun photo(caption: String, color: Int, args: String?) {
+            val picture = Bitmap.createBitmap(500, 364, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            keptPhotos.shown(NewPhoto(android.graphics.drawable.BitmapDrawable(app.resources, picture), caption, caption), args?.let { keptPhotos.wish(JSONObject(it)) })
+        }
+        photo("夕暮れの湖", 0xFF336699.toInt(), "{}")
+        photo("旅行の予定表", 0xFF669933.toInt(), """{"hours":240}""")
+        photo("家族の写真", 0xFF996633.toInt(), null)
+        panel.open()
+        // The slides have no choice.
+        assertFalse(texts.any { it.text.startsWith("期限") })
+        texts.single { it.text == "写真" }.performClick()
+        fun entry(title: String) = keptPhotos.all().single { it.title == title }
+        fun chosen() = texts.filter { it.isSelected }.map { it.text.toString() } - "写真"
+        now = now.plusSeconds(3_600)
+        button("夕暮れの湖: 期限を変える").performClick()
+        assertEquals(listOf("32 時間"), chosen())
+        save("kept-photos-choose")
+        // Only one row has the choice, and nothing changes before it is made.
+        button("旅行の予定表: 期限を変える").performClick()
+        assertEquals(emptyList<String>(), chosen())
+        assertEquals(1, texts.count { it.text == "やめる" })
+        button("旅行の予定表: やめる").performClick()
+        assertEquals(now.plusSeconds(239 * 3_600).toEpochMilli(), entry("旅行の予定表").until!!.toEpochMilli())
+        for ((name, days) in listOf("3 日" to 3L, "1 週間" to 7L, "30 日" to 30L)) {
+            button("夕暮れの湖: 期限を変える").performClick()
+            button("夕暮れの湖: $name").performClick()
+            assertEquals(now.plusSeconds(days * 86_400).toEpochMilli(), entry("夕暮れの湖").until!!.toEpochMilli())
+        }
+        button("夕暮れの湖: 期限を変える").performClick()
+        assertEquals(listOf("30 日"), chosen())
+        button("夕暮れの湖: 無期限").performClick()
+        assertTrue(entry("夕暮れの湖").forever)
+        // Back from no end, and the same time once more.
+        repeat(2) {
+            now = now.plusSeconds(3_600)
+            button("夕暮れの湖: 期限を変える").performClick()
+            button("夕暮れの湖: 32 時間").performClick()
+            assertEquals(now.plus(SlideStore.KEPT).toEpochMilli(), entry("夕暮れの湖").until!!.toEpochMilli())
+        }
+        // One that is not pinned gets its pin with the time.
+        button("家族の写真: 期限を選ぶ").performClick()
+        button("家族の写真: 1 週間").performClick()
+        assertEquals(now.plusSeconds(7 * 86_400).toEpochMilli(), entry("家族の写真").until!!.toEpochMilli())
+        button("家族の写真: ピン止めを外す").performClick()
+        save("kept-photos-times")
+        button("家族の写真: ピン止め").performClick()
+        assertEquals(now.plus(SlideStore.KEPT).toEpochMilli(), entry("家族の写真").until!!.toEpochMilli())
     }
 
     @Test fun changesTheSlidesAndKeepsTheirPlaces() {

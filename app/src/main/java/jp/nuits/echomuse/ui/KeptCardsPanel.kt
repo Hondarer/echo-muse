@@ -30,7 +30,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
-/** The slides and the photos that the device keeps, each in a list of their own. The user can pin them, take them off, let them stay for the whole time again, and delete them. */
+/** The slides and the photos that the device keeps, each in a list of their own. The user can pin them, take them off, let them stay for the whole time again, and delete them. For a photo, the user also chooses how long it stays. */
 @SuppressLint("ViewConstructor")
 internal class KeptCardsPanel(
     context: Context, private val scope: CoroutineScope, private val kept: (photos: Boolean) -> KeptCards?,
@@ -47,6 +47,9 @@ internal class KeptCardsPanel(
     private val pictures = mutableMapOf<Pair<String, Instant>, Bitmap>()
     private var order = emptyList<String>()
     private var photos = false
+    /** The photo for which the user is choosing the time. */
+    private var choosing: String? = null
+    private var all = emptyList<SlideEntry>()
     private val tabs = listOf(R.string.kept_tab_slides, R.string.kept_tab_photos).mapIndexed { i, name ->
         context.text(18, true).apply {
             setText(name)
@@ -71,6 +74,7 @@ internal class KeptCardsPanel(
 
     private fun show(photos: Boolean) {
         this.photos = photos
+        choosing = null
         for ((i, tab) in tabs.withIndex()) {
             val chosen = photos == (i == 1)
             tab.background = fill(if (chosen) MINT else 0xFF3A4A6B.toInt(), 14f)
@@ -132,6 +136,7 @@ internal class KeptCardsPanel(
     }
 
     private fun render(all: List<SlideEntry>) {
+        this.all = all
         val pins = all.count { it.until != null }
         val full = pins >= SlideStore.PINS
         count.text = context.getString(R.string.kept_cards_count, pins, SlideStore.PINS, all.size, SlideStore.MAX)
@@ -162,7 +167,22 @@ internal class KeptCardsPanel(
             entry.until?.let { addView(context.text(16, color = MINT).apply { text = if (entry.forever) context.getString(R.string.kept_cards_forever) else left(it); maxLines = 1 }) }
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val pinned = entry.until != null
-        if (pinned && !entry.forever) addView(button(entry, renew(entry.length ?: SlideStore.KEPT.toMillis())) { change { it.userPins(entry.id) } }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
+        if (photos && choosing == entry.id && (pinned || !full)) {
+            for ((ms, name) in TIMES) addView(button(entry, context.getString(name)) { choose(null); change { it.userPins(entry.id, ms) } }.apply {
+                // Also the present one can be chosen, and then it begins again now.
+                if (!pinned || ms != (entry.length ?: SlideStore.KEPT.toMillis())) return@apply
+                background = fill(MINT, 14f)
+                setTextColor(0xFF12312C.toInt())
+                isSelected = true
+            }, LinearLayout.LayoutParams(86, 48).apply { marginStart = 6 })
+            addView(button(entry, context.getString(R.string.kept_photos_keep_time)) { choose(null) }.apply { background = null }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
+            return@apply
+        }
+        if (photos) addView(button(entry, context.getString(if (pinned) R.string.kept_photos_change_time else R.string.kept_photos_choose_time)) { choose(entry.id) }.apply {
+            isEnabled = pinned || !full
+            alpha = if (isEnabled) 1f else .4f
+        }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
+        else if (pinned) addView(button(entry, context.getString(R.string.kept_cards_renew, SlideStore.KEPT.toHours())) { change { it.userPins(entry.id) } }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
         addView(button(entry, context.getString(if (pinned) R.string.kept_cards_unpin else R.string.kept_cards_pin)) { change { if (pinned) it.unpin(entry.id) else it.userPins(entry.id) } }.apply {
             isEnabled = pinned || !full
             alpha = if (isEnabled) 1f else .4f
@@ -170,17 +190,15 @@ internal class KeptCardsPanel(
         addView(button(entry, context.getString(R.string.settings_special_delete)) { confirm(entry.copy(title = entry.name)) { change { it.delete(entry.id) } } }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
     }
 
+    /** The times to choose from take the place of the buttons in the row of the photo [id]. */
+    private fun choose(id: String?) {
+        choosing = id
+        render(all)
+    }
+
     private val SlideEntry.key get() = id to madeAt
     /** A photo can lack the words of Muse. */
     private val SlideEntry.name get() = title.ifEmpty { context.getString(R.string.kept_photo_untitled) }
-
-    /** What the button says that lets a card stay for its whole time again. */
-    private fun renew(ms: Long): String {
-        val minutes = (ms + 59_999) / 60_000
-        return if (minutes < 60) context.getString(R.string.kept_cards_renew_minutes, minutes)
-        else if (minutes >= LONG) context.getString(R.string.kept_cards_renew_days, (minutes + 720) / 1_440)
-        else context.getString(R.string.kept_cards_renew, (minutes + 30) / 60)
-    }
 
     private fun left(until: Instant): String {
         val minutes = (Duration.between(clock(), until).seconds + 59).coerceAtLeast(0) / 60
@@ -201,6 +219,12 @@ internal class KeptCardsPanel(
         const val AGAIN_MS = 20_000L
         /** In minutes. From three days on, the hours are hard to read. */
         const val LONG = 3 * 1_440L
+        private const val DAY_MS = 86_400_000L
+        /** How long the user can let a photo stay from now. Muse can also give any other time. */
+        val TIMES = listOf(
+            SlideStore.KEPT.toMillis() to R.string.kept_time_32_hours, 3 * DAY_MS to R.string.kept_time_3_days, 7 * DAY_MS to R.string.kept_time_week,
+            30 * DAY_MS to R.string.kept_time_30_days, SlideStore.FOREVER to R.string.kept_cards_forever,
+        )
         const val YELLOW = 0xFFFFD166.toInt()
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
     }
