@@ -1036,5 +1036,6 @@
     <string name="number_short">Short numbers are not looked up</string>
     <string name="usage_used">%1$d%% used</string>
     <string name="usage_resets">Resets %1$s</string>
+    <string name="usage_unused">Not used yet</string>
     <string name="usage_expires">Expires %1$s</string>
 </resources>

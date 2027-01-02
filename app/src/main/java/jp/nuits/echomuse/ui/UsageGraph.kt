@@ -42,10 +42,16 @@ internal enum class UsagePeriod(val key: String, val longest: Duration? = null, 
 
 /**
  * One allowance of any service, always as what is used. [used] and [target] are percent, and [used] can be above 100.
- * [end] is when it starts again, or for [UsagePeriod.ONCE] when it expires.
+ * [told] is the end that the service gave, and [end] is when it starts again, or for [UsagePeriod.ONCE] when it expires.
  * [target] is where even use over the whole period would be now. It is null while the reset is unknown, and always for [UsagePeriod.ONCE].
  */
-internal class Usage(val name: String, val period: UsagePeriod, val used: Double, val amount: String?, val end: ZonedDateTime?, now: ZonedDateTime) {
+internal class Usage(val name: String, val period: UsagePeriod, val used: Double, val amount: String?, private val told: ZonedDateTime?, now: ZonedDateTime) {
+    /**
+     * Some services begin a period only with the first use. Before, they tell no reset, or one that is always a whole period from now.
+     * That time means nothing, so it is not shown.
+     */
+    val unused = period.start != null && used == 0.0 && (told == null || period.start.invoke(told) > now - FRESH)
+    val end = told.takeUnless { unused }
     val target: Double? = end?.let {
         val start = period.start?.invoke(it) ?: return@let null
         (100.0 * Duration.between(start, now).toMillis() / Duration.between(start, it).toMillis()).coerceIn(0.0, 100.0)
@@ -60,6 +66,7 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
     }
 
     fun facts(): JSONObject = JSONObject().put("name", name).put("used_percent", percent(used)).put("target_percent", target?.let(::percent) ?: JSONObject.NULL)
+        .apply { if (unused) put("unused", true) }
 
     companion object {
         /** As bright as the teal of the other bars, without a color, because there is no target to keep. */
@@ -68,13 +75,17 @@ internal class Usage(val name: String, val period: UsagePeriod, val used: Double
         /** The clocks of the service and this device can differ a little. */
         private val SLACK = Duration.ofMinutes(5)
 
+        /** Muse asks the service a while before it shows the slide. */
+        private val FRESH = Duration.ofMinutes(15)
+
         /** 100 only if nothing is left. */
         fun percent(value: Double) = if (value < 100) value.roundToInt().coerceAtMost(99) else value.roundToInt()
 
         /** What Muse can do about a missing target, or null if none is missing. */
-        fun hint(rows: List<Usage>): String? = rows.filter { it.target == null && it.period != UsagePeriod.ONCE }.takeIf { it.isNotEmpty() }?.let { missing ->
+        fun hint(rows: List<Usage>): String? = rows.filter { it.told == null && it.period != UsagePeriod.ONCE }.takeIf { it.isNotEmpty() }?.let { missing ->
             "No target line for ${missing.joinToString(", ") { it.name }}, because resets is missing. " +
-                "If you know the next reset, even as \"in about 29 days\", send the slide once more with resets as a date and time. Otherwise leave it."
+                "If you know the next reset, even as \"in about 29 days\", send the slide once more with resets as a date and time. " +
+                "If the service tells none, as for an allowance that is not used yet, the slide is right as it is. Never make up a time."
         }
 
         /** The [slide] without the credits that are [gone], and without parts that have nothing else. Null if no part is left. */
@@ -168,8 +179,12 @@ internal class UsageGraph(private val resources: Resources) {
             mark(x, bar.top - 1, bar.bottom + 1)
         }
         // The name tells the period.
-        val note = if (row.period == UsagePeriod.ONCE) R.string.usage_expires else R.string.usage_resets
-        if (row.end != null) drawText(resources.getString(note, moment(row.end, now)), box.left, box.top + 53, paint(SMALL, false, SOFT))
+        val note = when {
+            row.unused -> resources.getString(R.string.usage_unused)
+            row.end == null -> ""
+            else -> resources.getString(if (row.period == UsagePeriod.ONCE) R.string.usage_expires else R.string.usage_resets, moment(row.end, now))
+        }
+        drawText(note, box.left, box.top + 53, paint(SMALL, false, SOFT))
     }
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
