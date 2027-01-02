@@ -256,6 +256,23 @@ class DeviceControlsTest {
         assertTrue(requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide).contains("`echo_muse.audio.set_volume` (`.get_volume` first)"))
     }
 
+    @Test fun whereThePhoneLowersItsSoundTheVolumeSaysThatOnlyThere() {
+        val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
+        fun descriptions() = dummyCommands().filter { it.name.startsWith("echo_muse.audio.") }.map { field.get(it) as String }
+        val note = "music_percent does not include that. To make only the phone's sound quieter, lower it on the phone."
+        val before = descriptions()
+        assertEquals(2, before.size)
+        assertTrue(before.none { it.contains(note) })
+        try {
+            CallVolume.phoneLowers = true
+            val lowering = descriptions()
+            assertTrue(lowering.all { it.contains(note) })
+            assertEquals(before, lowering.map { it.replace(" The phone lowers its sound itself before sending it, and $note", "") })
+        } finally {
+            CallVolume.phoneLowers = false
+        }
+    }
+
     @Test fun theWakeWordPausesForASoundOnlyIfTheUserWantsIt() {
         val sounding = object : SoundPlayer {
             override val state = SoundPlayer.State.BUSY

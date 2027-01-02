@@ -4043,6 +4043,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     /** Muse has tools of its own with similar names, and reads only the descriptions of the commands by itself. */
     private const val PRIORITY = "For anything on this device, the echo_muse. commands take priority over other tools that do the same."
 
+    /** Where the phone lowers its sound itself before it sends it, see [CallVolume.phoneLowers]. */
+    private val phoneLowersNote get() = if (!CallVolume.phoneLowers) "" else
+        " The phone lowers its sound itself before sending it, and music_percent does not include that. " +
+            "To make only the phone's sound quieter, lower it on the phone."
+
     internal fun buildDeviceCommands(
         session: LinkSession,
         ownerKey: String,
@@ -4111,14 +4116,14 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 name = "echo_muse.audio.get_volume",
                 description = "Get the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
                     "The phone's sound over Bluetooth, mostly music, follows it at a set level below and lower in a call. " +
-                    "music_percent is that sound now. A phone changes only its own sound. An iPhone call has a volume of its own. " +
+                    "music_percent is that sound now. A phone changes only its own sound.$phoneLowersNote An iPhone call has a volume of its own. " +
                     "Read it before a relative change such as \"a little louder\", then call echo_muse.audio.set_volume. $PRIORITY",
             ) { params -> invokeGuarded("echo_muse.audio.get_volume", params) },
             Command(
                 name = "echo_muse.audio.set_volume",
                 description = "Set the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
                     "The phone's sound over Bluetooth, mostly music, follows it at a set level below and lower in a call. " +
-                    "A phone changes only its own sound. Zero silences both. " +
+                    "A phone changes only its own sound.$phoneLowersNote Zero silences both. " +
                     "For a relative change such as \"a little louder\", read echo_muse.audio.get_volume first. $PRIORITY",
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },
@@ -4246,7 +4251,7 @@ class EchoMuseService : Service() {
         writer.println(EchoMuseRuntime.wakeLevel())
         writer.println(EchoMuseRuntime.roomNoise())
         writer.println(EchoMuseRuntime.resources())
-        writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
+        writer.println((EchoMuseRuntime.phone?.report() ?: "phone: not set up") + "; " + CallVolume.report())
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
         EchoMuseRuntime.phoneReach?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }

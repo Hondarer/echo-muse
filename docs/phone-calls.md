@@ -6,7 +6,7 @@ iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのよう
 | - | - | - |
 | 通知 | 届いた通知と着信の相手を画面に出す | 変えない |
 | 連絡先とメッセージ | 連絡先と通話の履歴を写し、SMS と iMessage を受け取る | ファイルを追加し、再起動する |
-| 通話 | Echo Show で応答し、ハンズフリーで話す | 追加に加えて、既存の 2 ファイルを計 7 バイト書き換え、再起動する |
+| 通話 | Echo Show で応答し、ハンズフリーで話す | 追加に加えて、既存の 2 ファイルを計 8 バイト書き換え、再起動する |
 
 対象は、LineageOS 18.1 (Android 11) を入れた Echo Show 5 と、Windows の PC です。実機で確かめたのは第 2 世代 (`C76N8S` / `cronos`) だけです。第 1 世代 (`H23K37` / `checkers`) は、コードを読んで合わせただけで、実機では一度も動かしていません。詳しくは「[世代と版ごとの確認状況](#世代と版ごとの確認状況)」にあります。
 
@@ -22,6 +22,7 @@ iPhone を Bluetooth で Echo Show につなぎ、カーオーディオのよう
 | 通話の相手の声、終了の操作 | 実機で確認 | 未確認 |
 | 着信への「応答」、相手に届くこちらの声 | 未確認 | 未確認 |
 | 通話中の「番号入力」、画面での音量の操作 | 未確認 | 未確認 |
+| iPhone の側で小さくした音楽が届く (7 つ目のバイト) | 実機で一時的に確認 (このインストーラーでは未確認) | 未確認 |
 | 番号、連絡先、履歴からの発信 | 未確認 | 未確認 |
 | 知らない番号を調べる | 未確認 | 未確認 |
 | 自動でつなぎ直す、スピーカーの入り切り | 実機で確認 | 未確認 |
@@ -209,7 +210,7 @@ USB と Wi-Fi の両方でつながっているときは、環境変数 `ANDROID
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Check
 ```
 
-`??` は、TWRP があるかどうかを読み取りだけでは判断できなかったことを表します。前の節の操作で開けていれば問題ありません。`NG` がなければ、`-Check` を外して実行します。確認に `y` と答えると、本体に入れて再起動し、その後の状態も確かめます。
+`??` は、TWRP があるかどうかを読み取りだけでは判断できなかったことを表します。前の節の操作で開けていれば問題ありません。`NG` がなければ、`-Check` を外して実行します。確認に `y` と答えると、本体に入れて再起動し、その後の状態も確かめます。終わったら、本体の「root 権限でのデバッグ」は OFF に戻してかまいません。
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1
@@ -323,9 +324,9 @@ LineageOS 18.1 の Bluetooth には、iPhone 側から接続が切れると「�
 | `/system/product/overlay` の `EchoMusePhoneBluetooth` と `EchoMusePhoneAndroid` | 電話を受ける機能 (HFP) を有効にする設定用の APK |
 | `/system/bin/callaudio` と `/system/etc/init/callaudio.rc` | Bluetooth の部品と Echo Muse の間で通話の音声を中継する |
 | `/system/vendor/lib/modules/mt76x8_bt.ko` の 1 バイト | 通話の音声を、本体の音声デバイスに流す |
-| `/system/lib/libbluetooth.so` の 6 バイト | 高音質の通話音声 (mSBC) の変換を Bluetooth の部品に任せる |
+| `/system/lib/libbluetooth.so` の 7 バイト | 6 バイトで、高音質の通話音声 (mSBC) の変換を Bluetooth の部品に任せる。1 バイトで、iPhone が Echo の音量を操作する機能 (AVRCP の絶対音量) を申し出ないようにする |
 
-2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が、MuseRooms が対象にする第 1 世代のものと一致しました。
+2 つのファイルは、内容が想定と完全に一致するときだけ書き換えます。一致しなければ何も変えずに止まります。`libbluetooth.so` だけは、古い版が 6 バイトだけ書き換えた状態 (下の「すでに設定した Echo Show を更新する」) も受け付けます。第 2 世代の `18.1-20261101-UNOFFICIAL-cronos` は、この 2 つの内容が、MuseRooms が対象にする第 1 世代のものと一致しました。
 
 `:phone-calls:bluetooth-overlay:assembleDebug` と `:phone-calls:android-overlay:assembleDebug` も作ってから、`-Calls` を付けて実行します。元の 2 ファイルを PC の `phone-calls\backup` に保存してから書き換えます。
 
@@ -334,11 +335,33 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Ca
 powershell.exe -ExecutionPolicy Bypass -File .\scripts\setup-phone-calls.ps1 -Calls
 ```
 
+実行が終わったら、本体の「root 権限でのデバッグ」は OFF に戻してかまいません。スクリプトも、root を使った実行の終わりにそう表示します。
+
 別の電話から iPhone にかけて、着信の表示、名前、応答後の双方の声、「iPhone で話す」、終了を確かめます。うまく動かないときは、次のコマンドで状態を見ます。名前と番号は出ません。
 
 ```powershell
 & $env:ADB shell "dumpsys activity service jp.nuits.echomuse | grep phone"
 ```
+
+### すでに設定した Echo Show を更新する
+
+古い版の `-Calls` で設定した Echo Show は、`libbluetooth.so` が 6 バイトだけ書き換わった状態です。同じ `-Calls` をもう一度実行すると、残りの 1 バイトを書き換えて 7 バイトにします。再起動は 1 回です。
+
+`-Calls -Check` は、この状態を `NG` にせず、「`-Calls` をもう一度実行すると最新になる」と表示します。更新しなくても、通話はそのまま使えます。書き換えの途中で失敗したときは、新しく設定するときと同じく、追加したものをすべて取り除いて元の状態に戻します。
+
+### 7 つ目のバイト: iPhone の側で音を小さくする
+
+Echo の Bluetooth は、そのままだと iPhone に「Echo の音量を iPhone から操作してよい」(AVRCP の絶対音量) と申し出ます。7 つ目のバイトは、この申し出をやめさせます。すると iPhone は、自分の音量に合わせて音を小さくしてから送ります。
+
+- Echo は、iPhone の音量を読めません。Echo Muse では iPhone の音量を 100% として扱い、`echo_muse.audio.get_volume` の `music_percent` にも含みません。iPhone の音だけを小さくするには、iPhone で下げます。
+- Echo Muse の画面が前面にないときの + - ボタンと Android の音量のスライダーは、前面にあるときと同じ段数だけ本体の音量を変えます。書き換えていないときは、Bluetooth の音だけが変わります。
+- 書き換えていないときにあった次の制限は、なくなります: iPhone で音量を変えた直後に音が元の音量のまま Echo に届く瞬間、iPhone が今と同じ段階を求めても気づかないこと、アプリの更新後に iPhone で最初に音量を変えると音楽が前より小さくなること。
+- Echo Muse は、起動するたびにこのバイトを確かめます。設定はいりません。上の「通話のために追加するもの」の `dumpsys activity service jp.nuits.echomuse` で、phone の行に `phone lowers music=true` と出れば、書き換えに気づいています。
+- iPhone の音量が小さいと、音質が少し下がることがあります。
+- iPhone だけでなく、つないだどの電話にも効きます。
+- LineageOS を更新する前に、[元に戻します](#元に戻す)。更新したあとで、もう一度 `-Calls` を実行します。
+
+第 2 世代の実機で、2027-01-02 に一時的な試しとして確かめました。このインストーラーを通した実行では、まだ確かめていません。第 1 世代でも確かめていません。
 
 ## 元に戻す
 

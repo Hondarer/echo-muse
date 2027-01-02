@@ -7,6 +7,9 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.SystemClock
 import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -29,6 +32,9 @@ import kotlin.math.sign
  * changes the phone's volume or mutes, and the computed step is written over it at once. The phone is never told,
  * so its slider stays where it was. A phone that answers every write with its step again gets that step after
  * [MAX_REPEATS] times, until the next change.
+ *
+ * Where the phone lowers the music itself ([phoneLowers]), its volume here stays 100, and a step that the app did not
+ * write is the Echo's volume keys.
  *
  * On Android 11, music from a phone over Bluetooth ignores audio focus ducking, so a call lowers the music stream
  * itself. The approach comes from MuseRooms, see THIRD_PARTY_NOTICES.md.
@@ -54,6 +60,14 @@ internal object CallVolume {
     /** A step sent again later than this counts anew, also the one that the music stays at. */
     const val REPEAT_MS = 5_000L
     private const val TAG = "EchoMuse"
+    /**
+     * The Bluetooth library, and how to tell that the phone lowers the music itself, see LIBRARY_VOLUME_AT (638975) in
+     * scripts/phone-calls-device.sh: the size of the file, and 11 bytes from 7 before that byte, which is 0 there.
+     */
+    private const val LIBRARY = "/system/lib/libbluetooth.so"
+    private const val LIBRARY_SIZE = 4_144_776L
+    private const val LIBRARY_AT = 638_968L
+    private val LIBRARY_BYTES = byteArrayOf(0x01, 0x02, 0x05, 0x0a, 0x0b, 0x0c, 0x09, 0x00, 0x01, 0x02, 0x05)
 
     /** The volume of a stream in dB at each step from [first] to [max]. */
     internal class Curve(val first: Int, private val db: List<Float>) {
@@ -195,14 +209,15 @@ internal object CallVolume {
     private var phoneHere = false
 
     /**
-     * At the start of the app, after [musicPercent]: the music level kept in [call], and then [recover]. Returns the
-     * level and what [recover] returns.
+     * At the start of the app, after [musicPercent]: whether the phone lowers the music itself, from [library], the
+     * music level kept in [call], and then [recover]. Returns the level and what [recover] returns.
      *
      * The versions before kept how many dB quieter the music was, as voice_boost. [recover] takes that in exactly, and
      * then the music moves to the nearest level as with the setting. Only then music_level replaces it, once.
      */
     @Synchronized
-    fun start(ctx: Context, call: SharedPreferences): Pair<Int, Int?> {
+    fun start(ctx: Context, call: SharedPreferences, library: File = File(LIBRARY)): Pair<Int, Int?> {
+        phoneLowers = libraryChanged(library)
         // The versions before allowed 0 to 20.
         val old = if (call.contains("music_level")) null else call.getInt("voice_boost", 0).coerceIn(0, 20)
         val level = old?.let { levelFor(it.toFloat()) }
@@ -227,6 +242,7 @@ internal object CallVolume {
         saved = null
         release()
         val upgrade = load(ctx, audio)
+        if (phoneLowers) pin(ctx, audio) else volumePrefs(ctx).edit().remove("phone_lowers").apply()
         take(ctx, audio, zeroSent = false)
         saved = state(ctx, audio).copy(inCall = false)
         write(ctx, audio)
@@ -414,6 +430,57 @@ internal object CallVolume {
     // The phone's volume. This is the only place that reads it from the music stream. Where the phone lowers its own
     // sound, P stays 100 and only this part changes.
 
+    /**
+     * Whether the phone lowers the music itself: scripts/phone-calls-device.sh changed LIBRARY_VOLUME_AT of
+     * [LIBRARY] from 13 to 0, so that the Echo does not offer AVRCP absolute volume. Set by [start].
+     */
+    @Volatile var phoneLowers = false
+        internal set
+
+    /** For dumpsys. */
+    fun report() = "phone lowers music=$phoneLowers"
+
+    /** Whether [library] is the Bluetooth library of scripts/phone-calls-device.sh with the byte for the volume changed. */
+    internal fun libraryChanged(library: File): Boolean = try {
+        library.length() == LIBRARY_SIZE && RandomAccessFile(library, "r").use { file ->
+            ByteArray(LIBRARY_BYTES.size).also {
+                file.seek(LIBRARY_AT)
+                file.readFully(it)
+            }
+        }.contentEquals(LIBRARY_BYTES)
+    } catch (e: IOException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    }
+
+    /**
+     * Where the phone lowers the music itself, its volume here is 100, also after a 0 that it sent. At the first start in
+     * this state, a step that the app did not write may still be the phone's from before, so only a mute counts then.
+     */
+    private fun pin(ctx: Context, audio: AudioManager) {
+        val now = state(ctx, audio)
+        val s = music(audio)
+        val kept = volumePrefs(ctx)
+        saved = if (!kept.getBoolean("phone_lowers", false) && s != 0) now.copy(p = 100f, silent = false, written = s)
+        else now.copy(p = 100f, silent = now.silent && now.before >= 0)
+        kept.edit().putBoolean("phone_lowers", true).apply()
+    }
+
+    /**
+     * Where the phone lowers the music itself, what the step [s] that the app did not write changes. Only the Echo
+     * changes it: its volume keys through Android, or Android's slider. The volume of Echo Muse moves as many key steps
+     * as the music did, also down to 0, which Android announces ([zeroSent]). A mute silences the music alone, and the
+     * step that it left unmutes it. A key during an iPhone call talked here, [phoneCall], is the call's.
+     */
+    internal fun fromEcho(saved: Saved, s: Int, max: Int, phoneCall: Boolean, zeroSent: Boolean): Saved {
+        if (s == 0 && !zeroSent) return saved.copy(silent = true, before = saved.written)
+        val from = if (saved.silent) saved.before else saved.written
+        var v = saved.v
+        if (!phoneCall && from >= 0) repeat(abs(s - from)) { v = keyed(v, max, s > from) }
+        return saved.copy(v = v, silent = false)
+    }
+
     /** The step that the phone sent too often. The music stays there until the next change. */
     private var held: Int? = null
     private var sent: Int? = null
@@ -461,6 +528,13 @@ internal object CallVolume {
             return true
         }
         val curve = musicCurve(audio)
+        if (phoneLowers) {
+            saved = fromEcho(now, s, curve.max, phoneHere, zeroSent)
+            release()
+            // The voice follows a key at once, as in front.
+            if (checkNotNull(saved).v != now.v) follow(ctx)
+            return true
+        }
         val phone = fromPhone(now, s, curve.max)
         saved = foreign(now, s, zeroSent, voiceBoost, curve)
         if (!phone) {
