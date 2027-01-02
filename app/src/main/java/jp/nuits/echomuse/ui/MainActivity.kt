@@ -189,6 +189,10 @@ class StageVisualizerView(context: android.content.Context) : View(context) {
 class MainActivity : Activity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var clockJob: Job? = null
+    private var blinkJob: Job? = null
+    private val colon = ColonSpan()
+    /** The clocks that could not be seen when [colon] changed, so they still have to be drawn again. */
+    private val staleClocks = mutableSetOf<TextView>()
 
     private lateinit var rootFrame: FrameLayout
     private var commandBanner: TextView? = null
@@ -505,11 +509,15 @@ class MainActivity : Activity() {
         super.onStart()
         started = true
         tellStandby()
+        blinkColon()
     }
 
     override fun onStop() {
         started = false
         tellStandby()
+        blinkJob?.cancel()
+        blinkJob = null
+        showColon(true)
         super.onStop()
     }
 
@@ -750,6 +758,11 @@ class MainActivity : Activity() {
         }
 
         setContentView(rootFrame)
+        // A clock that comes into view again gets the colon of now in the same frame.
+        rootFrame.viewTreeObserver.addOnPreDrawListener {
+            redrawColon()
+            true
+        }
         updateClockText()
     }
 
@@ -2307,8 +2320,8 @@ class MainActivity : Activity() {
         val timeText = TIME_FMT.format(now)
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
-            clockTextView.text = timeText
-            callClock.text = timeText
+            clockTextView.text = colon.mark(timeText)
+            callClock.text = colon.mark(timeText)
             if (::weatherCard.isInitialized) weatherCard.refresh()
             if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
@@ -2317,6 +2330,35 @@ class MainActivity : Activity() {
             callDate.text = dateText
         }
     }
+
+    /** The colon follows the wall clock. Each wait is measured from it again, so that it neither drifts nor keeps a wrong state after the time is set. */
+    private fun blinkColon() {
+        blinkJob?.cancel()
+        blinkJob = uiScope.launch {
+            var phase = ClockBlink.at(System.currentTimeMillis())
+            while (isActive) {
+                showColon(phase.on)
+                delay(phase.nextMs)
+                phase = ClockBlink.after(phase.on, System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun showColon(on: Boolean) {
+        if (colon.on == on) return
+        colon.on = on
+        staleClocks += listOf(clockTextView, callClock)
+        redrawColon()
+    }
+
+    /** Only a clock that can be seen is drawn again. The others wait for the frame in which they come into view. */
+    private fun redrawColon() {
+        staleClocks.removeAll { clock -> seen(clock).also { if (it) clock.invalidate() } }
+    }
+
+    /** The settings, the black screen at the start and an early warning cover the whole screen. */
+    private fun seen(clock: View) = started && clock.isShown && settingsOverlay.visibility != View.VISIBLE && startCover == null &&
+        earlyWarningView.visibility != View.VISIBLE
 
     /** Lets new captions scroll into view again. */
     private fun followCaptions() {
