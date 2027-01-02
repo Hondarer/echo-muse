@@ -23,10 +23,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** How long an allowance lasts until it starts again. */
-internal enum class UsagePeriod(val key: String, val label: Int, val start: (ZonedDateTime) -> ZonedDateTime) {
-    FIVE_HOURS("5h", R.string.usage_five_hours, { it.minusHours(5) }),
-    WEEK("week", R.string.usage_week, { it.minusWeeks(1) }),
-    MONTH("month", R.string.usage_month, { it.minusMonths(1) });
+internal enum class UsagePeriod(val key: String, val start: (ZonedDateTime) -> ZonedDateTime) {
+    FIVE_HOURS("5h", { it.minusHours(5) }),
+    WEEK("week", { it.minusWeeks(1) }),
+    MONTH("month", { it.minusMonths(1) });
 
     companion object {
         val keys = entries.joinToString(", ") { it.key }
@@ -124,18 +124,12 @@ internal class UsageGraph(private val resources: Resources) {
         // At least a little, so that it differs from none.
         if (row.used > 0) drawRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, fill(SlideColors.of(row.level, at)))
 
-        val base = box.top + 53
-        right = box.right
         if (row.target != null) {
             val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 2)
             mark(x, bar.top - 1, bar.bottom + 1)
-            right = end(resources.getString(R.string.usage_target, Usage.percent(row.target)), right, base, SMALL, false, SOFT) - 7
-            // The same mark beside the word tells what it means.
-            mark(right, base - 12, base + 2)
         }
-        val period = resources.getString(row.period.label)
-        val note = row.resets?.let { resources.getString(R.string.usage_resets, period, moment(it, now)) } ?: period
-        start(note, box.left, base, SMALL, false, SOFT, right - 12 - box.left, "$at.period")
+        // The name tells the period.
+        if (row.resets != null) drawText(resources.getString(R.string.usage_resets, moment(row.resets, now)), box.left, box.top + 53, paint(SMALL, false, SOFT))
     }
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {

@@ -1035,10 +1035,6 @@
     <string name="number_9110">Police consultation line</string>
     <string name="number_9910">Road emergency line</string>
     <string name="number_short">Short numbers are not looked up</string>
-    <string name="usage_five_hours">5 hours</string>
-    <string name="usage_week">Week</string>
-    <string name="usage_month">Month</string>
     <string name="usage_used">%1$d%% used</string>
-    <string name="usage_target">Target %1$d%%</string>
-    <string name="usage_resets">%1$s · resets %2$s</string>
+    <string name="usage_resets">Resets %1$s</string>
 </resources>

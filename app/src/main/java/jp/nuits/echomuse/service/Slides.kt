@@ -94,7 +94,7 @@ Parts:
 - {"type":"table","columns":[..5],"rows":[[..]..6],"mark"?:column from 1}
 - {"type":"bars","unit"?,"items":[{"name","value"}..7],"mark"?:item from 1} to compare amounts.
 - {"type":"line","labels":[..31],"series":[{"name","values"}..3],"unit"?,"from"?} for a course over time. null is a gap.
-- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. used or left is percent, or an amount if you give limit and unit ("$"). resets is the next reset with its date, such as "2027-01-04T06:00" in local time; leave it out if unknown. The device shows all as used and marks the target, which is even use up to now. Its answer has the percentages.
+- {"type":"usage","items":[{"name","used" or "left","limit"?,"unit"?,"period":"5h"|"week"|"month","resets"?}..4]} for allowances that start again, such as tokens. 3 fit in a box with a title. Say the period in the name, such as "5 時間枠" or "週間・全モデル", because the device does not write it. used or left is percent, or an amount if you give limit and unit ("$"). resets is the next reset with its date, such as "2027-01-04T06:00" in local time; leave it out if unknown. The device shows all as used and marks the target, which is even use up to now. Its answer has the percentages.
 - {"type":"image","path"} an image on this VM. It fills its half, so the edges can be cut off.
 - {"type":"drawing","svg"} only for what no other part can show, such as how something works.
 
