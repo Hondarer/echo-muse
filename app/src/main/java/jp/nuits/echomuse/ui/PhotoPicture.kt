@@ -111,7 +111,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
 
     /** Its dark edge keeps it visible on a photo of any color. */
     private fun Canvas.pin() {
-        drawCircle(DisasterPanel.BACK_X, DisasterPanel.BACK_Y, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PIN_EDGE; setShadowLayer(6f, 0f, 1f, TEXT_SHADOW) })
+        drawCircle(DisasterPanel.BACK_X, DisasterPanel.BACK_Y, 21f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PIN_EDGE; setShadowLayer(6f, 0f, 1f, TEXT_SHADOW) })
         pinButton(context, pinned)
     }
 
@@ -150,7 +150,7 @@ internal class PhotoPicture private constructor(private val context: Context, st
         private const val PAD = 8f
         /** What belongs to the pin, from the corner. */
         private const val PIN = 68f
-        private const val PIN_EDGE = 0x99000000.toInt()
+        private const val PIN_EDGE = 0xB3000000.toInt()
         /** In pixels of the card. */
         private const val BLUR = 32f
         /** So much smaller is the blurred image, which has no details. */

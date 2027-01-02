@@ -74,14 +74,16 @@ internal class PinPanel(private val context: Context) : KeptSlides.Drawing {
     })
 
     companion object {
-        private const val ICON = 24
-        private const val DARK = 0xFF12312C.toInt()
+        /** As the button for the calls that start by themselves, beside the cards. */
+        private const val ICON = 26
+        private const val GROUND = 0x12FFFFFF
+        private const val FREE = 0xFFA3AEC4.toInt()
 
-        /** A pinned card has a full pin on a bright button. */
+        /** A pinned card has a full green pin, any other one only the gray outline. */
         fun Canvas.pinButton(context: Context, pinned: Boolean) {
-            if (pinned) button(BACK_X, BACK_Y, MINT) else button(BACK_X, BACK_Y)
+            button(BACK_X, BACK_Y, GROUND)
             val icon = requireNotNull(context.getDrawable(if (pinned) R.drawable.ic_pin_full else R.drawable.ic_pin)).mutate()
-            if (pinned) icon.setTint(DARK)
+            icon.setTint(if (pinned) MINT else FREE)
             save()
             translate(BACK_X - ICON / 2f, BACK_Y - ICON / 2f)
             icon.setBounds(0, 0, ICON, ICON)
