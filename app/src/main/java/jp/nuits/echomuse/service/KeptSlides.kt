@@ -23,7 +23,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** Keeps the slides that Muse has made, shows the pinned ones on the standby screen for a day (ピン止め), and has the commands for them. See docs/slides.md. */
+/** Keeps the slides that Muse has made, shows the pinned ones on the standby screen for 32 hours (ピン止め), and has the commands for them. See docs/slides.md. */
 internal class KeptSlides(
     private val store: SlideStore,
     private val owner: () -> String,
@@ -35,8 +35,8 @@ internal class KeptSlides(
     interface Screen {
         /** A new slide was pinned that the user has not seen yet. */
         fun arrived(card: () -> Drawable?)
-        /** Another slide has taken the place of the pinned slide [id]. */
-        fun replaced(id: String, card: () -> Drawable?)
+        /** The slide [id] has a new content. [card] draws it, with what is for the standby screen only if asked for, or gives null if it is gone. */
+        suspend fun updated(id: String, card: (standby: Boolean) -> SlidePicture?)
         /** It is no longer pinned. */
         fun removed(id: String)
     }
@@ -112,7 +112,7 @@ internal class KeptSlides(
         BitmapFactory.decodeByteArray(content.png, 0, content.png.size, BitmapFactory.Options().apply { inSampleSize = (MusePictures.WIDTH / width).coerceAtLeast(1) })
     }
 
-    /** The user pins a slide, or lets a pinned one stay for 24 hours again. It takes its turn, without a sound. */
+    /** The user pins a slide, or lets a pinned one stay for the whole time again. It takes its turn, without a sound. */
     fun userPins(id: String): SlideStore.Result = store.pin(owner(), id)
 
     /** The user deletes a slide. What is on the way to Muse or open in a call is a copy and stays. */
@@ -128,29 +128,26 @@ internal class KeptSlides(
     }
 
     suspend fun pin(args: JSONObject, load: suspend (String) -> Drawable): JSONObject = order.withLock {
-        val replace = args.optString("replace").ifEmpty { null }
         val fresh = args.has("slide")
         if (fresh && args.optString("id").isNotEmpty()) return not("pinned", "invalid_params", "Give either id or slide.")
         var extra = JSONObject()
         val (id, result) = if (fresh) {
             // Nothing is drawn or loaded for a slide that cannot be pinned. This is checked again at the end, because drawing takes a while.
-            val pins = store.pinned(owner())
             val again = args.optJSONObject("slide")?.let { store.isAgain(owner(), it.toString()) } == true
-            if (!again && replace != null && pins.none { it.id == replace }) return refused(SlideStore.Result.NOT_PINNED, "", replace)
-            if (!again && replace == null && pins.size >= SlideStore.PINS) return refused(SlideStore.Result.LIMIT, "", null)
+            if (!again && store.pinned(owner()).size >= SlideStore.PINS) return refused(SlideStore.Result.LIMIT, "")
             val made = draw.make(args.optJSONObject("slide"), load)
             extra = made.answer
             val picture = made.picture ?: return extra.apply { remove("shown") }.put("pinned", false)
-            store.addPinned(owner(), picture.id, title(picture), content(picture), replace).also { (id, _) -> if (id != picture.id) return told(id).put("appears", "in_turn") }
+            store.addPinned(owner(), picture.id, title(picture), content(picture)).also { (id, _) -> if (id != picture.id) return told(id).put("appears", "in_turn") }
         } else {
             val id = store.find(owner(), args.optString("id"))?.id ?: args.optString("id")
-            id to store.pin(owner(), id, replace)
+            id to store.pin(owner(), id)
         }
-        if (result != SlideStore.Result.PINNED) return refused(result, id, replace)
+        if (result != SlideStore.Result.PINNED) return refused(result, id)
         val st = state()
-        if (replace != null && replace != id) screen.replaced(replace) { pinnedCard(id) } else if (fresh) screen.arrived { pinnedCard(id) }
+        if (fresh) screen.arrived { pinnedCard(id) }
         val appears = when {
-            replace != null || !fresh -> "in_turn"
+            !fresh -> "in_turn"
             st.nightDimEnabled -> "after_night_mode"
             st.callPhase != CallPhase.IDLE -> "after_call"
             else -> "now"
@@ -158,10 +155,29 @@ internal class KeptSlides(
         told(id).put("appears", appears).apply { for (key in listOf("usage", "hint", "used_up")) put(key, extra.opt(key)) }
     }
 
+    /** The old content stays if the new one cannot be drawn. */
+    suspend fun update(args: JSONObject, load: suspend (String) -> Drawable): JSONObject = order.withLock {
+        val id = args.optString("id")
+        if (id.isEmpty() || store.find(owner(), id) == null) return unknown("updated", id)
+        val made = draw.make(args.optJSONObject("slide"), load)
+        val picture = made.picture ?: return (store.find(owner(), id) ?: return unknown("updated", id)).let { told(made.answer.apply { remove("shown") }.put("updated", false), it) }
+        // The user can have deleted it meanwhile.
+        val entry = store.update(owner(), id, title(picture), content(picture)) ?: return unknown("updated", id)
+        screen.updated(id) { standby -> store.read(owner(), id)?.let { (now, content) -> draw.card(if (standby) now else now.copy(until = null), content) } }
+        told(JSONObject().put("updated", true), entry).apply { for (key in listOf("usage", "hint", "used_up")) put(key, made.answer.opt(key)) }
+    }
+
+    private fun told(result: JSONObject, entry: SlideEntry): JSONObject {
+        val about = describe(entry)
+        for (key in about.keys()) result.put(key, about.get(key))
+        result.put("pinned", entry.until != null)
+        if (entry.until != null) turns(result)
+        return result
+    }
+
     /** An [id] tells that the new slide is there, only not pinned. */
-    private fun refused(result: SlideStore.Result, id: String, replace: String?): JSONObject = when (result) {
-        SlideStore.Result.LIMIT -> not("pinned", "limit", "${SlideStore.PINS} slides are pinned already. Take one off with $UNPIN, or pass its id as replace. Ask the user which one.").also(::listed)
-        SlideStore.Result.NOT_PINNED -> notPinned("pinned", replace.orEmpty())
+    private fun refused(result: SlideStore.Result, id: String): JSONObject = when (result) {
+        SlideStore.Result.LIMIT -> not("pinned", "limit", "${SlideStore.PINS} slides are pinned already. Ask the user which one to take off with $UNPIN. To change one that is pinned, use $UPDATE.").also(::listed)
         else -> unknown("pinned", id)
     }.apply { if (id.isNotEmpty() && result != SlideStore.Result.NOT_FOUND) put("id", id) }
 
@@ -192,7 +208,7 @@ internal class KeptSlides(
 
     /** It may still be there as an earlier one. */
     private fun notPinned(what: String, id: String) =
-        if (id.isEmpty() || store.find(owner(), id) == null) unknown(what, id) else not(what, "not_pinned", "It is not pinned, because its 24 hours are over or it was taken off. It is still among the earlier slides. To pin it again, use $PIN with its id.").also(::listed)
+        if (id.isEmpty() || store.find(owner(), id) == null) unknown(what, id) else not(what, "not_pinned", "It is not pinned, because its time is over or it was taken off. It is still among the earlier slides. To pin it again, use $PIN with its id.").also(::listed)
 
     private fun extend(id: String): JSONObject {
         // One that is over must not come back without being asked for.
@@ -226,6 +242,7 @@ internal class KeptSlides(
         val id = args.optString("id")
         return when (command) {
             PIN -> pin(args, load)
+            UPDATE -> update(args, load)
             LIST -> JSONObject().also(::listed).put("room_for_pins", SlideStore.PINS - store.pinned(owner()).size).also(::turns)
             READ -> read(id)
             EXTEND -> extend(id)
@@ -242,13 +259,14 @@ internal class KeptSlides(
         /** The end of the name of the page on which the user can take the pin off. */
         const val OFF = "_off"
         const val PIN = "echo_muse.slide.pin"
+        const val UPDATE = "echo_muse.slide.update"
         const val LIST = "echo_muse.slide.list"
         const val READ = "echo_muse.slide.read"
         const val EXTEND = "echo_muse.slide.extend_pin"
         const val UNPIN = "echo_muse.slide.unpin"
         const val OPEN = "echo_muse.slide.open"
         const val IMAGE = "echo_muse.slide.image"
-        val COMMANDS = listOf(PIN, LIST, READ, EXTEND, UNPIN, OPEN, IMAGE)
+        val COMMANDS = listOf(PIN, UPDATE, LIST, READ, EXTEND, UNPIN, OPEN, IMAGE)
         private const val DIR = "workspace/devices/slides/echo-show-"
         private val FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
@@ -281,17 +299,21 @@ internal class KeptSlides(
                 }
             return listOf(
                 command(
-                    PIN, "Keep a slide on the standby screen for 24 hours (ピン止め), also outside a call. Give the id of any kept slide, or a new slide, which then appears with a sound. " +
+                    PIN, "Keep a slide on the standby screen for ${SlideStore.KEPT.toHours()} hours (ピン止め), also outside a call. Give the id of any kept slide, or a new slide, which then appears with a sound. " +
                         "With neither, it is the last one made. See echo_muse.slide.guide.",
                     optional = mapOf(
                         "id" to any,
                         "slide" to Parameter(JsonType.OBJECT, "A new slide as described by echo_muse.slide.guide, instead of id."),
-                        "replace" to Parameter(JsonType.STRING, "The id of a pinned slide whose place this one takes, without a sound."),
                     ),
                 ),
+                command(
+                    UPDATE, "Replace the content of a kept slide, pinned or not, also outside a call. It keeps its id. A pinned one (ピン止め) stays pinned for ${SlideStore.KEPT.toHours()} hours from now, and the screen changes without a sound. " +
+                        "pinned and pinned_until tell how it is now.",
+                    required = mapOf("id" to any, "slide" to Parameter(JsonType.OBJECT, "The whole new slide as described by echo_muse.slide.guide.")),
+                ),
                 command(LIST, "List the slides that this device keeps, with their ids: pins are on the standby screen until pinned_until (ピン止めしたカード), earlier are the others (過去のカード), of which the last is deleted first."),
-                command(READ, "Read the JSON of a kept slide, for example to change it and pin the new one with replace.", required = mapOf("id" to any)),
-                command(EXTEND, "Let a pinned slide stay pinned for 24 hours from now. Its content stays as it is.", required = pinned),
+                command(READ, "Read the JSON of a kept slide, for example to change it with $UPDATE.", required = mapOf("id" to any)),
+                command(EXTEND, "Let a pinned slide stay pinned for ${SlideStore.KEPT.toHours()} hours from now. Its content stays as it is.", required = pinned),
                 command(UNPIN, "Take a pinned slide off the standby screen (ピン止めを外す). It stays among the earlier slides for a while.", required = pinned),
                 command(OPEN, "In a call, open a kept slide again, pinned or not, and read what is on it. Use it when the user asks about a pinned card (ピン止めしたカード) or an earlier slide.", optional = last),
                 command(IMAGE, "Save the picture of a kept slide, pinned or not, as a PNG on this VM and return its path, also outside a call. Use it when the user wants to see the card on the phone, and post the picture in the chat.", optional = last),

@@ -2787,11 +2787,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             SlideStore(ctx), { _state.value.pairedOwnerKey }, { _state.value },
             screen = object : KeptSlides.Screen {
                 override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
-                override fun replaced(id: String, card: () -> Drawable?) {
-                    val before = _state.value.standbyCard as? KeptPicture
-                    if (before?.entry?.id != id) return
-                    val new = card() ?: return
-                    _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it }
+                override suspend fun updated(id: String, card: (standby: Boolean) -> SlidePicture?) {
+                    val before = _state.value.standbyCard as? SlidePicture
+                    if (before?.id == id) card(true)?.let { new -> _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it } }
+                    val slides = slides?.takeIf { activeCallGen != 0L } ?: return
+                    val new = if (slides.recent.any { it.id == id }) card(false) ?: return else return
+                    slides.update(new)
+                    synchronized(callLock) {
+                        val callGen = activeCallGen
+                        if (callGen != 0L && (_state.value.callPicture as? SlidePicture)?.id == id) showPicture(callGen, new, fromChat = false, sound = false)
+                    }
                 }
                 override fun removed(id: String) {
                     val shown = _state.value.standbyCard

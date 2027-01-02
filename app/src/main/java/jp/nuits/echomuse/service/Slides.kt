@@ -58,6 +58,9 @@ internal class Slides(
     /** Shows one that is there already. Returns false if too many wait. */
     suspend fun show(picture: SlidePicture): Boolean = order.withLock { open(picture) }
 
+    /** What this call has shown has a new content. */
+    suspend fun update(picture: SlidePicture) = order.withLock { recent = recent.map { if (it.id == picture.id) picture else it } }
+
     private fun open(picture: SlidePicture) = showPanel(picture).also { if (it) recent = (recent + picture).takeLast(LIMIT) }
 
     companion object {
@@ -90,7 +93,7 @@ How to write:
 - Use real numbers only, with their source or date in detail. Never make them up.
 - Several slides: send them in order in one reply, at most 5. Each gets its share of the time you speak, but at least 8 seconds, so talk about each for that long.
 - The device keeps your last slides, 30 or more, with the id that show returns, also after the call. echo_muse.slide.list has them all.
-- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 24 hours. Pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring it up to date, pin the new slide with replace, and never a second one on the same subject.
+- To pin a slide (ピン止め) is to keep it among the cards of the standby screen for 32 hours. Pass the id of a kept slide to echo_muse.slide.pin, or a new slide, which also works outside a call. Pin only when the user asks for it, or for the result of a regular task that they asked for. Everybody in the room can see it, so pin nothing private unless asked to. A pinned slide stays as it was, with its time on it. To bring a kept slide up to date, pinned or not, use echo_muse.slide.update with its id, and never make a second one on the same subject. A pinned one then stays for another 32 hours.
 - On shown=false, correct what "at" and "message" say and send it once more. If it fails again, just say it.
 
 Example: {"title":"週末の行き先","parts":[{"type":"list","title":"温泉","items":["車で 2 時間","雨でも平気"]},{"type":"list","title":"山歩き","items":["電車で 90 分","雨なら中止"]}]}"""

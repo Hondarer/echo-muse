@@ -30,7 +30,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
-/** The slides that the device keeps. The user can pin them, take them off, let them stay for 24 hours again, and delete them. */
+/** The slides that the device keeps. The user can pin them, take them off, let them stay for the whole time again, and delete them. */
 @SuppressLint("ViewConstructor")
 internal class KeptCardsPanel(
     context: Context, private val scope: CoroutineScope, private val kept: () -> KeptSlides?,
@@ -43,7 +43,8 @@ internal class KeptCardsPanel(
     private val note = context.text(17, color = SECONDARY).apply { maxLines = 1; gravity = Gravity.CENTER_VERTICAL }
     private val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(context).apply { isScrollbarFadingEnabled = false; addView(rows, MATCH_PARENT, WRAP_CONTENT) }
-    private val pictures = mutableMapOf<String, Bitmap>()
+    /** With the time of the content, because that can change. */
+    private val pictures = mutableMapOf<Pair<String, Instant>, Bitmap>()
     private var order = emptyList<String>()
     private var work: Job? = null
 
@@ -70,11 +71,11 @@ internal class KeptCardsPanel(
             val slides = kept() ?: return@launch
             while (true) {
                 val seen = slides.changes.value
-                val (all, new) = attempt { slides.all().let { all -> all to all.filter { it.id !in pictures } } } ?: return@launch
+                val (all, new) = attempt { slides.all().let { all -> all to all.filter { it.key !in pictures } } } ?: return@launch
                 render(all)
                 for (entry in new) {
-                    pictures[entry.id] = attempt { slides.picture(entry.id, WIDE) } ?: continue
-                    rows.findViewWithTag<ImageView>(entry.id)?.setImageBitmap(pictures[entry.id])
+                    pictures[entry.key] = attempt { slides.picture(entry.id, WIDE) } ?: continue
+                    rows.findViewWithTag<ImageView>(entry.id)?.setImageBitmap(pictures[entry.key])
                 }
                 withTimeoutOrNull(AGAIN_MS) { slides.changes.first { it != seen } }
             }
@@ -120,7 +121,7 @@ internal class KeptCardsPanel(
         // The rows stay where they are while the user pins them or takes them off.
         val sorted = all.sortedBy { entry -> order.indexOf(entry.id).let { if (it < 0) Int.MAX_VALUE else it } }
         order = sorted.map { it.id }
-        pictures.keys.retainAll(order.toSet())
+        pictures.keys.retainAll(all.map { it.key }.toSet())
         rows.removeAllViews()
         for (entry in sorted) rows.addView(row(entry, full), LinearLayout.LayoutParams(MATCH_PARENT, 84).apply { bottomMargin = 8 })
     }
@@ -133,7 +134,7 @@ internal class KeptCardsPanel(
             tag = entry.id
             background = fill(DisasterPanel.BACKGROUND, 8f)
             clipToOutline = true
-            pictures[entry.id]?.let(::setImageBitmap)
+            pictures[entry.key]?.let(::setImageBitmap)
         }, LinearLayout.LayoutParams(WIDE, 70).apply { marginEnd = 14 })
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -142,21 +143,23 @@ internal class KeptCardsPanel(
             entry.until?.let { addView(context.text(16, color = MINT).apply { text = left(it); maxLines = 1 }) }
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val pinned = entry.until != null
-        if (pinned) addView(button(entry, R.string.kept_cards_renew) { change { it.userPins(entry.id) } }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
-        addView(button(entry, if (pinned) R.string.kept_cards_unpin else R.string.kept_cards_pin) { change { if (pinned) it.unpin(entry.id) else it.userPins(entry.id) } }.apply {
+        if (pinned) addView(button(entry, context.getString(R.string.kept_cards_renew, SlideStore.KEPT.toHours())) { change { it.userPins(entry.id) } }, LinearLayout.LayoutParams(146, 48).apply { marginStart = 8 })
+        addView(button(entry, context.getString(if (pinned) R.string.kept_cards_unpin else R.string.kept_cards_pin)) { change { if (pinned) it.unpin(entry.id) else it.userPins(entry.id) } }.apply {
             isEnabled = pinned || !full
             alpha = if (isEnabled) 1f else .4f
         }, LinearLayout.LayoutParams(154, 48).apply { marginStart = 8 })
-        addView(button(entry, R.string.settings_special_delete) { confirm(entry) { change { it.delete(entry.id) } } }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
+        addView(button(entry, context.getString(R.string.settings_special_delete)) { confirm(entry) { change { it.delete(entry.id) } } }, LinearLayout.LayoutParams(84, 48).apply { marginStart = 20 })
     }
+
+    private val SlideEntry.key get() = id to madeAt
 
     private fun left(until: Instant): String {
         val minutes = (Duration.between(clock(), until).seconds + 59).coerceAtLeast(0) / 60
         return context.getString(R.string.kept_cards_left, minutes / 60, minutes % 60)
     }
 
-    private fun button(entry: SlideEntry, name: Int, action: () -> Unit): TextView = context.text(18, true, Color.WHITE).apply {
-        setText(name)
+    private fun button(entry: SlideEntry, name: String, action: () -> Unit): TextView = context.text(18, true, Color.WHITE).apply {
+        text = name
         contentDescription = "${entry.title}: $text"
         gravity = Gravity.CENTER
         background = fill(0xFF3A4A6B.toInt(), 14f)

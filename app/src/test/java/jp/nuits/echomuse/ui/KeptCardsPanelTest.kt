@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import jp.nuits.echomuse.service.EchoMuseUiState
 import jp.nuits.echomuse.service.KeptSlides
+import jp.nuits.echomuse.service.SlidePicture
 import jp.nuits.echomuse.service.SlideStore
 import jp.nuits.echomuse.service.Slides
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +40,7 @@ class KeptCardsPanelTest {
     private val removed = mutableListOf<String>()
     private val kept = KeptSlides(store, { "me" }, { EchoMuseUiState() }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) = Unit
-        override fun replaced(id: String, card: () -> Drawable?) = Unit
+        override suspend fun updated(id: String, card: (Boolean) -> SlidePicture?) = Unit
         override fun removed(id: String) { removed += id }
     }, PinPanel(app))
     private val scope = CoroutineScope(Dispatchers.Unconfined)
@@ -78,12 +79,12 @@ class KeptCardsPanelTest {
         panel.open()
         val order = listOf("週末の行き先", "京都旅行の 2 日目の行き先と移動の時間", "歯医者の持ち物", "今週の献立")
         assertEquals(order, deletes)
-        assertTrue(texts.any { it.text == "残り 23 時間 10 分" })
+        assertTrue(texts.any { it.text == "残り 31 時間 10 分" })
         button("歯医者の持ち物: ピン止め").performClick()
         assertEquals(listOf("週末の行き先", "歯医者の持ち物"), store.pinned("me").map { it.title })
         assertEquals(order, deletes)
         save("kept-cards")
-        button("週末の行き先: 24 時間に戻す").performClick()
+        button("週末の行き先: 32 時間に戻す").performClick()
         assertEquals(now.plus(SlideStore.KEPT).toEpochMilli(), store.find("me", id)!!.until!!.toEpochMilli())
         button("週末の行き先: ピン止めを外す").performClick()
         assertEquals(listOf("歯医者の持ち物"), store.pinned("me").map { it.title })
@@ -119,6 +120,6 @@ class KeptCardsPanelTest {
 
     @Test fun tellsThatThereIsNothing() {
         panel.open()
-        assertTrue(texts.any { it.text == "Muse がカードを作ると、ここに残ります" })
+        assertTrue(texts.any { it.text == "Muse がカードを作ると、ここに残ります。" })
     }
 }

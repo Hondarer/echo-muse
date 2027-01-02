@@ -70,7 +70,7 @@ class DeviceControlsTest {
                 "echo_muse.display.draw_file",
                 "echo_muse.display.draw_url", "echo_muse.display.caption",
                 "echo_muse.slide.show",
-                "echo_muse.slide.guide", "echo_muse.slide.pin", "echo_muse.slide.list", "echo_muse.slide.read", "echo_muse.slide.extend_pin",
+                "echo_muse.slide.guide", "echo_muse.slide.pin", "echo_muse.slide.update", "echo_muse.slide.list", "echo_muse.slide.read", "echo_muse.slide.extend_pin",
                 "echo_muse.slide.unpin", "echo_muse.slide.open", "echo_muse.slide.image",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",

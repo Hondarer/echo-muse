@@ -35,7 +35,7 @@ class KeptSlidesTest {
     private val events = mutableListOf<String>()
     private val kept = KeptSlides(store, { state.pairedOwnerKey }, { state }, object : KeptSlides.Screen {
         override fun arrived(card: () -> Drawable?) { events += "arrived ${title(card())}" }
-        override fun replaced(id: String, card: () -> Drawable?) { events += "replaced $id ${title(card())}" }
+        override suspend fun updated(id: String, card: (Boolean) -> SlidePicture?) { events += "updated $id ${title(card(true))}" }
         override fun removed(id: String) { events += "removed $id" }
     }, PinPanel(app))
 
@@ -55,20 +55,21 @@ class KeptSlidesTest {
     private fun made(title: String): String = runBlocking { Slides.make(app.resources, slide(title)) { error("No image") }.picture!! }.also { kept.keep(it) }.id
     private val turns get() = kept.cards(setOf(CardKind.PINNED)).map { title(it.draw()) }
     private fun run(command: String, id: String = "") = runBlocking { kept.run(command, JSONObject().put("id", id), null, { error("No image") }, { path, _ -> path }) }
+    private fun update(id: String, title: String, slide: JSONObject = slide(title)) = runBlocking { kept.update(JSONObject().put("id", id).put("slide", slide)) { error("No image") } }
     private fun hours(count: Long) { now = now.plusSeconds(count * 3_600) }
 
     @After fun close() = store.close()
 
-    @Test fun aNewSlideArrivesAndStaysForADay() {
+    @Test fun aNewSlideArrivesAndStaysFor32Hours() {
         val answer = pin("slide" to slide("A"))
         assertTrue(answer.getBoolean("pinned") && answer.getBoolean("takes_turns"))
         assertEquals("now", answer.getString("appears"))
         assertEquals(listOf("arrived A"), events)
-        hours(23)
+        hours(31)
         assertEquals(listOf("A"), turns)
-        // It is there for another day, and then among the earlier ones.
+        // It is there for the whole time again, and then among the earlier ones.
         assertEquals(SlideStore.Result.PINNED, store.pin("me", answer.getString("id")))
-        hours(23)
+        hours(31)
         assertEquals(listOf("A"), turns)
         hours(1)
         assertEquals(emptyList<String>(), turns)
@@ -115,12 +116,9 @@ class KeptSlidesTest {
         val full = pin("slide" to slide("one more"))
         assertEquals("limit", full.getString("reason"))
         assertEquals(SlideStore.PINS, full.getJSONArray("pins").length())
-        // With replace there is room, and it has the turn of the one before.
-        events.clear()
-        assertTrue(pin("slide" to slide("newer"), "replace" to first).getBoolean("pinned"))
-        assertEquals(listOf("replaced $first newer"), events)
+        // A pinned one needs no room for a new content.
+        assertTrue(update(first, "newer").getBoolean("pinned"))
         assertEquals(listOf("newer", "pin 2"), store.pinned("me").take(2).map { it.title })
-        assertEquals("not_pinned", pin("slide" to slide("x"), "replace" to first).getString("reason"))
     }
 
     private val pins get() = store.pinned("me").map { it.title }
@@ -128,7 +126,7 @@ class KeptSlidesTest {
 
     @Test fun aSlideThatWasPinnedForLongIsNotDeletedByTheNextOne() {
         pin("id" to made("old"))
-        hours(23)
+        hours(31)
         for (i in 1..49) made("other $i")
         hours(1)
         // It is the oldest, but it has just become an earlier slide.
@@ -172,7 +170,7 @@ class KeptSlidesTest {
         assertEquals(listOf("A"), pins)
     }
 
-    @Test fun theTimeEndsExactlyAfterADay() {
+    @Test fun theTimeEndsExactly() {
         val id = pin("slide" to slide("A")).getString("id")
         now = now.plus(SlideStore.KEPT).minusMillis(1)
         assertTrue(run(KeptSlides.EXTEND, id).getBoolean("pinned"))
@@ -188,10 +186,10 @@ class KeptSlidesTest {
         // The answer got lost, and Muse sends it again.
         assertEquals(a, pin("slide" to slide("A")).getString("id"))
         assertEquals(listOf("arrived A"), events)
-        val b = pin("slide" to slide("B"), "replace" to a).getString("id")
-        assertEquals(b, pin("slide" to slide("B"), "replace" to a).getString("id"))
+        assertTrue(run(KeptSlides.UNPIN, a).getBoolean("removed"))
+        val b = pin("slide" to slide("B")).getString("id")
+        for (i in 1..2) assertTrue(update(b, "B").getBoolean("pinned"))
         assertEquals(listOf("B") to listOf("A"), pins to earlier)
-        assertEquals(b, pin("id" to b, "replace" to b).getString("id"))
         assertTrue(run(KeptSlides.UNPIN, b).getBoolean("removed"))
         assertEquals("not_pinned", run(KeptSlides.UNPIN, b).getString("reason"))
         assertEquals("not_found", run(KeptSlides.UNPIN, "x").getString("reason"))
@@ -207,13 +205,12 @@ class KeptSlidesTest {
         // One that is pinned needs no room, and it keeps its turn.
         assertTrue(pin("id" to ids[4]).getBoolean("pinned"))
         assertEquals((1..SlideStore.PINS).map { "$it" }, pins)
-        // An earlier one takes the turn of another one.
-        assertTrue(pin("id" to other, "replace" to ids[0]).getBoolean("pinned"))
-        assertEquals("other", pins.first())
-        assertEquals(listOf("1"), earlier)
-        hours(4)
+        assertTrue(run(KeptSlides.UNPIN, ids[0]).getBoolean("removed"))
+        assertTrue(pin("id" to other).getBoolean("pinned"))
+        assertEquals("other", pins.last())
+        hours(12)
         // All but these two are over at once, and none is deleted.
-        assertEquals(listOf("other", "5"), pins)
+        assertEquals(listOf("5", "other"), pins)
         assertEquals(19, earlier.size)
         assertTrue(pin("id" to ids[1]).getBoolean("pinned"))
     }
@@ -244,6 +241,62 @@ class KeptSlidesTest {
         assertNull(slides.last!!.at(700f, 345f))
     }
 
+    @Test fun aNewContentKeepsTheIdAndThePin() {
+        val a = pin("slide" to slide("A")).getString("id")
+        val b = pin("slide" to slide("B")).getString("id")
+        hours(24)
+        events.clear()
+        val answer = update(a, "A2")
+        assertTrue(answer.getBoolean("updated") && answer.getBoolean("pinned") && answer.getBoolean("takes_turns"))
+        assertEquals(a, answer.getString("id"))
+        assertTrue(answer.has("pinned_until"))
+        assertEquals(listOf("updated $a A2"), events)
+        assertEquals(listOf("A2", "B") to emptyList<String>(), pins to earlier)
+        val entry = store.find("me", a)!!
+        assertEquals(now.toEpochMilli(), entry.madeAt.toEpochMilli())
+        // Updated once a day, it never goes.
+        for (day in 3..5) {
+            hours(24)
+            assertTrue(update(a, "A$day").getBoolean("pinned"))
+        }
+        assertEquals(listOf("A5") to listOf("B"), pins to earlier)
+        // Its time is over, and a new content does not pin it again.
+        hours(32)
+        val late = update(a, "A6")
+        assertTrue(late.getBoolean("updated"))
+        assertFalse(late.getBoolean("pinned") || late.has("pinned_until") || late.has("takes_turns"))
+        assertEquals("A6", run(KeptSlides.READ, a).getJSONObject("slide").getString("title"))
+        assertEquals(listOf("A6", "B"), earlier)
+        assertEquals("not_found", update("x", "X").getString("reason"))
+        assertEquals("not_found", update("", "X").getString("reason"))
+        // An earlier one is the last to go after that.
+        update(b, "B2")
+        assertEquals(listOf("B2", "A6"), earlier)
+    }
+
+    @Test fun theOldContentStaysIfTheNewOneCannotBeDrawn() {
+        val id = pin("slide" to slide("A")).getString("id")
+        val before = store.find("me", id)
+        events.clear()
+        hours(1)
+        val answer = update(id, "", JSONObject("""{"title":"B"}"""))
+        assertEquals("invalid_slide", answer.getString("reason"))
+        assertFalse(answer.getBoolean("updated"))
+        assertTrue(answer.getBoolean("pinned"))
+        assertEquals(before, store.find("me", id))
+        assertEquals(emptyList<String>(), events)
+        // The user deletes it while the new one is drawn.
+        val image = JSONObject("""{"title":"C","parts":[{"type":"image","path":"/workspace/a.png"}]}""")
+        val gone = runBlocking {
+            kept.update(JSONObject().put("id", id).put("slide", image)) {
+                kept.delete(id)
+                android.graphics.drawable.BitmapDrawable(app.resources, Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888))
+            }
+        }
+        assertEquals("not_found", gone.getString("reason"))
+        assertEquals(emptyList<SlideEntry>(), kept.all())
+    }
+
     @Test fun theUserCanDeleteAnySlide() {
         val pinned = pin("slide" to slide("A")).getString("id")
         val earlier = made("B")
@@ -263,7 +316,7 @@ class KeptSlidesTest {
         assertEquals(listOf("removed $pinned"), events)
         assertEquals(emptyList<String>(), turns)
         for (command in listOf(KeptSlides.READ, KeptSlides.PIN, KeptSlides.EXTEND, KeptSlides.UNPIN, KeptSlides.IMAGE)) assertEquals(command, "not_found", run(command, pinned).getString("reason"))
-        assertEquals("not_found", pin("slide" to slide("C"), "replace" to pinned).getString("reason"))
+        assertEquals("not_found", update(pinned, "C").getString("reason"))
         assertFalse(kept.delete(pinned))
         assertEquals(SlideStore.Result.NOT_FOUND, kept.userPins(pinned))
         assertTrue(kept.delete(earlier))
@@ -289,7 +342,7 @@ class KeptSlidesTest {
         val before = kept.changes.value
         kept.all()
         assertEquals(before, kept.changes.value)
-        hours(24)
+        hours(32)
         kept.all()
         assertTrue(before < kept.changes.value)
     }

@@ -23,7 +23,7 @@ internal class SlideContent(val slide: String, val usage: String?, val png: Byte
 
 /**
  * The last slides of Muse. Each one is either pinned or earlier (see docs/slides.md for all changes between the two):
- * - At most [PINS] are pinned, each for a day. Only the user can delete a pinned slide.
+ * - At most [PINS] are pinned, each for [KEPT]. Only the user can delete a pinned slide.
  * - With the earlier ones there are at most [MAX]. Only the user, or a new slide, can delete one. A new slide deletes the one that has been an earlier slide for longest, whenever it was made.
  *
  * Every access is one transaction that first makes earlier slides of the pinned ones that are over. So nothing depends on when that happens, also if the app did not run meanwhile.
@@ -34,11 +34,9 @@ internal class SlideContent(val slide: String, val usage: String?, val png: Byte
  */
 internal class SlideStore(context: Context, private val clock: () -> Instant = Instant::now) {
     enum class Result {
-        /** It is pinned for a day from now, whether it was pinned before or not. */
+        /** It is pinned for [KEPT] from now, whether it was pinned before or not. */
         PINNED,
         NOT_FOUND,
-        /** The slide that it should replace is not pinned. */
-        NOT_PINNED,
         /** There is no room for another pinned slide. */
         LIMIT,
     }
@@ -97,12 +95,10 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         /** It is an earlier slide from now on, and the last of them to be deleted. */
         fun leave(id: String) = set(id, null, next())
 
-        fun pin(id: String, replaced: String?): Result {
+        fun pin(id: String): Result {
             val entry = find(id) ?: return Result.NOT_FOUND
-            val before = replaced?.takeIf { it != id }?.let { find(it)?.takeIf { old -> old.until != null } ?: return Result.NOT_PINNED }
-            if (before == null && entry.until == null && pinned().size >= PINS) return Result.LIMIT
-            set(id, now + KEPT.toMillis(), before?.position ?: if (entry.until != null) entry.position else next())
-            before?.let { leave(it.id) }
+            if (entry.until == null && pinned().size >= PINS) return Result.LIMIT
+            set(id, now + KEPT.toMillis(), if (entry.until != null) entry.position else next())
             return Result.PINNED
         }
 
@@ -157,17 +153,34 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
 
     /**
      * Keeps a new slide and pins it. If Muse sends the same one again shortly after, as after an answer that got lost, there is no second one. Returns the id under which it is there.
-     * Without room, or if [replaced] is no longer pinned, it is still kept as an earlier one.
+     * Without room, it is still kept as an earlier one.
      */
-    fun addPinned(owner: String, id: String, title: String, content: SlideContent, replaced: String? = null): Pair<String, Result> = change(owner) {
+    fun addPinned(owner: String, id: String, title: String, content: SlideContent): Pair<String, Result> = change(owner) {
         val same = again(content.slide)
-        if (same != null) return@change same.id to pin(same.id, null)
+        if (same != null) return@change same.id to pin(same.id)
         insert(id, title, content)
-        (id to pin(id, replaced)).also { trim() }
+        (id to pin(id)).also { trim() }
     }
 
-    /** Pins a slide for [KEPT] from now. One that is pinned already keeps its turn. It can take the turn of the pinned slide [replaced], which then is an earlier one. */
-    fun pin(owner: String, id: String, replaced: String? = null): Result = change(owner) { pin(id, replaced) }
+    /** Pins a slide for [KEPT] from now. One that is pinned already keeps its turn. */
+    fun pin(owner: String, id: String): Result = change(owner) { pin(id) }
+
+    /**
+     * Gives a slide a new content under the same id. A pinned one stays pinned for [KEPT] from now and keeps its turn. An earlier one becomes the last to be deleted.
+     * Returns it as it is then, or null if it is not there.
+     */
+    fun update(owner: String, id: String, title: String, content: SlideContent): SlideEntry? = change(owner) {
+        val entry = find(id)?.takeIf { id.isNotEmpty() } ?: return@change null
+        db.update("slides", ContentValues().apply {
+            put("title", title)
+            put("slide", content.slide)
+            put("usage", content.usage)
+            put("picture", content.png)
+            put("made_at", now)
+        }, "owner = ? AND id = ?", arrayOf(owner, id))
+        if (entry.until != null) pin(id) else leave(id)
+        find(id)
+    }
 
     /** Returns false if it is not pinned. */
     fun unpin(owner: String, id: String): Boolean = change(owner) { (find(id)?.takeIf { id.isNotEmpty() && it.until != null } != null).also { if (it) leave(id) } }
@@ -188,7 +201,8 @@ internal class SlideStore(context: Context, private val clock: () -> Instant = I
         const val PINS = 20
         /** With the pinned ones, so there is always room for 30 others. */
         const val MAX = 50
-        val KEPT: Duration = Duration.ofHours(24)
+        /** Longer than a day, so that a slide that is updated once a day stays. */
+        val KEPT: Duration = Duration.ofHours(32)
         private const val AGAIN_MS = 5 * 60_000L
         private const val VERSION = 1
     }
