@@ -958,8 +958,9 @@
     <string name="settings_row_read_iphone">通知を声で読み上げる</string>
     <string name="settings_read_iphone_help">自動会話がONで、静かなときだけ。判定は共通</string>
     <string name="settings_row_notice_volume">通知の読み上げの音量</string>
-    <string name="settings_notice_volume_same">今は会話と同じ大きさ</string>
-    <string name="settings_notice_volume_own">本体の音量とは別</string>
+    <string name="settings_notice_volume_same">もふことの会話と同じ大きさ</string>
+    <string name="settings_notice_volume_off">読み上げない</string>
+    <string name="settings_notice_volume_share">もふことの会話の %1$d%% の大きさ</string>
     <string name="notice_volume_sample">通知は、この大きさで読み上げます。</string>
     <string name="settings_row_notice_apps">アプリごとの通知</string>
     <string name="notice_app_read">読み上げる</string>

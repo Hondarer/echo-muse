@@ -211,8 +211,8 @@ data class EchoMuseUiState(
     val dial: Dial? = null,
     /** Whether Muse's voice reads the notifications of the iPhone aloud. */
     val readsIphone: Boolean = true,
-    /** How loud that is, on the scale of the volume of Echo Muse. Null until the user chooses it: as loud as a conversation. */
-    val noticeVolume: Int? = null,
+    /** How loud that is, in percent of the volume of Echo Muse, and at most as loud as 100% of it. 0 reads nothing. */
+    val noticeRatio: Int = 100,
     /** The apps of the iPhone that have sent notifications, the latest first. */
     val noticeApps: List<NoticeApp> = emptyList(),
     val appIcons: AppIconSet = AppIconSet(),

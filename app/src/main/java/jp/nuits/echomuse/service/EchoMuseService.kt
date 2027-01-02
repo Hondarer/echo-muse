@@ -602,7 +602,7 @@ object EchoMuseRuntime {
     internal fun noticeAppsReport() = noticeApps.report()
 
     /** Whether the text of this notification may leave the device to become speech. */
-    private fun reads(notice: PhoneNotice) = _state.value.let { it.readsIphone && it.autoCalls && it.noticeVolume != 0 } && noticeApps.choice(notice.app) == NoticeChoice.READ
+    private fun reads(notice: PhoneNotice) = AutoCalls.readsAloud(_state.value) && noticeApps.choice(notice.app) == NoticeChoice.READ
 
     private val noticeVoices = NoticeVoiceCache({ appContext?.let { File(it.filesDir, NoticeVoiceCache.FOLDER) } })
     private val noticeVoice = NoticeVoice(
@@ -668,10 +668,10 @@ object EchoMuseRuntime {
         }
     }
 
-    /** In the volume that the user chose for notifications. */
+    /** At the share of the volume of Echo Muse that the user chose for notifications. */
     private suspend fun speakNotice(speech: MuseSpeech, mp3: ByteArray, wanted: () -> Boolean) {
         val ctx = appContext ?: return
-        CallVolume.beginReading(ctx, _state.value.noticeVolume)
+        CallVolume.beginReading(ctx, _state.value.noticeRatio)
         try {
             asOwnSound {
                 coroutineScope {
@@ -685,22 +685,19 @@ object EchoMuseRuntime {
         }
     }
 
-    fun setNoticeVolume(percent: Int) {
-        val value = percent.coerceIn(0, 100)
-        if (_state.value.noticeVolume == value) return
-        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("notice_volume", value)?.apply()
-        _state.update { it.copy(noticeVolume = value) }
+    fun setNoticeRatio(percent: Int) {
+        val value = percent.coerceIn(0, CallVolume.MAX_NOTICE_RATIO)
+        if (_state.value.noticeRatio == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("notice_ratio", value)?.apply()
+        _state.update { it.copy(noticeRatio = value) }
     }
-
-    /** The volume of Echo Muse, in percent. */
-    fun volumePercent() = appContext?.let(CallVolume::percent) ?: 0
 
     private var noticeSampleJob: Job? = null
 
     /** Lets the user hear the volume while choosing it. It is the same sentence each time, so the voice is made only once. */
     fun playNoticeSample() {
         val before = noticeSampleJob
-        if (_state.value.noticeVolume == 0) return before?.cancel() ?: Unit
+        if (_state.value.noticeRatio == 0) return before?.cancel() ?: Unit
         noticeSampleJob = scope.launch {
             before?.cancelAndJoin()
             val mp3 = noticeVoice.load(s(R.string.notice_volume_sample, "Notifications are read at this volume."))
@@ -708,7 +705,7 @@ object EchoMuseRuntime {
                 if (mp3 != null) speakNotice(MuseSpeech {}, mp3, wanted) else {
                     // Without the voice, a sound shows how loud it is.
                     val ctx = appContext ?: return@yielding
-                    CallVolume.beginReading(ctx, _state.value.noticeVolume)
+                    CallVolume.beginReading(ctx, _state.value.noticeRatio)
                     try {
                         asOwnSound { withContext(Dispatchers.IO) { EarconPlayer.playSample(wanted) } }
                     } finally {
@@ -874,7 +871,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
                         checksNumbers = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("check_numbers", false),
                         readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
-                        noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
+                        noticeRatio = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_ratio", 100).coerceIn(0, CallVolume.MAX_NOTICE_RATIO),
                         noticeApps = noticeApps.all())
                 }
                 updateAppIcons()
@@ -913,7 +910,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val boost = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0).coerceIn(0, MAX_VOICE_BOOST)
                 CallVolume.voiceBoost = boost
                 _state.update { it.copy(voiceBoost = boost) }
-                CallVolume.recover(ctx, _state.value.noticeVolume)?.let(::setNoticeVolume)
+                CallVolume.recover(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE))?.let { ratio -> _state.update { it.copy(noticeRatio = ratio) } }
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)

@@ -204,6 +204,33 @@ class CallVolumeTest {
         assertEquals(100, CallVolume.upgradedNotice(90, 12, music))
     }
 
+    @Test fun anOwnNotificationVolumeBecomesAShareOfEchoMuse() {
+        assertEquals(50, CallVolume.noticeRatio(30, 60f, null))
+        assertEquals(100, CallVolume.noticeRatio(60, 60f, 20f))
+        // Rounded to 10, half up.
+        assertEquals(50, CallVolume.noticeRatio(32, 60f, null))
+        assertEquals(60, CallVolume.noticeRatio(33, 60f, null))
+        assertEquals(50, CallVolume.noticeRatio(45, 90f, null))
+        assertEquals(60, CallVolume.noticeRatio(42, 72f, null))
+        // Within 10 to 200.
+        assertEquals(10, CallVolume.noticeRatio(1, 60f, null))
+        assertEquals(10, CallVolume.noticeRatio(1, 100f, null))
+        assertEquals(200, CallVolume.noticeRatio(100, 30f, null))
+        assertEquals(200, CallVolume.noticeRatio(100, 50f, null))
+        assertEquals(190, CallVolume.noticeRatio(95, 50f, null))
+        // 0 stays, and none is as loud as Echo Muse.
+        assertEquals(0, CallVolume.noticeRatio(0, 60f, null))
+        assertEquals(0, CallVolume.noticeRatio(0, 0f, null))
+        assertEquals(100, CallVolume.noticeRatio(-1, 60f, null))
+        assertEquals(100, CallVolume.noticeRatio(null, 60f, null))
+        // A silent Echo Muse counts as its last volume, or else as 100.
+        assertEquals(80, CallVolume.noticeRatio(30, 0f, 40f))
+        assertEquals(30, CallVolume.noticeRatio(30, 0f, null))
+        assertEquals(30, CallVolume.noticeRatio(30, 0f, 0f))
+        // The last volume counts only while silent.
+        assertEquals(50, CallVolume.noticeRatio(30, 60f, 40f))
+    }
+
     @Test fun matchesTheVoiceToTheVolume() {
         val voice = Curve(1, listOf(-24f, -16f, -8f, 0f))
         fun match(target: Float) = CallVolume.voiceLevel(target, voice)
@@ -265,35 +292,49 @@ class CallVolumeTest {
             CallVolume.end(ctx)
             prefs.edit().clear().commit()
             kept.edit().clear().commit()
+            call.edit().clear().commit()
             shadowOf(audio).setIsStreamMute(music, false)
             audio.setStreamVolume(music, step, 0)
             CallVolume.voiceBoost = boost
         }
 
-        /** The first start after an upgrade from a version before the volume of Echo Muse, with the music at [step]. */
+        /** An own notification volume as the versions before kept it, or none. */
+        private fun keepNotice(notice: Int?) {
+            if (notice != null) call.edit().putInt("notice_volume", notice).commit()
+        }
+
+        /**
+         * The first start after an upgrade from a version before the volume of Echo Muse, with the music at [step].
+         * Returns the share that the notification volume became.
+         */
         private fun upgrade(step: Int, boost: Int = 0, notice: Int? = null, level: Int? = null, lowered: Int? = null): Int? {
             clear(step, boost)
             if (level != null) prefs.edit().putInt("level", level).putInt("lowered", lowered ?: level).commit()
-            return CallVolume.recover(ctx, notice).also { after("upgrade") }
+            keepNotice(notice)
+            return CallVolume.recover(ctx, call).also { after("upgrade") }
         }
 
-        /** The first start after the version that kept what the phone changed as t, with the music at [step]. */
+        /**
+         * The first start after the version that kept what the phone changed as t, with the music at [step]. [lastV] is
+         * the last volume above 0 that it kept. Returns the share that the notification volume became.
+         */
         private fun fromLastVersion(
             v: Float, t: Float, m: Int, silent: Boolean = false, boost: Int = 0, level: Int? = null, lowered: Int? = null, step: Int = lowered ?: m,
-        ) {
+            lastV: Float? = v, notice: Int? = null,
+        ): Int? {
             clear(step, boost)
-            kept.edit().putFloat("v", v).putFloat("last_v", v).putFloat("t", t).putBoolean("silent", silent).putInt("m", m).commit()
+            kept.edit().putFloat("v", v).putFloat("t", t).putBoolean("silent", silent).putInt("m", m).commit()
+            if (lastV != null) kept.edit().putFloat("last_v", lastV).commit()
             if (level != null) prefs.edit().putInt("level", level).putInt("lowered", lowered ?: level).commit()
-            // The notification volume is on the scale of Echo Muse already.
-            assertEquals(30, CallVolume.recover(ctx, 30))
-            after("from the last version")
+            keepNotice(notice)
+            return CallVolume.recover(ctx, call).also {
+                assertFalse(kept.contains("last_v"))
+                after("from the last version")
+            }
         }
 
         /** A new start of the app, which knows only what was saved. */
-        private fun restart() {
-            CallVolume.recover(ctx, null)
-            after("restart")
-        }
+        private fun restart(): Int? = CallVolume.recover(ctx, call).also { after("restart") }
 
         private fun set(percent: Int) = handler.executeDeviceCommand("echo_muse.audio.set_volume", JSONObject().put("percent", percent), "owner")
         private fun get() = handler.executeDeviceCommand("echo_muse.audio.get_volume", JSONObject(), "owner")
@@ -384,6 +425,7 @@ class CallVolumeTest {
         private val stream get() = if (audio.isStreamMute(music)) 0 else audio.getStreamVolume(music)
         private val prefs get() = ctx.getSharedPreferences("call_volume", Context.MODE_PRIVATE)
         private val kept get() = ctx.getSharedPreferences("volume", Context.MODE_PRIVATE)
+        private val call get() = ctx.getSharedPreferences("call", Context.MODE_PRIVATE)
         private val p get() = kept.getFloat("p", -1f)
         private fun JSONObject.percent() = getInt("percent")
         private fun JSONObject.musicPercent() = getInt("music_percent")
@@ -427,14 +469,13 @@ class CallVolumeTest {
 
         /**
          * After every change: the broadcast of an own write changes nothing, so there is no loop. The step written is
-         * the one read back. A notice without a volume of its own sounds like Echo Muse.
+         * the one read back. Matching the voice again changes nothing either.
          */
         private fun after(what: String) {
             val before = everything()
             CallVolume.volumeChanged(ctx)
             assertEquals(what, before, everything())
             assertEquals(what, stream, kept.getInt("written", -1))
-            CallVolume.beginReading(ctx, null)
             val now = voice
             CallVolume.matchVoice(ctx)
             assertEquals(what, now, voice)
@@ -1073,18 +1114,19 @@ class CallVolumeTest {
         }
 
         @Test fun anUpgradeSoundsAsBefore() {
-            assertEquals(30, upgrade(9, notice = 30))
+            // 30% of the volume at 60%.
+            assertEquals(50, upgrade(9, notice = 30))
             assertEquals(60, get().percent())
             assertEquals(100f, p, 0f)
             assertEquals(9, stream)
             assertVoice(voiceAt(curve.db(9)))
-            // Muse was 12 dB louder than the music: 1.8 steps.
-            assertEquals(42, upgrade(9, boost = 12, notice = 30))
+            // Muse was 12 dB louder than the music: 1.8 steps. The notice was 42%, of 72%.
+            assertEquals(60, upgrade(9, boost = 12, notice = 30))
             assertEquals(72, get().percent())
             assertEquals(9, stream)
             assertVoice(voiceAt(curve.db(9) + 12))
             // Once only.
-            assertEquals(30, CallVolume.recover(ctx, 30))
+            assertNull(restart())
             assertEquals(72, get().percent())
             assertNull(upgrade(9, boost = 12))
             assertEquals(0, upgrade(9, boost = 12, notice = 0))
@@ -1092,6 +1134,37 @@ class CallVolumeTest {
             upgrade(14, boost = 20)
             assertEquals(100, get().percent())
             assertEquals(12, stream)
+        }
+
+        @Test fun anOwnNotificationVolumeBecomesAShareOnce() {
+            assertEquals(50, fromLastVersion(60f, t = 0f, m = 9, notice = 30))
+            assertEquals(mapOf("notice_ratio" to 50), call.all)
+            // Never again, also if the old volume came back.
+            assertNull(restart())
+            call.edit().putInt("notice_volume", 90).commit()
+            assertNull(restart())
+            assertEquals(50, call.getInt("notice_ratio", -1))
+            // Rounded to 10, and within 10 to 200.
+            assertEquals(60, fromLastVersion(60f, t = 0f, m = 9, notice = 33))
+            assertEquals(10, fromLastVersion(60f, t = 0f, m = 9, notice = 1))
+            assertEquals(200, fromLastVersion(40f, t = 0f, m = 6, notice = 100))
+            assertEquals(0, fromLastVersion(60f, t = 0f, m = 9, notice = 0))
+            assertEquals(100, fromLastVersion(60f, t = 0f, m = 9, notice = -1))
+            assertEquals(mapOf("notice_ratio" to 100), call.all)
+            // Without an own volume, there is nothing to turn.
+            assertNull(fromLastVersion(60f, t = 0f, m = 9))
+            assertTrue(call.all.isEmpty())
+        }
+
+        @Test fun aSilentEchoMuseTurnsTheNotificationVolumeWithItsLastVolume() {
+            assertEquals(80, fromLastVersion(0f, t = 0f, m = 0, lastV = 40f, notice = 30))
+            assertEquals(0, get().percent())
+            assertEquals(30, fromLastVersion(0f, t = 0f, m = 0, lastV = null, notice = 30))
+            // This version keeps no last volume.
+            setAndGet(0)
+            call.edit().putInt("notice_volume", 45).commit()
+            call.edit().remove("notice_ratio").commit()
+            assertEquals(50, restart())
         }
 
         @Test fun anUpgradeDuringACall() {
@@ -1139,23 +1212,60 @@ class CallVolumeTest {
             assertEquals(other, audio.getStreamVolume(voiceCall))
         }
 
-        @Test fun aNotificationHasItsVolumeOnTheScaleOfEchoMuse() {
+        @Test fun aNotificationIsAShareOfEchoMuse() {
+            // At 100%, as loud as Echo Muse.
+            for (percent in 0..100 step 5) {
+                setAndGet(percent)
+                val loud = voice
+                CallVolume.beginReading(ctx, 100)
+                assertEquals("$percent", loud, voice)
+                CallVolume.endReading(ctx)
+            }
             setAndGet(60)
-            val loud = voice
-            CallVolume.beginReading(ctx, 60)
-            assertEquals(loud, voice)
+            CallVolume.beginReading(ctx, 50)
+            assertVoice(voiceAt(curve.dbAt(30f)))
             CallVolume.endReading(ctx)
-            CallVolume.beginReading(ctx, 30)
+            assertVoice(voiceAt(curve.dbAt(60f)))
+            // A volume changed before the reading.
+            setAndGet(40)
+            CallVolume.beginReading(ctx, 150)
+            assertVoice(voiceAt(curve.dbAt(60f)))
+            CallVolume.endReading(ctx)
+            // At most 100%.
+            setAndGet(80)
+            CallVolume.beginReading(ctx, 200)
+            assertVoice(voiceAt(curve.dbAt(100f)))
+            CallVolume.endReading(ctx)
+            assertVoice(voiceAt(curve.dbAt(80f)))
+            // 0% reads nothing aloud.
+            CallVolume.beginReading(ctx, 0)
+            assertEquals(0f, CallVolume.voiceGain)
+            CallVolume.endReading(ctx)
+            assertVoice(voiceAt(curve.dbAt(80f)))
+        }
+
+        @Test fun aChangeOfTheVolumeAppliesDuringAReading() {
+            setAndGet(60)
+            CallVolume.beginReading(ctx, 50)
             val reading = voice
-            assertEquals(voiceAt(curve.dbAt(30f)), reading)
+            assertVoice(voiceAt(curve.dbAt(30f)))
+            // The music does not count.
             phone(3)
-            setAndGet(100)
             assertEquals(reading, voice)
-            CallVolume.endReading(ctx)
-            assertEquals(voiceAt(0f), voice)
-            // A silent Echo Muse reads nothing aloud.
+            setAndGet(100)
+            assertVoice(voiceAt(curve.dbAt(50f)))
+            assertEquals(93, key(up = false))
+            assertVoice(voiceAt(curve.dbAt(CallVolume.keyed(100f, 15, up = false) * 50 / 100f)))
+            // A silent Echo Muse reads nothing aloud, and then as loud as the new volume.
             setAndGet(0)
-            CallVolume.beginReading(ctx, 30)
+            assertEquals(0f, CallVolume.voiceGain)
+            setAndGet(40)
+            assertVoice(voiceAt(curve.dbAt(20f)))
+            CallVolume.endReading(ctx)
+            assertVoice(voiceAt(curve.dbAt(40f)))
+            // Silent from the start.
+            setAndGet(0)
+            CallVolume.beginReading(ctx, 150)
             assertEquals(0f, CallVolume.voiceGain)
         }
 

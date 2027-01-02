@@ -72,10 +72,9 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
                 }
             }
             val ok = withTimeoutOrNull(MAX_SPEECH_MS) {
-                if (clip.audibleMs == null) return@withTimeoutOrNull ended.await()
-                while (!ended.isCompleted && player.currentPosition < clip.audibleMs) {
+                while (!ended.isCompleted && (clip.audibleMs == null || player.currentPosition < clip.audibleMs)) {
                     delay(20)
-                    // An alarm makes Muse quieter.
+                    // An alarm makes Muse quieter, and the volume may change during a notification.
                     if (gain != CallVolume.voiceGain) gain = CallVolume.voiceGain.also { player.setVolume(it, it) }
                 }
                 if (ended.isCompleted) ended.await() else true

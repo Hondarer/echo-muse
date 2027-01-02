@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.service
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -10,6 +11,7 @@ import android.util.Log
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -36,6 +38,9 @@ internal object CallVolume {
     private const val VOICE = AudioManager.STREAM_VOICE_CALL
     private const val MUSIC = AudioManager.STREAM_MUSIC
     const val DEFAULT_PERCENT = 25
+    /** The notifications are read at up to this share of the volume of Echo Muse, in percent, in steps of [NOTICE_RATIO_STEP]. */
+    const val MAX_NOTICE_RATIO = 200
+    const val NOTICE_RATIO_STEP = 10
     private const val HUSH = 0.15f
     /**
      * How often the phone may send the same step again before the music stays there for [REPEAT_MS]. A slow finger on
@@ -171,6 +176,17 @@ internal object CallVolume {
     internal fun upgradedNotice(percent: Int, boost: Int, music: Curve): Int =
         if (percent <= 0 || boost == 0) percent else music.percentOf(music.dbAt(percent.toFloat()) + boost).roundToInt()
 
+    /**
+     * The share of the volume of Echo Muse that an own notification volume [own] becomes, at the volume [v]. A silent
+     * Echo Muse counts as [lastV], its last volume above 0, or else as 100. 0 stays 0, and none is 100.
+     */
+    internal fun noticeRatio(own: Int?, v: Float, lastV: Float?): Int {
+        if (own == null || own < 0) return 100
+        if (own == 0) return 0
+        val base = if (v > 0f) v else lastV?.takeIf { it > 0f } ?: 100f
+        return ((own * 100f / base / NOTICE_RATIO_STEP).roundToInt() * NOTICE_RATIO_STEP).coerceIn(NOTICE_RATIO_STEP, MAX_NOTICE_RATIO)
+    }
+
     /** The quietest step of [voice] that reaches [target] dB, and the gain that takes away the excess. */
     internal fun voiceLevel(target: Float, voice: Curve): Pair<Int, Float> {
         val index = (voice.first..voice.max).firstOrNull { voice.db(it) >= target } ?: voice.max
@@ -206,8 +222,8 @@ internal object CallVolume {
 
     @Volatile private var matchedGain = 1f
 
-    /** While a notification is read: its own volume, on the scale of the volume of Echo Muse. */
-    private var readingPercent: Int? = null
+    /** While a notification is read: its share of the volume of Echo Muse, in percent. */
+    private var readingRatio: Int? = null
 
     /** Makes Muse quieter while an alarm sounds. */
     @Volatile var hushed = false
@@ -217,12 +233,15 @@ internal object CallVolume {
 
     /**
      * At the start of the app, after [voiceBoost] and [musicPercent]: takes a change while the app was away as it would
-     * have then, in the call if there was one, and writes the music without a call. Returns [noticeVolume], converted
-     * after an upgrade.
+     * have then, in the call if there was one, and writes the music without a call. Then, once, turns an own
+     * notification volume in [call] into a share of the volume of Echo Muse. Returns that share, or null if there was
+     * nothing to turn.
      */
     @Synchronized
-    fun recover(ctx: Context, noticeVolume: Int?): Int? {
-        val audio = audio(ctx) ?: return noticeVolume
+    fun recover(ctx: Context, call: SharedPreferences): Int? {
+        val audio = audio(ctx) ?: return null
+        // Taking over the last version removes it.
+        val lastV = volumePrefs(ctx).getFloat("last_v", 0f)
         saved = null
         park = MusicPark()
         parked = false
@@ -232,7 +251,11 @@ internal object CallVolume {
         saved = state(ctx, audio).copy(inCall = false)
         write(ctx, audio)
         follow(ctx)
-        return if (upgrade && noticeVolume != null) upgradedNotice(noticeVolume, voiceBoost, musicCurve(audio)) else noticeVolume
+        if (call.contains("notice_ratio") || !call.contains("notice_volume")) return null
+        val own = call.getInt("notice_volume", -1).let { if (upgrade) upgradedNotice(it, voiceBoost, musicCurve(audio)) else it }
+        val ratio = noticeRatio(own, state(ctx, audio).v, lastV)
+        call.edit().putInt("notice_ratio", ratio).remove("notice_volume").apply()
+        return ratio
     }
 
     /** Also matches the voice, which Android may have changed for the call. */
@@ -272,10 +295,6 @@ internal object CallVolume {
             lowering = lowering, musicPercent = (music(audio) * 100f / max).roundToInt(),
         )
     }
-
-    /** The volume of Echo Muse in percent. */
-    @Synchronized
-    fun percent(ctx: Context): Int = audio(ctx)?.let { state(ctx, it).v.roundToInt() } ?: 0
 
     /** Whether Echo Muse is silent. The music does not count. */
     @Synchronized
@@ -349,30 +368,34 @@ internal object CallVolume {
         retry = Runnable { endHold(ctx) }
     }
 
-    /** Gives the voice the volume of a notification until [endReading]. Null keeps the volume of Echo Muse. */
+    /**
+     * Reads a notification at [ratio] percent of the volume of Echo Muse until [endReading], at most at 100%. Only
+     * the speech: the sound before it keeps the volume of Echo Muse.
+     */
     @Synchronized
-    fun beginReading(ctx: Context, percent: Int?) {
-        readingPercent = percent ?: return
+    fun beginReading(ctx: Context, ratio: Int) {
+        readingRatio = ratio
         follow(ctx)
     }
 
     /** A call may have begun by now, so that Muse must be as loud as usual again. */
     @Synchronized
     fun endReading(ctx: Context) {
-        if (readingPercent == null) return
-        readingPercent = null
+        if (readingRatio == null) return
+        readingRatio = null
         follow(ctx)
     }
 
     /**
-     * Sets the voice stream and [voiceGain] to the volume of Echo Muse, or of the notification that is read.
-     * Also during an iPhone call, which starts at that volume. Everything else uses [follow].
+     * Sets the voice stream and [voiceGain] to the volume of Echo Muse, or to the share of it for the notification
+     * that is read, from the volume now. Also during an iPhone call, which starts at that volume. Everything else
+     * uses [follow].
      */
     @Synchronized
     fun matchVoice(ctx: Context) {
         val audio = audio(ctx) ?: return
         val v = state(ctx, audio).v
-        val percent = readingPercent?.toFloat() ?: v
+        val percent = readingRatio?.let { min(100f, v * it / 100f) } ?: v
         if (v == 0f || percent == 0f) {
             matchedGain = 0f
             return

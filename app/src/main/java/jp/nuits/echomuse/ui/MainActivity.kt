@@ -1609,7 +1609,7 @@ class MainActivity : Activity() {
         }
         noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
             noticeVolumeNote = explained("")
-            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+            slider(R.string.settings_row_notice_volume, CallVolume.MAX_NOTICE_RATIO, CallVolume.NOTICE_RATIO_STEP, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeRatio).let { (bar, value) ->
                 noticeVolumeBar = bar
                 noticeVolumeValue = value
             }
@@ -2925,11 +2925,14 @@ class MainActivity : Activity() {
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone
-        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
         // While the user drags it, the bar is ahead of this.
-        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
-        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
-        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = st.noticeRatio / CallVolume.NOTICE_RATIO_STEP
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, st.noticeRatio)
+        noticeVolumeNote.text = when (st.noticeRatio) {
+            100 -> getString(R.string.settings_notice_volume_same)
+            0 -> getString(R.string.settings_notice_volume_off)
+            else -> getString(R.string.settings_notice_volume_share, st.noticeRatio)
+        }
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
