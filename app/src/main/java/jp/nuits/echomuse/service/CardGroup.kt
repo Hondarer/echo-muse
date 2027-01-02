@@ -34,11 +34,14 @@ internal abstract class PagePicture(resources: Resources, bitmap: Bitmap, privat
     /** How many cards are above it: none without an arrow. */
     open val depth: Int get() = if (up == null) 0 else 1
     /** The view that the arrow leads to, or null without an arrow. */
-    val up: String? get() = parts.firstOrNull { it.first.contains(1f, 1f) }?.second
+    open val up: String? get() = parts.firstOrNull { it.first.contains(1f, 1f) }?.second
     private var from: WeakReference<Drawable>? = null
 
     /** The user pressed a part of [card], and this one opens for that. Not a strong reference, because a card is large. */
     fun openedFrom(card: Drawable) { from = WeakReference(card) }
+
+    /** Whether the user pressed something for this card. */
+    val wasPressedFor get() = from != null
 
     /** Whether this card opened because the user pressed a part of [card]. */
     fun pressedOn(card: Drawable?) = card != null && from?.get() === card

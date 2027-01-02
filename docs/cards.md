@@ -11,7 +11,7 @@ A card is a drawn picture of 740 x 364 pixels. It appears on the standby screen,
 | Page behind a page | More about a page. | 警報・注意報の見通し, behind 警報・注意報 |
 | Card of its own | Belongs to no portal, so it has no arrow. | The news flashes, a message from Muse, the photos of Muse |
 
-The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
+The groups are `CardGroup`s: `KeptSlides` and `KeptPhotos` for the pinned slides and photos of Muse (see [slides.md](slides.md) and [Pinned photos](#pinned-photos)), `DisasterCards` for the weather, disasters and news, `DeviceScreen` for the device, and `IphoneCards` for the iPhone. `EchoMuseService` only knows the groups. All drawn cards are `PagePicture`s, which know their touchable parts. `CardKind` has every card that can take a turn, with its title and the card above it (`parent`).
 
 ## Choosing the kind
 
@@ -25,7 +25,7 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - The title of a page names its subject, without the name of the portal. For a course over time, it ends with の推移 if the subject alone could also mean the present value.
 - 気象・災害情報ポータル, Echo の状態ポータル, 地震の情報, 津波の情報 and 火山の情報 are the full names. Do not shorten them.
 - If the content itself has a name, that name is the title, such as that of a typhoon or the sender of a news flash.
-- The title is bold, 27 px, with its baseline at y = 44. It begins at x = 20 (`EDGE`) without an arrow and at x = 71 (`HEAD`) beside one.
+- The title is bold, 27 px, with its baseline at y = 44. It begins at x = 20 (`EDGE`) without an arrow and at x = 71 (`HEAD`) beside one, or beside the pin of a slide of Muse.
 - What the card is about, such as the place and the time, follows in 20 px and a softer color: beside the title, or below it if a map on the right leaves no room.
 - The settings use the title of the card (`CardKind.title`), never a short name. If the content gives the title, they name the subject, such as 台風の情報. A field or a button may shorten the title, with its words, such as 見通し.
 
@@ -44,11 +44,22 @@ The groups are `CardGroup`s: `DisasterCards` for the weather, disasters and news
 - On the standby screen, what is higher lies on the left. If the user goes on to a page, it comes from the right in 0.3 s, and what is above it comes back from the left (`CardSlide`). So it is with 警報・注意報の見通し, the whole text of an item of a list, and the card for calling somebody with its pages. A touch in the meantime ends the movement.
   - `PagePicture.depth` tells which card is higher. It is 0 without an arrow and 1 with one. A card behind a page overrides it with 2.
   - A card that comes by itself fades in. What the user changes within a card is there at once, so that they can compare it: the hours of a graph, the time of the rain map, the next earthquake or news flash, and a cleared list (`PagePicture.isChangeOf`). In a call with Muse, a touch changes the cards at once. So do the cards of a call of the iPhone.
-- A finger that moves to the right leads to where the arrow does, on the standby screen and in a call with Muse (`Swipe`, `CardSwipe`). The card follows the finger, and the one above it is on its left. After a fifth of the width or a fast movement, it goes there, and else the card comes back.
+- On the card for calling somebody, a finger that moves to the right leads to where the arrow does (`Swipe`, `CardSwipe`). On all other cards, a finger that moves to the left leads to the next card, and one that moves to the right to the one before. Only the arrow leads up there, so every page needs one. The card follows the finger. The next one comes from the right, and the one before from the left. After a fifth of the width or a fast movement, it goes there, and else the card comes back.
   - Fast means 400 px in a second over the last 100 ms, and at least 24 px. If the card above is not there yet when the finger goes up, it follows as soon as it is.
   - `SwipeFeel` has these values. To try others, set the share of the width, the speed, the least way, and how much more to the right than up or down, with `adb shell settings put global echo_muse_swipe 0.2,400,24,1.5`. They count from the next touch. `adb shell settings delete global echo_muse_swipe` brings back those of the app. `adb logcat -s EchoMuseSwipe` shows each swipe.
-  - It works on every `PagePicture` with an arrow, and on the pages of the card for calling somebody. It does not on a call of the iPhone and on a message from Muse, which has no card above it.
-  - It has to begin on the card and go clearly to the right. Up and down scrolls. It does not begin on a `HoldButton`, nor within 32 px of the left edge of the screen, where Android has gestures of its own.
+  - It does not work on a call of the iPhone and on an open message from Muse.
+  - It has to begin on the card and go clearly to the side. Up and down scrolls. It does not begin on a `HoldButton`, nor within 32 px of the left or right edge of the screen, where Android has gestures of its own.
+  - If there is nowhere to go, the card gives way a little and comes back.
+- On the standby screen, the cards beside a card are those in the order of the turns (`StandbyDeck.beside`). The one that the user goes to stays as long as one that they touched, and then the turns go on after it.
+  - On a page that the user opened, the next card and the one before are those beside the card from which the page was opened. From a card that has no turn, such as one that arrived or stayed after a call, a finger to the left leads to the card after the last one that came in its turn, and one to the right to that last one. A card that looks the same as the present one is left out.
+  - If only one card has turns, it does not lead on from that card, nor from a page that the user opened from it. From any other card, such as one that arrived or stayed after a call, it leads to that one.
+  - While the cards are off, there are none.
+  - On the standby screen without a card, a finger to either side brings a card (`PlainStandby`, `StandbyChange.hold`). Muse, the clock and the buttons move to their new places with the finger, as they do when a card comes by itself, but Muse does not hop. The card slides in, and is only seen around its own place. From the side where Muse stands beside the card, it comes under the clock, Muse and the button, so there it stays faint until 60 % of the way and only then grows clear. To the left it brings the card whose turn is next, from the right, and to the right the last one that came in its turn, from the left (`StandbyDeck.beside` without a card). It can begin anywhere, also on the weather, the music or a notice, which only get touches. After a fifth of the width or a fast movement, the card stays (`StandbyDeck.goBeside`), and else the old screen comes back. If the card is not there yet when the finger goes up, it follows as soon as it is, but not after 1.5 s, and not if the user has touched the screen again meanwhile. Without any card to show, the screen gives way a little and comes back, and after a quick finger it moves a little and comes back on its own. While the cards are off and in night mode, nothing happens.
+- In a call with Muse, they are what Muse has shown in this call, in the order in which it appeared (`ChatPictures.beside`), and never the cards of the standby screen. As soon as the call is over, a card that stays has the cards of the standby screen beside it.
+  - After the last one comes the next of the same reply, even if its turn has not come yet.
+  - Where the user goes, the card stays for 8 seconds. Then the photos and slides that have not had their turn follow, but none that the user has seen. The time of silence counts after that.
+  - What Muse shows meanwhile comes at once if the user has gone back to an earlier one. Otherwise, the usual 8 seconds apply.
+  - A page that the user opens belongs to the card from which it was opened.
 - What opens another card looks like it: a field, or a button with an arrow to the right. Never use the whole card as a button.
 - Buttons that change what a page shows, such as the time of the rain map or the hours of a graph, stay at the same place and open the same page again. The chosen one is filled with `MINT` and has dark text, like what is chosen in the settings. Always use that constant and never white. Where the fill already has a meaning, such as the field of a time in the rain map, the chosen one has a frame in `MINT` instead. The arrow still leads up in one step.
 - Buttons that go through items, such as earthquakes and news flashes, stand at the lower edge with the position, such as 1 / 10. Buttons with nowhere to go are dark and take the touch all the same.
@@ -67,7 +78,7 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 - `shown` in `CardKind` tells the user when the card has something to show. Keep it in step with what `cards` of the group does.
 - When the user returns to the screen, it first has no card for twice that time, but at least 30 seconds. A card that the user touches or opens stays for the same time, counted from the last touch.
 - After an opened page comes the card after the last one that came by itself. Opening pages does not change the order.
-- What arrives by itself (`CardArrival`) shows at once, also while the cards are off.
+- What arrives by itself (`CardArrival`), such as a news flash or a slide that Muse pins, shows at once, also while the cards are off.
 - In night mode there are no cards, except for what is important enough to arrive at night and what stays after a call.
 - In a call the same card opens in the call, with the same parts and the same way back.
 - If the user ends the call with the button, or it ends by itself after silence or at the limit for its length, while a card is open in it, the card stays on the standby screen (`StandbyDeck.keep`), at the same place, with all that was chosen in it, its list scrolled as far and still moving, and without a change that can be seen, as long as one that the user opened, also while the cards are off. So does a photo of Muse, but not one of the camera. A card does not stay after a call that ends by talking, because the bubbles have taken its place by then, nor after one that fails.
@@ -76,12 +87,40 @@ The rules are in `StandbyDeck` and hold for every card. A new card needs nothing
 
 ## The photos of Muse
 
-Each picture that Muse shows in a call is a card (`PhotoPicture`). It has no title, no arrow and no turn on the standby screen.
+Each picture that Muse shows is a card (`PhotoPicture`). It has no title and no arrow. At the upper left, it has the same pin as a slide, on a gray ground that lets 45% of the photo through, more than that of the caption, and is still dark enough to see the pin on a white photo. A pinned one takes its turns on the standby screen, after the slides. See [Pinned photos](#pinned-photos).
 
 - All of the photo is there, without a shadow or a line of light of its own. The line of the card lies over it. Where its shape leaves room, the same photo fills the card behind it, enlarged and blurred with a sigma of 32 px. If less than 3% would be cut off, it fills the card instead. A picture with transparent parts lies on the background of the cards.
 - The caption of Muse is at the lower right, in 14 px, on the same translucent gray ground as the source of the rain map (`SHADE`). Without a caption, there is nothing.
 - Photos that Muse shows at once have neither buttons nor a position, because these were too much on a photo. `PhotoCards.buttons` brings them back, at the lower left on the same ground, for such photos only. The tests still cover them.
 - The next photo comes by itself, as Muse speaks, with at least 8 seconds for each. If Muse stops speaking before that, the rest still follows, and silence ends the call only after the last one has had its 8 seconds, too. If the card stays after the call, the next one follows after 8 seconds there, too, until the last. A touch does not stop this, because nothing else leads to the next photo. With the buttons, it does.
+
+### Pinned photos
+
+The device keeps the photos that Muse shows in `photos.db` (`KeptPhotos`), each as a card of its own, also if several come at once. The rules are those of the slides, because both are `KeptCards` with a `SlideStore`. But each has its own file with its own 20 pins and 50 cards in all, so photos never push out slides, nor the other way round.
+
+- The photo itself is kept, in the size of the card, because its address can stop working. The caption and the address are kept with it. One that moves keeps moving if its file has at most 1 MiB. Of a larger one, the first image is kept.
+- The `id` comes from the pixels. So the same photo keeps its `id` and its pin if Muse shows it again, also from another address.
+- A photo is pinned for 32 hours, for other `hours`, `until` a local time or a date, or `until` "forever" (無期限). The touch on the pin is always for 32 hours.
+
+| What happens | Pinned photo | Earlier photo | Deleted or unknown `id` |
+| --- | --- | --- | --- |
+| Muse shows it, in a call or not | Stays pinned as it is | The last to be deleted | Kept as an earlier one |
+| Muse shows it with `pin`, or `photo.pin` | Pinned for the new time from now, or for the same time as before without one. Same turn | Pinned, last turn. With 20 pinned: `limit` | By its `address`, it is loaded and pinned. Otherwise `not_found` |
+| The same with `replace_oldest`, and 20 are pinned | As above, and no other one changes | Pinned. The one with the least time left becomes an earlier one. One without an end never does, and if all are like that: `limit` | As above |
+| `extend_pin` | For the given time from now, or the same as before | `not_pinned` | `not_found` |
+| The user chooses a time in the settings | For that time from now. Same turn | Pinned for that time, last turn. With 20 pinned, the button is off | Nothing happens |
+| `unpin` | Becomes an earlier one, and the screen shows the next card | `not_pinned` | `not_found` |
+| The user touches the pin | Becomes an earlier one, and stays on the screen for the time of a touched card | Pinned for 32 hours. With 20 pinned, a short text tells why not | A short text tells why not |
+| Its time is over | Becomes an earlier one. One without an end stays | | |
+| A new photo makes it more than 50 | Never deleted | The one that has been an earlier one for longest is deleted | |
+| The user deletes it in the settings | Deleted, and the next card comes | Deleted | Nothing happens |
+
+- `draw_file` and `draw_url` take `pin`, `hours` or `until`, and `replace_oldest`, for one photo. `caption` takes the same for all photos that Muse posts in the chat at once, also before they have arrived. For only some of them, or for different times, Muse calls `echo_muse.photo.pin` with the `address` or the `id` of each.
+- `echo_muse.photo.list`, `.extend_pin`, `.unpin` and `.open` are as for the slides. If a photo cannot be pinned, it is shown all the same, with the reason in `pin_problem`.
+- Outside a call, `draw_file`, `draw_url` and `photo.open` show a photo once on the standby screen, as [a slide](slides.md#slides-outside-a-call). Pictures in the chat and `caption` are only for calls.
+- In the settings, the user chooses 32 hours, 3 days, a week, 30 days or no end for each photo, always from now. The choice takes the place of the buttons in the row until the user presses any button, also one of another photo, and the time that the photo has is marked. A time that Muse gave stays as it is until the user chooses another one. The button to pin a photo is for 32 hours.
+- All drawings of a photo show the pin as it is now, so a touch in a call also changes the one on the standby screen.
+- After a touch on the pin, the next photo of the same answer waits as long as any other card does.
 
 ## Opening without a wait
 

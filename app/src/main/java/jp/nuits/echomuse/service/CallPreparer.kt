@@ -38,6 +38,8 @@ internal class CallPreparer(
     /** In milliseconds. */
     private val clock: () -> Long,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
+    /** Has the iPhone tell its calls again if need be, but waits only for a few seconds. */
+    private val refresh: suspend () -> Unit = {},
 ) {
     enum class Problem(val id: String, val message: String) {
         NO_CALL("no_call", "This works only while the user talks with you in a call on this device. Tell the user to ask there."),
@@ -82,7 +84,12 @@ internal class CallPreparer(
     ) { args ->
         allowed()
         // The contacts are not to be read on the main thread.
-        answerCommand(COMMAND) { withContext(Dispatchers.IO) { answer(args, call()) } }
+        answerCommand(COMMAND) {
+            withContext(Dispatchers.IO) {
+                if (call() != 0L && Source.entries.any { it.id == args.optString("source").trim().lowercase() && it.list == IphoneList.CALLS }) refresh()
+                answer(args, call())
+            }
+        }
     }
 
     fun answer(args: JSONObject, call: Long): JSONObject {

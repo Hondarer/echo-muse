@@ -73,6 +73,15 @@ class AutoCallsTest {
         }
     }
 
+    @Test fun nothingIsReadAtZeroPercent() {
+        val reads = EchoMuseUiState()
+        assertTrue(AutoCalls.readsAloud(reads))
+        for (ratio in listOf(10, 100, 200)) assertTrue("$ratio", AutoCalls.readsAloud(reads.copy(noticeRatio = ratio)))
+        assertFalse(AutoCalls.readsAloud(reads.copy(noticeRatio = 0)))
+        assertFalse(AutoCalls.readsAloud(reads.copy(readsIphone = false)))
+        assertFalse(AutoCalls.readsAloud(reads.copy(autoCalls = false)))
+    }
+
     @Test fun theButtonDoesNotFlicker() {
         val steady = AutoCalls.Steady()
         assertFalse(steady.update(true, 1_000))

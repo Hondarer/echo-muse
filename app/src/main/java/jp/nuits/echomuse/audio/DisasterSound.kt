@@ -8,6 +8,9 @@ import android.util.Log
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.service.CallVolume
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -41,6 +44,9 @@ object DisasterSoundPlayer {
     }
 
     private var current: Playing? = null
+    private val _sounding = MutableStateFlow(false)
+    /** Whether a sound plays now. Other sounds that go on, such as the ringtone, wait for its end. */
+    val sounding: StateFlow<Boolean> = _sounding.asStateFlow()
     /** Apart from the other sounds, so that it does not wait for them. */
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "echomuse-alarm").apply { isDaemon = true } }
 
@@ -53,6 +59,7 @@ object DisasterSoundPlayer {
         }
         val next = Playing(sound)
         current = next
+        _sounding.value = true
         executor.execute {
             try {
                 if (sound.alarm) loud(ctx) { sound(ctx, next) } else sound(ctx, next)
@@ -66,6 +73,7 @@ object DisasterSoundPlayer {
     @Synchronized
     private fun finish(playing: Playing) {
         if (current === playing) current = null
+        _sounding.value = current != null
         playing.ended.complete(Unit)
     }
 

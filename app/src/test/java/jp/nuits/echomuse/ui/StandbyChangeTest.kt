@@ -2,6 +2,8 @@ package jp.nuits.echomuse.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.FrameLayout
@@ -9,6 +11,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLooper
 import java.time.Duration
@@ -118,6 +122,218 @@ class StandbyChangeTest {
             change.settle()
             pass(2200)
             assertDone()
+        }
+    }
+
+    private val frame = Rect(10, 0, 250, 300)
+    private val ends = mutableListOf<Boolean?>()
+
+    /** From the screen without a card. What [then] does with a change that did not arrive is what MainActivity does: the old screen comes back. */
+    private fun bring(side: Int) {
+        ends.clear()
+        change.picture(cards)
+        cards = true
+        arrange()
+        change.hold(frame, side) { arrived ->
+            ends += arrived
+            if (arrived != true) {
+                cards = false
+                arrange()
+            }
+        }
+    }
+
+    /** 1 when the card is a whole frame away, 0 when it is at its place. */
+    private fun away(side: Int) = card.translationX * side / frame.width()
+
+    /** The card is seen in the frame only, and comes from the [side]. */
+    private fun assertClipped(side: Int) {
+        assertTrue(card.translationX * side >= 0f)
+        assertEquals(frame, Rect(card.clipBounds!!).apply { offset(card.translationX.toInt(), 0) })
+    }
+
+    /** Lets time pass, and looks at every frame. */
+    private fun passClipped(side: Int, ms: Long) = repeat((ms / FRAME).toInt()) {
+        pass(FRAME)
+        if (change.running) assertClipped(side)
+    }
+
+    private fun assertEnded() {
+        assertDone()
+        assertEquals(0f, card.translationX + 0f)
+        assertNull(card.clipBounds)
+    }
+
+    @Test fun cardComesFromItsSide() {
+        for (side in listOf(1, -1)) {
+            bring(side)
+            assertTrue(change.running)
+            assertEquals(View.VISIBLE, ghost.visibility)
+            assertEquals(View.VISIBLE, card.visibility)
+            assertEquals(1f, away(side))
+            assertClipped(side)
+            change.drag(.5f)
+            passClipped(side, 200)
+            assertEquals(.5f, away(side))
+            change.drag(.25f)
+            passClipped(side, 100)
+            assertEquals(.75f, away(side))
+            change.drag(1f)
+            passClipped(side, 100)
+            assertEquals(0f, away(side) + 0f)
+            assertTrue(change.running)
+            assertClipped(side)
+            change.settle()
+            assertEnded()
+        }
+    }
+
+    /** Muse beside the card, left or right of the middle of the [frame]. */
+    private fun museOn(right: Boolean) {
+        muse.layoutParams = FrameLayout.LayoutParams(300, 300).apply { leftMargin = if (right) 150 else -150 }
+    }
+
+    /** The alpha of the card at the shares of the way. */
+    private fun fading(side: Int): List<Float> {
+        bring(side)
+        return listOf(.25f, .5f, .75f, 1f).map { share ->
+            change.drag(share)
+            passClipped(side, 200)
+            assertEquals(share, 1 - away(side), .001f)
+            assertEquals(View.VISIBLE, card.visibility)
+            card.alpha
+        }
+    }
+
+    @Test fun fromTheSideOfMuseTheCardAppearsLate() {
+        for (right in listOf(true, false)) {
+            museOn(right)
+            for (side in listOf(1, -1)) {
+                val alpha = fading(side)
+                if ((side == 1) == right) {
+                    assertTrue("$right $side: $alpha", alpha.take(3).all { it in .05f..0.3f })
+                    assertEquals(alpha.take(3), alpha.take(3).sorted())
+                    assertTrue("$right $side: $alpha", alpha[2] > alpha[0])
+                    assertEquals(1f, alpha[3])
+                } else assertEquals(listOf(1f, 1f, 1f, 1f), alpha)
+                change.release(true)
+                passClipped(side, 500)
+                assertEquals(listOf<Boolean?>(true), ends)
+                assertEnded()
+                assertEquals(1f, card.alpha)
+                turn(quick = true)
+                pass(800)
+
+                fading(side)
+                change.drag(.75f)
+                passClipped(side, 200)
+                change.release(false)
+                passClipped(side, 500)
+                assertEquals(listOf<Boolean?>(false), ends)
+                assertEnded()
+                assertEquals(1f, card.alpha)
+
+                for (settles in listOf<() -> Unit>(change::settle, { change.picture(true) })) {
+                    bring(side)
+                    change.drag(.75f)
+                    pass(200)
+                    settles()
+                    assertEquals(listOf<Boolean?>(null), ends)
+                    assertEnded()
+                    assertEquals(1f, card.alpha)
+                }
+            }
+        }
+    }
+
+    @Test fun arrives() {
+        for (side in listOf(1, -1)) {
+            bring(side)
+            change.drag(1f)
+            passClipped(side, 200)
+            change.release(true)
+            passClipped(side, 500)
+            assertEquals(listOf<Boolean?>(true), ends)
+            assertTrue(cards)
+            assertEnded()
+            turn(quick = true)
+            pass(800)
+            assertDone()
+        }
+    }
+
+    @Test fun goesBackHalfway() {
+        for (side in listOf(1, -1)) {
+            bring(side)
+            change.drag(.5f)
+            passClipped(side, 200)
+            change.release(false)
+            passClipped(side, 500)
+            assertEquals(listOf<Boolean?>(false), ends)
+            assertFalse(cards)
+            assertEnded()
+        }
+    }
+
+    @Test fun settlesInTheMiddleOnce() {
+        // Before a finger, with a finger, and on the way after it.
+        val steps = listOf<() -> Unit>({}, { change.drag(.5f); pass(48) }, { change.drag(.5f); pass(200); change.release(true); pass(48) })
+        for (side in listOf(1, -1)) {
+            for (step in steps) {
+                bring(side)
+                step()
+                assertTrue(change.running)
+                change.settle()
+                assertEquals(listOf<Boolean?>(null), ends)
+                assertFalse(cards)
+                assertEnded()
+                change.settle()
+                change.drag(1f)
+                change.release(true)
+                pass(800)
+                assertEquals(listOf<Boolean?>(null), ends)
+                assertEnded()
+            }
+        }
+    }
+
+    @Test fun releaseBeforeTheCatchUpDoesNotJump() {
+        for (arrives in listOf(false, true)) {
+            val side = -1
+            bring(side)
+            change.drag(1f)
+            passClipped(side, 48)
+            val before = card.translationX
+            assertTrue(away(side) in 0.01f..0.99f)
+            change.release(arrives)
+            assertEquals(before, card.translationX)
+            assertClipped(side)
+            val way = mutableListOf(away(side))
+            repeat(40) {
+                pass(FRAME)
+                if (change.running) way.add(away(side))
+            }
+            // A catch-up that went on would pull the other way.
+            assertEquals(way.sorted().let { if (arrives) it.reversed() else it }, way)
+            assertEquals(listOf<Boolean?>(arrives), ends)
+            assertEnded()
+        }
+    }
+
+    /** As when the night begins while a finger holds the card: MainActivity lets the card arrive, and takes a picture of the screen on its way. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aPictureOnTheWayHasTheCardInItsFrameOnly() {
+        card.setBackgroundColor(Color.RED)
+        for (side in listOf(1, -1)) {
+            bring(side)
+            change.drag(.3f)
+            pass(200)
+            change.release(true)
+            change.picture(true)
+            val image = (ghost.drawable as BitmapDrawable).bitmap
+            val seen = (0 until image.width).filter { x -> (0 until image.height).any { y -> Color.alpha(image.getPixel(x, y)) > 0 } }
+            assertTrue("the card can be seen", seen.isNotEmpty())
+            assertTrue("seen in ${seen.first()}..${seen.last()}, outside of $frame", seen.all { it in frame.left until frame.right })
         }
     }
 

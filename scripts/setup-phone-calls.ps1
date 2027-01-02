@@ -37,8 +37,16 @@ if ($Calls) {
 $Part = $(if ($Calls) { '-calls' } else { '' })
 $Word = $(if ($Untested) { ' untested' } else { '' })   # for the part on the device
 $Originals = '/system/vendor/lib/modules/mt76x8_bt.ko', '/system/lib/libbluetooth.so'
+# What the check says about a file that is still the original (check_files in phone-calls-device.sh).
+$OriginalSaid = @{
+    'mt76x8_bt.ko'    = '(?m)^\s*OK\s+The Bluetooth driver is the one this was made for'
+    'libbluetooth.so' = '(?m)^\s*OK\s+The Bluetooth library is the one this was made for'
+}
 $script:AdbCode = 0
 $script:Pushed = $false
+$script:Unroot = $false   # this script switched adb to root
+$script:Rooted = $false   # adb was root for this run
+$script:AtWork = $false   # the device part may still be at work
 $SerialBefore = $env:ANDROID_SERIAL
 $script:Address = ''   # of a device on the network; empty over USB
 $rc = 0
@@ -62,13 +70,28 @@ function Restore-Connection {
 }
 
 function Get-Root {
-    $null = Invoke-Adb root
+    # Without Rooted debugging adb says so at once, and waiting does not help.
+    if ((Invoke-Adb root) -match 'disabled by system setting') { return $false }
     for ($i = 0; $i -lt 10; $i++) {
         Start-Sleep -Seconds 1
         Restore-Connection
         if ((Invoke-Shell 'id -u') -eq '0') { return $true }
     }
     return $false
+}
+
+# Puts adb back as it was before this script. Over Wi-Fi it connects again at most once, and never to a device
+# that has not allowed this computer: there it would only be asked again and again.
+function Reset-Root {
+    $again = [bool]$script:Address
+    if ((Invoke-Adb get-state) -ne 'device') {
+        if (-not $again -or (Invoke-Adb devices) -match ('(?m)^' + [regex]::Escape($script:Address) + '\s+unauthorized')) { return }
+        Restore-Connection
+        $again = $false
+    }
+    if ((Invoke-Shell 'id -u') -ne '0') { return }   # after the restart of -Undo it is no longer root
+    $null = Invoke-Adb unroot
+    if ($again) { Start-Sleep -Seconds 2; Restore-Connection }   # adbd starts again, and the connection breaks
 }
 
 # Like Test-OnDevice, for what changes the system: it goes on when the connection breaks. Its words are read afterwards.
@@ -86,6 +109,7 @@ function Test-Change([string]$what) {
         }
     } while ((Get-Date) -lt $until)
     $script:Pushed = $false   # It may still be at work with these files.
+    $script:AtWork = $true    # Then adb stays root: restarting adbd may end that work.
     throw "The Echo Show did not say whether it is finished. Do not restart it. Connect again and look at $said on it."
 }
 
@@ -167,7 +191,10 @@ try {
     }
     elseif ($model -cne 'cronos') { throw 'This is not an Echo Show 5, 1st or 2nd generation (checkers or cronos).' }
     if ((Invoke-Shell 'getprop sys.boot_completed') -ne '1') { throw 'The device is still starting: wait a little.' }
+    $wasRoot = (Invoke-Shell 'id -u') -eq '0'
     if (-not (Get-Root)) { throw 'Turn on Rooted debugging in Settings > System > Advanced > Developer options.' }
+    $script:Rooted = $true
+    $script:Unroot = -not $wasRoot
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('echomuse-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $tmp
@@ -183,17 +210,27 @@ try {
             Write-Host 'This changes the Bluetooth of the Echo Show and restarts it. A conversation or a phone call would end.'
             if ((Read-Host 'Go on? [y/N]') -notmatch '^\s*y') { throw 'Stopped. Nothing was changed.' }
         }
-        if ($Calls -and -not $Undo -and $script:Said -notmatch 'already set') {
+        if ($Calls -and -not $Undo) {
             # -Undo does not need these copies. They are for a device that no longer starts.
             if (-not $Backup) { $Backup = Join-Path $Root 'phone-calls/backup' }
             $null = New-Item -ItemType Directory -Path $Backup -Force
+            $none = @()
             foreach ($path in $Originals) {
-                $copy = Join-Path $Backup ($path -split '/')[-1]
+                $name = ($path -split '/')[-1]
+                $copy = Join-Path $Backup $name
                 if (Test-Path -LiteralPath $copy) { continue }   # From the first time, when it was the original.
+                # A file that is already changed is never saved as an original, also when the other one is still the original.
+                if ($script:Said -notmatch $OriginalSaid[$name]) { $none += $path; continue }
                 $null = Invoke-Adb pull $path $copy
-                if ($script:AdbCode -ne 0) { throw "Could not save $path. Nothing was changed." }
+                if ($script:AdbCode -ne 0) {
+                    Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue   # a half copy would be kept as the original
+                    throw "Could not save $path. Nothing was changed."
+                }
             }
-            Write-Host "Copies of the two files to be changed are in $Backup"
+            foreach ($path in $none) {
+                Write-Host "WARNING: $path is already changed, and $Backup has no copy of its original. -Rescue would have no copy of it." -ForegroundColor Yellow
+            }
+            if (-not $none) { Write-Host "Copies of the two original files are in $Backup" }
         }
         Write-Host $(if ($Undo) { '== Putting everything back' } else { '== Setting up' })
         $good = Test-Change $(if ($Undo) { 'undo' } else { "install$Part$Word" })
@@ -236,6 +273,13 @@ try {
 } finally {
     if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     if ($script:Pushed) { $null = Invoke-Shell "rm -rf $DeviceTmp" }
+    # Only after that folder is gone, as root owns it. Not while the device part may be at work: restarting adbd may end it.
+    if ($script:Unroot -and $script:Rooted -and -not $script:AtWork -and -not $Rescue) {
+        try { Reset-Root } catch { }   # it does not change how this run ended
+    }
+    if ($script:Rooted -and -not $script:AtWork) {
+        Write-Host 'Rooted debugging is not needed until this script runs again: it can be turned off now in Settings > System > Advanced > Developer options.'
+    }
     $env:ANDROID_SERIAL = $SerialBefore
 }
 exit $rc

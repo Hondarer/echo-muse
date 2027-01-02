@@ -32,7 +32,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -46,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -81,7 +81,7 @@ import jp.nuits.echomuse.phone.PhoneCall
 import jp.nuits.echomuse.phone.PhoneEnded
 import jp.nuits.echomuse.phone.PhoneNotice
 import jp.nuits.echomuse.phone.PhoneReach
-import jp.nuits.echomuse.ui.CardAbove
+import jp.nuits.echomuse.ui.CardsBeside
 import jp.nuits.echomuse.ui.DialCard
 import jp.nuits.echomuse.ui.DisasterPanel
 import jp.nuits.echomuse.ui.MainActivity
@@ -115,6 +115,7 @@ import jp.nuits.muse.protocol.Parameter
 import jp.nuits.muse.protocol.SavedPairing
 import jp.nuits.muse.protocol.ServerHosts
 import jp.nuits.muse.protocol.sendAndWait
+import jp.nuits.muse.protocol.openSideChat
 import jp.nuits.muse.protocol.sendChat
 import jp.nuits.muse.protocol.sendEndCall
 import jp.nuits.muse.rtc.RealtimeVideoCall
@@ -127,6 +128,8 @@ import java.io.File
 import jp.nuits.echomuse.ui.NoticeDetail
 import jp.nuits.echomuse.ui.DevicePanel
 import jp.nuits.echomuse.ui.IphoneCardPanel
+import jp.nuits.echomuse.ui.PinPanel
+import jp.nuits.echomuse.ui.KeptPicture
 import jp.nuits.echomuse.ui.PhotoPicture
 import jp.nuits.echomuse.ui.RoomChart
 import java.time.Instant
@@ -208,10 +211,7 @@ object EchoMuseRuntime {
             }
     }
 
-    private fun isMediaMuted(): Boolean {
-        val audio = appContext?.getSystemService(AudioManager::class.java) ?: return false
-        return CallVolume.muted(audio)
-    }
+    private fun isMediaMuted(): Boolean = appContext?.let(CallVolume::muted) == true
 
     /** The sounds of `sound.play` and of the end of a call, and a moment after them. */
     private val soundEcho = PlaybackEchoGuard()
@@ -346,7 +346,7 @@ object EchoMuseRuntime {
     private val iphoneCards = IphoneCards(
         ::iphoneContent, clearNotices = pastNotices::clear, dial = { dial -> _state.update { if (it.phoneOn) it else it.copy(dial = dial) } }, draw = ::drawIphone,
     )
-    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone, about = { if (it.name.isEmpty()) numberCheck.known(it.raw) else null })
+    private val iphoneHistory = IphoneHistory(::iphoneContent, ::drawIphone, about = { if (it.name.isEmpty()) numberCheck.known(it.raw) else null }, refresh = ::refreshCallsForMuse)
     private val callPreparer = CallPreparer(
         ::iphoneContent, contacts = { phoneBook?.entries().orEmpty() }, nameOf = { phoneBook?.name(it).orEmpty() },
         problem = {
@@ -358,8 +358,71 @@ object EchoMuseRuntime {
                 else -> null
             }
         },
-        open = ::openDial, clock = SystemClock::elapsedRealtime,
+        open = ::openDial, clock = SystemClock::elapsedRealtime, refresh = ::refreshCallsForMuse,
     )
+
+    /** Goes on also if the one who waits for it gives up. */
+    private fun refreshCalls(age: Long): Job = scope.launch { iphoneData?.refresh(age) }
+
+    private suspend fun refreshCallsForMuse() {
+        withTimeoutOrNull(CALLS_WAIT_MS) { refreshCalls(CALLS_FRESH_MS).join() }
+    }
+
+    private fun phoneCallEnded(call: PastCall) {
+        iphoneData?.add(call)
+        refreshCallsSoon()
+    }
+
+    /** After each call, also after one that nobody took here. */
+    private fun refreshCallsSoon() = scope.launch {
+        // The iPhone needs a moment to note it.
+        delay(CALLS_AFTER_MS)
+        refreshCalls(CALLS_AFTER_MS / 2)
+    }
+
+    /** Reads the calls again at times and when a card with them appears, and then draws that card anew. */
+    private fun watchCallCards() {
+        scope.launch {
+            while (true) {
+                delay(CALLS_EVERY_MS)
+                refreshCalls(CALLS_EVERY_MS / 2).join()
+            }
+        }
+        scope.launch {
+            state.map(::callCard).distinctUntilChanged { old, new -> old === new }.collectLatest { card ->
+                if (card !is IphoneCard) return@collectLatest
+                // A card that comes in its turn would otherwise connect to the iPhone each time.
+                val opened = state.value.let { it.callPicture === card || it.cardArrived } || (card as? PagePicture)?.wasPressedFor == true
+                refreshCalls(if (opened) CALLS_FRESH_MS else CALLS_TURN_MS).join()
+                redrawCalls(card)
+            }
+        }
+    }
+
+    /** The card with calls that is on the screen, or null. */
+    private fun callCard(st: EchoMuseUiState): Drawable? = when {
+        st.callPhase != CallPhase.IDLE -> st.callPicture.takeIf { st.dial == null }
+        StandbyDeck.visible(st) && st.effectiveStage == ScreenStage.STANDBY -> st.standbyCard
+        else -> null
+    }?.takeIf { card -> card is IphoneCard && card.view.let { it.list == null || it.list == IphoneList.CALLS } }
+
+    private suspend fun redrawCalls(card: IphoneCard) {
+        while (card.moving) delay(200)
+        val view = card.view
+        val next = withContext(Dispatchers.IO) {
+            val content = iphoneContent(view.list)
+            if (content.calls == card.calls) null else drawIphone(view, content)
+        } ?: return
+        // Like a press that only changes what the card shows, so that it does not slide in.
+        (next as? PagePicture)?.openedFrom(card as Drawable)
+        _state.update {
+            when {
+                it.callPicture === card -> it.copy(callPicture = next)
+                it.standbyCard === card -> it.copy(standbyCard = next)
+                else -> it
+            }
+        }
+    }
 
     private fun dialProblem(state: EchoMuseUiState, callGen: Long) = when {
         !isCallGenActive(callGen) || state.callPhase == CallPhase.IDLE -> CallPreparer.Problem.NO_CALL
@@ -409,7 +472,7 @@ object EchoMuseRuntime {
         fun <T> of(wanted: IphoneList, read: () -> List<T>?) = if (list == null || list == wanted) read().orEmpty() else emptyList()
         return IphoneContent(data?.connected == true, pastNotices.notices, of(IphoneList.CALLS) { data?.calls() }, of(IphoneList.MESSAGES) { data?.messages() }, calling = phone != null,
             about = { if (it.name.isEmpty()) numberCheck.brief(it.raw) else "" },
-            icons = _state.value.appIcons)
+            icons = _state.value.appIcons, callsAt = data?.callsAt)
     }
 
     private fun drawIphone(view: IphoneView, content: IphoneContent) = IphoneCardPanel(checkNotNull(appContext)).draw(view, content)
@@ -444,12 +507,13 @@ object EchoMuseRuntime {
     private const val MAX_NOTICE_IMAGES = 16
     /** Enough for what the device itself still plays when the call ends. */
     private const val MAX_LINGER_MS = 10_000L
+    /** How long the result of a call waits for a connection. */
+    private const val MUSE_CALL_REPORT_MS = 30 * 60_000L
     private const val POST_HANGUP_GUARD_MS = 1_000L
     private const val MUTED_TICK_MS = 250L
     /** Connecting comes before the time that [CallLimit] gives a call. */
     private const val CONNECT_MS = 60_000L
     private const val WAKE_CHIME_MUTE_MS = 340L
-    const val MAX_VOICE_BOOST = 20
     private const val AVATAR_SYNC_INTERVAL_MS = 10_000L
     private const val CALL_AVATAR_SYNC_INTERVAL_MS = 2_000L
 
@@ -462,8 +526,13 @@ object EchoMuseRuntime {
     private var disasters: Disasters? = null
     private var rainScreen: RainScreen? = null
     private var standbyDeck: StandbyDeck? = null
+    @Volatile internal var keptSlides: KeptSlides? = null
+    @Volatile internal var keptPhotos: KeptPhotos? = null
+        private set
     /** What was on the screen when the present call started. */
     @Volatile private var callCard: CallCard? = null
+    /** Set while a call runs that Muse has started. */
+    @Volatile private var museCall: MuseBriefing? = null
     @Volatile private var slides: Slides? = null
     private var disasterJob: Job? = null
     @Volatile private var cardArrival: CardArrival? = null
@@ -501,8 +570,22 @@ object EchoMuseRuntime {
     /** Lends the microphone to calls of the iPhone. */
     private val micLoan = MicLoan()
     internal var phone: EchoPhone? = null
+    private val phoneRing = PhoneRing()
+    /** Echo Muse's own ringtone. It follows [state], so that the test state phone_ringing rings too. */
+    private val ringer = Ringer(
+        due = { phoneRing.due(_state.value, DisasterSoundPlayer.sounding.value, museLeft(), SystemClock.elapsedRealtime()) },
+        prepare = { appContext?.let(CallVolume::matchVoice) },
+        ownSound = { on -> SystemClock.elapsedRealtime().let { if (on) room.beginOwnSound(it) else room.endOwnSound(it) } },
+    )
     @Volatile private var phoneBook: PhoneBook? = null
         private set
+    /** Whether [CallVolume] still has the volume of a call of Muse. The ringtone waits for the usual one. */
+    @Volatile private var callVolumeLowered = false
+
+    /** What the ringtone waits for. The microphone goes to Muse until [CallInput] sees the call ended. */
+    private fun museLeft() = PhoneRing.Muse(
+        listens = activeCallGen != 0L, closing = closingCallJob?.isCompleted == false, lowered = callVolumeLowered, chimeMs = EarconPlayer.busyMs(),
+    )
 
     private val capture = AudioCaptureLoop(
         scope, _state, preRollBuffer, wakeCalls, room, micLoan,
@@ -532,9 +615,17 @@ object EchoMuseRuntime {
     private val onPhone: Boolean
         get() = _state.value.phone != null
 
-    internal var iphoneData: IphoneData? = null
+    @Volatile internal var iphoneData: IphoneData? = null
         private set
     private const val PHONE_MUSIC_MS = 12_000L
+    /** So old may the calls be when the user or Muse looks at them. */
+    private const val CALLS_FRESH_MS = 60_000L
+    /** The same for a card that comes in its turn. */
+    private const val CALLS_TURN_MS = 300_000L
+    /** Only a safety net, as this device sees the calls that it is connected for, so it can spare the battery of the iPhone. */
+    private const val CALLS_EVERY_MS = 1_800_000L
+    private const val CALLS_AFTER_MS = 10_000L
+    private const val CALLS_WAIT_MS = 4_000L
     private val phoneMusicMutex = Mutex()
     /** Null where it is not possible. */
     internal var phoneReach: PhoneReach? = null
@@ -603,7 +694,7 @@ object EchoMuseRuntime {
     internal fun noticeAppsReport() = noticeApps.report()
 
     /** Whether the text of this notification may leave the device to become speech. */
-    private fun reads(notice: PhoneNotice) = _state.value.let { it.readsIphone && it.autoCalls && it.noticeVolume != 0 } && noticeApps.choice(notice.app) == NoticeChoice.READ
+    private fun reads(notice: PhoneNotice) = AutoCalls.readsAloud(_state.value) && noticeApps.choice(notice.app) == NoticeChoice.READ
 
     private val noticeVoices = NoticeVoiceCache({ appContext?.let { File(it.filesDir, NoticeVoiceCache.FOLDER) } })
     private val noticeVoice = NoticeVoice(
@@ -669,10 +760,10 @@ object EchoMuseRuntime {
         }
     }
 
-    /** In the volume that the user chose for notifications. */
+    /** At the share of the volume of Echo Muse that the user chose for notifications. */
     private suspend fun speakNotice(speech: MuseSpeech, mp3: ByteArray, wanted: () -> Boolean) {
         val ctx = appContext ?: return
-        CallVolume.beginReading(ctx, _state.value.noticeVolume)
+        CallVolume.beginReading(ctx, _state.value.noticeRatio)
         try {
             asOwnSound {
                 coroutineScope {
@@ -686,22 +777,19 @@ object EchoMuseRuntime {
         }
     }
 
-    fun setNoticeVolume(percent: Int) {
-        val value = percent.coerceIn(0, 100)
-        if (_state.value.noticeVolume == value) return
-        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("notice_volume", value)?.apply()
-        _state.update { it.copy(noticeVolume = value) }
+    fun setNoticeRatio(percent: Int) {
+        val value = percent.coerceIn(0, CallVolume.MAX_NOTICE_RATIO)
+        if (_state.value.noticeRatio == value) return
+        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("notice_ratio", value)?.apply()
+        _state.update { it.copy(noticeRatio = value) }
     }
-
-    /** The volume of the device, in percent. */
-    fun volumePercent() = appContext?.getSystemService(AudioManager::class.java)?.let(CallVolume::percent) ?: 0
 
     private var noticeSampleJob: Job? = null
 
     /** Lets the user hear the volume while choosing it. It is the same sentence each time, so the voice is made only once. */
     fun playNoticeSample() {
         val before = noticeSampleJob
-        if (_state.value.noticeVolume == 0) return before?.cancel() ?: Unit
+        if (_state.value.noticeRatio == 0) return before?.cancel() ?: Unit
         noticeSampleJob = scope.launch {
             before?.cancelAndJoin()
             val mp3 = noticeVoice.load(s(R.string.notice_volume_sample, "Notifications are read at this volume."))
@@ -709,7 +797,7 @@ object EchoMuseRuntime {
                 if (mp3 != null) speakNotice(MuseSpeech {}, mp3, wanted) else {
                     // Without the voice, a sound shows how loud it is.
                     val ctx = appContext ?: return@yielding
-                    CallVolume.beginReading(ctx, _state.value.noticeVolume)
+                    CallVolume.beginReading(ctx, _state.value.noticeRatio)
                     try {
                         asOwnSound { withContext(Dispatchers.IO) { EarconPlayer.playSample(wanted) } }
                     } finally {
@@ -795,6 +883,8 @@ object EchoMuseRuntime {
 
     private fun phoneChanged(call: PhoneCall?) {
         if (call != null) dialingUntil = 0L
+        // Before the state changes: the ringtone follows the state as well, but may not see a short stage there.
+        phoneRing.follow(call, SystemClock.elapsedRealtime())
         val before = _state.getAndUpdate {
             it.copy(phone = call, dial = it.dial.takeIf { _ -> call == null }, phoneEnded = if (call == null) PhoneEnded.of(it.phone) else null, caller = it.caller.takeIf { _ -> call != null && call.number == it.phone?.number },
                 phonePhoto = it.phonePhoto.takeIf { _ -> call == null || call.number == it.phone?.number })
@@ -810,6 +900,15 @@ object EchoMuseRuntime {
         wakeDisplayAndBringToFront()
     }
 
+    /** The user answers or declines, or the sound of a call is about to come here. */
+    private fun ringOff() {
+        phoneRing.press()
+        ringer.hush()
+    }
+
+    /** Only while the service runs. */
+    internal fun allowRingtone(on: Boolean) = if (on) ringer.open() else ringer.close()
+
     private fun isCallGenActive(gen: Long): Boolean =
         gen != 0L && activeCallGen == gen
 
@@ -817,29 +916,30 @@ object EchoMuseRuntime {
 
 A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen and the wake word "${_state.value.wakeWord.name}".
 
-- In calls on this device, and for anything on it (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over other tools for the same.
+- In calls and for anything on this device (reactions, screen, camera, sound, music, notices), the `echo_muse.` commands take priority over other tools for the same.
 - In a call, react with `${MuseReactions.COMMAND}` to roughly half of what the user says, and when asked to, but not to a goodbye. Never use `${MuseReactions.CHAT_TOOL}` in a call: it fails.
 - "続きは Echo で", "会話の続きを Echo でして": call `${ContinuedTalks.HAND_OVER}`, not `echo_muse.chat.switch`. In a call here, `.read` returns the talk.
 - Echo Muse can start voice and video calls in side chats. The first text message creates the chat. Never speak IDs.
-- When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name, or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
+- When asked to use a side chat for calls, check `echo_muse.chat.list` for local names. For an existing name or Main, use `echo_muse.chat.switch`. `echo_muse.chat.current` tells the active call from the next one.
 - For a new side chat, ask for a missing name and whether to use it for future calls. Explain that creation sends "$firstMsg" to the new chat. Only after explicit consent call `echo_muse.chat.create` with confirmed=true and select=true for a requested switch (select=false for creation only).
-- Changing the destination keeps the live call in its chat. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap to start the next one.
+- A new destination counts from the next call. Tell the user to end the call and say "${_state.value.wakeWord.name}" or tap.
 - `echo_muse.health`: `sdk_version`. Echo の状態: `${DeviceScreen.COMMAND}`.
-- `echo_muse.display.card` pins a note (up to 3 short lines) on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, as soon as it comes up. Leave out weather, which is already shown there.
-- Messages you send on your own, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says, and follow the `do` field of results. Use `${UnreadNotices.LIST}` when the user asks about unread messages.
+- `echo_muse.display.card` puts a short note on the clock screen. In every call, write there unasked what is worth remembering, such as a reminder you set, at once. Leave out weather, which is already shown there.
+- Your own messages, such as reminders, stay on the standby screen until read. A chat message that starts with "${noticeOfferStart()}" comes from this device, not from the user. Do what it says and follow the `do` field of results. Use `${UnreadNotices.LIST}` when asked about unread messages.
 - For 防災情報, 警報, 地震, 津波 or 台風, always call `echo_muse.disaster.show` first (`.history` for the past), `echo_muse.weather.show` for 天気, `echo_muse.rain.show` for 雨雲 or レーダー. Search the web only for what these lack or if asked.
 - `sound.play`: MP3 on this VM, also in calls.
-- In a call, "show me" or "見せて" means on this screen, even if not named.
+- In a call, "見せて" ("show me") means on this screen.
 - Calls show chat cards and images. Post web pictures as original image cards, then call `${MusePictures.CAPTION_COMMAND}`. If you cannot, use `echo_muse.display.draw_url`. Never send one twice.
-- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`.
+- Slides: read `echo_muse.slide.guide`, then use `echo_muse.slide.show`, also outside calls. ピン止め: `.pin`. Kept slides: `.list`.
 - Image on this VM: `echo_muse.display.draw_file`.
 - Camera, only when asked: `${MuseCamera.CAPTURE}` for "写真撮って", `${MuseCamera.RECORD}` for "見て" or "look at this".
-- `${AutoCalls.STATUS}` and `.set`: calls this device starts by itself (自動会話).
+- `${AutoCalls.STATUS}` and `.set`: 自動会話. `.start`: call the user yourself.
+- Call `${MuseEnd.COMMAND}` right before your last words when all is said, when asked, or to only tell something.
 - `${NightMode.STATUS}` and `.set`: 夜間モード.
 - iPhone の通知, 通話, メッセージ: `${IphoneHistory.COMMAND}`. 電話, キーパッド: `.prepare_call`.
-- `echo_muse.audio.set_volume` (media) and `echo_muse.display.set_brightness` take 0-100%.
-- For music, use the `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて" means `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it, asks for a particular song or playlist, or it returns no_active_media_session.
-- On permission_required, ask the user to allow access and return to Echo Muse. On permission_pending, wait. Do not repeat it or claim success. The device then retries once and shows the result."""
+- `echo_muse.audio.set_volume` (`.get_volume` first) and `echo_muse.display.set_brightness`: 0-100%.
+- For music, use `echo_muse.media.` commands, for a Bluetooth phone first, and prefer these commands over Spotify. "Play music" or "音楽をかけて": `echo_muse.media.play`. For スピーカー, `${PhoneSpeaker.SET}`. Use Spotify only if the user names it or a song or playlist, or on no_active_media_session.
+- On permission_required, ask the user to allow access and come back. On permission_pending, do not claim success: the device retries once and shows the result."""
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
@@ -875,7 +975,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     it.copy(autoCalls = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("notice_calls", true),
                         checksNumbers = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("check_numbers", false),
                         readsIphone = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("read_iphone", true),
-                        noticeVolume = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_volume", -1).takeIf { it >= 0 },
+                        noticeRatio = ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("notice_ratio", 100).coerceIn(0, CallVolume.MAX_NOTICE_RATIO),
                         noticeApps = noticeApps.all())
                 }
                 updateAppIcons()
@@ -890,31 +990,47 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val phoneBook = PhoneBook(ctx).also { phoneBook = it }
                 // Read before a call or a card needs them.
                 if (_state.value.checksNumbers) scope.launch { numberCheck.count() }
-                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::dialBegins, ::checkDial)
-                val data = IphoneData(ctx, phoneBook).also { it.start() }
+                phone = EchoPhone.install(ctx, micLoan, phoneBook, ::phoneChanged, ::phoneCallEnded, ::dialBegins, ::checkDial, ::ringOff)
+                val data = IphoneData(ctx, phoneBook).also {
+                    it.busy = { onPhone || dialing || _state.value.iphoneNotice?.ringing == true }
+                    it.start()
+                }
                 iphoneData = data
+                watchCallCards()
                 if (PhoneReach.possible(ctx)) phoneReach = PhoneReach(ctx, { isCallActive || onPhone || !_state.value.isPaired }, { _state.value.phoneMusic == true })
                 _state.update { it.copy(phoneReach = phoneReach?.on) }
                 iphoneNotices = IphoneNotices(ctx, ::iphoneNoticeArrived, onGone = { gone ->
+                    // The ringing is over. Without the setup for calls, only this tells.
+                    if (_state.value.iphoneNotice?.let { it.uid == gone && it.ringing } == true) refreshCallsSoon()
                     _state.update { if (it.iphoneNotice?.uid == gone && it.iphoneNotice.ringing) it.copy(iphoneNotice = null) else it }
                 }, onPhone = { address, music ->
                     _state.update { it.copy(phoneMusic = music.takeIf { address != null }) }
                     BluetoothMusic.follow(music.takeIf { address != null })
-                    data.follow(address != null)
+                    data.follow(address)
                     phoneReach?.follow(address)
                 }).also { it.start() }
                 scope.launch { BluetoothMusic.state.collect { music -> _state.update { it.copy(music = music) } } }
                 val dir = File(ctx.filesDir, "musegadget")
                 storeDir = dir
                 store = GadgetStateStore(dir)
-                CallVolume.recover(ctx)
+                // The volume needs both to recover. Before that, setting them changes nothing.
                 setCallMusicPercent(
                     ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("music_percent", CallVolume.DEFAULT_PERCENT)
                 )
-                setVoiceBoost(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getInt("voice_boost", 0))
+                val (level, ratio) = CallVolume.start(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE))
+                _state.update { it.copy(musicLevel = level, noticeRatio = ratio ?: it.noticeRatio) }
+                scope.launch {
+                    // Each change is cheap to look at.
+                    combine(state, DisasterSoundPlayer.sounding) { st, _ -> st }.collect {
+                        phoneRing.follow(it.phone, SystemClock.elapsedRealtime())
+                        ringer.changed()
+                    }
+                }
                 scope.launch {
                     state.map { it.callPhase != CallPhase.IDLE }.distinctUntilChanged().collect { inCall ->
                         if (inCall) CallVolume.begin(ctx) else CallVolume.end(ctx)
+                        callVolumeLowered = inCall
+                        ringer.changed()
                     }
                 }
                 watchMusicVolume(ctx)
@@ -955,18 +1071,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         if (_state.getAndUpdate { it.copy(starting = false) }.starting) CallDiagnostics.record(StartSound.SCREEN, reason)
     }
 
-    /** Keeps the music low when it starts during a call. */
+    /** Writes the computed music over every step that the app did not write. */
     private fun watchMusicVolume(ctx: Context) {
+        val volumeChanged = "android.media.VOLUME_CHANGED_ACTION"
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = CallVolume.volumeChanged(ctx)
-        }
-        // AudioManager.VOLUME_CHANGED_ACTION is hidden. Only the system can send it.
-        ctx.registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
-        scope.launch {
-            BluetoothMusic.state.map { it?.playing == true }.distinctUntilChanged().collect { playing ->
-                if (playing) CallVolume.musicStarted(ctx)
+            override fun onReceive(context: Context, intent: Intent) {
+                // The phone's 0 sends it. A mute alone does not. The names are hidden.
+                val zero = intent.action == volumeChanged &&
+                    intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) == AudioManager.STREAM_MUSIC &&
+                    intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1) == 0
+                CallVolume.volumeChanged(ctx, zero)
             }
         }
+        // Both actions are hidden. Only the system can send them. Muting alone may send only the second.
+        val filter = IntentFilter(volumeChanged)
+        filter.addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
+        ctx.registerReceiver(receiver, filter)
     }
 
     internal fun onConfigurationChanged() = refreshStateFromDisk()
@@ -1005,7 +1125,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     fun setCallMusicPercent(percent: Int) {
         val value = percent.coerceIn(0, 100)
-        CallVolume.musicPercent = value
+        appContext?.let { CallVolume.changePercent(it, value) }
         if (_state.value.callMusicPercent == value) return
         appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("music_percent", value)?.apply()
         _state.update { it.copy(callMusicPercent = value) }
@@ -1035,17 +1155,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         earlyWarnings?.dismiss()
     }
 
-    fun setVoiceBoost(db: Int) {
-        val value = db.coerceIn(0, MAX_VOICE_BOOST)
-        CallVolume.voiceBoost = value
-        if (_state.value.voiceBoost == value) return
-        appContext?.getSharedPreferences("call", Context.MODE_PRIVATE)?.edit()?.putInt("voice_boost", value)?.apply()
-        _state.update { it.copy(voiceBoost = value) }
+    /** How loud the music is, in percent of Echo Muse. The music changes at once, also during a call. */
+    fun setMusicLevel(percent: Int) {
+        if (percent !in CallVolume.MUSIC_LEVELS || _state.value.musicLevel == percent) return
+        val ctx = appContext ?: return
+        CallVolume.changeMusicLevel(ctx, ctx.getSharedPreferences("call", Context.MODE_PRIVATE), percent)
+        _state.update { it.copy(musicLevel = percent) }
     }
 
     /** Lets the user hear the volume of Muse's voice while choosing it. */
     fun playVoiceSample() {
-        appContext?.let(CallVolume::matchVoice)
+        appContext?.let(CallVolume::follow)
         EarconPlayer.playWakeChime()
     }
 
@@ -1841,26 +1961,20 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
-    /** For a finger that moves a card away from the one above it. That one is there before the user has decided to go to it. */
-    internal val cardAbove = object : CardAbove {
-        override fun load(view: String, show: (Drawable) -> Unit) {
-            scope.launch {
-                try {
-                    browse(view) { show(it); true }
-                } catch (e: CommandFailure) {
-                    CallDiagnostics.record("dashboard", e.code)
-                }
-            }
+    /** For a finger that moves a card away. The other one is there before the user has decided to go to it. */
+    internal val cardsBeside = object : CardsBeside {
+        /** Only the latest finger counts. */
+        private var loading: Job? = null
+
+        override fun load(from: Drawable?, onward: Boolean, show: (Drawable?) -> Unit) {
+            loading?.cancel()
+            loading = scope.launch { show(if (from != null && _state.value.callPicture === from) callPictures?.beside(from, onward) else standbyDeck?.beside(from, onward)) }
         }
 
-        override fun go(from: Drawable, to: Drawable): Boolean {
-            val st = _state.value
-            return when {
-                st.effectiveStage == ScreenStage.STANDBY -> standbyDeck?.goUp(from, to) == true
-                st.callPicture === from -> activeCallGen.let { it != 0L && showPicture(it, to, fromChat = false, sound = false) }
-                st.callPicture == null && st.alertPanel === from -> true.also { scope.launch { disasters?.goUp(from, to) } }
-                else -> false
-            }
+        override fun go(from: Drawable?, to: Drawable): Boolean {
+            // What the user pressed before must not open over it.
+            browseJob?.cancel()
+            return (if (from != null && _state.value.callPicture === from) callPictures?.goBeside(from, to) else standbyDeck?.goBeside(from, to)) == true
         }
     }
 
@@ -1868,6 +1982,24 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     fun putCardAway() {
         standbyDeck?.putAway()
     }
+
+    /** The user touched a pin, and nothing changes. */
+    private fun pinRefused(ctx: Context, reason: SlideStore.Result?) = tellUser(
+        when (reason) {
+            SlideStore.Result.LIMIT -> ctx.getString(R.string.kept_cards_full, SlideStore.PINS)
+            SlideStore.Result.NOT_FOUND -> ctx.getString(R.string.kept_cards_gone)
+            else -> ctx.getString(R.string.kept_cards_failed)
+        },
+    )
+
+    /** A few words that go away by themselves. */
+    private fun tellUser(words: String) {
+        val ctx = appContext ?: return
+        scope.launch(Dispatchers.Main) { android.widget.Toast.makeText(ctx, words, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    /** Until then, no other photo comes, so that the user can touch the pin again. */
+    @Volatile private var pinHeldUntil = 0L
 
     /** The user touched the card of the standby screen, on the part that opens [view] or beside all parts. */
     internal fun touchCard(view: String?) {
@@ -1877,6 +2009,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val pressed = _state.value.standbyCard
         PhotoCards.touch(pressed)
         if (view == null) return
+        if (keptPhotos?.has(view) == true) pinHeldUntil = SystemClock.elapsedRealtime() + _state.value.cards.restSeconds * 1_000L
         browseJob?.cancel()
         browseJob = scope.launch {
             try {
@@ -1962,6 +2095,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
         val destination = threadId ?: chats?.threadId
         val callGen: Long
+        val ending: MuseEnd
         synchronized(callLock) {
             if (_state.value.wakeTuning || onPhone || activeCallGen != 0L || closingCallJob?.isCompleted == false) {
                 return false
@@ -1979,10 +2113,17 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             wakeCalls.reset()
             activeCallGen = callGen
             activeCallOwnerKey = pairing.pairingId
+            ending = MuseEnd(callGen)
+            callEnding = ending
             // The next card may come while the chime plays, but the user saw this one.
             callCard = CallCard.of(state, briefing?.panel)
+            museCall = briefing as? MuseBriefing
             slides = appContext?.let { context ->
-                Slides(context.resources) { panel ->
+                Slides(
+                    context.resources, keep = { keptSlides?.keepShown(it) },
+                    pin = { picture, replaceOldest, answer -> keptSlides?.pinShown(picture, replaceOldest, answer).orEmpty() },
+                    redraw = { picture, sound -> redrawSlide(callGen, picture, sound) },
+                ) { panel ->
                     synchronized(callLock) { isCallGenActive(callGen) && showPanel(pairing.pairingId, panel) }
                 }
             }
@@ -1991,11 +2132,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         closeSoundPlayer()
 
         if (!isCallGenActive(callGen)) return false
-        CallDiagnostics.record("call", if (briefing is DisasterBriefing) "briefing" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
+        CallDiagnostics.record("call", if (briefing is DisasterBriefing) "briefing" else if (briefing is MuseBriefing) "muse" else if (forNotices) "notice" else if (wakeGeneration != null) "wake" else "manual")
         wakeDisplayAndBringToFront()
-        appContext?.let(CallVolume::matchVoice)
-        // A report or a notice has had a chime of its own.
-        if (briefing !is DisasterBriefing && !forNotices) EarconPlayer.playWakeChime()
+        appContext?.let(CallVolume::follow)
+        // A report, a notice or Muse has had a chime of its own.
+        if (briefing?.byDevice != true && !forNotices) EarconPlayer.playWakeChime()
 
         val limitMs = _state.value.callLimitMinutes * 60_000L
         _state.update { s ->
@@ -2030,6 +2171,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         val opening = briefing ?: talks.waiting?.takeIf { !forNotices && state.alertPanel == null }?.let { talk ->
             TalkBriefing(talk, talkRequest(talk)).also { it.early = scope.async { prepareBriefing(it) } }
         }
+        // Muse may end the call with the first words, which it prepares while the call connects.
+        if (opening != null) ending.opens()
         val launchedJob = scope.launch {
             val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echomuse:voicecall")?.apply {
@@ -2048,6 +2191,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             var voiceLinkStop: CompletableDeferred<Unit>? = null
             val callStartMs = SystemClock.elapsedRealtime()
             var end = CallEnd.BROKEN
+            var endReason = "failed"
             try {
                 val ownerKey = pairing.pairingId
                 val apiRoot = ServerHosts.apiRoot(pairing.apiUrlV2)
@@ -2204,6 +2348,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     pictureRemoved = EarconPlayer::playPictureHidden,
                     pictureLoading = { MusePictures.loading || chatPictureReplacing },
                     farewell = { hangupCall("farewell", expectedCall = callGen) },
+                    museEnded = { hangupCall("muse_end", expectedCall = callGen) },
                     reactionShown = EarconPlayer::playReaction,
                     workGoesOn = { pcmSource.cover(EarconPlayer.playTyping() + ECHO_MS, keepSpeech = true) },
                     workEntered = { EarconPlayer.playEnter().also { pcmSource.cover(it + ECHO_MS) } },
@@ -2276,11 +2421,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         currentCall = call
                     }
                     val monitor = chatWorkMonitor(ownerKey, session.vmId, destination, silence, events, callGen, video = useVideoCall)
+                    monitor.pictures.begin(_state.value.callPicture)
                     callPictures = monitor.pictures
                     callReaction = events::onChosenReaction
                     unread.forgetTold(guide = forNotices)
                     talks.callStarts()
-                    callLeave = events::leave
+                    callLeave = { events.leave() }
+                    ending.connect { events.leave(byMuse = true) }
                     reading = NoticeReading({ unread.told }) {
                         CallDiagnostics.record(NoticeOffer.OPERATION, "shown")
                         monitor.pictures.add(it)
@@ -2301,8 +2448,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                         }
                     }
                     val stopCall = { launch { runCatching { call.bargeIn() } }; Unit }
-                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silence, events, pcmSource, stopCall)
-                        else noticeOffer(ownerKey, session.vmId, destination, silence, events, pcmSource, forNotices, stopCall)
+                    val offer = if (opening != null) briefingOpening(opening, ownerKey, session.vmId, destination, silence, events, pcmSource, ending, stopCall)
+                        else noticeOffer(ownerKey, session.vmId, destination, silence, events, pcmSource, forNotices, ending, stopCall)
                     currentOffer = offer
                     val offering = launch { offer.run() }
                     val audioWatch = launch { audioLog.observe() }
@@ -2332,6 +2479,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     }
                     CallDiagnostics.record("call", reason)
                     end = CallEnd.ofFinished(reason)
+                    endReason = reason
                 }
 
                 val prewarmed = links.takePrewarmedVoiceLink(ownerKey, connectedVmId())
@@ -2388,6 +2536,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 synchronized(callLock) {
                     if (activeCallGen == callGen) {
                         endedAsActiveCall = true
+                        museCallEnded(endReason)
                         activeCallGen = 0L
                         activeCallOwnerKey = ""
                         closingCallJob = activeCallJob
@@ -2416,6 +2565,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 }
             }
         }
+        // Also if the call is over before the job has begun.
+        if (briefing is MuseBriefing) launchedJob.invokeOnCompletion { tellMuseCall(pairing.pairingId, briefing.report) }
         synchronized(callLock) {
             if (activeCallGen == callGen) {
                 activeCallJob = launchedJob
@@ -2479,6 +2630,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             if (expectedCall != null && activeCallGen != expectedCall) return
             if (activeCallGen != 0L || _state.value.callPhase != CallPhase.IDLE) {
                 wasActive = true
+                museCallEnded(reason)
                 activeCallGen = 0L
                 activeCallOwnerKey = ""
                 jobToCancel = activeCallJob
@@ -2503,6 +2655,63 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         // Leave the transport and playback owner alive until end-call completes.
         callToStop?.requestHangup(reason) ?: jobToCancel?.cancel()
         if (wasActive) resumeAfterCall(700L)
+    }
+
+    /** Before the state of the call is cleared, and with [callLock]. */
+    private fun museCallEnded(reason: String) {
+        val call = museCall ?: return
+        museCall = null
+        call.report.ended(reason, userSpoke = _state.value.transcriptUserParts.isNotEmpty(), museSpoke = call.heard)
+    }
+
+    /** Tells the chat that Muse has named how its call ended. Never twice, because a message without an answer may have arrived. */
+    private fun tellMuseCall(ownerKey: String, report: CallReport) {
+        scope.launch {
+            val session = withTimeoutOrNull(MUSE_CALL_REPORT_MS) {
+                while (true) {
+                    val link = activeControlLink.get()?.takeIf { it.ownerKey == ownerKey && it.session.isReadyAndOpen }?.session
+                    if (link != null && !isCallActive && _state.value.callPhase == CallPhase.IDLE) return@withTimeoutOrNull link
+                    delay(1_000L)
+                }
+                @Suppress("UNREACHABLE_CODE") null
+            }
+            if (session == null || store?.pairingMatchesOwner(ownerKey) != true) {
+                CallDiagnostics.record(CallReport.OPERATION, "not_sent")
+                return@launch
+            }
+            try {
+                session.sendChat(
+                    noticeOfferStart() + sf(
+                        R.string.muse_call_report,
+                        " not something the user said. The call that you started has ended.\nTopic: %1\$s\nResult: %2\$s\nDo not start another call unless it is necessary.",
+                        report.topic, report.describe().toString(),
+                    ),
+                    sessionId = report.chat,
+                )
+                report.sent = true
+                CallDiagnostics.record(CallReport.OPERATION, "ok")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                CallDiagnostics.record(CallReport.OPERATION, "failed")
+            }
+        }
+    }
+
+    /** The ID of a chat for [MuseCalls]. A message to an unknown ID would create a chat, so the device asks first. */
+    private suspend fun chatForReport(name: String): String? {
+        val chats = _state.value.chats
+        chats?.threads?.get(name)?.let { return it }
+        if (ChatTargets.isMain(name) || name in mainChatNames()) return null
+        val found = try {
+            withTimeoutOrNull(8_000L) { activeControlLink.get()?.session?.openSideChat(name)?.exists } == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        if (!found) throw CommandFailure("unknown_chat", "No call was started, because report_to is not a known chat. Leave it out for Main, or use a name from echo_muse.chat.list.")
+        return name
     }
 
     private fun resetCallState(guardUntil: Long, end: CallEnd) {
@@ -2725,7 +2934,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             later = later,
         )
         disasters = center
-        startCards(center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
+        startCards(ctx, center, rain.radar) { DisasterPanel(ctx, areas) { coasts }.draw(it) }
         val saved = ctx.getSharedPreferences("disaster", Context.MODE_PRIVATE)
         _state.update {
             it.copy(
@@ -2755,26 +2964,73 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             actions = object : CardArrival.Actions {
                 override fun wakeScreen() = wakeDisplayAndBringToFront()
                 override suspend fun chime(sound: DisasterSound) = announcer.chime(sound)
+                override fun pictureSound() = EarconPlayer.playPictureShown().let {}
                 override suspend fun prepare(briefing: DisasterBriefing) = prepareBriefing(briefing)
                 override fun call(briefing: DisasterBriefing) = startVoiceCall(briefing = briefing)
             },
             note = { chatWatchLog.add("$it; ${roomNoise()}") },
+            leftMs = { standbyDeck?.leftMs ?: 0 },
         )
         cardArrival = arrival
         scope.launch { arrival.run() }
         startAxis(ctx, center, early, { areas }, { quakeAreas }, { coasts })
     }
 
-    private fun startCards(center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
+    private fun startCards(ctx: Context, center: Disasters, radar: RainSource, draw: (DisasterView) -> Drawable) {
+        val pins = KeptSlides(
+            SlideStore(ctx), { _state.value.pairedOwnerKey }, { _state.value },
+            screen = object : KeptSlides.Screen {
+                override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
+                override fun once(card: () -> Drawable?) = cardArrival?.once(card) ?: CardArrival.Appears.TOO_MANY
+                override suspend fun updated(id: String, touched: Boolean, card: () -> SlidePicture?) {
+                    val st = _state.value
+                    val before = st.standbyCard as? SlidePicture
+                    if (before?.id == id) card()?.let { new ->
+                        if (touched) new.openedFrom(before)
+                        _state.update { if (it.standbyCard === before) it.copy(standbyCard = new) else it }
+                    }
+                    val slides = slides?.takeIf { activeCallGen != 0L } ?: return
+                    if (slides.recent.any { it.id == id } || (st.callPicture as? SlidePicture)?.id == id) card()?.let { slides.update(it) }
+                }
+                override fun refused(reason: SlideStore.Result?) = pinRefused(ctx, reason)
+                override fun removed(id: String) {
+                    if ((_state.value.standbyCard as? KeptPicture)?.id == id) standbyDeck?.leaveCard()
+                }
+            },
+            draw = PinPanel(ctx),
+        )
+        keptSlides = pins
+        val photos = KeptPhotos(
+            SlideStore(ctx, SlideStore.PHOTOS), { _state.value.pairedOwnerKey }, { _state.value },
+            screen = object : KeptPhotos.Screen {
+                override fun arrived(card: () -> Drawable?) = cardArrival?.pinned(card) ?: Unit
+                override fun once(card: () -> Drawable?) = cardArrival?.once(card) ?: CardArrival.Appears.TOO_MANY
+                override fun removed(id: String) {
+                    if ((_state.value.standbyCard as? PhotoPicture)?.id == id) standbyDeck?.leaveCard()
+                }
+                override fun refused(reason: SlideStore.Result?) = pinRefused(ctx, reason)
+                override fun inCall(id: String): Boolean? = if (activeCallGen == 0L) null else
+                    callPictures?.photo(id) ?: true.takeIf { (_state.value.callPicture as? PhotoPicture)?.id == id }
+                override fun show(photo: Drawable, content: Int) = try {
+                    beginPicture(_state.value.pairedOwnerKey)(ChatPictures.Loaded(photo, content))
+                } catch (_: CommandFailure) {
+                    false
+                }
+                override fun sound() = EarconPlayer.playPictureShown().let {}
+            },
+            drawn = { photo, caption, id, pinned -> PhotoPicture.of(ctx, photo, caption, id, pinned) },
+            soon = { action -> scope.launch { action() } },
+        )
+        keptPhotos = photos
         val rain = RainWatch(radar)
-        val groups = listOf(deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
+        val groups = listOf(pins, photos, deviceScreen, iphoneCards, PhotoCards, DisasterCards(center, rain, { _state.value.weather.region }, draw))
         cardGroups = groups
         val deck = StandbyDeck(_state, { kinds ->
             groups.flatMap { it.cards(kinds) }.sortedBy { it.kind }
         }, SystemClock::elapsedRealtime)
         standbyDeck = deck
         scope.launch { deck.run() }
-        scope.launch { PhotoCards.goOn(_state.map { it.standbyCard }) { next, from -> deck.open(next, from) } }
+        scope.launch { PhotoCards.goOn(_state.map { it.standbyCard }, heldMs = { pinHeldUntil - SystemClock.elapsedRealtime() }) { next, from -> deck.open(next, from) } }
         scope.launch {
             // Nothing is read at night or during a call.
             state.map { st ->
@@ -3313,6 +3569,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             }
             noticeVoices.clear()
             clearNumberRecords()
+            scope.launch {
+                keptSlides?.clear()
+                keptPhotos?.clear()
+            }
             links.clearPrewarmedVoiceLink(clearVmCache = true)
             avatarSyncJob?.cancel()
             avatarSyncJob = null
@@ -3483,6 +3743,8 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     @Volatile private var callReaction: ((String) -> Unit)? = null
     /** Ends the current call after Muse's next words. */
     @Volatile private var callLeave: (() -> Unit)? = null
+    /** Lets Muse end the current call, or the last one. */
+    @Volatile private var callEnding: MuseEnd? = null
     /** Pictures already noticed, so that events repeated on the next call do not show them again. */
     private val seenPictures = LinkedHashSet<String>()
 
@@ -3517,7 +3779,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     val link = controlSession(ownerKey, vmId) ?: throw CommandFailure("disconnected", "disconnected")
                     MusePictures.load(link, webPictures, picture)
                 }
-                ChatPictures.Loaded(withContext(Dispatchers.Default) { photo(loaded.picture, picture.caption) }, loaded.content)
+                ChatPictures.Loaded(withContext(Dispatchers.Default) { photo(NewPhoto(loaded.picture, picture.caption, picture.address, loaded.moving)) }, loaded.content)
             },
             isNew = ::isNewPicture,
             turn = { events.turn },
@@ -3568,12 +3830,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         input: CallInput,
         /** The device started the call for the notices. */
         started: Boolean,
+        ending: MuseEnd,
         /** Stops what the call says by itself. */
         stopCall: () -> Unit,
     ): NoticeOffer {
         // A second connection of the same call stays closed if the first one was.
         val first = if (!started && !input.muted && _state.value.notices.isEmpty()) null
-            else museFirst(NoticeOffer.OPERATION, byDevice = started, events, input, stopCall)
+            else museFirst(NoticeOffer.OPERATION, byDevice = started, events, input, ending, stopCall)
         return NoticeOffer(
             state, unread, silenceTimer,
             ask = { notices, approval ->
@@ -3588,7 +3851,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     " %1\$d unread messages from you. Tell the user this one now:\n%2\$s\n%9\$s Ask the user to say \"%3\$s\" or to pick one of its options. Then call %4\$s with count=1, or %5\$s if they refuse.",
                     count, UnreadNotices.lines(notices) { sf(R.string.notice_offer_pictures, "(pictures shown by the device: %1\$d)", it) },
                     s(R.string.notice_phrase, "I got the message"), UnreadNotices.MARK_READ, UnreadNotices.LATER, MusePictures.COMMAND,
-                    Disasters.SHOW, Disasters.WEATHER, opening,
+                    Disasters.SHOW, Disasters.WEATHER, opening, MuseEnd.COMMAND,
                 ) else sf(
                     R.string.notice_offer,
                     " %1\$d unread messages from you:\n%2\$s\n%5\$s Ask the user whether to hear them, then call %3\$s with count=%1\$d. Show your pictures with %4\$s.",
@@ -3598,7 +3861,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 controlSession(ownerKey, vmId)?.let { firstReply(NoticeOffer.OPERATION, it, threadId, text) }
             },
             load = replyLoader(NoticeOffer.OPERATION, ownerKey, vmId),
-            play = replyPlayer(events, input),
+            play = replyPlayer(events, input, ending),
             approvalDue = { approvals.due(threadId) },
             approvalTold = { approvals.told(threadId) },
             first = first,
@@ -3607,7 +3870,9 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     }
 
     /** Call before the call connects, so that it does not ask the user to talk and says nothing by itself. */
-    private fun museFirst(operation: String, byDevice: Boolean, events: CallCoordinator, input: CallInput, stopCall: () -> Unit): MuseFirst {
+    private fun museFirst(
+        operation: String, byDevice: Boolean, events: CallCoordinator, input: CallInput, ending: MuseEnd, stopCall: () -> Unit,
+    ): MuseFirst {
         // What the user says right after the wake word must not get through either.
         input.muted = true
         events.opening(true)
@@ -3625,6 +3890,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 events.opening(on)
             },
             ready = EarconPlayer::playReadyChime,
+            museEnd = ending,
         )
     }
 
@@ -3655,6 +3921,7 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         silenceTimer: CallSilence,
         events: CallCoordinator,
         input: CallInput,
+        ending: MuseEnd,
         /** Stops what the call says by itself. */
         stopCall: () -> Unit,
     ) = BriefingOpening(
@@ -3663,10 +3930,15 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             controlSession(ownerKey, vmId)?.let { firstReply(briefing.operation, it, threadId, noticeOfferStart() + text) }
         },
         load = replyLoader(briefing.operation, ownerKey, vmId),
-        play = replyPlayer(events, input),
+        play = replyPlayer(events, input, ending),
         // From here on, the panel belongs to the call, which removes it like any other picture.
-        heard = { if (briefing is TalkBriefing) talks.begins(briefing.talk.id) else disasters?.dismiss() },
-        first = museFirst(briefing.operation, byDevice = briefing is DisasterBriefing, events, input, stopCall),
+        heard = {
+            when (briefing) {
+                is TalkBriefing -> talks.begins(briefing.talk.id)
+                is DisasterBriefing -> disasters?.dismiss()
+            }
+        },
+        first = museFirst(briefing.operation, byDevice = briefing.byDevice, events, input, ending, stopCall),
     )
 
     private class TalkBriefing(val talk: ContinuedTalk, text: String) : CallBriefing(text, ContinuedTalks.OPERATION)
@@ -3680,11 +3952,27 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
     /** The user touched the card, so Muse begins with the talk at once. */
     fun continueTalk() {
         val talk = talks.waiting ?: return
-        val briefing = TalkBriefing(talk, talkRequest(talk))
+        callWith(TalkBriefing(talk, talkRequest(talk)))
+    }
+
+    private val museCalls = MuseCalls(
+        { _state.value }, { isCallActive }, { room.quiet(SystemClock.elapsedRealtime()) }, { announcer.chime() },
+        chat = ::chatForReport,
+        call = { report ->
+            callWith(MuseBriefing(sf(
+                R.string.muse_call_request,
+                " not something the user said. You asked for this call to talk about the following. Begin now, in at most three short sentences. " +
+                    "If it needs no answer, first call %2\$s.\n\n%1\$s",
+                report.topic, MuseEnd.COMMAND,
+            ), report))
+        },
+    )
+
+    private fun callWith(briefing: CallBriefing): Boolean {
         // Muse prepares the first words while the call connects, but only if there is a call.
         val early = scope.async(start = CoroutineStart.LAZY) { prepareBriefing(briefing) }
         briefing.early = early
-        if (startVoiceCall(briefing = briefing)) early.start() else early.cancel()
+        return startVoiceCall(briefing = briefing).also { if (it) early.start() else early.cancel() }
     }
 
     fun closeTalk() {
@@ -3705,21 +3993,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         return { reply -> controlSession(ownerKey, vmId)?.let { speech.load(it, reply.id) } }
     }
 
-    private fun replyPlayer(events: CallCoordinator, input: CallInput): suspend (ReplyLine, MuseSpeech.Clip) -> Unit {
+    private fun replyPlayer(events: CallCoordinator, input: CallInput, ending: MuseEnd): suspend (ReplyLine, MuseSpeech.Clip) -> Unit {
         val speech = MuseSpeech {}
-        return { reply, voice ->
-            input.muted = true
-            events.announcing(true)
-            try {
-                events.onAnnouncement(reply)
-                speech.play(voice)
-            } finally {
-                withContext(NonCancellable) { delay(ECHO_MS) }
-                input.muted = false
-                events.announcing(false)
-                CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
-            }
-        }
+        return ReplyPlayer(events, mute = { input.muted = it }, speak = speech::play, museEnd = ending, echoMs = ECHO_MS) { voice ->
+            CallTimeline.record("notice question end, tail=${voice.audibleMs != null} mic=${input.mutedRms}")
+        }::play
     }
 
     /** Asks for a reply in voice mode, the only one Muse provides as sound. Returns it without waiting for the end of the work. */
@@ -3751,6 +4029,26 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         }
     }
 
+    /** The same for a picture that the standby screen shows if there is no call, and then null. */
+    private fun beginPictureAnywhere(ownerKey: String): ((ChatPictures.Loaded) -> Boolean)? = try {
+        beginPicture(ownerKey)
+    } catch (e: CommandFailure) {
+        if (e.code == "no_call") null else throw e
+    }
+
+    /** Puts a new drawing of a slide in the place of the same one, on the screen or while it waits. Returns false if it is not there. */
+    private fun redrawSlide(callGen: Long, new: SlidePicture, sound: Boolean): Boolean = synchronized(callLock) {
+        if (!isCallGenActive(callGen)) return false
+        val shown = callPictures?.redraw(new) ?: run {
+            // It can be there from before the call, or from before the chat was connected.
+            if ((_state.value.callPicture as? SlidePicture)?.id != new.id) return false
+            showPicture(callGen, new, fromChat = _state.value.callPictureFromChat, sound = false)
+        }
+        // One that waits makes its sound when it appears.
+        if (shown && sound) EarconPlayer.playPictureShown()
+        true
+    }
+
     /** Shows a picture that the device has drawn. Returns false without a call, where the facts are useful as well. */
     private fun showPanel(ownerKey: String, panel: Drawable): Boolean = try {
         beginPicture(ownerKey)(ChatPictures.Loaded(panel, System.identityHashCode(panel)))
@@ -3758,8 +4056,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         false
     }
 
-    /** A picture that Muse shows, as a card. */
-    private fun photo(picture: Drawable, caption: String): Drawable = appContext?.let { PhotoPicture.of(it, picture, caption) } ?: picture
+    /** A picture that Muse shows, as a card. The device keeps it, and pins it if that is in the [args]. */
+    private fun photo(photo: NewPhoto, args: JSONObject = JSONObject(), answer: JSONObject = JSONObject()): Drawable =
+        keptPhotos?.let { it.shown(photo, if (args.optBoolean("pin")) it.wish(args) else null, answer) }
+            ?: appContext?.let { PhotoPicture.of(it, photo.picture, photo.caption) } ?: photo.picture
+
+    private fun photoOutside(photo: NewPhoto, args: JSONObject): JSONObject =
+        keptPhotos?.let { it.shownOutside(photo, if (args.optBoolean("pin")) it.wish(args) else null) } ?: throw CommandFailure("unavailable", "The app is still starting")
 
     private fun showPicture(callGen: Long, picture: Drawable, fromChat: Boolean, sound: Boolean = true): Boolean {
         var shown = false
@@ -3774,6 +4077,11 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
 
     /** Muse has tools of its own with similar names, and reads only the descriptions of the commands by itself. */
     private const val PRIORITY = "For anything on this device, the echo_muse. commands take priority over other tools that do the same."
+
+    /** Where the phone lowers its sound itself before it sends it, see [CallVolume.phoneLowers]. */
+    private val phoneLowersNote get() = if (!CallVolume.phoneLowers) "" else
+        " The phone lowers its sound itself before sending it, and music_percent does not include that. " +
+            "To make only the phone's sound quieter, lower it on the phone."
 
     internal fun buildDeviceCommands(
         session: LinkSession,
@@ -3800,14 +4108,16 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
         )
         return listOf(
             session.soundPlayCommand(player),
-            MusePictures.command(session, ::photo) { beginPicture(ownerKey) },
-            MusePictures.urlCommand(webPictures, ::photo) { beginPicture(ownerKey) },
-            MusePictures.captionCommand { words ->
+            MusePictures.command(session, ::photo, ::photoOutside) { beginPictureAnywhere(ownerKey) },
+            MusePictures.urlCommand(webPictures, ::photo, ::photoOutside) { beginPictureAnywhere(ownerKey) },
+            MusePictures.captionCommand { words, args, answer ->
                 allowed()
                 if (activeCallGen == 0L || activeCallOwnerKey != ownerKey) throw MusePictures.noCall()
-                callPictures?.caption(words) ?: 0
+                val there = callPictures?.caption(words) ?: 0
+                if (args.optBoolean("pin")) keptPhotos?.let { it.pinPosted(words.keys, it.wish(args), answer) }
+                there
             },
-            Slides.command(session, ::allowed, ::currentSlides),
+            Slides.command(session, ::allowed, { keptSlides }, ::currentSlides),
             Slides.guide(::allowed),
             motions.command(session, ownerKey),
             MuseReactions.command { emoji ->
@@ -3815,7 +4125,10 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                 val react = callReaction?.takeIf { activeCallGen != 0L && activeCallOwnerKey == ownerKey } ?: throw MuseReactions.noCall()
                 react(emoji)
             },
-        ) + camera.commands(session) { beginCamera(ownerKey) } + listOf(
+        ) + KeptSlides.commands(session, ::allowed, { keptSlides }, ::currentSlides) + KeptPhotos.commands(::allowed, { keptPhotos }) { address ->
+            val web = address.startsWith("https://", ignoreCase = true)
+            MusePictures.load(session, webPictures, ChatPicture("", address, web)).let { NewPhoto(it.picture, "", address, it.moving) }
+        } + camera.commands(session) { beginCamera(ownerKey) } + listOf(
             Command(
                 name = "echo_muse.health",
                 description = "Report muse-gadget-android sdk_version, uptime, JVM memory usage, and wake-word status on Echo Show 5.",
@@ -3831,12 +4144,22 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
                     "It also removes the note when the user ends the call with the button. " +
                     "Leave out weather, which the display already shows. $PRIORITY",
                 required = mapOf(
-                    "text" to Parameter(JsonType.STRING, "Note text to pin on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
+                    "text" to Parameter(JsonType.STRING, "Note text to show on screen, or empty string to clear. Three lines fit, about 40 Japanese or 100 Latin characters in all."),
                 ),
             ) { params -> invokeGuarded("echo_muse.display.card", params) },
             Command(
+                name = "echo_muse.audio.get_volume",
+                description = "Get the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
+                    "The phone's sound over Bluetooth, mostly music, follows it at a set level below and lower in a call. " +
+                    "music_percent is that sound now. A phone changes only its own sound.$phoneLowersNote An iPhone call has a volume of its own. " +
+                    "Read it before a relative change such as \"a little louder\", then call echo_muse.audio.set_volume. $PRIORITY",
+            ) { params -> invokeGuarded("echo_muse.audio.get_volume", params) },
+            Command(
                 name = "echo_muse.audio.set_volume",
-                description = "Set the volume of this Echo Show, also of your voice in a call, to the nearest supported step. Zero mutes playback. $PRIORITY",
+                description = "Set the volume of Echo Muse's own sounds in percent: your voice, notices and chimes, the same in and out of a call. " +
+                    "The phone's sound over Bluetooth, mostly music, follows it at a set level below and lower in a call. " +
+                    "A phone changes only its own sound.$phoneLowersNote Zero silences both. " +
+                    "For a relative change such as \"a little louder\", read echo_muse.audio.get_volume first. $PRIORITY",
                 required = percentParam,
             ) { params -> invokeGuarded("echo_muse.audio.set_volume", params) },
             Command(
@@ -3856,7 +4179,13 @@ A smart display running Echo Muse on LineageOS 18.1 with a 960x480 touchscreen a
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
             quiet = { room.quiet(SystemClock.elapsedRealtime()) },
+            lastCall = { museCalls.last?.status() },
             set = ::setAutoCalls,
+        ) + museCalls.command(
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+        ) + MuseEnd.command(
+            allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
+            call = { synchronized(callLock) { callEnding?.takeIf { it.call == activeCallGen && activeCallOwnerKey == ownerKey } } },
         ) + NightMode.commands(
             allowed = { if (store?.pairingMatchesOwner(ownerKey) != true) throw CommandFailure("unpaired", "unpaired") },
             state = { _state.value },
@@ -3957,7 +4286,7 @@ class EchoMuseService : Service() {
         writer.println(EchoMuseRuntime.wakeLevel())
         writer.println(EchoMuseRuntime.roomNoise())
         writer.println(EchoMuseRuntime.resources())
-        writer.println(EchoMuseRuntime.phone?.report() ?: "phone: not set up")
+        writer.println((EchoMuseRuntime.phone?.report() ?: "phone: not set up") + "; " + CallVolume.report())
         EchoMuseRuntime.iphoneData?.let { writer.println(it.report()) }
         EchoMuseRuntime.phoneReach?.let { writer.println(it.report()) }
         EchoMuseRuntime.iphoneNotices?.report()?.forEach { writer.println(it) }
@@ -3982,6 +4311,7 @@ class EchoMuseService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         ScreenSound.clean(this)
         EchoMuseRuntime.initialize(this)
+        EchoMuseRuntime.allowRingtone(true)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -3991,6 +4321,7 @@ class EchoMuseService : Service() {
     }
 
     override fun onDestroy() {
+        EchoMuseRuntime.allowRingtone(false)
         EchoMuseRuntime.closeSoundPlayer()
         super.onDestroy()
     }

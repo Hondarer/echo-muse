@@ -15,17 +15,19 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import java.lang.reflect.InvocationTargetException
+import java.time.Instant
 
 /**
  * The Echo Show as the Bluetooth hands-free of the iPhone: answers and ends calls. Android 11 has all of it
  * (BluetoothHeadsetClient), but not in the public SDK, so scripts/setup-phone-calls.ps1 allows hidden interfaces.
- * Works on its own thread, as the Bluetooth service can take its time. [onChange] comes from there too.
+ * Works on its own thread, as the Bluetooth service can take its time. [onChange] comes from there too, and [onEnded] with each call that is over.
  */
 @SuppressLint("MissingPermission")
-internal class HandsFree(private val context: Context, private val phoneBook: PhoneBook, private val onChange: (PhoneCall?) -> Unit) {
+internal class HandsFree(private val context: Context, private val phoneBook: PhoneBook, private val onEnded: (PastCall) -> Unit, private val onChange: (PhoneCall?) -> Unit) {
     private val worker by lazy { Handler(HandlerThread("hands-free").apply { start() }.looper) }
     private var client: BluetoothProfile? = null
     private var call: PhoneCall? = null
+    private val watch = CallWatch()
 
     /** For dumpsys: why calls do not work. */
     @Volatile var problem = "not started"
@@ -55,7 +57,7 @@ internal class HandsFree(private val context: Context, private val phoneBook: Ph
     fun decline() = ask("decline") { hf, phone -> hf.tell("rejectCall", phone) }
 
     fun hangUp() = ask("hang up") { hf, phone ->
-        calls(hf, phone).filter { stateOf(it) != ENDED }.forEach { call ->
+        calls(hf, phone).filter { stateOf(it) != PhoneCall.ENDED }.forEach { call ->
             hf.javaClass.getMethod("terminateCall", BluetoothDevice::class.java, call.javaClass).invoke(hf, phone, call)
         }
     }
@@ -91,7 +93,9 @@ internal class HandsFree(private val context: Context, private val phoneBook: Ph
             val hf = client
             val device = hf?.connectedDevices?.firstOrNull()
             problem = if (hf == null) "no Bluetooth service" else if (device == null) "no phone connected" else ""
-            if (hf == null || device == null) null else read(hf, device)
+            val calls = if (hf == null || device == null) emptyList() else calls(hf, device)
+            watch.follow(calls.map(::live), Instant.now()).forEach(onEnded)
+            if (hf == null || device == null) null else read(hf, device, calls)
         } catch (e: Exception) {
             problem = "cannot read the call: ${reason(e)}"
             Log.w(TAG, problem)
@@ -102,8 +106,7 @@ internal class HandsFree(private val context: Context, private val phoneBook: Ph
         onChange(next)
     }
 
-    private fun read(hf: BluetoothProfile, device: BluetoothDevice): PhoneCall? {
-        val calls = calls(hf, device)
+    private fun read(hf: BluetoothProfile, device: BluetoothDevice, calls: List<Any>): PhoneCall? {
         val (index, stage) = PhoneCall.chosen(calls.map(::stateOf)) ?: return null
         val number = numberOf(calls[index])
         val known = call?.takeIf { it.number == number }?.name.orEmpty()
@@ -118,7 +121,14 @@ internal class HandsFree(private val context: Context, private val phoneBook: Ph
 
     private fun stateOf(call: Any) = call.javaClass.getMethod("getState").invoke(call) as Int
 
-    private fun numberOf(call: Any) = CallerNumber.of(call.javaClass.getMethod("getNumber").invoke(call) as? String)
+    private fun rawOf(call: Any) = call.javaClass.getMethod("getNumber").invoke(call) as? String
+
+    private fun numberOf(call: Any) = CallerNumber.of(rawOf(call))
+
+    private fun live(call: Any) = LiveCall(
+        call.javaClass.getMethod("getUUID").invoke(call)?.toString().orEmpty(), CallerNumber.real(rawOf(call)),
+        call.javaClass.getMethod("isOutgoing").invoke(call) == true, stateOf(call),
+    )
 
     private fun reason(e: Throwable) = ((e as? InvocationTargetException)?.targetException ?: e).javaClass.simpleName
 
@@ -127,7 +137,6 @@ internal class HandsFree(private val context: Context, private val phoneBook: Ph
         /** Hidden in the public SDK: BluetoothProfile.HEADSET_CLIENT, and names and values of BluetoothHeadsetClient. */
         const val HEADSET_CLIENT = 16
         const val AUDIO_CONNECTED = 2
-        const val ENDED = 7
         val CHANGES = listOf("AG_CALL_CHANGED", "AUDIO_STATE_CHANGED", "CONNECTION_STATE_CHANGED")
             .map { "android.bluetooth.headsetclient.profile.action.$it" }
     }

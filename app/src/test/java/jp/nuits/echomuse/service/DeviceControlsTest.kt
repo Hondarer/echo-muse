@@ -5,6 +5,7 @@ import jp.nuits.muse.audio.AndroidSoundPlayer
 import jp.nuits.muse.audio.SoundPlayer
 import jp.nuits.muse.protocol.CommandFailure
 import jp.nuits.muse.protocol.LinkSession
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -70,7 +71,9 @@ class DeviceControlsTest {
                 "echo_muse.display.draw_file",
                 "echo_muse.display.draw_url", "echo_muse.display.caption",
                 "echo_muse.slide.show",
-                "echo_muse.slide.guide",
+                "echo_muse.slide.guide", "echo_muse.slide.pin", "echo_muse.slide.update", "echo_muse.slide.list", "echo_muse.slide.read", "echo_muse.slide.extend_pin",
+                "echo_muse.slide.unpin", "echo_muse.slide.open", "echo_muse.slide.image",
+                "echo_muse.photo.pin", "echo_muse.photo.list", "echo_muse.photo.extend_pin", "echo_muse.photo.unpin", "echo_muse.photo.open",
                 "echo_muse.disaster.show",
                 "echo_muse.disaster.history",
                 "echo_muse.weather.show",
@@ -92,10 +95,11 @@ class DeviceControlsTest {
                 "echo_muse.talk.hand_over",
                 "echo_muse.talk.read",
                 "echo_muse.auto_call.status",
-                "echo_muse.auto_call.set",
+                "echo_muse.auto_call.set", "echo_muse.auto_call.start", "echo_muse.call.end",
                 "echo_muse.night_mode.status",
                 "echo_muse.night_mode.set",
                 "echo_muse.log.read",
+                "echo_muse.audio.get_volume",
                 "echo_muse.audio.set_volume",
                 "echo_muse.display.set_brightness",
                 "echo_muse.speaker.status",
@@ -117,6 +121,10 @@ class DeviceControlsTest {
         fun description(name: String) = field.get(tools.getValue(name)) as String
         assertTrue(description(Slides.SHOW).toByteArray().size <= 300)
         assertTrue(description(Slides.GUIDE).contains("before the first slide"))
+        for (name in KeptSlides.COMMANDS) {
+            assertTrue(name, description(name).toByteArray().size <= 300)
+            assertEquals("$name ok", CallDiagnostics.message(name, "ok"))
+        }
         val guide = java.io.File("../docs/slides.md").readText().replace("\r\n", "\n")
             .substringAfter("```text\n").substringBefore("\n```")
         assertEquals(guide, Slides.TEXT)
@@ -220,6 +228,49 @@ class DeviceControlsTest {
         assertEquals(15, EchoMuseRuntime.levelForPercent(100, 15))
         assertEquals(128, EchoMuseRuntime.levelForPercent(50, 255))
         assertEquals(255, EchoMuseRuntime.levelForPercent(100, 255))
+    }
+
+    @Test fun getVolumeIsRejectedWithoutPairing() {
+        val handler = DeviceCommandHandler(MutableStateFlow(EchoMuseUiState()), { null }, { null }, {})
+        for (owner in listOf(null, "other")) {
+            val failure = expectFailure { handler.executeDeviceCommand("echo_muse.audio.get_volume", JSONObject(), owner) }
+            assertEquals("unpaired", failure.code)
+        }
+        assertEquals("unpaired", expectFailure { EchoMuseRuntime.executeDeviceCommand("echo_muse.audio.get_volume", JSONObject()) }.code)
+        assertEquals("echo_muse.audio.get_volume ok", CallDiagnostics.message("echo_muse.audio.get_volume", "ok"))
+    }
+
+    @Test fun relativeVolumeChangesReadTheVolumeFirst() {
+        val tools = dummyCommands().associateBy { it.name }
+        val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
+        fun description(name: String) = field.get(tools.getValue(name)) as String
+        assertTrue(description("echo_muse.audio.set_volume").contains("read echo_muse.audio.get_volume first"))
+        assertTrue(description("echo_muse.audio.get_volume").contains("music_percent is that sound now"))
+        // Both tell the volume of Echo Muse, which a phone does not change, and that the sound over Bluetooth follows it.
+        for (name in listOf("echo_muse.audio.get_volume", "echo_muse.audio.set_volume")) {
+            assertTrue(name, description(name).contains("Echo Muse's own sounds in percent"))
+            assertTrue(name, description(name).contains("the same in and out of a call"))
+            assertTrue(name, description(name).contains("A phone changes only its own sound"))
+            assertTrue(name, description(name).contains("The phone's sound over Bluetooth, mostly music, follows it"))
+        }
+        assertTrue(requireNotNull(EchoMuseRuntime.buildDeviceDescription("test").guide).contains("`echo_muse.audio.set_volume` (`.get_volume` first)"))
+    }
+
+    @Test fun whereThePhoneLowersItsSoundTheVolumeSaysThatOnlyThere() {
+        val field = jp.nuits.muse.protocol.Command::class.java.getDeclaredField("description").apply { isAccessible = true }
+        fun descriptions() = dummyCommands().filter { it.name.startsWith("echo_muse.audio.") }.map { field.get(it) as String }
+        val note = "music_percent does not include that. To make only the phone's sound quieter, lower it on the phone."
+        val before = descriptions()
+        assertEquals(2, before.size)
+        assertTrue(before.none { it.contains(note) })
+        try {
+            CallVolume.phoneLowers = true
+            val lowering = descriptions()
+            assertTrue(lowering.all { it.contains(note) })
+            assertEquals(before, lowering.map { it.replace(" The phone lowers its sound itself before sending it, and $note", "") })
+        } finally {
+            CallVolume.phoneLowers = false
+        }
     }
 
     @Test fun theWakeWordPausesForASoundOnlyIfTheUserWantsIt() {

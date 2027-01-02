@@ -49,8 +49,11 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
         return Clip(mp3, withContext(Dispatchers.IO) { runCatching { audibleMs(mp3) }.getOrNull() })
     }
 
-    /** Returns as soon as the last sound has ended. The file goes on with silence, in which the user already answers. */
-    suspend fun play(clip: Clip) {
+    /**
+     * Returns as soon as the last sound has ended. The file goes on with silence, in which the user already answers.
+     * Returns false if the player failed or took too long, so that the words were cut off.
+     */
+    suspend fun play(clip: Clip): Boolean {
         val ended = CompletableDeferred<Boolean>()
         val player = MediaPlayer()
         try {
@@ -72,15 +75,15 @@ internal class MuseSpeech(private val record: (String) -> Unit) {
                 }
             }
             val ok = withTimeoutOrNull(MAX_SPEECH_MS) {
-                if (clip.audibleMs == null) return@withTimeoutOrNull ended.await()
-                while (!ended.isCompleted && player.currentPosition < clip.audibleMs) {
+                while (!ended.isCompleted && (clip.audibleMs == null || player.currentPosition < clip.audibleMs)) {
                     delay(20)
-                    // An alarm makes Muse quieter.
+                    // An alarm makes Muse quieter, and the volume may change during a notification.
                     if (gain != CallVolume.voiceGain) gain = CallVolume.voiceGain.also { player.setVolume(it, it) }
                 }
                 if (ended.isCompleted) ended.await() else true
             }
             record(if (ok == false) "failed" else "completed")
+            return ok == true
         } finally {
             // After what is still being decoded.
             val endMs = SystemClock.elapsedRealtime() + ScreenSound.latencyMs

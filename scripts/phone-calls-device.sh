@@ -11,8 +11,9 @@
 # On the 1st generation (checkers), check and install need the word untested after them: nobody has tried this there.
 #
 # install only adds files, for the contacts, the call history and the messages of the iPhone. install-calls also
-# makes the device a hands-free. For that, two files of the system are changed, 7 bytes in all, and only when they are
+# makes the device a hands-free. For that, two files of the system are changed, 8 bytes in all, and only when they are
 # exactly the ones this was made with. undo puts the same bytes back and checks that the original files are there again.
+# install-calls also brings a library changed by an older version of this script (6 bytes) up to date.
 set -u
 S=${SYS:-}                       # scripts/test-phone-calls-device.sh runs this on a pretend device in a folder
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -23,11 +24,14 @@ DRIVER=$S/system/vendor/lib/modules/mt76x8_bt.ko
 DRIVER_WAS=${TEST_DRIVER_WAS:-6e7c870c3a85f7186816a2635dbdb5106a95af7b38a1483ef7a8a7bf494b5bf8}
 DRIVER_IS=${TEST_DRIVER_IS:-984673157006ee0d33e3489505cc9bf9be81f18c3e289d05f5180f0fd80b36e0}
 DRIVER_AT=14289                  # 0 -> 1
-# Android's Bluetooth library: the chip unpacks the wide-band sound (mSBC) by itself.
+# Android's Bluetooth library: the chip unpacks the wide-band sound (mSBC) by itself. And the Echo does not offer the
+# phone to set its volume (AVRCP absolute volume), so the phone lowers the music itself.
 LIBRARY=$S/system/lib/libbluetooth.so
 LIBRARY_WAS=${TEST_LIBRARY_WAS:-8347861ea0613f037ace4c0d0cb0e9e8d14b73063b4affa404f9006f1f490d5c}
-LIBRARY_IS=${TEST_LIBRARY_IS:-ae669fb386337b4caf689a38a3d24221b83df5606dbec851ecea35f2b6077482}
+LIBRARY_OLD=${TEST_LIBRARY_OLD:-ae669fb386337b4caf689a38a3d24221b83df5606dbec851ecea35f2b6077482}   # only the 6 bytes for mSBC
+LIBRARY_IS=${TEST_LIBRARY_IS:-5a7ea7d9089acaa26a22e62fc0c8b18c2b7b8031e269444b98b9ae0c3c9a0263}
 LIBRARY_AT='642302 642303 642366 642367 642430 642431'   # 0 -> 16
+LIBRARY_VOLUME_AT=638975         # 13 -> 0. CallVolume.kt reads it, with the size 4144776 and 7 bytes before and 3 after.
 
 OVERLAY=$S/system/product/overlay
 OVERLAYS=EchoMusePhoneData
@@ -58,8 +62,14 @@ kind() { # file, original sum, changed sum
     case "$(sha "$1")" in "$2") echo original ;; "$3") echo changed ;; *) echo unknown ;; esac
 }
 driver_kind() { kind "$DRIVER" "$DRIVER_WAS" "$DRIVER_IS"; }
-library_kind() { kind "$LIBRARY" "$LIBRARY_WAS" "$LIBRARY_IS"; }
+# original, older (the 6 bytes of an older version of this script), changed or unknown
+library_kind() {
+    case "$(sha "$LIBRARY")" in
+        "$LIBRARY_WAS") echo original ;; "$LIBRARY_OLD") echo older ;; "$LIBRARY_IS") echo changed ;; *) echo unknown ;;
+    esac
+}
 
+# setup-phone-calls.ps1 reads the words for the original files: it saves only those as the originals.
 check_files() {
     case "$(driver_kind)" in
         original) ok 'The Bluetooth driver is the one this was made for' ;;
@@ -68,7 +78,8 @@ check_files() {
     esac
     case "$(library_kind)" in
         original) ok 'The Bluetooth library is the one this was made for' ;;
-        changed) ok 'The Bluetooth library is already set for calls' ;;
+        older) ok 'The Bluetooth library is set for calls by an older version of this setup: -Calls once more brings it up to date' ;;
+        changed) ok 'The Bluetooth library is already set for calls, in the newest way' ;;
         *) ng 'The Bluetooth library is not the one this was made for.' ;;
     esac
 }
@@ -177,16 +188,20 @@ put_in_calls() {
     overlays $CALL_OVERLAYS || return 1
     copy "$HERE/callaudio" "$CALLAUDIO" 755 && copy "$HERE/callaudio.rc" "$CALLAUDIO_RC" 644 || return 1
     pm enable "$CALL_SERVICES" >/dev/null && pm disable "$PHONE_APP" >/dev/null || return 1
+    # Two steps, each checked: original -> older -> changed.
     # shellcheck disable=SC2086
-    [ "$(library_kind)" = changed ] || change "$LIBRARY" "$LIBRARY_IS" '\020' $LIBRARY_AT || return 1
+    [ "$(library_kind)" != original ] || change "$LIBRARY" "$LIBRARY_OLD" '\020' $LIBRARY_AT || return 1
+    [ "$(library_kind)" = changed ] || change "$LIBRARY" "$LIBRARY_IS" '\000' "$LIBRARY_VOLUME_AT" || return 1
     [ "$(driver_kind)" = changed ] || change "$DRIVER" "$DRIVER_IS" '\001' $DRIVER_AT || return 1
 }
 
 take_out() {
     rc=0
     [ "$(driver_kind)" != changed ] || change "$DRIVER" "$DRIVER_WAS" '\000' $DRIVER_AT || rc=1
+    # The same steps backwards: changed -> older -> original. A failed step leaves one of the three.
+    [ "$(library_kind)" != changed ] || change "$LIBRARY" "$LIBRARY_OLD" '\015' "$LIBRARY_VOLUME_AT" || rc=1
     # shellcheck disable=SC2086
-    [ "$(library_kind)" != changed ] || change "$LIBRARY" "$LIBRARY_WAS" '\000' $LIBRARY_AT || rc=1
+    [ "$(library_kind)" != older ] || change "$LIBRARY" "$LIBRARY_WAS" '\000' $LIBRARY_AT || rc=1
     for o in $OVERLAYS $CALL_OVERLAYS; do rm -rf "${OVERLAY:?}/$o" || rc=1; done
     rm -f "$CALLAUDIO" "$CALLAUDIO_RC" || rc=1
     for c in $SERVICES $CALL_SERVICES $PHONE_APP; do pm default-state "$c" >/dev/null || rc=1; done
@@ -226,7 +241,11 @@ status() {
 }
 
 status_calls() {
-    if [ "$(library_kind)" = changed ]; then ok 'The Bluetooth library is set for calls'; else ng 'The Bluetooth library is not set for calls.'; fi
+    case "$(library_kind)" in
+        changed) ok 'The Bluetooth library is set for calls' ;;
+        older) ng 'The Bluetooth library is set for calls by an older version: run this with -Calls again to bring it up to date.' ;;
+        *) ng 'The Bluetooth library is not set for calls.' ;;
+    esac
     if [ "$(driver_kind)" = changed ]; then ok 'The Bluetooth driver is set for calls'; else ng 'The Bluetooth driver is not set for calls.'; fi
     if [ "$(getprop init.svc.callaudio)" = running ]; then ok 'callaudio runs'; else ng 'callaudio does not run.'; fi
     case "$bluetooth" in *"Profile: HeadsetClientService"*) ok 'The Echo Show can take calls' ;; *) ng 'Bluetooth does not offer to take calls.' ;; esac
@@ -267,5 +286,5 @@ rescue)
     sync
     [ ! -e "$CALLAUDIO_RC" ] && [ ! -e "$OVERLAY/EchoMusePhoneBluetooth" ] || fail 'The added files are still there.'
     echo 'The original Bluetooth files are back, and the parts for calls are gone.' ;;
-*) sed -n '2,16p' "$0"; exit 2 ;;
+*) sed -n '2,17p' "$0"; exit 2 ;;
 esac

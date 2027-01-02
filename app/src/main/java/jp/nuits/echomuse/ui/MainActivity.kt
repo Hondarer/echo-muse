@@ -17,6 +17,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -89,6 +90,7 @@ import jp.nuits.echomuse.service.CallLimit
 import jp.nuits.echomuse.service.CallPhase
 import jp.nuits.echomuse.service.CardKind
 import jp.nuits.echomuse.service.CardSettings
+import jp.nuits.echomuse.service.SlideEntry
 import jp.nuits.echomuse.service.CallTimeline
 import jp.nuits.echomuse.service.RoomNoise
 import jp.nuits.echomuse.service.startsCallNow
@@ -189,6 +191,10 @@ class StageVisualizerView(context: android.content.Context) : View(context) {
 class MainActivity : Activity() {
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var clockJob: Job? = null
+    /** Its state flips once per pass of [clockJob], so the colon is on for one second and off for the next. */
+    private val colon = ColonSpan()
+    /** The clocks that could not be seen when [colon] changed, so they still have to be drawn again. */
+    private val staleClocks = mutableSetOf<TextView>()
 
     private lateinit var rootFrame: FrameLayout
     private var commandBanner: TextView? = null
@@ -322,8 +328,8 @@ class MainActivity : Activity() {
     private lateinit var sensitivityNote: TextView
     private lateinit var callMusicBar: SeekBar
     private lateinit var callMusicValue: TextView
-    private lateinit var voiceBoostBar: SeekBar
-    private lateinit var voiceBoostValue: TextView
+    private lateinit var musicLevelBar: SeekBar
+    private lateinit var musicLevelValue: TextView
     private lateinit var transparencyBar: SeekBar
     private lateinit var transparencyValue: TextView
     private lateinit var backgroundValue: TextView
@@ -346,6 +352,7 @@ class MainActivity : Activity() {
     private lateinit var cardSecondsButtons: List<TextView>
     private lateinit var cardKinds: TextView
     private lateinit var cardPicker: CardPicker
+    private lateinit var keptCards: KeptCardsPanel
     private lateinit var weatherSwitch: android.widget.Switch
     private lateinit var axisValue: TextView
     private lateinit var earlyWarningView: EarlyWarningView
@@ -398,6 +405,10 @@ class MainActivity : Activity() {
     private lateinit var standbyChange: StandbyChange
     private var noticeWasOpen = false
     private var clockTouched = false
+    /** The card that a finger brings to the screen without one, and the side from which it comes. It is not in the state before the finger has gone. */
+    private var brought: Pair<Drawable, Int>? = null
+    /** The finger has gone back, so the screen without a card is there already. */
+    private var wentBack = false
     private fun presets(levels: WakeLevels) = mapOf(
         levels.low to R.string.settings_sensitivity_low,
         levels.default to R.string.settings_sensitivity_default,
@@ -476,7 +487,7 @@ class MainActivity : Activity() {
         }
         clockJob = uiScope.launch {
             while (isActive) {
-                updateClockText()
+                updateClockText(blink = true)
                 refreshBackground(EchoMuseRuntime.state.value)
                 changeMotion(EchoMuseRuntime.state.value)
                 if (settingsOverlay.visibility == View.VISIBLE) showRoomSound()
@@ -510,6 +521,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         started = false
         tellStandby()
+        showColon(true)
         super.onStop()
     }
 
@@ -587,11 +599,12 @@ class MainActivity : Activity() {
         if (hasFocus) applyImmersiveFullscreen()
     }
 
-    /** During a call, the volume keys change Muse's voice instead of the lowered music. */
+    /** The volume keys change the volume of Echo Muse, and the music follows it. An iPhone call keeps them for itself. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
         if (!up && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(event)
-        if (EchoMuseRuntime.state.value.callPhase == CallPhase.IDLE) return super.dispatchKeyEvent(event)
+        val st = EchoMuseRuntime.state.value
+        if (st.phone != null && st.callPhase == CallPhase.IDLE) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN) CallVolume.step(this, up)?.let { percent ->
             volumeToast?.cancel()
             volumeToast = Toast.makeText(this, getString(R.string.call_volume, percent), Toast.LENGTH_SHORT).also { it.show() }
@@ -608,6 +621,7 @@ class MainActivity : Activity() {
             else if (regionPicker.visibility == View.VISIBLE) regionPicker.visibility = View.GONE
             else if (noticeAppsPanel.visibility == View.VISIBLE) noticeAppsPanel.visibility = View.GONE
             else if (cardPicker.visibility == View.VISIBLE) cardPicker.visibility = View.GONE
+            else if (keptCards.visibility == View.VISIBLE) keptCards.close()
             else settingsOverlay.visibility = View.GONE
             return
         }
@@ -705,6 +719,7 @@ class MainActivity : Activity() {
         regionPicker = RegionPicker(this, uiScope)
         noticeAppsPanel = NoticeAppsPanel(this, EchoMuseRuntime::setNoticeApp, ::confirmClearNoticeApps)
         cardPicker = CardPicker(this) { kind, on -> EchoMuseRuntime.setCards { it.copy(kinds = if (on) it.kinds + kind else it.kinds - kind) } }
+        keptCards = KeptCardsPanel(this, uiScope, { photos -> if (photos) EchoMuseRuntime.keptPhotos else EchoMuseRuntime.keptSlides }, confirm = ::confirmDeleteCard)
         settingsOverlay = object : FrameLayout(this) {
             override fun onVisibilityChanged(changedView: View, visibility: Int) {
                 super.onVisibilityChanged(changedView, visibility)
@@ -718,6 +733,7 @@ class MainActivity : Activity() {
             addView(regionPicker, MATCH_PARENT, MATCH_PARENT)
             addView(noticeAppsPanel, MATCH_PARENT, MATCH_PARENT)
             addView(cardPicker, MATCH_PARENT, MATCH_PARENT)
+            addView(keptCards, MATCH_PARENT, MATCH_PARENT)
         }
 
         showGlass(getDrawable(R.drawable.lake)!!)
@@ -750,6 +766,11 @@ class MainActivity : Activity() {
         }
 
         setContentView(rootFrame)
+        // A clock that comes into view again gets the colon of now in the same frame.
+        rootFrame.viewTreeObserver.addOnPreDrawListener {
+            redrawColon()
+            true
+        }
         updateClockText()
     }
 
@@ -861,7 +882,10 @@ class MainActivity : Activity() {
             alpha = 0f
         }
         place(shade, 240, 0, 720, 480)
-        val panel = FrameLayout(context).apply { clipChildren = false }
+        val panel = PlainStandby(
+            context, EchoMuseRuntime.cardsBeside, { !besideCard && !standbyChange.running && StandbyDeck.shown(EchoMuseRuntime.state.value) },
+            ::bringCard, { standbyChange.drag(it) }, { standbyChange.holding }, { standbyChange.release(it) },
+        ).apply { clipChildren = false }
         addView(panel, MATCH_PARENT, MATCH_PARENT)
         val openNotice = {
             EchoMuseRuntime.state.value.standbyNotices.firstOrNull()?.let(EchoMuseRuntime::openNotice)
@@ -869,7 +893,7 @@ class MainActivity : Activity() {
         }
         noticeDetail = NoticeDetail(context, { EchoMuseRuntime.touchCard(null) }, EchoMuseRuntime::leaveNotice, EchoMuseRuntime::confirmNotice, EchoMuseRuntime::openNotice)
         standbyDeck = StandbyDeckView(context, EchoMuseRuntime::touchCard, openNotice, ::closeNotice, noticeDetail,
-            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial, EchoMuseRuntime.cardAbove).apply { visibility = View.GONE }
+            EchoMuseRuntime::continueTalk, EchoMuseRuntime::closeTalk, EchoMuseRuntime::closeIphoneNotice, { EchoMuseRuntime.phone }, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial, EchoMuseRuntime.cardsBeside).apply { visibility = View.GONE }
         // It fades with the whole screen as its room, so that the shadow is not cut off.
         val deckRoom = FrameLayout(context).apply { clipChildren = false }
         deckRoom.place(standbyDeck, 206, 0, StandbyDeckView.WIDTH, 480)
@@ -1190,7 +1214,7 @@ class MainActivity : Activity() {
         }
         // Behind the cards, so that their shadow falls on it.
         place(captionScrollView, 0, 0, 0, 0)
-        callCards = CallCards(context, EchoMuseRuntime::openDashboard, EchoMuseRuntime.cardAbove, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
+        callCards = CallCards(context, EchoMuseRuntime::openDashboard, EchoMuseRuntime.cardsBeside, { EchoMuseRuntime.phone }, EchoMuseRuntime::closeDial)
         val room = CallPictureView.ROOM
         place(callCards, 206 - room, 16 - room, MusePictures.WIDTH + 2 * room, MusePictures.HEIGHT + 2 * room)
         callCameraView = CallCameraView(context, MusePictures.HEIGHT, { EchoMuseRuntime.camera.screen = it }) { EchoMuseRuntime.camera.stop() }
@@ -1414,14 +1438,15 @@ class MainActivity : Activity() {
                 callMusicBar = bar
                 callMusicValue = value
             }
-        conversation.row(R.string.settings_row_voice_boost, 4)
-            .slider(
-                R.string.settings_row_voice_boost, EchoMuseRuntime.MAX_VOICE_BOOST, 2,
-                EchoMuseRuntime::playVoiceSample, EchoMuseRuntime::setVoiceBoost,
-            ).let { (bar, value) ->
-                voiceBoostBar = bar
-                voiceBoostValue = value
+        conversation.row(R.string.settings_row_music_level, 4).apply {
+            explained(getString(R.string.settings_music_level_help))
+            slider(R.string.settings_row_music_level, CallVolume.MUSIC_LEVELS.lastIndex, 1, EchoMuseRuntime::playVoiceSample) {
+                EchoMuseRuntime.setMusicLevel(CallVolume.MUSIC_LEVELS[it])
+            }.let { (bar, value) ->
+                musicLevelBar = bar
+                musicLevelValue = value
             }
+        }
         val wake = group(R.string.settings_group_wake, R.drawable.ic_wave, rows = 3)
         fun settingSwitch(description: Int, action: (Boolean) -> Unit) = android.widget.Switch(context).apply {
             contentDescription = getString(description)
@@ -1577,7 +1602,7 @@ class MainActivity : Activity() {
             autoNightSwitch.isEnabled = false
             autoNight.alpha = 0.45f
         }
-        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 3)
+        val cards = group(R.string.settings_group_cards, R.drawable.ic_info, rows = 4)
         cardsSwitch = settingSwitch(R.string.settings_row_cards) { on -> EchoMuseRuntime.setCards { it.copy(enabled = on) } }
         cards.row(R.string.settings_row_cards, 0).addView(cardsSwitch, 80, SETTINGS_ROW)
         val interval = cards.row(R.string.settings_row_card_seconds, 1)
@@ -1587,6 +1612,7 @@ class MainActivity : Activity() {
         val kinds = cards.row(R.string.settings_row_cards_kinds, 2)
         cardKinds = kinds.opens { cardPicker.open() }
         cardRows = listOf(interval, kinds)
+        cards.row(R.string.settings_row_kept_cards, 3).opens { keptCards.open() }.text = getString(R.string.settings_kept_cards_manage)
         // Without the part of the system for it, the rows for the connection are missing.
         val reaches = EchoMuseRuntime.phoneReach != null
         val notices = if (reaches) 2 else 0
@@ -1602,7 +1628,7 @@ class MainActivity : Activity() {
         }
         noticeVolumeRow = iphone.row(R.string.settings_row_notice_volume, notices + 1).apply {
             noticeVolumeNote = explained("")
-            slider(R.string.settings_row_notice_volume, 100, 5, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeVolume).let { (bar, value) ->
+            slider(R.string.settings_row_notice_volume, CallVolume.MAX_NOTICE_RATIO, CallVolume.NOTICE_RATIO_STEP, EchoMuseRuntime::playNoticeSample, EchoMuseRuntime::setNoticeRatio).let { (bar, value) ->
                 noticeVolumeBar = bar
                 noticeVolumeValue = value
             }
@@ -1707,6 +1733,7 @@ class MainActivity : Activity() {
             EchoMuseRuntime.state.value.noticeApps.size > 1
         iphoneGroup.visibility = if (ready || notices) View.VISIBLE else View.GONE
         cardPicker.visibility = View.GONE
+        keptCards.close()
         renderSettings(EchoMuseRuntime.state.value)
         settingsScroll.scrollTo(0, 0)
         showRoomSound()
@@ -2172,6 +2199,15 @@ class MainActivity : Activity() {
             .showChatDialog()
     }
 
+    private fun confirmDeleteCard(entry: SlideEntry, delete: () -> Unit) {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(getString(R.string.dialog_kept_card_title))
+            .setMessage(getString(R.string.dialog_kept_card_body, entry.title))
+            .setPositiveButton(getString(R.string.settings_special_delete)) { _, _ -> delete() }
+            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .showChatDialog()
+    }
+
     private fun confirmMotions() {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.settings_row_motions))
@@ -2301,14 +2337,14 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun updateClockText() {
+    private fun updateClockText(blink: Boolean = false) {
         if (!::clockTextView.isInitialized) return
         val now = LocalDateTime.now()
         val timeText = TIME_FMT.format(now)
         val dateText = DateTimeFormatter.ofPattern(getString(R.string.standby_date_pattern), Locale.getDefault()).format(now)
         if (clockTextView.text.toString() != timeText) {
-            clockTextView.text = timeText
-            callClock.text = timeText
+            clockTextView.text = colon.mark(timeText)
+            callClock.text = colon.mark(timeText)
             if (::weatherCard.isInitialized) weatherCard.refresh()
             if (::standbyDeck.isInitialized) standbyDeck.refresh()
         }
@@ -2316,7 +2352,25 @@ class MainActivity : Activity() {
             dateTextView.text = dateText
             callDate.text = dateText
         }
+        // After the text, so that a new minute and the new state of the colon are drawn in one frame.
+        if (blink && started) showColon(!colon.on)
     }
+
+    private fun showColon(on: Boolean) {
+        if (colon.on == on) return
+        colon.on = on
+        staleClocks += listOf(clockTextView, callClock)
+        redrawColon()
+    }
+
+    /** Only a clock that can be seen is drawn again. The others wait for the frame in which they come into view. */
+    private fun redrawColon() {
+        staleClocks.removeAll { clock -> seen(clock).also { if (it) clock.invalidate() } }
+    }
+
+    /** The settings, the black screen at the start and an early warning cover the whole screen. */
+    private fun seen(clock: View) = started && clock.isShown && settingsOverlay.visibility != View.VISIBLE && startCover == null &&
+        earlyWarningView.visibility != View.VISIBLE
 
     /** Lets new captions scroll into view again. */
     private fun followCaptions() {
@@ -2416,8 +2470,36 @@ class MainActivity : Activity() {
         return "${words.substring(0, cut).trim()}\n$rest$end"
     }
 
+    /** Shows the [card] that a finger brings from the [side], see [StandbyChange.hold]. Returns false if the screen cannot change now. */
+    private fun bringCard(card: Drawable, side: Int): Boolean {
+        val st = EchoMuseRuntime.state.value
+        if (!canBring(st) || !resumed || !standbyContainer.isShown || !standbyContainer.isLaidOut || settingsOverlay.visibility == View.VISIBLE) return false
+        brought = card to side
+        renderState(st)
+        // Nothing follows the finger, so the card must not stay.
+        return standbyChange.holding.also { if (!it) cardBrought(false) }
+    }
+
+    private fun canBring(st: EchoMuseUiState) = st.effectiveStage == ScreenStage.STANDBY && st.standbyCard == null && StandbyDeck.shown(st) && st.openNotice == null && !st.phoneCard
+
+    /** [arrived] is null if something else has ended the movement. */
+    private fun cardBrought(arrived: Boolean?) {
+        brought = null
+        fun render() {
+            wentBack = arrived != true
+            renderState(EchoMuseRuntime.state.value)
+        }
+        // The state can have changed again meanwhile. Whatever has interrupted it may still be at work, and a render that is running then ends with wentBack false.
+        if (arrived == null) standbyContainer.post(::render) else render()
+    }
+
     private fun renderStandby(st: EchoMuseUiState, watched: Boolean) {
-        val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) }
+        // Something else has come, and takes the same place.
+        if (brought != null && !canBring(st)) {
+            brought = null
+            standbyChange.release(true)
+        }
+        val card = st.standbyCard?.takeIf { StandbyDeck.visible(st) } ?: brought?.first
         val beside = card != null || st.openNotice != null || st.phoneCard
         val turns = besideCard != beside
         val quick = clockTouched || noticeWasOpen != (st.openNotice != null)
@@ -2433,7 +2515,7 @@ class MainActivity : Activity() {
         if (turns) {
             clockTouched = false
             // A call comes and goes at once.
-            if (st.phoneCard == phoneShown && resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
+            if (!(wentBack && besideCard) && st.phoneCard == phoneShown && resumed && watched && standbyContainer.isLaidOut && settingsOverlay.visibility != View.VISIBLE) standbyChange.picture(besideCard)
             else standbyChange.settle()
             besideCard = beside
             talkHidden = hidden
@@ -2530,7 +2612,13 @@ class MainActivity : Activity() {
         standbyDeck.showRow(note, st.music.takeIf { besideCard }, st.weather)
         // It keeps its content, which is there again as soon as the avatar wakes up or the night mode ends.
         if (!besideCard) standbyLower.visibility = if (st.showsLowerRow(shownKind(st))) View.VISIBLE else View.INVISIBLE
-        if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
+        wentBack = false
+        val side = brought?.second
+        if (turns && side != null) {
+            val left = (StandbyMotion.CARD + standbyDeck.translationX).roundToInt()
+            val room = CallPictureView.ROOM
+            standbyChange.hold(Rect(left - room, 0, left + StandbyDeckView.WIDTH + room, 480), side, ::cardBrought)
+        } else if (turns) standbyChange.start(besideCard, st.nightDimEnabled, quick)
         val hasAvatar = st.errorSeverity == ErrorSeverity.NONE && st.avatarAssets.hasAnyMedia
         standbyRing.showProblem(st.errorSeverity)
         standbyPrimaryTitle.visibility = if (hasAvatar) View.GONE else View.VISIBLE
@@ -2918,11 +3006,14 @@ class MainActivity : Activity() {
         noticeAppsButton.text = NoticeAppsPanel.summary(this, st.noticeApps, st.readsIphone)
         noticeVolumeRow.alpha = if (st.readsIphone) 1f else 0.4f
         noticeVolumeBar.isEnabled = st.readsIphone
-        val noticeVolume = st.noticeVolume ?: EchoMuseRuntime.volumePercent()
         // While the user drags it, the bar is ahead of this.
-        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = (noticeVolume / 5f).roundToInt()
-        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, noticeVolume)
-        noticeVolumeNote.setText(if (st.noticeVolume == null) R.string.settings_notice_volume_same else R.string.settings_notice_volume_own)
+        if (!noticeVolumeBar.isPressed) noticeVolumeBar.progress = st.noticeRatio / CallVolume.NOTICE_RATIO_STEP
+        noticeVolumeValue.text = getString(R.string.settings_transparency_percent, st.noticeRatio)
+        noticeVolumeNote.text = when (st.noticeRatio) {
+            100 -> getString(R.string.settings_notice_volume_same)
+            0 -> getString(R.string.settings_notice_volume_off)
+            else -> getString(R.string.settings_notice_volume_share, st.noticeRatio)
+        }
         phoneReachSwitch.isChecked = st.phoneReach == true
         phoneMusicButton?.apply {
             setText(when {
@@ -2973,8 +3064,8 @@ class MainActivity : Activity() {
             ?: getString(R.string.settings_sensitivity_custom, formatThreshold(st.wakeThreshold))
         callMusicBar.progress = st.callMusicPercent / 5
         callMusicValue.text = getString(R.string.settings_transparency_percent, st.callMusicPercent)
-        voiceBoostBar.progress = st.voiceBoost / 2
-        voiceBoostValue.text = getString(R.string.settings_voice_boost_db, st.voiceBoost)
+        musicLevelBar.progress = CallVolume.MUSIC_LEVELS.indexOf(st.musicLevel)
+        musicLevelValue.text = getString(R.string.settings_transparency_percent, st.musicLevel)
         transparencyBar.progress = (st.avatarTransparency / 10f).roundToInt()
         transparencyValue.text = getString(R.string.settings_transparency_percent, st.avatarTransparency)
         val background = st.standbyBackground

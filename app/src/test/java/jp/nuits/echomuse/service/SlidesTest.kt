@@ -190,7 +190,7 @@ class SlidesTest {
             show = { place(it) }, isShown = { it === current }, swap = { old, next -> old === current && place(next) },
             progress = { ReplyProgress(1, speaking = now < endMs, spokenMs = minOf(now, endMs), leftMs = 0) }, clock = { now },
         )
-        private val slides = Slides(resources) { pictures.command(ChatPictures.Loaded(it, System.identityHashCode(it))) }
+        val slides = Slides(resources) { pictures.command(ChatPictures.Loaded(it, System.identityHashCode(it))) }
         suspend fun send(title: String) = assertTrue(slides.show(slide(title)) { error("Unused") }.getBoolean("shown"))
         fun post(vararg names: String) = pictures.feed(
             JSONObject("""{"type":"event","event":"delta.presentation","payload":{"message_id":"m1","kind":"image","data":{"images":[${names.joinToString { """{"path":"sandbox://$it.png"}""" }}]}}}"""),
@@ -208,6 +208,45 @@ class SlidesTest {
                 delay(250)
             }
         }
+    }
+
+    @Test fun aPinChangesOnASlideThatTheUserWentBackTo() = runBlocking {
+        val talk = Talk()
+        fun drawn(old: SlidePicture) = SlidePicture(resources, old.bitmap, JSONObject("""{"title":"${old.slide.getString("title")} pinned"}"""), null, old.id)
+        val title = { (talk.current as SlidePicture).slide.getString("title") }
+        fun swipe(onward: Boolean) = talk.pictures.beside(talk.current!!, onward)?.let { assertTrue(talk.pictures.goBeside(talk.current!!, it)); title() }
+        for (i in listOf("A", "B")) talk.send(i)
+        val job = launch { talk.pictures.run() }
+        talk.until(20)
+        assertEquals("B", title())
+        assertEquals("A", swipe(onward = false))
+        val a = talk.current as SlidePicture
+        assertEquals(true, talk.pictures.redraw(drawn(a)))
+        assertEquals("A pinned", title())
+        assertEquals("B", swipe(onward = true))
+        // Also while another one is there, and it does not come by itself.
+        assertNull(talk.pictures.redraw(a))
+        assertEquals("B", title())
+        assertEquals("A", swipe(onward = false))
+        assertNull(swipe(onward = false))
+        job.cancel()
+    }
+
+    @Test fun aNewDrawingKeepsTheTurnsOfTheSlides() = runBlocking {
+        val talk = Talk()
+        fun drawn(old: SlidePicture) = SlidePicture(resources, old.bitmap, JSONObject("""{"title":"${old.slide.getString("title")} pinned"}"""), null, old.id)
+        val job = launch { talk.pictures.run() }
+        talk.send("a")
+        talk.send("b")
+        val (a, b) = talk.slides.recent
+        assertEquals(false, talk.pictures.redraw(drawn(b)))
+        talk.until(4)
+        assertEquals(true, talk.pictures.redraw(drawn(a)))
+        talk.until(20)
+        assertEquals(listOf("a", "a pinned", "b pinned"), talk.shown.map { it.first })
+        // The first one has had its turn.
+        assertNull(talk.pictures.redraw(drawn(a)))
+        job.cancel()
     }
 
     @Test fun eachSlideStaysForEightSecondsAndNoneIsLost() = runBlocking {

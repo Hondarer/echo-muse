@@ -17,6 +17,9 @@ internal open class CallBriefing(
 ) {
     class Voice(val reply: ReplyLine, val clip: MuseSpeech.Clip)
 
+    /** The device starts the call without the user, and has had a chime for it before. */
+    open val byDevice = false
+
     /** The explanation, prepared while the chime plays and the call connects. Gives null if that is not possible. */
     var early: Deferred<Voice?>? = null
     /** Muse has been asked already, so asking again would repeat the message in the chat. */
@@ -26,7 +29,9 @@ internal open class CallBriefing(
 }
 
 /** A call that the device starts by itself, so that Muse explains a report. */
-internal class DisasterBriefing(panel: Drawable, text: String) : CallBriefing(text, BriefingOpening.OPERATION, panel)
+internal class DisasterBriefing(panel: Drawable, text: String) : CallBriefing(text, BriefingOpening.OPERATION, panel) {
+    override val byDevice = true
+}
 
 /** Takes the place of [NoticeOffer] in such a call. The user can ask about the report afterwards. */
 internal class BriefingOpening(

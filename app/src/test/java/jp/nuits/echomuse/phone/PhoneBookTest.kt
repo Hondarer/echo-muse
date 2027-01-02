@@ -1,6 +1,7 @@
 package jp.nuits.echomuse.phone
 
 import android.Manifest
+import android.content.pm.PackageInfo
 import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
@@ -143,6 +144,16 @@ class PhoneBookTest {
         assertEquals(4, Contacts.asked)
     }
 
+    @Test fun aCallThatEndedHereIsInTheHistoryAtOnce() {
+        allow()
+        val data = IphoneData(app, PhoneBook(app))
+        val copied = data.calls()
+        val number = copied.first { it.name == "Aoi" }.raw
+        data.add(PastCall("", number, PastCall.Kind.INCOMING, java.time.Instant.ofEpochSecond(1_000), number))
+        assertEquals(copied.size + 1, data.calls().size)
+        assertEquals("Aoi" to PastCall.Kind.INCOMING, data.calls().first().let { it.name to it.kind })
+    }
+
     @Test fun callsGetTheirNamesFromTheContacts() {
         allow()
         val data = IphoneData(app, PhoneBook(app))
@@ -157,12 +168,50 @@ class PhoneBookTest {
         assertEquals(asked, Contacts.asked)
     }
 
+    @Test fun withTheNewHelperItReadsByItselfAndKeepsWhatItHasUntilThen() {
+        allow()
+        val helper = PackageInfo().apply { packageName = IphoneData.HELPER.packageName; longVersionCode = 5 }
+        shadowOf(app.packageManager).installPackage(helper)
+        val book = PhoneBook(app)
+        val data = IphoneData(app, book)
+        val before = data.calls()
+        val others = ShadowLooper.getAllLoopers().toSet()
+        data.follow("00:00:00:00:00:01")
+        val worker = shadowOf(ShadowLooper.getAllLoopers().single { it.thread.name == "iphone-data" && it !in others })
+        worker.idle()
+        worker.idleFor(Duration.ofSeconds(6))
+        assertEquals("Android shall let go of the contacts", listOf(false), shadowOf(app).broadcastIntents.map { it.getBooleanExtra("book", true) })
+        Contacts.people = emptyList()
+        app.contentResolver.notifyChange(ContactsContract.AUTHORITY_URI, null)
+        worker.idleFor(Duration.ofSeconds(6))
+        assertEquals("the copy of Android has gone, but not this one", "Aoi", book.name("09000000001"))
+        assertEquals(before, data.calls())
+        book.take(ContactCards.read(CARDS), 1)
+        assertEquals("", book.name("09000000001"))
+        assertEquals("山田 花子", book.name("+819000000005"))
+        data.follow(null)
+        worker.idle()
+        assertEquals("", book.name("+819000000005"))
+    }
+
+    @Test fun readsTheContactsOfTheIphone() {
+        val book = PhoneBook(app).apply { own = true; take(ContactCards.read(CARDS), 1) }
+        val (hanako, shop) = book.entries().sortedBy { it.number }
+        assertEquals(PhoneContact("山田 花子", "+81 90-0000-0005", "Mobile", "やまだ はなこ"), hanako)
+        assertEquals("Cafe, Bar", shop.name)
+        assertEquals("no label without a type", "", shop.label)
+        assertEquals("without the owner", "", book.name("09099999999"))
+        assertEquals(listOf(2, 2), book.photo("09000000005")?.let { listOf(it.width, it.height) })
+        assertNull(book.photo(shop.number))
+    }
+
     @Test fun givesAndroidTimeToCopyBeforeItStartsOver() {
         allow()
         Contacts.people = emptyList()
         val data = IphoneData(app, PhoneBook(app))
-        data.follow(true)
-        val worker = shadowOf(ShadowLooper.getAllLoopers().single { it.thread.name == "iphone-data" })
+        val others = ShadowLooper.getAllLoopers().toSet()
+        data.follow("00:00:00:00:00:01")
+        val worker = shadowOf(ShadowLooper.getAllLoopers().single { it.thread.name == "iphone-data" && it !in others })
         fun asked(ms: Long): List<Boolean> {
             // It runs on its own thread, so what was just posted has to begin before the clock moves on.
             worker.idle()
@@ -175,7 +224,19 @@ class PhoneBookTest {
         Contacts.people = listOf("09000000009" to "Yui")
         app.contentResolver.notifyChange(ContactsContract.AUTHORITY_URI, null)
         assertEquals(listOf(false, true, false, false), asked(240_000))
-        data.follow(false)
+        data.follow(null)
         assertEquals(4, asked(2_000_000).size)
+    }
+
+    private companion object {
+        val CARDS: String by lazy {
+            val photo = java.io.ByteArrayOutputStream().also { SamplePhoto.of(2, 2).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+            val lines = java.util.Base64.getEncoder().encodeToString(photo).chunked(60).joinToString("\r\n ")
+            listOf(
+                "FN:Me\r\nTEL:09099999999",
+                "N:山田;花子;;;\r\nFN:山田 花子\r\nX-PHONETIC-FIRST-NAME:はなこ\r\nX-PHONETIC-LAST-NAME:やまだ\r\nitem1.TEL;TYPE=CELL:+81 90-0000-0005\r\nPHOTO;ENCODING=b;TYPE=JPEG:$lines",
+                "N:;;;;\r\nFN:\r\nORG:Cafe\\, Bar;Nagoya\r\nTEL:0300000006",
+            ).joinToString("") { "BEGIN:VCARD\r\nVERSION:3.0\r\n$it\r\nEND:VCARD\r\n" }
+        }
     }
 }

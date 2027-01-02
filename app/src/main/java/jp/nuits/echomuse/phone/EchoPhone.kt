@@ -16,19 +16,31 @@ internal class EchoPhone private constructor(
     private val phoneBook: PhoneBook,
     /** The call, or null after it. Comes from other threads. */
     private val onChange: (PhoneCall?) -> Unit,
+    onEnded: (PastCall) -> Unit,
     /** The user calls somebody. [onChange] follows once the iPhone does it. */
     private val onDial: () -> Unit,
     private val lookUp: (String, (CallerCheck) -> Unit) -> () -> Unit,
+    /** Silences Echo Muse's ringtone for the call that rings. Returns once it is silent. */
+    private val ringOff: () -> Unit,
 ) : PhoneActions, DialActions {
-    private val hands = HandsFree(context, phoneBook, ::follow)
+    private val hands = HandsFree(context, phoneBook, onEnded, ::follow)
     private val voice = CallVoice(::CallAudioSocket, ::EchoSpeaker, { EchoMic(mic) }, ::noSound, ::note)
     private val main = Handler(Looper.getMainLooper())
     private val level = Runnable { CallVolume.matchVoice(context) }
+    private val afterCall = Runnable { CallVolume.follow(context) }
     private var call: PhoneCall? = null
     @Volatile private var lastSound = "none"
 
-    override fun answer() = hands.answer()
-    override fun decline() = hands.decline()
+    override fun answer() {
+        ringOff()
+        hands.answer()
+    }
+
+    override fun decline() {
+        ringOff()
+        hands.decline()
+    }
+
     override fun hangUp() = hands.hangUp()
     override fun moveToPhone() = hands.moveToPhone()
     override fun moveHere() = hands.moveHere()
@@ -70,6 +82,11 @@ internal class EchoPhone private constructor(
         call = next?.copy(muted = voice.muted, since = PhoneCall.since(call, next, System.nanoTime() / 1_000_000))
         if (PhoneCall.talksHere(next)) {
             if (!voice.running) {
+                // The ringtone must not reach the other end, nor play over the voice.
+                ringOff()
+                // The late match of a call just before would override this one.
+                main.removeCallbacks(afterCall)
+                CallVolume.phoneBegins()
                 voice.start()
                 level.run()
                 // Android sets the call volume to what the iPhone last had, also shortly after the answer.
@@ -78,6 +95,8 @@ internal class EchoPhone private constructor(
         } else {
             main.removeCallbacks(level)
             voice.stop()
+            // The voice stream still has the call's volume, and Android may set it once more shortly after.
+            if (CallVolume.phoneEnds(context)) main.postDelayed(afterCall, AFTER_PHONE_MS)
         }
         onChange(call)
     }
@@ -98,7 +117,7 @@ internal class EchoPhone private constructor(
         private const val AFTER_PHONE_MS = 1_000L
 
         /** Null on a device without callaudio, which scripts/setup-phone-calls.ps1 installs. */
-        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit, onDial: () -> Unit, lookUp: (String, (CallerCheck) -> Unit) -> () -> Unit): EchoPhone? =
-            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange, onDial, lookUp).also { it.hands.start() } else null
+        fun install(context: Context, mic: MicLoan, phoneBook: PhoneBook, onChange: (PhoneCall?) -> Unit, onEnded: (PastCall) -> Unit, onDial: () -> Unit, lookUp: (String, (CallerCheck) -> Unit) -> () -> Unit, ringOff: () -> Unit): EchoPhone? =
+            if (CallAudioSocket.installed()) EchoPhone(context, mic, phoneBook, onChange, onEnded, onDial, lookUp, ringOff).also { it.hands.start() } else null
     }
 }

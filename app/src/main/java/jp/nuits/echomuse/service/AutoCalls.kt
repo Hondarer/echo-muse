@@ -13,11 +13,11 @@ internal object AutoCalls {
     const val SET = "echo_muse.auto_call.set"
 
     /** [quiet] tells whether the room has been quiet. */
-    fun commands(allowed: () -> Unit, state: () -> EchoMuseUiState, quiet: () -> Boolean, set: (Boolean) -> Unit): List<Command> {
+    fun commands(allowed: () -> Unit, state: () -> EchoMuseUiState, quiet: () -> Boolean, lastCall: () -> JSONObject? = { null }, set: (Boolean) -> Unit): List<Command> {
         fun answer(command: String, change: () -> Unit = {}): JSONObject = try {
             allowed()
             change()
-            describe(state(), quiet()).also { CallDiagnostics.record(command, "ok") }
+            describe(state(), quiet()).put("last_call", lastCall() ?: JSONObject.NULL).also { CallDiagnostics.record(command, "ok") }
         } catch (e: CommandFailure) {
             CallDiagnostics.record(command, e.code)
             throw e
@@ -27,6 +27,7 @@ internal object AutoCalls {
                 name = STATUS,
                 description = "Tell whether this Echo Show starts calls by itself (自動会話) for new messages from you (notices), news flashes (news), earthquakes and other reports on disasters. " +
                     "enabled is the switch of the user. can_call tells whether a call would start as things are, and blocked_by what prevents it. " +
+                    "last_call is the latest call you started with ${MuseCalls.START}, and how it ended. " +
                     "With in_call=true, they tell how it is after the call. For why an earlier message started no call, use ${DeviceLog.COMMAND}. " +
                     "night_mode still lets the most severe reports, and earthquakes from the intensity that the user has set for the night, start a call. Earthquake early warnings (緊急地震速報) always show and sound.",
             ) { answer(STATUS) },
@@ -75,6 +76,9 @@ internal object AutoCalls {
 
     /** Whether a notification of the iPhone may be read aloud: when a notice would start a call, so also only while the user lets the device start them. */
     fun mayRead(st: EchoMuseUiState, quiet: Boolean) = noticeBlocks(st, quiet).isEmpty()
+
+    /** Whether the user lets the device read notifications of the iPhone aloud at all. Only then may their text leave it. */
+    fun readsAloud(st: EchoMuseUiState) = st.readsIphone && st.autoCalls && st.noticeRatio != 0
 
     /** What keeps a new notice, news flash or earthquake from starting a call. */
     fun noticeBlocks(st: EchoMuseUiState, quiet: Boolean) = general(st) + listOfNotNull(

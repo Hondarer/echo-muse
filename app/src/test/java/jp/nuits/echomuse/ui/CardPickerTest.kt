@@ -52,7 +52,7 @@ class CardPickerTest {
         // An earlier version had one choice for all hazards.
         saved.edit().clear().putStringSet("cards_off", setOf("hazards", "weather")).commit()
         val before = CardSettings.load(saved)
-        assertEquals(setOf(CardKind.SUMMARY, CardKind.RAIN, CardKind.DEVICE, CardKind.ROOM, CardKind.IPHONE, CardKind.NEWS), before.kinds)
+        assertEquals(setOf(CardKind.PINNED, CardKind.SUMMARY, CardKind.RAIN, CardKind.DEVICE, CardKind.ROOM, CardKind.IPHONE, CardKind.NEWS), before.kinds)
         before.copy(kinds = before.kinds + CardKind.TSUNAMI).save(saved)
         assertEquals(before.kinds + CardKind.TSUNAMI, CardSettings.load(saved).kinds)
     }

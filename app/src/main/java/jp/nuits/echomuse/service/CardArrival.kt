@@ -9,10 +9,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Shows a card, such as that of a news flash or an earthquake, as soon as what it is about arrives, whatever the settings for the standby cards are,
  * but in night mode only what is important enough. Where a notice would start a call, so does this, and Muse tells what has arrived. See [NoticeAnnouncer].
+ * A card that Muse pins or only shows comes the same way, but it never starts a call. See [pinned] and [once].
  */
 internal class CardArrival(
     private val state: StateFlow<EchoMuseUiState>,
@@ -25,6 +29,8 @@ internal class CardArrival(
     /** Records why there was a call or not. */
     private val note: (String) -> Unit = {},
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** How long the card on the standby screen still stays. */
+    private val leftMs: () -> Long = { 0 },
     private val timing: Timing = Timing(),
 ) {
     /** What can arrive. Several of one kind get one card and at most one call. */
@@ -41,9 +47,34 @@ internal class CardArrival(
         val request: (List<DisasterEvent>) -> String,
     )
 
+    /** The last card that Muse has pinned and that was not shown yet. The others only take their turns. */
+    private val pinned = AtomicReference<(() -> Drawable?)?>()
+
+    private class Once(val from: Long, val card: () -> Drawable?)
+
+    /** The cards that Muse shows outside a call without a pin. They take no turns, so each has to have its time. */
+    private val once = ConcurrentLinkedQueue<Once>()
+    /** The last card that has arrived was one of these. */
+    private var wasOnce = false
+
+    /** When a card of [once] appears. */
+    enum class Appears(val value: String) {
+        NOW("now"),
+        /** After the cards that came before it. */
+        NEXT("after_other_cards"),
+        /** After a call, a report on a disaster or the settings. */
+        LATER("later"),
+        /** Never, because it is night. */
+        NIGHT("night_mode"),
+        /** Never, because too many wait. */
+        TOO_MANY("too_many"),
+    }
+
     interface Actions {
         fun wakeScreen()
         suspend fun chime(sound: DisasterSound)
+        /** The sound of a picture that Muse shows. */
+        fun pictureSound() = Unit
         /** Gets the words of Muse before the call. Never fails. */
         suspend fun prepare(briefing: DisasterBriefing): CallBriefing.Voice?
         /** Returns false if no call can be started now. */
@@ -70,6 +101,30 @@ internal class CardArrival(
         signal.trySend(Unit)
     }
 
+    /** Muse has pinned a card, and [card] draws it, or gives null if it is gone by then. In night mode, it only takes its turn later. */
+    fun pinned(card: () -> Drawable?) {
+        if (state.value.nightDimEnabled) return CallDiagnostics.record(OPERATION, "silent")
+        pinned.set(card)
+        CallDiagnostics.record(OPERATION, "received")
+        signal.trySend(Unit)
+    }
+
+    /** Muse shows a card that is not pinned, and [card] draws it, or gives null if it is gone by then. It appears once, after those that came before it. */
+    fun once(card: () -> Drawable?): Appears {
+        val st = state.value
+        val appears = when {
+            st.nightDimEnabled -> return Appears.NIGHT.also { CallDiagnostics.record(OPERATION, "silent") }
+            once.size >= MAX_WAITING -> return Appears.TOO_MANY.also { CallDiagnostics.record(OPERATION, "too_many") }
+            !st.standbyInFront || !idle() -> Appears.LATER
+            held() || once.isNotEmpty() || pinned.get() != null || next() != null -> Appears.NEXT
+            else -> Appears.NOW
+        }
+        once.add(Once(clock(), card))
+        CallDiagnostics.record(OPERATION, "received")
+        signal.trySend(Unit)
+        return appears
+    }
+
     /** Forgets the samples that wait. */
     fun clearSamples() {
         synchronized(waiting) { waiting.removeAll { it.event.sample } }
@@ -81,7 +136,16 @@ internal class CardArrival(
             try {
                 // Several can arrive together.
                 delay(timing.gatherMs)
-                while (true) handle(next() ?: break)
+                while (true) {
+                    val kind = next()
+                    if (kind != null) handle(kind)
+                    else if (held() && (wasOnce || pinned.get() == null) && (pinned.get() != null || once.isNotEmpty())) {
+                        // Something more important can come meanwhile.
+                        if (withTimeoutOrNull(CHECK_MS) { signal.receive() } != null) delay(timing.gatherMs)
+                    } else if (pinned.get() != null) showPinned()
+                    else if (once.isNotEmpty()) showOnce()
+                    else break
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -92,10 +156,41 @@ internal class CardArrival(
 
     private fun next() = synchronized(waiting) { waiting.maxByOrNull { it.kind.rank }?.kind }
 
+    /** A card that has arrived is still there. The next one comes a moment before its time is over, so that no other card flashes up between them. */
+    private fun held() = state.value.cardArrived && leftMs() > LEAD_MS
+
+    private suspend fun showOnce() {
+        val first = once.peek() ?: return
+        var waits = false
+        try {
+            val panel = appear({ false }, first.from) {
+                waits = next() != null || pinned.get() != null || held()
+                if (waits) null else first.card()
+            } ?: return
+            wasOnce = state.value.standbyCard === panel
+            actions.pictureSound()
+        } finally {
+            if (!waits) once.remove(first)
+        }
+    }
+
+    private suspend fun showPinned() {
+        var last: (() -> Drawable?)? = null
+        val panel = appear({ false }) {
+            // Another one can come while this one waits.
+            pinned.getAndSet(null)?.let { last = it }
+            val reported = next() != null || state.value.let { it.cardArrived && it.standbyCard is DisasterPicture }
+            // A report that has just arrived stays. The pinned card then only takes its turn.
+            if (reported) null else last?.invoke()
+        }
+        if (panel != null) actions.pictureSound().also { wasOnce = false } else pinned.set(null)
+    }
+
     private suspend fun handle(kind: Kind) {
-        val panel = appear(kind) { events(kind, take = false) }
+        val panel = appear({ events(kind, take = false).any { it.atNight } }) { kind.card(events(kind, take = false).events()) }
         val items = events(kind, take = true)
         if (panel == null || items.isEmpty()) return
+        wasOnce = false
         // Before the chime, which the microphone hears, too.
         val quiet = roomQuiet()
         val atNight = items.any { it.atNight }
@@ -121,7 +216,7 @@ internal class CardArrival(
             busy = false
         }
         // Without the voice, the card has to do. After the button or a timeout, it is still there.
-        if (called && !briefing.heard && !state.value.cardArrived) appear(kind) { items }
+        if (called && !briefing.heard && !state.value.cardArrived) appear({ atNight }) { kind.card(items.events()) }
     }
 
     private fun events(kind: Kind, take: Boolean): List<Item> = synchronized(waiting) { waiting.filter { it.kind === kind }.also { if (take) waiting.removeAll(it) } }
@@ -129,8 +224,7 @@ internal class CardArrival(
     private fun List<Item>.events() = map { it.event }.sortedByDescending { it.reported }
 
     /** Shows the card once nothing more important is there. Returns null if it is no longer wanted then. */
-    private suspend fun appear(kind: Kind, items: () -> List<Item>): Drawable? {
-        val from = clock()
+    private suspend fun appear(mayAtNight: () -> Boolean, from: Long = clock(), card: () -> Drawable?): Drawable? {
         var awake = false
         while (true) {
             while (!free(state.value) || inCall()) {
@@ -138,7 +232,7 @@ internal class CardArrival(
                 // Leaves room for the chime that ends the call.
                 delay(timing.afterCallMs)
             }
-            val atNight = items().any { it.atNight }
+            val atNight = mayAtNight()
             if (state.value.nightDimEnabled && !atNight || clock() - from > LATEST_MS) {
                 CallDiagnostics.record(OPERATION, "skipped")
                 return null
@@ -150,7 +244,7 @@ internal class CardArrival(
                 state.first { it.standbyInFront || !free(it) }
                 continue
             }
-            val panel = kind.card(items().events()) ?: return null
+            val panel = card() ?: return null
             if (show(panel, atNight)) return panel.also { CallDiagnostics.record(OPERATION, "shown") }
             delay(CHECK_MS)
         }
@@ -166,6 +260,7 @@ internal class CardArrival(
         const val OPERATION = "card.arrival"
         private const val MAX_WAITING = 10
         private const val CHECK_MS = 200L
+        private const val LEAD_MS = 500L
         /** Longer than any call. After that, it only takes its turn among the cards. */
         const val LATEST_MS = 30 * 60_000L
     }

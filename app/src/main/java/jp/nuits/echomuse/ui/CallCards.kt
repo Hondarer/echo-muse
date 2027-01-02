@@ -12,13 +12,13 @@ import jp.nuits.echomuse.phone.DialActions
 import jp.nuits.echomuse.service.MusePictures
 import jp.nuits.echomuse.service.PhotoCards
 
-/** The pictures and cards of the call screen. They change at once, and only follow the finger back to the card above. It has the room for the shadow around it. */
+/** The pictures and cards of the call screen. They change at once, and only follow the finger to what Muse has shown before and after. It has the room for the shadow around it. */
 @SuppressLint("ViewConstructor")
 internal class CallCards(
-    context: Context, open: (String) -> Unit, above: CardAbove, actions: () -> DialActions?, closeDial: () -> Unit,
+    context: Context, open: (String) -> Unit, cards: CardsBeside, actions: () -> DialActions?, closeDial: () -> Unit,
 ) : FrameLayout(context) {
     private val frame = CardFrame(context).apply { visibility = GONE }
-    /** The second one is only there for the card above. */
+    /** The second one is only there for the card beside it. */
     private var pictures = List(2) {
         CallPictureView(context).apply {
             contentDescription = context.getString(R.string.cd_call_picture)
@@ -28,11 +28,13 @@ internal class CallCards(
     }
     private val dial = DialCard(context, actions, slides = false, closeDial)
     private val slide = CardSlide { frame.visibility = if (it) VISIBLE else GONE }
-    private val back = CardSwipe(slide, dial, above, { (pictures[0] to pictures[1]).takeIf { (view, _) -> view.visibility == VISIBLE && view.drawable != null } }) {
+    private val back = CardSwipe(slide, dial, cards, { (pictures[0] to pictures[1]).takeIf { (view, _) -> view.visibility == VISIBLE && view.drawable != null } }) {
         shown = it
         pictures = pictures.reversed()
     }
-    private val swipe = Swipe(context, { x, y -> inside(x, y) && back.begin() }, back::move, back::end)
+    /** The finger went down on the card. */
+    private var insideDown = false
+    private val swipe = Swipe(context, { x, y -> inside(x, y) && back.begin(onward = false) }, back::move, back::end) { insideDown && back.begin(onward = true) }
     val glass = CardGlass()
     private var shown: Drawable? = null
     private var dialed: Dial? = null
@@ -75,6 +77,7 @@ internal class CallCards(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             slide.settle()
             back.forget()
+            insideDown = inside(event.x, event.y)
             // The captions are behind the room for the shadow.
             if (!inside(event.x, event.y)) return false
             PhotoCards.touch(shown)
@@ -84,7 +87,7 @@ internal class CallCards(
 
     override fun onInterceptTouchEvent(event: MotionEvent) = swipe.intercept(event)
 
-    /** Without a card to go back from, the touch is for what is behind it. */
+    /** Without a card, the touch is for what is behind it. */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent) =
         swipe.touch(event) && (event.actionMasked != MotionEvent.ACTION_DOWN || inside(event.x, event.y) && back.possible)
