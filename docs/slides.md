@@ -46,7 +46,7 @@ Muse sees only `device_error: unknown` for a `CommandFailure`. So whatever is wr
 - Services tell it differently: as used or as left, in percent or as an amount. The device turns all into the percentage used.
 - `period` is `5h`, `week` or `month`. The period starts that long before `resets`. A month is a calendar month, so it has 28 to 31 days.
 - The target is the share of the period that is over, which is where even use would be now. With a reset on Monday at 6:00, it is 72% on Saturday at 7:21. Without `resets` there is no target.
-- The bar is teal up to the target, yellow above it, and red from 100%. The white mark is the target.
+- The bar is teal up to the target, yellow above it, and red from 100%. The thin white line is the target. The bar has square ends. The text is 14 to 19 px, smaller than on other slides.
 - A `resets` that is over, or more than one period ahead, is refused. 5 minutes are allowed for clocks that differ.
 - The target counts for the moment the slide is drawn, and does not move on the standby screen, because the usage does not either.
 - The result and the `facts` have `usage`, a list of `name`, `used_percent` and `target_percent` (null without a reset), so that Muse says what the slide shows.

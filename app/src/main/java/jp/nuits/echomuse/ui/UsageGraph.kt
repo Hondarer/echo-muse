@@ -3,7 +3,6 @@ package jp.nuits.echomuse.ui
 import android.content.res.Resources
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Path
 import android.graphics.RectF
 import jp.nuits.echomuse.R
 import jp.nuits.echomuse.ui.DisasterPanel.Companion.BACKGROUND
@@ -115,39 +114,34 @@ internal class UsageGraph(private val resources: Resources) {
     private fun Canvas.row(row: Usage, box: RectF, now: ZonedDateTime, at: String) {
         // An amount beside it already tells that this is what is used, and the name needs the room.
         val share = if (row.amount != null) "${Usage.percent(row.used)}%" else resources.getString(R.string.usage_used, Usage.percent(row.used))
-        var right = end(share, box.right, box.top + 18, 23f, true, Color.WHITE)
-        if (row.amount != null) right = end(row.amount, right - 10, box.top + 18, 17f, false, SOFT)
-        start(row.name, box.left, box.top + 18, 20f, true, Color.WHITE, right - 12 - box.left, "$at.name")
+        var right = end(share, box.right, box.top + 17, 19f, true, Color.WHITE)
+        if (row.amount != null) right = end(row.amount, right - 8, box.top + 17, SMALL, false, SOFT)
+        start(row.name, box.left, box.top + 17, 17f, true, Color.WHITE, right - 12 - box.left, "$at.name")
 
-        val bar = RectF(box.left, box.top + 26, box.right, box.top + 38)
-        val round = bar.height() / 2
-        drawRoundRect(bar, round, round, fill(BUTTON))
-        if (row.used > 0) {
-            save()
-            clipPath(Path().apply { addRoundRect(bar, round, round, Path.Direction.CW) })
-            // At least a dot, so that a little use differs from none.
-            val end = bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), bar.height())
-            drawRoundRect(RectF(bar.left, bar.top, end, bar.bottom), round, round, fill(SlideColors.of(row.level, at)))
-            restore()
-        }
+        // On whole pixels, so that the thin mark is sharp.
+        val bar = RectF(box.left, (box.top + 25).roundToInt().toFloat(), box.right, (box.top + 37).roundToInt().toFloat())
+        drawRect(bar, fill(BUTTON))
+        // At least a little, so that it differs from none.
+        if (row.used > 0) drawRect(bar.left, bar.top, bar.left + maxOf(bar.width() * (row.used / 100).toFloat().coerceAtMost(1f), 2f), bar.bottom, fill(SlideColors.of(row.level, at)))
 
-        val base = box.top + 56
+        val base = box.top + 53
         right = box.right
         if (row.target != null) {
-            val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 2, bar.right - 2)
-            mark(x, bar.top - 4, bar.bottom + 4)
-            right = end(resources.getString(R.string.usage_target, Usage.percent(row.target)), right, base, 17f, false, Color.WHITE) - 9
+            val x = (bar.left + bar.width() * (row.target / 100).toFloat()).coerceIn(bar.left + 1, bar.right - 2)
+            mark(x, bar.top - 1, bar.bottom + 1)
+            right = end(resources.getString(R.string.usage_target, Usage.percent(row.target)), right, base, SMALL, false, SOFT) - 7
             // The same mark beside the word tells what it means.
-            mark(right, base - 14, base + 2)
+            mark(right, base - 12, base + 2)
         }
         val period = resources.getString(row.period.label)
         val note = row.resets?.let { resources.getString(R.string.usage_resets, period, moment(it, now)) } ?: period
-        start(note, box.left, base, 17f, false, SOFT, right - 12 - box.left, "$at.period")
+        start(note, box.left, base, SMALL, false, SOFT, right - 12 - box.left, "$at.period")
     }
 
     private fun Canvas.mark(x: Float, top: Float, bottom: Float) {
-        drawRect(x - 3.5f, top, x + 3.5f, bottom, fill(BACKGROUND))
-        drawRect(x - 1.5f, top, x + 1.5f, bottom, fill(Color.WHITE))
+        val left = x.roundToInt().toFloat()
+        drawRect(left - 1, top, left + 2, bottom, fill(BACKGROUND))
+        drawRect(left, top, left + 1, bottom, fill(Color.WHITE))
     }
 
     private fun Canvas.end(value: String, right: Float, y: Float, size: Float, bold: Boolean, color: Int): Float {
@@ -169,7 +163,9 @@ internal class UsageGraph(private val resources: Resources) {
     }
 
     private companion object {
-        const val ROW = 61f
-        const val MOST = 84f
+        const val ROW = 58f
+        const val MOST = 80f
+        /** Smaller than the text of other slides, because the bars matter most. */
+        const val SMALL = 14f
     }
 }
