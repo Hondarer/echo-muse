@@ -110,7 +110,7 @@ internal class IphoneCardPanel(private val context: Context, private val zone: Z
                 val time = time(past.time, content)
                 icon(past, content).drawAt(this, left, y - 21, 26)
                 val start = left + 36
-                text(name(past), start, y, 21f, bold = i == 0, maxWidth = notices.right - 30 - paint(17f, false).measureText(time) - start)
+                text(name(past), start, y, 21f, maxWidth = notices.right - 30 - paint(17f, false).measureText(time) - start)
                 right(time, notices.right - 14, y)
             }
 
